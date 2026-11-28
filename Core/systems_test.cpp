@@ -335,29 +335,31 @@ int main()
             ok("the Genesis has six face buttons and no shoulders");
         else bad("the Genesis has six face buttons and no shoulders", "wrong");
 
-        /* The N64 row names what each shared slot does on this console. Seven
-         * buttons (A, B, Z, R, three C buttons), no generic L/R shoulders (Z and
-         * R are listed by name), one stick, every slot distinct, and NO C-up:
-         * the shared pad has no slot for it, and listing a button that does
-         * nothing is the lie this registry exists to prevent. */
+        /* The N64 row names what each slot does on this console. Nine buttons
+         * (A, B, Z, R, all four C buttons, the N64's own L), no generic L/R
+         * shoulders (Z and R are listed by name), one stick, every slot
+         * distinct. C-up and L ride the extended slots 12 and 13
+         * (POKE_BTN_N64_C_UP / POKE_BTN_N64_L) — the pad grew for them, so the
+         * row lists them; Core/oga_core.cpp's kN64Button maps them. */
         const OgaSystem* n64row = oga_system_by_id(OGA_SYS_N64);
-        bool n64ok = n64row && n64row->faceButtonCount == 7 && !n64row->hasShoulders &&
+        bool n64ok = n64row && n64row->faceButtonCount == 9 && !n64row->hasShoulders &&
                      n64row->analogSticks == 1 && n64row->faceButtons;
-        bool sawZ = false, sawCUp = false;
+        bool sawZ = false, sawCUp = false, sawL = false;
         if (n64ok)
         {
             for (int i = 0; i < n64row->faceButtonCount; i++)
             {
                 const OgaButton& b = n64row->faceButtons[i];
                 if (strcmp(b.title, "Z") == 0) sawZ = true;
-                if (strcmp(b.title, "C up") == 0) sawCUp = true;
+                if (strcmp(b.title, "C up") == 0 && b.raw == 12) sawCUp = true;
+                if (strcmp(b.title, "L") == 0 && b.raw == 13) sawL = true;
                 for (int j = 0; j < i; j++)
                     if (n64row->faceButtons[j].raw == b.raw) n64ok = false;
             }
         }
-        if (n64ok && sawZ && !sawCUp)
-            ok("the N64 lists A, B, Z, R and three C buttons on distinct slots, and one stick");
-        else bad("the N64 lists A, B, Z, R and three C buttons on distinct slots, and one stick", "wrong");
+        if (n64ok && sawZ && sawCUp && sawL)
+            ok("the N64 lists A, B, Z, R, all four C buttons and L on distinct slots (C-up 12, L 13), and one stick");
+        else bad("the N64 lists A, B, Z, R, all four C buttons and L on distinct slots (C-up 12, L 13), and one stick", "wrong");
 
         const OgaSystem* dc = oga_system_by_id(OGA_SYS_DREAMCAST);
         if (dc && dc->analogSticks == 1 && dc->faceButtonCount == 4)

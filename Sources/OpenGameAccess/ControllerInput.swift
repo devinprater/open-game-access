@@ -161,11 +161,22 @@ final class ControllerInput: ObservableObject {
             }
         }
 
-        // The DualShock's right stick: only the PlayStation has one.
+        // The right stick: the DualShock's second stick on the PlayStation; on
+        // the Nintendo 64 the four C buttons (the usual N64-on-a-modern-pad
+        // layout, and the same as Android). C-up rides the extended slot
+        // POKE_BTN_N64_C_UP (.l2's raw value), C-down the Select slot.
         pad.rightThumbstick.valueChangedHandler = { [weak self] _, x, y in
             MainActor.assumeIsolated {
-                guard let self, self.isPlayStation else { return }
-                self.session?.setStick(1, x: Self.deadZone(x), y: -Self.deadZone(y))
+                guard let self else { return }
+                if self.isPlayStation {
+                    self.session?.setStick(1, x: Self.deadZone(x), y: -Self.deadZone(y))
+                } else if self.isNintendo64 {
+                    let t = Self.stickThreshold
+                    self.set("\(id).rstick.up", .l2, pressed: y > t)
+                    self.set("\(id).rstick.down", .select, pressed: y < -t)
+                    self.set("\(id).rstick.left", .x, pressed: x < -t)
+                    self.set("\(id).rstick.right", .y, pressed: x > t)
+                }
             }
         }
     }
@@ -173,6 +184,10 @@ final class ControllerInput: ObservableObject {
     /// True while a PlayStation game is loaded (registry id 8): its pad keeps
     /// the triggers, stick clicks and sticks for the game (see bind).
     private var isPlayStation: Bool { session?.system?.id == 8 }
+
+    /// True while a Nintendo 64 game is loaded (registry id 7): the right
+    /// stick is its C buttons.
+    private var isNintendo64: Bool { session?.system?.id == 7 }
 
     /// Below this a stick reads as centred (resting drift, not a push).
     private static let stickDeadZone: Float = 0.12

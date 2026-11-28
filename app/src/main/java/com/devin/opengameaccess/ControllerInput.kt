@@ -622,11 +622,12 @@ object ControllerInput {
             direction(PadDir.LEFT, "$id.stick.left", x < -STICK_THRESHOLD)
             direction(PadDir.RIGHT, "$id.stick.right", x > STICK_THRESHOLD)
         }
-        // The right stick as the C buttons, for N64 games (C-up has no
-        // slot on the shared pad yet, so pushing up does nothing).
+        // The right stick as the four C buttons, for N64 games (C-up on the
+        // extended slot POKE_BTN_N64_C_UP).
         if (N64GameSession.isRunning) {
             val rx = event.getAxisValue(MotionEvent.AXIS_Z)
             val ry = event.getAxisValue(MotionEvent.AXIS_RZ)
+            set("$id.rstick.up", if (ry < -STICK_THRESHOLD) EmuButton.N64(N64Keys.C_UP) else null, ry < -STICK_THRESHOLD)
             set("$id.rstick.left", if (rx < -STICK_THRESHOLD) EmuButton.N64(N64Keys.C_LEFT) else null, rx < -STICK_THRESHOLD)
             set("$id.rstick.right", if (rx > STICK_THRESHOLD) EmuButton.N64(N64Keys.C_RIGHT) else null, rx > STICK_THRESHOLD)
             set("$id.rstick.down", if (ry > STICK_THRESHOLD) EmuButton.N64(N64Keys.C_DOWN) else null, ry > STICK_THRESHOLD)

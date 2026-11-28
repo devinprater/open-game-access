@@ -686,8 +686,9 @@ object N64GameSession {
  * (pokecore.h), named for the N64 pad the way the core's own translation
  * table (Core/oga_core.cpp's kN64Button) lands them: A on A, B on B,
  * C-down on Select, Start, the d-pad, R on R, Z on L, C-left on X and
- * C-right on Y. The launcher contract test checks this object against
- * pokecore.h AND against that table.
+ * C-right on Y — then C-up and the N64's own L on the extended slots
+ * POKE_BTN_N64_C_UP (12) and POKE_BTN_N64_L (13). The launcher contract
+ * test checks this object against pokecore.h AND against that table.
  */
 object N64Keys {
     const val A = 0
@@ -702,6 +703,8 @@ object N64Keys {
     const val Z = 9
     const val C_LEFT = 10
     const val C_RIGHT = 11
+    const val C_UP = 12
+    const val L = 13
 }
 
 /**

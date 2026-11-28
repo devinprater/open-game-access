@@ -23,7 +23,9 @@ namespace {
  * native code and by host tests that never link the app. */
 enum { BTN_A = 0, BTN_B = 1, BTN_SELECT = 2, BTN_START = 3,
        BTN_RIGHT = 4, BTN_LEFT = 5, BTN_UP = 6, BTN_DOWN = 7,
-       BTN_R = 8, BTN_L = 9, BTN_X = 10, BTN_Y = 11 };
+       BTN_R = 8, BTN_L = 9, BTN_X = 10, BTN_Y = 11,
+       /* the extended slots the Nintendo 64 uses (POKE_BTN_N64_* in pokecore.h) */
+       BTN_N64_C_UP = 12, BTN_N64_L = 13 };
 
 /* ---- pads -------------------------------------------------------------
  *
@@ -81,18 +83,22 @@ const OgaButton kGenesis[] = {
  * slots become the core's buttons:
  *   L is the Z trigger and R is R, so the row has NO "L/R" shoulders of its
  *   own (hasShoulders false) and lists both here under their N64 names;
- *   X is C-left, Y is C-right, and the Select slot is C-down.
- * C-UP AND THE N64's L HAVE NO SLOT: they are not listed, because a blind
- * player cannot tell a missing button from a broken one. The stick is the
- * row's one analog stick. */
+ *   X is C-left, Y is C-right, and the Select slot is C-down;
+ *   C-up and the N64's own L ride the extended slots 12 and 13 (the pad
+ *   grew for them: Pokémon Stadium picks moves with all four C buttons).
+ * Every button the N64 has is listed, and nothing it lacks — a blind player
+ * cannot tell a missing button from a broken one. The stick is the row's one
+ * analog stick. */
 const OgaButton kN64[] = {
     { "A",       "a.circle",  "A button",                 BTN_A },
     { "B",       "b.circle",  "B button",                 BTN_B },
     { "Z",       "z.circle",  "Z trigger",                BTN_L },
     { "R",       "r.circle",  "R shoulder button",        BTN_R },
+    { "C up",    "arrowtriangle.up.circle",    "C button up",    BTN_N64_C_UP },
     { "C left",  "arrowtriangle.left.circle",  "C button left",  BTN_X },
     { "C right", "arrowtriangle.right.circle", "C button right", BTN_Y },
     { "C down",  "arrowtriangle.down.circle",  "C button down, also on Select", BTN_SELECT },
+    { "L",       "l.circle",  "L shoulder button, the one beside the d-pad", BTN_N64_L },
 };
 
 /* ---- extension lists, WITH the leading dot ---------------------------- */
@@ -214,7 +220,7 @@ const OgaSystem kSystems[] = {
 #else
     { OGA_SYS_N64, "Nintendo 64", kN64Ext, OGA_BACKEND_READY,
 #endif
-      1, false, false, 1, true, kN64, 7 },
+      1, false, false, 1, true, kN64, 9 },
 
     /* The Genesis is READY, and it sits ahead of the PlayStation row ON
      * PURPOSE: filename lookup is first-match, both consoles claim .bin,
