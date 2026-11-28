@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
         // the real Ps2GameSession, so a proof through it is a proof of
         // the session itself (and of the JavaVM hand-off Play! needs).
         Ps2Probe.maybeStart(this, intent)
+        Ps1Probe.maybeStart(this, intent)
 
         // The controller watch (input parity, stage 1). Safe here, unlike
         // the speech bridge below: it registers an InputManager listener

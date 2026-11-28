@@ -231,6 +231,7 @@ compile() {
   printf '%s|pcsxglue|ps2_core\n' "$ROOT/Core/ps2_core.cpp"
   printf '%s|cxx|ps2_adapter\n' "$ROOT/Core/ps2_adapter.cpp"
   printf '%s|cxx|mkt_adapter\n' "$ROOT/Core/mkt_adapter.cpp"
+  printf '%s|cxx|cc_adapter\n' "$ROOT/Core/cc_adapter.cpp"
   # A Link to the Past. The same omission class as MKU above: adapters.o names
   # oga::kZeldaLinkToThePast, so the host set must carry the adapter and its
   # decoder and name table or every harness dies at the LINK.

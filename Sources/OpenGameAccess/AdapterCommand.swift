@@ -373,6 +373,15 @@ enum AdapterCommand: Int32, CaseIterable {
             // status and the status line are the on-demand reads. Nothing to cycle.
             return [.whereAmI, .menuState, .status, .dumpState]
 
+        case "cc":
+            // Chrono Cross (PlayStation, Disc 1 SLUS-01041). Screens, Name Entry,
+            // Field dialogue, Deep Camp and Battle menus/damage speak automatically;
+            // on-demand commands read location, menu/element descriptions, party/gold/star
+            // status, allies, enemies, camera-relative nearby scanner, objective/victory
+            // summary, and debug state.
+            return [.whereAmI, .menuState, .status, .nextAlly, .prevAlly,
+                    .nextEnemy, .prevEnemy, .enemies, .guide, .objective, .dumpState]
+
         case "dbzar":
             // Dragon Ball Z: Shin Budokai — Another Road. Where Am I and the
             // debug dump are real, and Status reads the field summary

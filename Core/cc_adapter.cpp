@@ -1,0 +1,2120 @@
+// Chrono Cross (PS1, SLUS-01041 Disc 1) Open Game Access adapter.
+//
+// Reads verified PS1 main RAM strictly read-only through Host::read8/16/32 and turns
+// screen transitions, menus, Name Entry grids, Field/Dialogue (with dialect & icon
+// resolution), Camp Menu navigation, and Fort Dragonia Battle HUD/Field-Effect events into
+// priority-tagged speech and health-cue audio pulses.
+
+#include "cc_adapter.h"
+#include "adapter.h"
+#include "announce.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace oga {
+namespace {
+
+constexpr uint32_t kPs1RamStart = 0x80000000u;
+constexpr uint32_t kPs1RamEnd = 0x80200000u;
+constexpr uint32_t kDebounceFrames = 4;
+constexpr uint32_t kCampDebounceFrames = 3;
+constexpr uint32_t kCampSubExitDebounceFrames = 12;
+constexpr uint32_t kHitCueHoldFrames = 6;
+constexpr uint32_t kCharRecordStride = 0xCCu;
+constexpr uint32_t kFieldActorStride = 0x278u;
+constexpr uint32_t kBattleEntityStride = 0x438u;
+constexpr uint32_t kOverlayCamp = 0x8017766Cu;
+constexpr uint32_t kOverlayBattle = 0x8016C0ACu;
+
+// Verified Disc 1 (SLUS-01041) memory map. Unconfirmed or register-only fields stay 0.
+constexpr CcMap kShippedMap = {
+    /*mode_byte=*/0x8006B479u,
+    /*overlay_base=*/0x8006B438u,
+    /*sub_mode=*/0x8006CEC0u,
+    /*field_screen_id=*/0x800878F8u,
+    /*title_sub_screen=*/0x801F4110u,
+    /*title_menu_cursor=*/0u,
+    /*vib_cursor=*/0u,
+    /*name_mode=*/0x801D621Cu,
+    /*name_side_cursor=*/0x801D61ACu,
+    /*name_grid_col=*/0x801D6220u,
+    /*name_grid_row=*/0x801D6224u,
+    /*name_caret=*/0x801D622Cu,
+    /*name_buf=*/0x801D6400u,
+    /*dialogue_win_ptr=*/0x800E4190u,
+    /*string_archive_ptr=*/0x8007E6B4u,
+    /*live_names_base=*/0x800719B0u,
+    /*dialect_table=*/0x800E1D8Cu,
+    /*party_slots=*/0x8007E6C0u,
+    /*char_records=*/0x8006EBC8u,
+    /*actor_array_ptr=*/0x800E257Cu,
+    /*room_id=*/0u,
+    /*area_id=*/0u,
+    /*gold=*/0x800719A8u,
+    /*star_level=*/0x80071C76u,
+    /*camp_top_cursor=*/0x801F31DCu,
+    /*camp_sub_screen=*/0x801F4120u,
+    /*camp_status_state=*/0x801F4110u,
+    /*camp_elem_tab=*/0x801F31E4u,
+    /*camp_save_cursor=*/0x801F31E8u,
+    /*camp_items_cursor=*/0x801F4130u,
+    /*battle_phase=*/0x800DB023u,
+    /*battle_cmd_mode=*/0x800DB028u,
+    /*battle_cursor=*/0x800DB026u,
+    /*battle_active_slot=*/0x800DB021u,
+    /*battle_target_slot=*/0x800DB01Au,
+    /*battle_hit_lv1=*/0x800DB066u,
+    /*battle_hit_lv2=*/0x800DB068u,
+    /*battle_hit_lv3=*/0x800DB065u,
+    /*battle_elem_lv_col=*/0x800DAF86u,
+    /*battle_entities=*/0x800DB078u,
+    /*battle_field_rings=*/0x80164F40u,
+    /*battle_elem_lv=*/0u,
+    /*star_max=*/0x80071C74u,
+    /*actor_count=*/0x800E2578u,
+    /*camera_matrix=*/0x800E253Cu,
+    /*camp_party_count=*/0x801F3188u,
+    /*camp_char_cursor=*/0x801F4100u,
+    /*camp_elem_action=*/0x801F4104u,
+    /*camp_entered_sub=*/0x801F4108u,
+    /*camp_active_slot=*/0x801F4114u,
+    /*camp_list_scroll=*/0x801F4128u,
+    /*camp_list2_cursor=*/0x801F4134u,
+    /*camp_list_count=*/0x801F4148u,
+    /*camp_equip_stat_ptr=*/0x801F4280u,
+    /*camp_list_buf_ptr=*/0x801F440Cu,
+    /*camp_elem_grid_col=*/0x801F3318u,
+    /*owned_equip_ids=*/0x800712E0u,
+    /*camp_memcard_slot=*/0u,
+    /*dialogue_choice_cursor=*/0u,
+    /*shop_cursor=*/0u,
+    /*world_map_mode=*/0u,
+};
+
+CcMap g_map = kShippedMap;
+const Host* g_host = nullptr;
+
+// Name Entry 7x10 grid visually confirmed from Disc 1 captures (`\0` = blank/unused col).
+constexpr char kNameGrid[7][10] = {
+    {'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'},
+    {'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T'},
+    {'U', 'V', 'W', 'X', 'Y', 'Z', 0, 0, 0, 0},
+    {'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'},
+    {'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't'},
+    {'u', 'v', 'w', 'x', 'y', 'z', 0, 0, 0, 0},
+    {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'},
+};
+
+const char* const kNameSideItems[3] = {
+    "Change name",
+    "Confirm",
+    "Default",
+};
+
+const char* const kCampTopItems[6] = {
+    "Status",
+    "Elements",
+    "Equip",
+    "Items",
+    "Customize",
+    "Save or Load",
+};
+
+const char* const kEquipSlotNames[5] = {
+    "Weapon",
+    "Armor",
+    "Accessory 1",
+    "Accessory 2",
+    "Accessory 3",
+};
+
+const char* const kBattleCmdItems[4] = {
+    "Attack",
+    "Element",
+    "Defend",
+    "Run Away",
+};
+
+// Element colors: 0,2,3,4,5 empirically observed on Field Effect rings; 1=White by elimination.
+const char* const kElementColors[6] = {
+    "Green",
+    "White",
+    "Black",
+    "Red",
+    "Yellow",
+    "Blue",
+};
+
+struct BattleEntitySnap {
+    bool valid = false;
+    bool is_ally = false;
+    uint16_t hp = 0;
+    uint16_t max_hp = 0;
+    std::string label;
+};
+
+struct NearbyTarget {
+    int actor_idx = -1;
+    uint32_t dist_sq = 0;
+    int32_t dx = 0;
+    int32_t dz = 0;
+    bool is_enemy = false;
+};
+
+struct AdapterState {
+    bool attached = false;
+    uint64_t frames = 0;
+    CcScreen raw_screen = CcScreen::Unknown;
+    uint32_t raw_streak = 0;
+    CcScreen screen = CcScreen::Unknown;
+
+    // Name Entry tracking
+    uint32_t last_name_mode = 0xFFFFFFFFu;
+    uint32_t last_name_side = 0xFFFFFFFFu;
+    uint32_t last_grid_col = 0xFFFFFFFFu;
+    uint32_t last_grid_row = 0xFFFFFFFFu;
+    std::string last_name_text;
+
+    // Dialogue tracking
+    uint32_t last_dlg_p0 = 0;
+    uint32_t last_dlg_end = 0;
+    std::string last_dlg_spoken;
+    std::string active_dlg_full;
+
+    // Field & party query state
+    uint16_t last_room = 0xFFFFu;
+    uint16_t last_area = 0xFFFFu;
+    int ally_cursor = 0;
+    int enemy_cursor = 0;
+    int nearby_cursor = -1;
+    int nearby_last_count = 0;
+    uint64_t nearby_last_frame = 0;
+
+    // Post-battle Victory summary tracking
+    bool pre_battle_valid = false;
+    uint32_t pre_battle_gold = 0;
+    std::array<uint8_t, 3> pre_battle_cids = {0xFFu, 0xFFu, 0xFFu};
+    std::array<uint16_t, 3> pre_battle_max_hp = {0, 0, 0};
+    std::string last_victory_summary;
+
+    // Camp tracking (raw values require kCampDebounceFrames consecutive identical samples)
+    uint32_t raw_camp_top = 0xFFFFFFFFu;
+    uint32_t raw_camp_sub = 0xFFFFFFFFu;
+    uint32_t raw_camp_status = 0xFFFFFFFFu;
+    uint32_t raw_camp_elem_tab = 0xFFFFFFFFu;
+    uint32_t raw_camp_save_cur = 0xFFFFFFFFu;
+    uint32_t raw_camp_items_cur = 0xFFFFFFFFu;
+    uint32_t raw_camp_char_cur = 0xFFFFFFFFu;
+    uint32_t raw_camp_elem_act = 0xFFFFFFFFu;
+    uint32_t raw_camp_entered = 0xFFFFFFFFu;
+    uint32_t raw_camp_active_slot = 0xFFFFFFFFu;
+    uint32_t raw_camp_list_scroll = 0xFFFFFFFFu;
+    uint32_t raw_camp_list2_cur = 0xFFFFFFFFu;
+    uint32_t raw_camp_elem_col = 0xFFFFFFFFu;
+    uint32_t raw_camp_list_buf = 0xFFFFFFFFu;
+    uint32_t camp_streak = 0;
+    uint32_t last_camp_top = 0xFFFFFFFFu;
+    uint32_t last_camp_sub = 0xFFFFFFFFu;
+    uint32_t last_camp_status = 0xFFFFFFFFu;
+    uint32_t last_camp_elem_tab = 0xFFFFFFFFu;
+    uint32_t last_camp_save_cur = 0xFFFFFFFFu;
+    uint32_t last_camp_items_cur = 0xFFFFFFFFu;
+    uint32_t last_camp_char_cur = 0xFFFFFFFFu;
+    uint32_t last_camp_elem_act = 0xFFFFFFFFu;
+    uint32_t last_camp_entered = 0xFFFFFFFFu;
+    uint32_t last_camp_active_slot = 0xFFFFFFFFu;
+    uint32_t last_camp_list_scroll = 0xFFFFFFFFu;
+    uint32_t last_camp_list2_cur = 0xFFFFFFFFu;
+    uint32_t last_camp_elem_col = 0xFFFFFFFFu;
+    uint32_t last_camp_list_buf = 0xFFFFFFFFu;
+
+    // Battle tracking
+    uint8_t last_b_phase = 0xFFu;
+    uint8_t last_b_cmd_mode = 0xFFu;
+    uint8_t last_b_cur = 0xFFu;
+    uint8_t last_b_act = 0xFFu;
+    uint8_t last_b_tgt = 0xFFu;
+    uint8_t last_b_elem_col = 0xFFu;
+    std::array<uint16_t, 3> last_rings = {0xFFFFu, 0xFFFFu, 0xFFFFu};
+    bool rings_init = false;
+    std::array<BattleEntitySnap, 6> last_entities;
+
+    // Cue snapshot hit pulses
+    uint32_t foe_beep_frames = 0;
+    float foe_beep_hz = 440.0f;
+    uint32_t own_beep_frames = 0;
+    float own_beep_hz = 220.0f;
+};
+
+AdapterState g_st;
+
+bool IsRamAddr(uint32_t addr, uint32_t bytes = 1) {
+    if (addr < kPs1RamStart || addr >= kPs1RamEnd) return false;
+    return bytes <= (kPs1RamEnd - addr);
+}
+
+uint8_t R8(uint32_t addr) {
+    if (!g_host || !g_host->read8 || !IsRamAddr(addr, 1)) return 0;
+    return g_host->read8(g_host->ctx, addr);
+}
+
+uint16_t R16(uint32_t addr) {
+    if (!g_host || !g_host->read16 || !IsRamAddr(addr, 2)) return 0;
+    return g_host->read16(g_host->ctx, addr);
+}
+
+int16_t RS16(uint32_t addr) {
+    return static_cast<int16_t>(R16(addr));
+}
+
+uint32_t R32(uint32_t addr) {
+    if (!g_host || !g_host->read32 || !IsRamAddr(addr, 4)) return 0;
+    return g_host->read32(g_host->ctx, addr);
+}
+
+void LogLine(const char* msg) {
+    if (g_host && g_host->log) {
+        g_host->log(g_host->ctx, msg);
+    }
+}
+
+void Say(const char* s, const char* group, Priority pri) {
+    if (!s || !*s) return;
+    if (!AdapterNoteSpoken(s) && pri != Priority::High) return;
+    if (g_host && g_host->announce_q) {
+        announce(g_host->announce_q, Announcement{s, pri, group, nullptr, 0, 0, -1}, g_host->now_ms);
+    } else if (g_host && g_host->speak) {
+        g_host->speak(g_host->ctx, s, pri == Priority::High);
+    }
+}
+
+std::string CleanSpaces(const std::string& raw) {
+    std::string out;
+    out.reserve(raw.size());
+    bool prev_space = true;
+    for (unsigned char c : raw) {
+        char ch = static_cast<char>(c);
+        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ') {
+            if (!prev_space) {
+                out.push_back(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push_back(ch);
+            prev_space = false;
+        }
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+uint32_t ResolveArchiveString(uint32_t tid, uint32_t idx) {
+    if (g_map.string_archive_ptr == 0) return 0;
+    uint32_t base = R32(g_map.string_archive_ptr);
+    if (!IsRamAddr(base, 8)) return 0;
+    uint32_t num_tbls = R32(base);
+    if (tid >= num_tbls || num_tbls > 128) return 0;
+    uint32_t tp_off = R32(base + 4u + tid * 4u);
+    if (tp_off >= (kPs1RamEnd - base)) return 0;
+    uint32_t tp = base + tp_off;
+    if (!IsRamAddr(tp + idx * 2u, 2)) return 0;
+    uint16_t str_off = R16(tp + idx * 2u);
+    uint32_t addr = tp + str_off;
+    return IsRamAddr(addr, 1) ? addr : 0;
+}
+
+bool IsClosingPunctByte(uint8_t b) {
+    return b == 0x26 || b == 0x67 || b == 0x6D || b == 0x6E || b == 0x73 || b == 0xDB ||
+           b == 0x21 || b == 0x22 || b == 0x7E || b == 0x7F;
+}
+
+void ExpandIconOrGlyph(uint8_t b, std::string& out, bool& cap_next, bool& pending_icon_space) {
+    const char* icon_word = nullptr;
+    switch (b) {
+        case 0x80: icon_word = "Item"; break;
+        case 0x81: icon_word = "Tech"; break;
+        case 0x82: icon_word = "Trap"; break;
+        case 0x83: icon_word = "Material"; break;
+        case 0xB8: icon_word = "Summon"; break;
+        default: break;
+    }
+    if (icon_word) {
+        if (pending_icon_space && !out.empty() && out.back() != ' ') {
+            out.push_back(' ');
+        }
+        out += icon_word;
+        pending_icon_space = true;
+        return;
+    }
+    if (pending_icon_space) {
+        if (!IsClosingPunctByte(b) && b != 0x1F && b != 0x20 && !out.empty() && out.back() != ' ') {
+            out.push_back(' ');
+        }
+        pending_icon_space = false;
+    }
+    switch (b) {
+        case 0xB6: out += "Cross"; break;
+        case 0xCC: out += "Circle"; break;
+        case 0xB9:
+        case 0xBA: out += "Face"; break;
+        case 0x1F:
+        case 0x20: out.push_back(' '); break;
+        case 0x23: out.push_back('-'); break;
+        case 0x26: out.push_back('.'); break;
+        case 0x27: out.push_back('/'); break;
+        case 0x67: out.push_back('!'); break;
+        case 0x6A: out.push_back('%'); break;
+        case 0x6B: out.push_back('&'); break;
+        case 0x6D: out.push_back(':'); break;
+        case 0x6E: out.push_back('?'); break;
+        case 0x73: out.push_back('\''); break;
+        case 0x21:
+        case 0x22:
+        case 0x7E:
+        case 0x7F: out.push_back('"'); break;
+        case 0xDB: out.push_back(','); break;
+        default:
+            if (b >= 0x28 && b <= 0x31) {
+                out.push_back(static_cast<char>(b + 8));
+            } else if (b >= 0x32 && b <= 0x4B) {
+                out.push_back(static_cast<char>(b + 0x0F));
+                cap_next = false;
+            } else if (b >= 0x4C && b <= 0x65) {
+                char c = static_cast<char>(b + 0x15);
+                if (cap_next) {
+                    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    cap_next = false;
+                }
+                out.push_back(c);
+            }
+            break;
+    }
+}
+
+std::string DecodeCcText(uint32_t addr, int16_t char_id, int depth = 0, int max_bytes = 512) {
+    if (depth > 2 || !IsRamAddr(addr, 1)) return {};
+    std::string out;
+    bool cap_next = false;
+    bool pending_icon_space = false;
+    uint32_t cur = addr;
+
+    auto append_sub = [&](std::string sub) {
+        if (sub.empty()) return;
+        if (pending_icon_space && !out.empty() && out.back() != ' ') {
+            out.push_back(' ');
+        }
+        pending_icon_space = false;
+        if (cap_next) {
+            for (char& ch : sub) {
+                if (std::isalpha(static_cast<unsigned char>(ch))) {
+                    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                    break;
+                }
+            }
+            cap_next = false;
+        }
+        out += sub;
+    };
+
+    for (int step = 0; step < max_bytes; ++step) {
+        if (!IsRamAddr(cur, 1)) break;
+        uint8_t b = R8(cur++);
+        if (b == 0x00) break;
+
+        if (b == 0x01 || b == 0x02 || b == 0x03) {
+            pending_icon_space = false;
+            if (!out.empty() && out.back() != ' ') out.push_back(' ');
+            continue;
+        }
+        if (b == 0x07) {
+            if (!IsRamAddr(cur, 2)) break;
+            uint16_t idx = R16(cur);
+            cur += 2;
+            append_sub(DecodeCcText(ResolveArchiveString(0, idx), char_id, depth + 1, 64));
+            continue;
+        }
+        if (b == 0x08) {
+            if (!IsRamAddr(cur, 1)) break;
+            uint8_t cid = R8(cur++);
+            if (cid < 44 && g_map.live_names_base != 0) {
+                append_sub(DecodeCcText(g_map.live_names_base + static_cast<uint32_t>(cid) * 16u,
+                                        char_id, depth + 1, 16));
+            } else {
+                append_sub(DecodeCcText(ResolveArchiveString(1, cid), char_id, depth + 1, 24));
+            }
+            continue;
+        }
+        if (b == 0x12) {
+            if (!IsRamAddr(cur, 1)) break;
+            uint8_t tok = R8(cur++);
+            uint32_t tid = static_cast<uint32_t>(tok) + 6u;
+            int16_t eff_cid = char_id < 0 ? 0 : char_id;
+            uint32_t idx = 0;
+            if (tid == 38) {
+                idx = static_cast<uint32_t>(eff_cid) + 1u;
+            } else if (g_map.dialect_table != 0) {
+                idx = static_cast<uint32_t>(R8(g_map.dialect_table + static_cast<uint32_t>(eff_cid))) + 1u;
+            }
+            append_sub(DecodeCcText(ResolveArchiveString(tid, idx), char_id, depth + 1, 128));
+            continue;
+        }
+        if (b == 0x18) {
+            if (!IsRamAddr(cur, 1)) break;
+            uint8_t slot = R8(cur++);
+            uint32_t cid = (slot < 3 && g_map.party_slots != 0) ? R32(g_map.party_slots + slot * 4u) : 0u;
+            if (cid >= 44) cid = 0;
+            if (g_map.live_names_base != 0) {
+                append_sub(DecodeCcText(g_map.live_names_base + cid * 16u, char_id, depth + 1, 16));
+            }
+            continue;
+        }
+        if (b == 0x1B) {
+            if (!IsRamAddr(cur, 1)) break;
+            uint8_t btn = R8(cur++);
+            append_sub(DecodeCcText(ResolveArchiveString(3, btn & 7u), char_id, depth + 1, 32));
+            continue;
+        }
+        // 1-argument control opcodes (skip operand; 0x1C 00 capitalizes next letter).
+        if (b == 0x04 || b == 0x05 || b == 0x06 || b == 0x0A || b == 0x0B || b == 0x0E ||
+            b == 0x10 || b == 0x15 || b == 0x16 || b == 0x17 || b == 0x19 || b == 0x1C || b == 0x1E) {
+            if (!IsRamAddr(cur, 1)) break;
+            uint8_t arg = R8(cur++);
+            if (b == 0x1C && arg == 0x00) cap_next = true;
+            continue;
+        }
+        if (b < 0x1F) continue;
+        ExpandIconOrGlyph(b, out, cap_next, pending_icon_space);
+    }
+    return CleanSpaces(out);
+}
+
+std::string DecodeCharName(uint32_t cid) {
+    if (cid < 44 && g_map.live_names_base != 0) {
+        std::string s = DecodeCcText(g_map.live_names_base + cid * 16u, 0, 1, 16);
+        if (!s.empty()) return s;
+    }
+    std::string s = DecodeCcText(ResolveArchiveString(1, cid), 0, 1, 24);
+    if (!s.empty()) return s;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "Character %u", cid);
+    return buf;
+}
+
+std::string DecodeElementName(uint16_t elem_id) {
+    if (elem_id == 0 || elem_id == 0x4000u) return "Empty";
+    std::string s = DecodeCcText(ResolveArchiveString(4, elem_id), 0, 1, 48);
+    if (!s.empty()) return s;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "Element %u", static_cast<unsigned>(elem_id));
+    return buf;
+}
+
+std::string DecodeElementDesc(uint16_t elem_id) {
+    if (elem_id == 0 || elem_id == 0x4000u) return {};
+    std::string out;
+    for (uint32_t k = 0; k < 3u; ++k) {
+        uint32_t addr = ResolveArchiveString(2u, static_cast<uint32_t>(elem_id) * 3u + k);
+        std::string line = DecodeCcText(addr, 0, 1, 80);
+        if (line.empty()) continue;
+        if (!out.empty()) out.push_back(' ');
+        out += line;
+    }
+    return CleanSpaces(out);
+}
+
+std::string DecodeEquipName(uint16_t equip_id) {
+    if (equip_id == 0) return "None";
+    std::string s = DecodeCcText(ResolveArchiveString(0, equip_id), 0, 1, 48);
+    return s.empty() ? "None" : s;
+}
+
+std::string DecodeKeyItemName(uint16_t key_id) {
+    if (key_id == 0) return {};
+    std::string s = DecodeCcText(ResolveArchiveString(5, key_id), 0, 1, 48);
+    if (!s.empty()) return s;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "Key item %u", static_cast<unsigned>(key_id));
+    return buf;
+}
+
+std::string DecodeEnemyBaseName(uint16_t monster_id) {
+    std::string s = DecodeCcText(ResolveArchiveString(6, monster_id), 0, 1, 48);
+    if (!s.empty()) return s;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "Enemy %u", static_cast<unsigned>(monster_id));
+    return buf;
+}
+
+std::string ReadNameEntryBuffer() {
+    if (g_map.name_buf == 0) return {};
+    std::string s = DecodeCcText(g_map.name_buf, 0, 1, 10);
+    return s;
+}
+
+CcScreen DetectRawScreen() {
+    if (g_map.mode_byte == 0 && g_map.overlay_base == 0 && g_map.sub_mode == 0) {
+        return CcScreen::Unknown;
+    }
+    uint8_t mode = g_map.mode_byte ? R8(g_map.mode_byte) : 0;
+    uint32_t ov = g_map.overlay_base ? R32(g_map.overlay_base) : 0;
+    uint32_t sub = g_map.sub_mode ? R32(g_map.sub_mode) : 0;
+    uint32_t fsid = g_map.field_screen_id ? R32(g_map.field_screen_id) : 0;
+
+    if (mode == 1 && (ov == kOverlayBattle || ov == 0)) {
+        if (g_map.battle_phase != 0 && R8(g_map.battle_phase) == 12) {
+            return CcScreen::Victory;
+        }
+        if (ov == kOverlayBattle || fsid == 0x0C77u || fsid == 0x0FD9u || fsid == 0x10E3u) {
+            return CcScreen::Battle;
+        }
+    }
+    if (ov == kOverlayCamp) {
+        return CcScreen::CampMenu;
+    }
+    if (mode == 2 && ov == 0 && sub == 0x26u) {
+        return CcScreen::NameEntry;
+    }
+    if ((mode == 0 || mode == 2) && ov == 0 && sub == 0x27u) {
+        uint32_t tsub = g_map.title_sub_screen ? R32(g_map.title_sub_screen) : 0;
+        return tsub == 1u ? CcScreen::VibrationMenu : CcScreen::TitleMenu;
+    }
+    if (mode == 0 && (ov == 0 || ov == kOverlayBattle)) {
+        if (ov == 0 && sub == 0x11u) return CcScreen::Fmv;
+        if (sub == 0x01u) {
+            bool has_actors = (g_map.actor_count != 0 && R8(g_map.actor_count) >= 2 &&
+                               g_map.actor_array_ptr != 0 &&
+                               IsRamAddr(R32(g_map.actor_array_ptr), kFieldActorStride * 2u));
+            if (ov == kOverlayBattle || has_actors) return CcScreen::Field;
+            if (ov == 0 && fsid == 0x0943u) return CcScreen::TitlePressStart;
+            if (ov == 0 && fsid == 0x00EDu) return CcScreen::Field;
+        }
+    }
+    return CcScreen::Unknown;
+}
+
+const char* ScreenName(CcScreen s) {
+    switch (s) {
+        case CcScreen::Fmv: return "Cutscene";
+        case CcScreen::TitlePressStart: return "Title, press Start";
+        case CcScreen::TitleMenu: return "Title menu, New Game or Continue";
+        case CcScreen::VibrationMenu: return "Vibration Function menu";
+        case CcScreen::NameEntry: return "Name Entry";
+        case CcScreen::Field: return "Field";
+        case CcScreen::CampMenu: return "Camp menu";
+        case CcScreen::Battle: return "Battle";
+        case CcScreen::Victory: return "Victory results";
+        default: return "Loading";
+    }
+}
+
+bool IsDialogueWindowOpen(uint32_t& out_w) {
+    if (g_map.dialogue_win_ptr == 0) return false;
+    uint32_t w = R32(g_map.dialogue_win_ptr);
+    if (!IsRamAddr(w, 0x54Cu)) return false;
+    // Reject stale heap pointers once GPU command buffer / window dims are overwritten.
+    if (R32(w + 0x04u) != 0xE100000Au) return false;
+    if (R32(w + 0x08u) != 0xE2000000u) return false;
+    if (R16(w + 0x496u) != 0x0280u) return false;
+    out_w = w;
+    return true;
+}
+
+bool ReadActiveDialogue(std::string& out_speaker, std::string& out_text, uint32_t& out_p0, uint32_t& out_end) {
+    uint32_t w = 0;
+    if (!IsDialogueWindowOpen(w)) return false;
+    uint32_t p0 = R32(w + 0x4A4u);
+    uint32_t cur = R32(w + 0x49Cu);
+    uint32_t end = R32(w + 0x4A0u);
+    if (!IsRamAddr(p0, 1) || !IsRamAddr(end, 1)) return false;
+    if (!IsRamAddr(cur, 1)) return false;
+
+    int16_t cid = 0;
+    if (g_map.actor_array_ptr != 0) {
+        uint32_t ab = R32(g_map.actor_array_ptr);
+        int16_t aidx = RS16(w + 0x4BAu);
+        if (IsRamAddr(ab, kFieldActorStride) && aidx >= 0 && aidx < 64) {
+            uint32_t ap = ab + static_cast<uint32_t>(aidx) * kFieldActorStride;
+            if (IsRamAddr(ap + 0x100u, 2)) {
+                cid = RS16(ap + 0xFEu);
+            }
+        }
+    }
+    std::string speaker;
+    if (cid >= 0 && cid < 64) {
+        speaker = DecodeCharName(static_cast<uint32_t>(cid));
+    }
+
+    std::string text = DecodeCcText(p0, cid < 0 ? 0 : cid, 0, 512);
+    // Strip orphan leading ": " when speaker label sat just before p0.
+    while (!text.empty() && (text.front() == ':' || text.front() == ' ')) {
+        text.erase(text.begin());
+    }
+    if (text.empty()) return false;
+
+    out_speaker = speaker;
+    out_text = text;
+    out_p0 = p0;
+    out_end = end;
+    return true;
+}
+
+void ReadBattleEntities(std::array<BattleEntitySnap, 6>& out) {
+    if (g_map.battle_entities == 0) return;
+    // Count enemy base IDs first to attach A, B, C suffixes on duplicates.
+    uint16_t base_ids[6] = {};
+    int total_with_id[256] = {};
+    for (int i = 0; i < 6; ++i) {
+        uint32_t base = g_map.battle_entities + static_cast<uint32_t>(i) * kBattleEntityStride;
+        if (!IsRamAddr(base + 0x1A0u, 2)) continue;
+        uint16_t mhp = R16(base + 0x16u);
+        if (mhp == 0 || mhp > 30000u) continue;
+        out[i].valid = true;
+        out[i].is_ally = (R8(base + 0x14u) != 0);
+        out[i].max_hp = mhp;
+        out[i].hp = std::min<uint16_t>(R16(base + 0xB8u), mhp);
+        if (out[i].is_ally) {
+            uint8_t cid = R8(base + 0x2Du);
+            out[i].label = DecodeCharName(cid);
+        } else {
+            uint16_t mid = R16(base + 0xA0u);
+            base_ids[i] = mid;
+            if (mid < 256) total_with_id[mid]++;
+        }
+    }
+    int seen_with_id[256] = {};
+    for (int i = 0; i < 6; ++i) {
+        if (!out[i].valid || out[i].is_ally) continue;
+        uint16_t mid = base_ids[i];
+        std::string name = DecodeEnemyBaseName(mid);
+        if (mid < 256 && total_with_id[mid] > 1) {
+            char suffix = static_cast<char>('A' + seen_with_id[mid]++);
+            name += ' ';
+            name.push_back(suffix);
+        }
+        out[i].label = name;
+    }
+}
+
+std::string FormatStaminaTenths(int16_t tenths) {
+    char buf[24];
+    int abs_t = tenths < 0 ? -tenths : tenths;
+    const char* prefix = tenths < 0 ? "Out -" : "";
+    std::snprintf(buf, sizeof(buf), "%s%d.%d", prefix, abs_t / 10, abs_t % 10);
+    return buf;
+}
+
+float PitchForHp(uint16_t hp, uint16_t max_hp) {
+    if (max_hp == 0) return 220.0f;
+    float frac = static_cast<float>(hp) / static_cast<float>(max_hp);
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    return 220.0f + frac * 660.0f;
+}
+
+const char* ColorName(uint16_t id) {
+    return id < 6 ? kElementColors[id] : "Unknown";
+}
+
+std::string FormatFieldRings() {
+    if (g_map.battle_field_rings == 0) return {};
+    uint16_t r0 = R16(g_map.battle_field_rings + 0u);
+    uint16_t r1 = R16(g_map.battle_field_rings + 2u);
+    uint16_t r2 = R16(g_map.battle_field_rings + 4u);
+    char buf[96];
+    if (r0 == r1 && r1 == r2 && r0 < 6) {
+        std::snprintf(buf, sizeof(buf), "Field all %s", ColorName(r0));
+    } else {
+        std::snprintf(buf, sizeof(buf), "Field %s, %s, %s",
+                      ColorName(r0), ColorName(r1), ColorName(r2));
+    }
+    return buf;
+}
+
+std::string CurrentBattleElementAtCursor(uint8_t act_slot, uint8_t col, uint8_t cur_row_raw,
+                                           uint16_t* out_eid = nullptr, bool* out_used = nullptr) {
+    if (out_eid) *out_eid = 0;
+    if (out_used) *out_used = false;
+    if (g_map.battle_entities == 0 || act_slot >= 3 || col >= 8 || cur_row_raw < 5) return {};
+    uint8_t row = static_cast<uint8_t>(cur_row_raw - 5u);
+    if (row >= 10) return {};
+    uint32_t slot_addr = g_map.battle_entities + static_cast<uint32_t>(act_slot) * kBattleEntityStride;
+    uint32_t elem_addr = slot_addr + 0xD6u + static_cast<uint32_t>(col) * 0x14u + static_cast<uint32_t>(row) * 2u;
+    if (!IsRamAddr(elem_addr + 0x108u, 2)) return {};
+    uint16_t eid = R16(elem_addr);
+    if (eid == 0 || eid == 0x4000u) return "Empty";
+    if (out_eid) *out_eid = eid;
+    if (out_used) {
+        // Verified via battle4 c01_after_blue / g02_after_green & MIPS 0x800C9514:
+        // bit 0x0001 at elem_addr + 0x108 (+0x1DE + col*0x14 + row*2) indicates slot used.
+        *out_used = (R16(elem_addr + 0x108u) & 0x0001u) != 0u;
+    }
+    return DecodeElementName(eid);
+}
+
+bool ReadBattleCharge(uint8_t act_slot, int& out_chg_raw, int& out_max_raw) {
+    out_chg_raw = -1;
+    out_max_raw = 0;
+    if (g_map.battle_entities == 0 || act_slot >= 3) return false;
+    uint32_t base = g_map.battle_entities + static_cast<uint32_t>(act_slot) * kBattleEntityStride;
+    if (!IsRamAddr(base + 0x1BEu, 2)) return false;
+    int chg = RS16(base + 0x16Eu);
+    int maxg = RS16(base + 0x1BCu);
+    if (maxg <= 0 || maxg >= 8 || chg < -1 || chg > maxg) return false;
+    out_chg_raw = chg;
+    out_max_raw = maxg;
+    return true;
+}
+
+bool ReadCharGridElement(uint32_t cid, uint32_t col, uint32_t row_idx, uint16_t& out_eid) {
+    out_eid = 0;
+    if (g_map.char_records == 0 || cid >= 45u || col >= 8u) return false;
+    uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+    if (!IsRamAddr(rec + 0xB8u, 2)) return false;
+    uint32_t slot_idx = 0;
+    for (uint32_t c = 0; c < 8u; ++c) {
+        uint16_t mask = R16(rec + 0x30u + c * 2u);
+        uint32_t seen_in_col = 0;
+        for (uint32_t b = 0; b < 11u; ++b) {
+            if ((mask & (1u << b)) == 0u) continue;
+            if (c == col && seen_in_col == row_idx) {
+                if (slot_idx >= 48u) return false;
+                uint16_t raw = R16(rec + 0x40u + slot_idx * 2u);
+                out_eid = (raw & 0x4000u) ? 0u : static_cast<uint16_t>(raw & 0x3FFFu);
+                return true;
+            }
+            if (c == col) ++seen_in_col;
+            ++slot_idx;
+        }
+    }
+    return false;
+}
+
+struct EquipStats {
+    int atk = 0;
+    int def = 0;
+    int mgc = 0;
+    int mdef = 0;
+    int hit = 0;
+    int evd = 0;
+};
+
+bool ComputeEquipStats(uint32_t cid, uint16_t wpn, uint16_t arm, const uint16_t acc[3], EquipStats& out) {
+    if (g_map.char_records == 0 || g_map.camp_equip_stat_ptr == 0 || cid >= 45u) return false;
+    uint32_t tbl = R32(g_map.camp_equip_stat_ptr);
+    if (!IsRamAddr(tbl, 0x1Cu)) return false;
+    uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+    if (!IsRamAddr(rec + 0x2Au, 2)) return false;
+
+    auto read_row = [&](uint16_t id, int& b4, int& b5, int& b6, uint16_t& fl) {
+        b4 = b5 = b6 = 0;
+        fl = 0;
+        if (id == 0u) return;
+        uint32_t row = tbl + static_cast<uint32_t>(id) * 0x1Cu;
+        if (!IsRamAddr(row, 0x1Cu)) return;
+        b4 = R8(row + 4u);
+        b5 = R8(row + 5u);
+        b6 = R8(row + 6u);
+        fl = R16(row + 8u);
+    };
+
+    int w4 = 0, w5 = 0, w6 = 0, a4 = 0, a5 = 0, a6 = 0;
+    uint16_t wf = 0, af = 0;
+    read_row(wpn, w4, w5, w6, wf);
+    read_row(arm, a4, a5, a6, af);
+
+    int atk = static_cast<int>(R8(rec + 0x18u)) + w4;
+    int def = static_cast<int>(R8(rec + 0x19u)) + a4;
+    int acc_stat = static_cast<int>(R8(rec + 0x1Au));
+    int evd = static_cast<int>(R8(rec + 0x1Bu)) + a6;
+    int mgc = static_cast<int>(R8(rec + 0x1Cu)) + w5;
+    int mdef = static_cast<int>(R8(rec + 0x1Du)) + a5;
+    for (int k = 0; k < 3; ++k) {
+        int r4 = 0, r5 = 0, r6 = 0;
+        uint16_t rf = 0;
+        read_row(acc[k], r4, r5, r6, rf);
+        if (rf & 0x20u) { atk += r4; mgc += r5; acc_stat += r6 / 3; }
+        if (rf & 0x40u) { def += r4; mdef += r5; evd += r6; }
+    }
+    out = {atk, def, mgc, mdef, (acc_stat * 2) / 3 + w6 / 3, evd};
+    return true;
+}
+
+std::string FormatEquipStatDelta(const EquipStats& base, const EquipStats& cand) {
+    struct Diff { const char* name; int val; const char* unit; };
+    const Diff diffs[6] = {
+        {"ATK", cand.atk - base.atk, ""},
+        {"DEF", cand.def - base.def, ""},
+        {"HIT", cand.hit - base.hit, "%"},
+        {"EVD", cand.evd - base.evd, "%"},
+        {"MGC", cand.mgc - base.mgc, ""},
+        {"M.DEF", cand.mdef - base.mdef, ""},
+    };
+    std::string out;
+    for (const auto& d : diffs) {
+        if (d.val == 0) continue;
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%s %+d%s", d.name, d.val, d.unit);
+        if (!out.empty()) out += ", ";
+        out += buf;
+    }
+    return out.empty() ? "no stat change" : out;
+}
+
+std::string DescribeCampState(bool include_desc = false) {
+    if (g_map.camp_top_cursor == 0) return "Camp menu";
+    uint32_t top = R32(g_map.camp_top_cursor);
+    uint32_t sub = g_map.camp_sub_screen ? R32(g_map.camp_sub_screen) : 0;
+    uint32_t st = g_map.camp_status_state ? R32(g_map.camp_status_state) : 0;
+    uint32_t et = g_map.camp_elem_tab ? R32(g_map.camp_elem_tab) : 0;
+    uint32_t sv = g_map.camp_save_cursor ? R32(g_map.camp_save_cursor) : 0;
+    uint32_t ic = g_map.camp_items_cursor ? R32(g_map.camp_items_cursor) : 0;
+    uint32_t cc = g_map.camp_char_cursor ? R32(g_map.camp_char_cursor) : 0;
+    uint32_t pcnt = g_map.camp_party_count ? R32(g_map.camp_party_count) : 0;
+    uint32_t eact = g_map.camp_elem_action ? R32(g_map.camp_elem_action) : 0;
+    uint32_t esub = g_map.camp_entered_sub ? R32(g_map.camp_entered_sub) : 0;
+    uint32_t aslot = g_map.camp_active_slot ? R32(g_map.camp_active_slot) : 0;
+    uint32_t lscroll = g_map.camp_list_scroll ? R32(g_map.camp_list_scroll) : 0;
+    uint32_t l2cur = g_map.camp_list2_cursor ? R32(g_map.camp_list2_cursor) : 0;
+    uint32_t lcnt = g_map.camp_list_count ? R32(g_map.camp_list_count) : 0;
+    uint32_t ecol = g_map.camp_elem_grid_col ? R32(g_map.camp_elem_grid_col) : 0;
+    char buf[320];
+
+    auto active_cid = [&](uint32_t slot_hint) -> uint32_t {
+        if (g_map.party_slots == 0 || slot_hint >= 3u) return 0xFFu;
+        return R32(g_map.party_slots + slot_hint * 4u);
+    };
+
+    if (sub == 0x0Du || sub == 0x0Fu) {
+        const char* mode = (sub == 0x0Fu || et == 1u) ? "Allocate grid" : "Use";
+        uint32_t cid = active_cid(g_map.camp_active_slot ? aslot : 0u);
+        if (sub == 0x0Fu && st == 1u && cid < 45u) {
+            std::snprintf(buf, sizeof(buf), "Elements, %s, %s, pick item %u",
+                          mode, DecodeCharName(cid).c_str(), static_cast<unsigned>(l2cur + 1u));
+            return buf;
+        }
+        uint16_t eid = 0;
+        if (cid < 45u && ecol < 8u && ReadCharGridElement(cid, ecol, lscroll + ic, eid)) {
+            std::string ename = eid ? DecodeElementName(eid) : "Empty";
+            std::snprintf(buf, sizeof(buf), "Elements, %s, %s, Level %u slot %u, %s",
+                          mode, DecodeCharName(cid).c_str(), static_cast<unsigned>(ecol + 1u),
+                          static_cast<unsigned>(lscroll + ic + 1u), ename.c_str());
+            std::string msg = buf;
+            if (include_desc && eid != 0) {
+                std::string desc = DecodeElementDesc(eid);
+                if (!desc.empty()) msg += ". " + desc;
+            }
+            return msg;
+        }
+        std::snprintf(buf, sizeof(buf), "Elements, %s", mode);
+        return buf;
+    }
+
+    if (sub == 0x11u) {
+        uint32_t cid = active_cid(g_map.camp_active_slot ? aslot : 0u);
+        uint32_t eq_slot = ic < 5u ? ic : 0u;
+        if (st == 1u) {
+            uint32_t list_buf = g_map.camp_list_buf_ptr ? R32(g_map.camp_list_buf_ptr) : 0u;
+            uint32_t idx = lscroll + l2cur;
+            if (cid < 45u && g_map.char_records != 0 && IsRamAddr(list_buf + idx * 2u, 2)) {
+                uint16_t entry = R16(list_buf + idx * 2u);
+                bool is_remove = (entry & 0x4000u) != 0u;
+                uint16_t cand_id = (!is_remove && g_map.owned_equip_ids != 0)
+                                       ? R16(g_map.owned_equip_ids + (entry & 0x3FFFu) * 2u)
+                                       : 0u;
+                std::string label = is_remove ? "Remove" : DecodeEquipName(cand_id);
+                uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+                uint16_t wpn = R16(rec + 0x20u);
+                uint16_t arm = R16(rec + 0x22u);
+                uint16_t acc[3] = {R16(rec + 0x24u), R16(rec + 0x26u), R16(rec + 0x28u)};
+                EquipStats base_st, cand_st;
+                std::string delta_str;
+                if (ComputeEquipStats(cid, wpn, arm, acc, base_st)) {
+                    uint16_t cwpn = eq_slot == 0u ? cand_id : wpn;
+                    uint16_t carm = eq_slot == 1u ? cand_id : arm;
+                    uint16_t cacc[3] = {acc[0], acc[1], acc[2]};
+                    if (eq_slot >= 2u && eq_slot < 5u) cacc[eq_slot - 2u] = cand_id;
+                    if (ComputeEquipStats(cid, cwpn, carm, cacc, cand_st)) {
+                        delta_str = FormatEquipStatDelta(base_st, cand_st);
+                    }
+                }
+                std::string msg = std::string("Equip, ") + kEquipSlotNames[eq_slot] + ", " + label;
+                if (!delta_str.empty()) msg += ", " + delta_str;
+                if (lcnt > 0u && idx < lcnt) {
+                    std::snprintf(buf, sizeof(buf), ", %u of %u",
+                                  static_cast<unsigned>(idx + 1u), static_cast<unsigned>(lcnt));
+                    msg += buf;
+                }
+                return msg;
+            }
+            return std::string("Equip, ") + kEquipSlotNames[eq_slot] + ", list";
+        }
+        if (cid < 45u && g_map.char_records != 0) {
+            uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+            uint16_t eq_id = IsRamAddr(rec + 0x2Au, 2) ? R16(rec + 0x20u + eq_slot * 2u) : 0u;
+            std::snprintf(buf, sizeof(buf), "Equip screen, %s, %s, %s",
+                          DecodeCharName(cid).c_str(), kEquipSlotNames[eq_slot],
+                          DecodeEquipName(eq_id).c_str());
+            return buf;
+        }
+        return "Equip screen";
+    }
+
+    if (sub == 0x15u) {
+        uint32_t list_buf = g_map.camp_list_buf_ptr ? R32(g_map.camp_list_buf_ptr) : 0u;
+        if (g_map.camp_list_buf_ptr != 0 && list_buf == 0u) {
+            return "Items screen, Key Items empty";
+        }
+        uint32_t idx = lscroll + ic;
+        if (list_buf != 0u && IsRamAddr(list_buf + idx * 2u, 2)) {
+            uint16_t entry = R16(list_buf + idx * 2u);
+            if (entry != 0u) {
+                std::snprintf(buf, sizeof(buf), "Items screen, %s, slot %u",
+                              DecodeKeyItemName(entry & 0x3FFFu).c_str(),
+                              static_cast<unsigned>(idx + 1u));
+                return buf;
+            }
+        }
+        return "Items screen";
+    }
+
+    if (top == 5) {
+        if (st == 1u) return "Memory card slot select";
+        std::snprintf(buf, sizeof(buf), "Save or Load, %s", sv == 0 ? "Save, 1 of 2" : "Load, 2 of 2");
+        return buf;
+    }
+
+    if ((esub == 1u || top == 1u) && st == 2u) {
+        std::snprintf(buf, sizeof(buf), "Elements, %s",
+                      eact == 0 ? "Use, 1 of 2" : "Allocate, 2 of 2");
+        return buf;
+    }
+
+    if (st == 1u) {
+        uint32_t eff_sub = (esub > 0u && esub < 3u) ? esub : (top < 3u ? top : 0u);
+        if (pcnt >= 1u && pcnt <= 3u && cc < pcnt) {
+            uint32_t cid = active_cid(cc);
+            if (cid < 45u && g_map.char_records != 0) {
+                uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+                uint16_t hp = R16(rec + 0x16u);
+                uint16_t mhp = R16(rec + 0xB8u);
+                std::snprintf(buf, sizeof(buf), "%s, character select, %s, %u of %u HP, %u of %u",
+                              kCampTopItems[eff_sub], DecodeCharName(cid).c_str(), hp, mhp,
+                              static_cast<unsigned>(cc + 1u), static_cast<unsigned>(pcnt));
+                return buf;
+            }
+        }
+        if (eff_sub == 0u) return "Status, character select";
+        std::snprintf(buf, sizeof(buf), "%s, character select", kCampTopItems[eff_sub]);
+        return buf;
+    }
+
+    if (top == 0 && st == 0x10u) {
+        uint32_t slot_hint = g_map.camp_active_slot ? aslot : cc;
+        uint32_t cid = active_cid(slot_hint < 3u ? slot_hint : 0u);
+        if (cid < 45u && g_map.char_records != 0) {
+            uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+            if (IsRamAddr(rec + 0xBAu, 2)) {
+                uint16_t hp = R16(rec + 0x16u);
+                uint16_t mhp = R16(rec + 0xB8u);
+                std::string wpn = DecodeEquipName(R16(rec + 0x20u));
+                std::string arm = DecodeEquipName(R16(rec + 0x22u));
+                uint16_t a1 = R16(rec + 0x24u), a2 = R16(rec + 0x26u), a3 = R16(rec + 0x28u);
+                std::string acc_s;
+                for (uint16_t a : {a1, a2, a3}) {
+                    if (a == 0u) continue;
+                    if (!acc_s.empty()) acc_s += ", ";
+                    acc_s += DecodeEquipName(a);
+                }
+                if (acc_s.empty()) acc_s = "None";
+                std::snprintf(buf, sizeof(buf),
+                              "Status, character details: %s, %u of %u HP, STR %u, RES %u, ACC %u, AGI %u, MAG %u, M.RES %u, Weapon %s, Armor %s, Accessories %s",
+                              DecodeCharName(cid).c_str(), hp, mhp,
+                              R8(rec + 0x18u), R8(rec + 0x19u), R8(rec + 0x1Au),
+                              R8(rec + 0x1Bu), R8(rec + 0x1Cu), R8(rec + 0x1Du),
+                              wpn.c_str(), arm.c_str(), acc_s.c_str());
+                return buf;
+            }
+        }
+        return "Status, character details";
+    }
+
+    if (top < 6) {
+        std::snprintf(buf, sizeof(buf), "%s, %u of 6", kCampTopItems[top], static_cast<unsigned>(top + 1));
+        return buf;
+    }
+    return "Camp menu";
+}
+
+std::string DescribeNameEntryState() {
+    if (g_map.name_mode == 0) return "Name Entry";
+    uint32_t nm = R32(g_map.name_mode);
+    std::string cur_name = ReadNameEntryBuffer();
+    if (cur_name.empty()) cur_name = "blank";
+    char buf[128];
+    if (nm == 1u && g_map.name_side_cursor != 0) {
+        uint32_t sc = R32(g_map.name_side_cursor);
+        const char* item = sc < 3 ? kNameSideItems[sc] : "Option";
+        std::snprintf(buf, sizeof(buf), "%s, %u of 3, name %s",
+                      item, static_cast<unsigned>(sc < 3 ? sc + 1 : 1), cur_name.c_str());
+        return buf;
+    }
+    if (g_map.name_grid_col != 0 && g_map.name_grid_row != 0) {
+        uint32_t col = R32(g_map.name_grid_col);
+        uint32_t row = R32(g_map.name_grid_row);
+        char ch = (row < 7 && col < 10) ? kNameGrid[row][col] : 0;
+        std::string cell = ch ? std::string(1, ch) : std::string("blank");
+        std::snprintf(buf, sizeof(buf), "%s, row %u column %u, name %s",
+                      cell.c_str(), static_cast<unsigned>(row + 1), static_cast<unsigned>(col + 1),
+                      cur_name.c_str());
+        return buf;
+    }
+    return std::string("Name Entry, ") + cur_name;
+}
+
+std::string DescribeBattleMenu(bool include_desc = false, bool show_charge = false) {
+    if (g_map.battle_phase == 0) return "Battle";
+    uint8_t phase = R8(g_map.battle_phase);
+    uint8_t mode = g_map.battle_cmd_mode ? R8(g_map.battle_cmd_mode) : 0;
+    uint8_t cur = g_map.battle_cursor ? R8(g_map.battle_cursor) : 0;
+    uint8_t act = g_map.battle_active_slot ? R8(g_map.battle_active_slot) : 0;
+    uint8_t tgt = g_map.battle_target_slot ? R8(g_map.battle_target_slot) : 0;
+
+    std::array<BattleEntitySnap, 6> ents;
+    ReadBattleEntities(ents);
+    std::string actor = (act < 3 && ents[act].valid) ? ents[act].label : "Party member";
+    int chg_raw = -1, maxg_raw = 0;
+    bool has_chg = ReadBattleCharge(act, chg_raw, maxg_raw);
+    char buf[256];
+
+    if (phase == 1) {
+        const char* item = cur < 4 ? kBattleCmdItems[cur] : "Command";
+        std::snprintf(buf, sizeof(buf), "%s, %s, %u of 4",
+                      actor.c_str(), item, static_cast<unsigned>(cur < 4 ? cur + 1 : 1));
+        return buf;
+    }
+    if (phase == 2 && mode == 0) {
+        std::string target = (tgt < 6 && ents[tgt].valid) ? ents[tgt].label : "Target";
+        if (tgt < 6 && ents[tgt].valid) {
+            std::snprintf(buf, sizeof(buf), "Target %s, %u of %u",
+                          target.c_str(), ents[tgt].hp, ents[tgt].max_hp);
+        } else {
+            std::snprintf(buf, sizeof(buf), "Target %s", target.c_str());
+        }
+        return buf;
+    }
+    if (phase == 2 && mode == 1) {
+        uint8_t col = g_map.battle_elem_lv_col ? R8(g_map.battle_elem_lv_col) : 0;
+        if (col >= 8u || cur < 5u) {
+            std::string msg = actor + " Element menu";
+            if (has_chg) {
+                std::snprintf(buf, sizeof(buf), ", Charge %d of %d", chg_raw + 1, maxg_raw + 1);
+                msg += buf;
+            }
+            return msg;
+        }
+        uint16_t eid = 0;
+        bool is_used = false;
+        std::string ename = CurrentBattleElementAtCursor(act, col, cur, &eid, &is_used);
+        uint32_t row_disp = cur - 5u + 1u;
+        std::snprintf(buf, sizeof(buf), "%s Level %u row %u, %s",
+                      actor.c_str(), static_cast<unsigned>(col + 1),
+                      static_cast<unsigned>(row_disp),
+                      ename.empty() ? "Element" : ename.c_str());
+        std::string msg = buf;
+        if (eid != 0) {
+            if (is_used) {
+                msg += ", used";
+            } else if (has_chg && static_cast<int>(col) > chg_raw) {
+                std::snprintf(buf, sizeof(buf), ", needs level %u", static_cast<unsigned>(col + 1));
+                msg += buf;
+            }
+        }
+        if (show_charge && has_chg) {
+            std::snprintf(buf, sizeof(buf), ", Charge %d of %d", chg_raw + 1, maxg_raw + 1);
+            msg += buf;
+        }
+        if (include_desc && eid != 0) {
+            std::string desc = DecodeElementDesc(eid);
+            if (!desc.empty()) msg += ". " + desc;
+        }
+        return msg;
+    }
+    if (phase == 3 && mode == 0) {
+        if (cur == 0 && g_map.battle_hit_lv1) {
+            std::snprintf(buf, sizeof(buf), "Level 1, %u%%", R8(g_map.battle_hit_lv1));
+        } else if (cur == 1 && g_map.battle_hit_lv2) {
+            std::snprintf(buf, sizeof(buf), "Level 2, %u%%", R8(g_map.battle_hit_lv2));
+        } else if (cur == 2 && g_map.battle_hit_lv3) {
+            std::snprintf(buf, sizeof(buf), "Level 3, %u%%", R8(g_map.battle_hit_lv3));
+        } else {
+            std::snprintf(buf, sizeof(buf), "Element, 4 of 4");
+        }
+        return buf;
+    }
+    if (phase == 3 && mode == 1) {
+        std::string target = (tgt < 6 && ents[tgt].valid) ? ents[tgt].label : "Target";
+        std::snprintf(buf, sizeof(buf), "Cast on %s", target.c_str());
+        return buf;
+    }
+    std::string rings = FormatFieldRings();
+    return rings.empty() ? "Battle in progress" : rings;
+}
+
+void HandleNameEntryFrame() {
+    if (g_map.name_mode == 0) return;
+    uint32_t nm = R32(g_map.name_mode);
+    std::string cur_name = ReadNameEntryBuffer();
+    if (g_st.last_name_mode == 0xFFFFFFFFu) {
+        g_st.last_name_mode = nm;
+        g_st.last_name_side = g_map.name_side_cursor ? R32(g_map.name_side_cursor) : 0;
+        g_st.last_grid_col = g_map.name_grid_col ? R32(g_map.name_grid_col) : 0;
+        g_st.last_grid_row = g_map.name_grid_row ? R32(g_map.name_grid_row) : 0;
+        g_st.last_name_text = cur_name;
+        Say(DescribeNameEntryState().c_str(), "menu", Priority::Normal);
+        return;
+    }
+    if (!cur_name.empty() && cur_name != g_st.last_name_text) {
+        std::string msg = "Name " + cur_name;
+        g_st.last_name_text = cur_name;
+        Say(msg.c_str(), "menu", Priority::Normal);
+    }
+    if (nm != g_st.last_name_mode) {
+        g_st.last_name_mode = nm;
+        g_st.last_name_side = g_map.name_side_cursor ? R32(g_map.name_side_cursor) : 0;
+        g_st.last_grid_col = g_map.name_grid_col ? R32(g_map.name_grid_col) : 0;
+        g_st.last_grid_row = g_map.name_grid_row ? R32(g_map.name_grid_row) : 0;
+        Say(DescribeNameEntryState().c_str(), "menu", Priority::Normal);
+        return;
+    }
+    if (nm == 1u && g_map.name_side_cursor != 0) {
+        uint32_t sc = R32(g_map.name_side_cursor);
+        if (sc != g_st.last_name_side && sc < 3) {
+            g_st.last_name_side = sc;
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "%s, %u of 3",
+                          kNameSideItems[sc], static_cast<unsigned>(sc + 1));
+            Say(buf, "menu", Priority::Normal);
+        }
+    } else if (nm == 0u && g_map.name_grid_col != 0 && g_map.name_grid_row != 0) {
+        uint32_t col = R32(g_map.name_grid_col);
+        uint32_t row = R32(g_map.name_grid_row);
+        if (col != g_st.last_grid_col || row != g_st.last_grid_row) {
+            g_st.last_grid_col = col;
+            g_st.last_grid_row = row;
+            if (row < 7 && col < 10) {
+                char ch = kNameGrid[row][col];
+                char buf[16];
+                if (ch != 0) {
+                    std::snprintf(buf, sizeof(buf), "%c", ch);
+                } else {
+                    std::snprintf(buf, sizeof(buf), "blank");
+                }
+                Say(buf, "menu", Priority::Normal);
+            }
+        }
+    }
+}
+
+void HandleCampFrame() {
+    uint32_t top = g_map.camp_top_cursor ? R32(g_map.camp_top_cursor) : 0;
+    uint32_t sub = g_map.camp_sub_screen ? R32(g_map.camp_sub_screen) : 0;
+    uint32_t st = g_map.camp_status_state ? R32(g_map.camp_status_state) : 0;
+    uint32_t et = g_map.camp_elem_tab ? R32(g_map.camp_elem_tab) : 0;
+    uint32_t sv = g_map.camp_save_cursor ? R32(g_map.camp_save_cursor) : 0;
+    uint32_t ic = g_map.camp_items_cursor ? R32(g_map.camp_items_cursor) : 0;
+    uint32_t cc = g_map.camp_char_cursor ? R32(g_map.camp_char_cursor) : 0;
+    uint32_t pcnt = g_map.camp_party_count ? R32(g_map.camp_party_count) : 0;
+    uint32_t eact = g_map.camp_elem_action ? R32(g_map.camp_elem_action) : 0;
+    uint32_t esub = g_map.camp_entered_sub ? R32(g_map.camp_entered_sub) : 0;
+    uint32_t aslot = g_map.camp_active_slot ? R32(g_map.camp_active_slot) : 0;
+    uint32_t lscroll = g_map.camp_list_scroll ? R32(g_map.camp_list_scroll) : 0;
+    uint32_t l2cur = g_map.camp_list2_cursor ? R32(g_map.camp_list2_cursor) : 0;
+    uint32_t ecol = g_map.camp_elem_grid_col ? R32(g_map.camp_elem_grid_col) : 0;
+    uint32_t lbuf = g_map.camp_list_buf_ptr ? R32(g_map.camp_list_buf_ptr) : 0;
+
+    bool in_grid = (sub == 0x0Du || sub == 0x0Fu);
+    bool in_list = (sub == 0x15u || sub == 0x11u || in_grid);
+    uint32_t eff_sv = (top == 5u) ? sv : 0u;
+    uint32_t eff_ic = in_list ? ic : 0u;
+    uint32_t eff_cc = (st == 1u && sub == 0u && top != 5u && pcnt > 0u) ? cc : 0u;
+    uint32_t eff_eact = ((esub == 1u || top == 1u) && st == 2u && sub == 0u) ? eact : 0u;
+    uint32_t eff_esub = (st == 1u || st == 2u) ? esub : 0u;
+    uint32_t eff_aslot = (in_grid || sub == 0x11u || st == 0x10u) ? aslot : 0u;
+    uint32_t eff_lscroll = (in_grid || (sub == 0x11u && st == 1u) || sub == 0x15u) ? lscroll : 0u;
+    uint32_t eff_l2cur = ((sub == 0x11u || sub == 0x0Fu) && st == 1u) ? l2cur : 0u;
+    uint32_t eff_ecol = in_grid ? ecol : 0u;
+    uint32_t eff_lbuf = (sub == 0x15u || (sub == 0x11u && st == 1u)) ? lbuf : 0u;
+
+    if (top == g_st.raw_camp_top && sub == g_st.raw_camp_sub &&
+        st == g_st.raw_camp_status && et == g_st.raw_camp_elem_tab &&
+        eff_sv == g_st.raw_camp_save_cur && eff_ic == g_st.raw_camp_items_cur &&
+        eff_cc == g_st.raw_camp_char_cur && eff_eact == g_st.raw_camp_elem_act &&
+        eff_esub == g_st.raw_camp_entered && eff_aslot == g_st.raw_camp_active_slot &&
+        eff_lscroll == g_st.raw_camp_list_scroll && eff_l2cur == g_st.raw_camp_list2_cur &&
+        eff_ecol == g_st.raw_camp_elem_col && eff_lbuf == g_st.raw_camp_list_buf) {
+        ++g_st.camp_streak;
+    } else {
+        g_st.raw_camp_top = top;
+        g_st.raw_camp_sub = sub;
+        g_st.raw_camp_status = st;
+        g_st.raw_camp_elem_tab = et;
+        g_st.raw_camp_save_cur = eff_sv;
+        g_st.raw_camp_items_cur = eff_ic;
+        g_st.raw_camp_char_cur = eff_cc;
+        g_st.raw_camp_elem_act = eff_eact;
+        g_st.raw_camp_entered = eff_esub;
+        g_st.raw_camp_active_slot = eff_aslot;
+        g_st.raw_camp_list_scroll = eff_lscroll;
+        g_st.raw_camp_list2_cur = eff_l2cur;
+        g_st.raw_camp_elem_col = eff_ecol;
+        g_st.raw_camp_list_buf = eff_lbuf;
+        g_st.camp_streak = 1;
+    }
+    uint32_t required_streak = kCampDebounceFrames;
+    if (sub == 0u && st == 0u && top == g_st.last_camp_top &&
+        g_st.last_camp_sub != 0u && top != 5u) {
+        required_streak = kCampSubExitDebounceFrames;
+    }
+    if (g_st.camp_streak < required_streak) {
+        return;
+    }
+
+    uint32_t prev_top = g_st.last_camp_top;
+    uint32_t prev_sub = g_st.last_camp_sub;
+    bool changed = (top != g_st.last_camp_top || sub != g_st.last_camp_sub ||
+                    st != g_st.last_camp_status || et != g_st.last_camp_elem_tab ||
+                    eff_sv != g_st.last_camp_save_cur || eff_ic != g_st.last_camp_items_cur ||
+                    eff_cc != g_st.last_camp_char_cur || eff_eact != g_st.last_camp_elem_act ||
+                    eff_esub != g_st.last_camp_entered || eff_aslot != g_st.last_camp_active_slot ||
+                    eff_lscroll != g_st.last_camp_list_scroll || eff_l2cur != g_st.last_camp_list2_cur ||
+                    eff_ecol != g_st.last_camp_elem_col || eff_lbuf != g_st.last_camp_list_buf);
+
+    g_st.last_camp_top = top;
+    g_st.last_camp_sub = sub;
+    g_st.last_camp_status = st;
+    g_st.last_camp_elem_tab = et;
+    g_st.last_camp_save_cur = eff_sv;
+    g_st.last_camp_items_cur = eff_ic;
+    g_st.last_camp_char_cur = eff_cc;
+    g_st.last_camp_elem_act = eff_eact;
+    g_st.last_camp_entered = eff_esub;
+    g_st.last_camp_active_slot = eff_aslot;
+    g_st.last_camp_list_scroll = eff_lscroll;
+    g_st.last_camp_list2_cur = eff_l2cur;
+    g_st.last_camp_elem_col = eff_ecol;
+    g_st.last_camp_list_buf = eff_lbuf;
+
+    if (changed) {
+        if (sub == 0x15u && prev_sub == 0x15u && top == 3 && prev_top == 3) {
+            uint32_t list_buf = g_map.camp_list_buf_ptr ? R32(g_map.camp_list_buf_ptr) : 0u;
+            if (list_buf != 0u && IsRamAddr(list_buf + (eff_lscroll + ic) * 2u, 2) &&
+                R16(list_buf + (eff_lscroll + ic) * 2u) != 0u) {
+                Say(DescribeCampState().c_str(), "menu", Priority::Normal);
+            } else {
+                char buf[48];
+                std::snprintf(buf, sizeof(buf), "Item slot %u", static_cast<unsigned>(ic + 1));
+                Say(buf, "menu", Priority::Normal);
+            }
+        } else {
+            Say(DescribeCampState().c_str(), "menu", Priority::Normal);
+        }
+    }
+}
+
+void HandleFieldFrame() {
+    if (g_map.room_id != 0) {
+        uint16_t room = R16(g_map.room_id);
+        uint16_t area = g_map.area_id ? R16(g_map.area_id) : 0;
+        if (room != 0 && (room != g_st.last_room || area != g_st.last_area)) {
+            g_st.last_room = room;
+            g_st.last_area = area;
+            char buf[64];
+            if (area != 0) {
+                std::snprintf(buf, sizeof(buf), "Room %u, area %u",
+                              static_cast<unsigned>(room), static_cast<unsigned>(area));
+            } else {
+                std::snprintf(buf, sizeof(buf), "Room %u", static_cast<unsigned>(room));
+            }
+            Say(buf, "room", Priority::Low);
+        }
+    } else if (g_map.area_id != 0) {
+        uint16_t area = R16(g_map.area_id);
+        if (area != 0 && area != g_st.last_area) {
+            g_st.last_area = area;
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), "Area %u", static_cast<unsigned>(area));
+            Say(buf, "room", Priority::Low);
+        }
+    }
+
+    std::string speaker, text;
+    uint32_t p0 = 0, end = 0;
+    if (ReadActiveDialogue(speaker, text, p0, end)) {
+        g_st.active_dlg_full = speaker.empty() ? text : (speaker + ": " + text);
+        bool is_scroll_tail = (end == g_st.last_dlg_end && text.size() <= 3);
+        if ((p0 != g_st.last_dlg_p0 || text != g_st.last_dlg_spoken) && !is_scroll_tail) {
+            g_st.last_dlg_p0 = p0;
+            g_st.last_dlg_end = end;
+            g_st.last_dlg_spoken = text;
+            Say(g_st.active_dlg_full.c_str(), "dialogue", Priority::Normal);
+        }
+    } else {
+        g_st.active_dlg_full.clear();
+        g_st.last_dlg_p0 = 0;
+    }
+}
+
+void HandleBattleFrame() {
+    // Track HP deltas & CueSnapshot hit pulses across entities 0..5.
+    std::array<BattleEntitySnap, 6> ents;
+    ReadBattleEntities(ents);
+    for (int i = 0; i < 6; ++i) {
+        if (!ents[i].valid || !g_st.last_entities[i].valid) continue;
+        if (ents[i].hp < g_st.last_entities[i].hp &&
+            ents[i].max_hp == g_st.last_entities[i].max_hp &&
+            ents[i].label == g_st.last_entities[i].label) {
+            uint16_t dmg = static_cast<uint16_t>(g_st.last_entities[i].hp - ents[i].hp);
+            char buf[96];
+            if (ents[i].hp == 0) {
+                std::snprintf(buf, sizeof(buf), "%s defeated", ents[i].label.c_str());
+            } else {
+                std::snprintf(buf, sizeof(buf), "%s took %u, %u left",
+                              ents[i].label.c_str(), dmg, ents[i].hp);
+            }
+            Say(buf, "combat", Priority::Normal);
+            if (ents[i].is_ally) {
+                g_st.own_beep_frames = kHitCueHoldFrames;
+                g_st.own_beep_hz = PitchForHp(ents[i].hp, ents[i].max_hp);
+            } else {
+                g_st.foe_beep_frames = kHitCueHoldFrames;
+                g_st.foe_beep_hz = PitchForHp(ents[i].hp, ents[i].max_hp);
+            }
+        }
+    }
+    g_st.last_entities = ents;
+
+    // Track Field Effect 3-ring shifts.
+    if (g_map.battle_field_rings != 0) {
+        std::array<uint16_t, 3> rings = {
+            R16(g_map.battle_field_rings + 0u),
+            R16(g_map.battle_field_rings + 2u),
+            R16(g_map.battle_field_rings + 4u),
+        };
+        if (rings[0] < 6 && rings[1] < 6 && rings[2] < 6) {
+            if (!g_st.rings_init) {
+                g_st.last_rings = rings;
+                g_st.rings_init = true;
+            } else if (rings != g_st.last_rings) {
+                g_st.last_rings = rings;
+                Say(FormatFieldRings().c_str(), "field_effect", Priority::Normal);
+            }
+        }
+    }
+
+    // Track battle menus and cursors.
+    uint8_t phase = g_map.battle_phase ? R8(g_map.battle_phase) : 0;
+    uint8_t mode = g_map.battle_cmd_mode ? R8(g_map.battle_cmd_mode) : 0;
+    uint8_t cur = g_map.battle_cursor ? R8(g_map.battle_cursor) : 0;
+    uint8_t act = g_map.battle_active_slot ? R8(g_map.battle_active_slot) : 0;
+    uint8_t tgt = g_map.battle_target_slot ? R8(g_map.battle_target_slot) : 0;
+    uint8_t col = g_map.battle_elem_lv_col ? R8(g_map.battle_elem_lv_col) : 0;
+
+    if (phase == 2 && mode == 1 && (col >= 8u || cur < 5u)) {
+        return;
+    }
+
+    bool entering_elem = (g_st.last_b_phase != 2 || g_st.last_b_cmd_mode != 1) && (phase == 2 && mode == 1);
+    bool menu_changed = false;
+    if (phase == 1 && (g_st.last_b_phase != 1 || act != g_st.last_b_act || cur != g_st.last_b_cur)) {
+        menu_changed = true;
+    } else if (phase == 2 && mode == 0 && (g_st.last_b_phase != 2 || g_st.last_b_cmd_mode != 0 || tgt != g_st.last_b_tgt)) {
+        menu_changed = true;
+    } else if (phase == 2 && mode == 1 && (g_st.last_b_phase != 2 || g_st.last_b_cmd_mode != 1 || col != g_st.last_b_elem_col || cur != g_st.last_b_cur)) {
+        menu_changed = true;
+    } else if (phase == 3 && mode == 0 && (g_st.last_b_phase != 3 || g_st.last_b_cmd_mode != 0 || cur != g_st.last_b_cur)) {
+        menu_changed = true;
+    } else if (phase == 3 && mode == 1 && (g_st.last_b_phase != 3 || g_st.last_b_cmd_mode != 1 || tgt != g_st.last_b_tgt)) {
+        menu_changed = true;
+    }
+
+    g_st.last_b_phase = phase;
+    g_st.last_b_cmd_mode = mode;
+    g_st.last_b_cur = cur;
+    g_st.last_b_act = act;
+    g_st.last_b_tgt = tgt;
+    g_st.last_b_elem_col = col;
+
+    if (menu_changed) {
+        Say(DescribeBattleMenu(false, entering_elem).c_str(), "menu", Priority::Normal);
+    }
+}
+
+void SnapshotPreBattle() {
+    g_st.pre_battle_valid = true;
+    g_st.pre_battle_gold = g_map.gold ? R32(g_map.gold) : 0u;
+    g_st.pre_battle_cids = {0xFFu, 0xFFu, 0xFFu};
+    g_st.pre_battle_max_hp = {0, 0, 0};
+    if (g_map.party_slots == 0 || g_map.char_records == 0) return;
+    for (int i = 0; i < 3; ++i) {
+        uint32_t cid = R32(g_map.party_slots + static_cast<uint32_t>(i) * 4u);
+        if (cid >= 45u) continue;
+        uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+        if (!IsRamAddr(rec + 0xBAu, 2)) continue;
+        g_st.pre_battle_cids[i] = static_cast<uint8_t>(cid);
+        g_st.pre_battle_max_hp[i] = R16(rec + 0xB8u);
+    }
+}
+
+void EmitPostBattleSummary() {
+    if (!g_st.pre_battle_valid) return;
+    g_st.pre_battle_valid = false;
+    std::string parts;
+    char buf[128];
+    if (g_map.gold != 0) {
+        uint32_t cur_gold = R32(g_map.gold);
+        if (cur_gold > g_st.pre_battle_gold) {
+            std::snprintf(buf, sizeof(buf), "gained %u gold, total %u",
+                          cur_gold - g_st.pre_battle_gold, cur_gold);
+            parts = buf;
+        }
+    }
+    if (g_map.char_records != 0) {
+        for (int i = 0; i < 3; ++i) {
+            uint8_t cid = g_st.pre_battle_cids[i];
+            if (cid >= 45u) continue;
+            uint32_t rec = g_map.char_records + static_cast<uint32_t>(cid) * kCharRecordStride;
+            if (!IsRamAddr(rec + 0xBAu, 2)) continue;
+            uint16_t cur_mhp = R16(rec + 0xB8u);
+            if (cur_mhp > g_st.pre_battle_max_hp[i]) {
+                std::snprintf(buf, sizeof(buf), "%s max HP +%u",
+                              DecodeCharName(cid).c_str(),
+                              static_cast<unsigned>(cur_mhp - g_st.pre_battle_max_hp[i]));
+                if (!parts.empty()) parts += "; ";
+                parts += buf;
+            }
+        }
+    }
+    if (!parts.empty()) {
+        g_st.last_victory_summary = "Victory summary: " + parts;
+        Say(g_st.last_victory_summary.c_str(), "combat", Priority::Normal);
+    }
+}
+
+void ResetPerScreenCaches(CcScreen next) {
+    if (next != CcScreen::NameEntry) {
+        g_st.last_name_mode = 0xFFFFFFFFu;
+        g_st.last_name_text.clear();
+    }
+    if (next != CcScreen::CampMenu) {
+        g_st.raw_camp_top = 0xFFFFFFFFu;
+        g_st.raw_camp_sub = 0xFFFFFFFFu;
+        g_st.raw_camp_status = 0xFFFFFFFFu;
+        g_st.raw_camp_elem_tab = 0xFFFFFFFFu;
+        g_st.raw_camp_save_cur = 0xFFFFFFFFu;
+        g_st.raw_camp_items_cur = 0xFFFFFFFFu;
+        g_st.raw_camp_char_cur = 0xFFFFFFFFu;
+        g_st.raw_camp_elem_act = 0xFFFFFFFFu;
+        g_st.raw_camp_entered = 0xFFFFFFFFu;
+        g_st.raw_camp_active_slot = 0xFFFFFFFFu;
+        g_st.raw_camp_list_scroll = 0xFFFFFFFFu;
+        g_st.raw_camp_list2_cur = 0xFFFFFFFFu;
+        g_st.raw_camp_elem_col = 0xFFFFFFFFu;
+        g_st.raw_camp_list_buf = 0xFFFFFFFFu;
+        g_st.camp_streak = 0;
+        g_st.last_camp_top = 0xFFFFFFFFu;
+        g_st.last_camp_sub = 0xFFFFFFFFu;
+        g_st.last_camp_status = 0xFFFFFFFFu;
+        g_st.last_camp_elem_tab = 0xFFFFFFFFu;
+        g_st.last_camp_save_cur = 0xFFFFFFFFu;
+        g_st.last_camp_items_cur = 0xFFFFFFFFu;
+        g_st.last_camp_char_cur = 0xFFFFFFFFu;
+        g_st.last_camp_elem_act = 0xFFFFFFFFu;
+        g_st.last_camp_entered = 0xFFFFFFFFu;
+        g_st.last_camp_active_slot = 0xFFFFFFFFu;
+        g_st.last_camp_list_scroll = 0xFFFFFFFFu;
+        g_st.last_camp_list2_cur = 0xFFFFFFFFu;
+        g_st.last_camp_elem_col = 0xFFFFFFFFu;
+        g_st.last_camp_list_buf = 0xFFFFFFFFu;
+    }
+    if (next != CcScreen::Battle) {
+        g_st.last_b_phase = 0xFFu;
+        g_st.rings_init = false;
+        g_st.last_entities = {};
+    }
+}
+
+bool Attach(const Host* host) {
+    if (!host) return false;
+    g_host = host;
+    g_st = AdapterState{};
+    g_st.attached = true;
+    AdapterSpeechReset();
+    LogLine("UNREAD cc: title_menu_cursor, vib_cursor, room_id, area_id, camp_memcard_slot, dialogue_choice_cursor, shop_cursor, world_map_mode remain 0 (unmapped)");
+    LogLine("cc: attached SLUS01041");
+    return true;
+}
+
+void OnFrame() {
+    if (!g_st.attached || !g_host) return;
+    ++g_st.frames;
+    if (g_st.foe_beep_frames > 0) --g_st.foe_beep_frames;
+    if (g_st.own_beep_frames > 0) --g_st.own_beep_frames;
+
+    CcScreen raw = DetectRawScreen();
+    if (raw == g_st.raw_screen) {
+        ++g_st.raw_streak;
+    } else {
+        g_st.raw_screen = raw;
+        g_st.raw_streak = 1;
+    }
+
+    if (raw != CcScreen::Unknown && raw != g_st.screen && g_st.raw_streak >= kDebounceFrames) {
+        CcScreen prev = g_st.screen;
+        if (raw == CcScreen::Battle && prev != CcScreen::Battle && prev != CcScreen::Victory) {
+            SnapshotPreBattle();
+        }
+        g_st.screen = raw;
+        ResetPerScreenCaches(raw);
+        Say(ScreenName(raw), "screen", Priority::Normal);
+        if (raw == CcScreen::Field && (prev == CcScreen::Battle || prev == CcScreen::Victory)) {
+            EmitPostBattleSummary();
+        }
+    }
+
+    switch (g_st.screen) {
+        case CcScreen::NameEntry:
+            HandleNameEntryFrame();
+            break;
+        case CcScreen::CampMenu:
+            if (raw == CcScreen::CampMenu) HandleCampFrame();
+            break;
+        case CcScreen::Field:
+            HandleFieldFrame();
+            break;
+        case CcScreen::Battle:
+            HandleBattleFrame();
+            break;
+        default:
+            break;
+    }
+}
+
+void CollectNearbyTargets(int16_t px, int16_t pz, std::vector<NearbyTarget>& out) {
+    out.clear();
+    if (g_map.actor_array_ptr == 0 || g_map.actor_count == 0) return;
+    uint8_t cnt = R8(g_map.actor_count);
+    uint32_t ab = R32(g_map.actor_array_ptr);
+    if (cnt < 2u || !IsRamAddr(ab, kFieldActorStride * 2u)) return;
+    int limit = std::min<int>(cnt, 64);
+    for (int i = 0; i < limit; ++i) {
+        uint32_t ap = ab + static_cast<uint32_t>(i) * kFieldActorStride;
+        if (!IsRamAddr(ap + 0x48u, 2)) break;
+        uint32_t f38 = R32(ap + 0x38u);
+        if ((f38 & 0x00200000u) == 0u || (f38 & 0x00400000u) != 0u) continue;
+        int32_t dx = static_cast<int32_t>(RS16(ap + 0x3Eu)) - static_cast<int32_t>(px);
+        int32_t dz = static_cast<int32_t>(RS16(ap + 0x46u)) - static_cast<int32_t>(pz);
+        int64_t dsq = static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dz) * dz;
+        if (dsq > 64000000LL) continue;
+        out.push_back({i, static_cast<uint32_t>(dsq), dx, dz, (f38 & 0x00000100u) != 0u});
+    }
+    std::sort(out.begin(), out.end(), [](const NearbyTarget& a, const NearbyTarget& b) {
+        if (a.dist_sq != b.dist_sq) return a.dist_sq < b.dist_sq;
+        return a.actor_idx < b.actor_idx;
+    });
+}
+
+std::string DescribeDirectionSteps(int32_t dx, int32_t dz, uint32_t dist_sq) {
+    if (dist_sq < 2500u) return "here";
+    if (g_map.camera_matrix != 0 && IsRamAddr(g_map.camera_matrix, 18u)) {
+        double rx = static_cast<double>(RS16(g_map.camera_matrix + 0u));
+        double rz = static_cast<double>(RS16(g_map.camera_matrix + 4u));
+        double ux = static_cast<double>(RS16(g_map.camera_matrix + 12u));
+        double uz = static_cast<double>(RS16(g_map.camera_matrix + 16u));
+        double len_u = std::hypot(ux, uz);
+        if (len_u < 256.0) {
+            ux = -static_cast<double>(RS16(g_map.camera_matrix + 6u));
+            uz = -static_cast<double>(RS16(g_map.camera_matrix + 10u));
+            len_u = std::hypot(ux, uz);
+        }
+        double len_r = std::hypot(rx, rz);
+        if (len_r >= 256.0 && len_u >= 256.0) {
+            double right_u = (static_cast<double>(dx) * rx + static_cast<double>(dz) * rz) / len_r;
+            double up_u = (static_cast<double>(dx) * ux + static_cast<double>(dz) * uz) / len_u;
+            int r_steps = static_cast<int>(std::llround(std::fabs(right_u) / 100.0));
+            int u_steps = static_cast<int>(std::llround(std::fabs(up_u) / 100.0));
+            if (r_steps == 0 && u_steps == 0) {
+                if (std::fabs(right_u) >= std::fabs(up_u)) r_steps = 1;
+                else u_steps = 1;
+            }
+            std::string h_part, v_part;
+            char buf[32];
+            if (r_steps > 0) {
+                std::snprintf(buf, sizeof(buf), "%d %s %s", r_steps,
+                              r_steps == 1 ? "step" : "steps", right_u >= 0.0 ? "right" : "left");
+                h_part = buf;
+            }
+            if (u_steps > 0) {
+                std::snprintf(buf, sizeof(buf), "%d %s %s", u_steps,
+                              u_steps == 1 ? "step" : "steps", up_u >= 0.0 ? "up" : "down");
+                v_part = buf;
+            }
+            if (!h_part.empty() && !v_part.empty()) return h_part + " and " + v_part;
+            return !h_part.empty() ? h_part : v_part;
+        }
+    }
+    int steps = std::max(1, static_cast<int>(std::llround(std::sqrt(static_cast<double>(dist_sq)) / 100.0)));
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%d %s away", steps, steps == 1 ? "step" : "steps");
+    return buf;
+}
+
+void CmdWhereAmI() {
+    std::string msg = ScreenName(g_st.screen);
+    if (g_st.screen == CcScreen::Field) {
+        uint16_t room = g_map.room_id ? R16(g_map.room_id) : 0;
+        uint16_t area = g_map.area_id ? R16(g_map.area_id) : 0;
+        int16_t px = 0, py = 0, pz = 0;
+        if (g_map.actor_array_ptr != 0) {
+            uint32_t ab = R32(g_map.actor_array_ptr);
+            if (IsRamAddr(ab + kFieldActorStride * 2u, 2)) {
+                uint32_t p = ab + kFieldActorStride;
+                px = RS16(p + 0x3Eu);
+                py = RS16(p + 0x42u);
+                pz = RS16(p + 0x46u);
+            }
+        }
+        char buf[160];
+        if (g_map.room_id != 0 && g_map.area_id != 0) {
+            std::snprintf(buf, sizeof(buf), "Field, room %u area %u, position %d, %d, %d",
+                          room, area, px, py, pz);
+        } else if (g_map.room_id != 0) {
+            std::snprintf(buf, sizeof(buf), "Field, room %u, position %d, %d, %d",
+                          room, px, py, pz);
+        } else if (g_map.area_id != 0) {
+            std::snprintf(buf, sizeof(buf), "Field, area %u, position %d, %d, %d",
+                          area, px, py, pz);
+        } else {
+            std::snprintf(buf, sizeof(buf), "Field, position %d, %d, %d", px, py, pz);
+        }
+        msg = buf;
+        if (!g_st.active_dlg_full.empty()) {
+            msg += ". " + g_st.active_dlg_full;
+        }
+    } else if (g_st.screen == CcScreen::NameEntry) {
+        msg = DescribeNameEntryState();
+    } else if (g_st.screen == CcScreen::CampMenu) {
+        msg = DescribeCampState(true);
+    } else if (g_st.screen == CcScreen::Battle) {
+        msg = DescribeBattleMenu(true, true);
+        std::string rings = FormatFieldRings();
+        if (!rings.empty() && msg.find("Field ") == std::string::npos) {
+            msg += ", " + rings;
+        }
+    } else if (g_st.screen == CcScreen::Victory && !g_st.last_victory_summary.empty()) {
+        msg = g_st.last_victory_summary;
+    }
+    Say(msg.c_str(), "query", Priority::High);
+}
+
+void CmdStatus() {
+    if (g_st.screen == CcScreen::Battle) {
+        std::array<BattleEntitySnap, 6> ents;
+        ReadBattleEntities(ents);
+        std::string out;
+        for (int i = 0; i < 3; ++i) {
+            if (!ents[i].valid) continue;
+            uint32_t base = g_map.battle_entities + static_cast<uint32_t>(i) * kBattleEntityStride;
+            int16_t sta = RS16(base + 0x19Eu);
+            int chg_raw = -1, maxg_raw = 0;
+            char buf[128];
+            if (ReadBattleCharge(static_cast<uint8_t>(i), chg_raw, maxg_raw)) {
+                std::snprintf(buf, sizeof(buf), "%s %u of %u, Sta %s, Charge %d of %d",
+                              ents[i].label.c_str(), ents[i].hp, ents[i].max_hp,
+                              FormatStaminaTenths(sta).c_str(), chg_raw + 1, maxg_raw + 1);
+            } else {
+                std::snprintf(buf, sizeof(buf), "%s %u of %u, Sta %s",
+                              ents[i].label.c_str(), ents[i].hp, ents[i].max_hp,
+                              FormatStaminaTenths(sta).c_str());
+            }
+            if (!out.empty()) out += "; ";
+            out += buf;
+        }
+        std::string rings = FormatFieldRings();
+        if (!rings.empty()) out += "; " + rings;
+        Say(out.empty() ? "No party status" : out.c_str(), "query", Priority::High);
+        return;
+    }
+
+    if (g_map.party_slots == 0 || g_map.char_records == 0) {
+        Say("Party status unmapped", "query", Priority::High);
+        return;
+    }
+    std::string out;
+    for (int i = 0; i < 3; ++i) {
+        uint32_t cid = R32(g_map.party_slots + static_cast<uint32_t>(i) * 4u);
+        if (cid >= 45) continue;
+        uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+        if (!IsRamAddr(rec + 0xC0u, 2)) continue;
+        uint16_t hp = R16(rec + 0x16u);
+        uint16_t mhp = R16(rec + 0xB8u);
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%s %u of %u",
+                      DecodeCharName(cid).c_str(), hp, mhp);
+        if (!out.empty()) out += ", ";
+        out += buf;
+    }
+    if (!out.empty()) {
+        char extra[64];
+        if (g_map.gold != 0) {
+            std::snprintf(extra, sizeof(extra), ", %u gold", R32(g_map.gold));
+            out += extra;
+        }
+        if (g_map.star_level != 0) {
+            uint16_t star = R16(g_map.star_level);
+            uint16_t smax = g_map.star_max ? R16(g_map.star_max) : 0u;
+            if (smax > 0u) {
+                std::snprintf(extra, sizeof(extra), ", Star %u of %u", star, smax);
+            } else {
+                std::snprintf(extra, sizeof(extra), ", Star %u", star);
+            }
+            out += extra;
+        }
+    }
+    Say(out.empty() ? "No active party" : out.c_str(), "query", Priority::High);
+}
+
+void CmdCycleAlly(int delta) {
+    if (g_st.screen == CcScreen::Battle) {
+        std::array<BattleEntitySnap, 6> ents;
+        ReadBattleEntities(ents);
+        int valid_slots[3];
+        int count = 0;
+        for (int i = 0; i < 3; ++i) {
+            if (ents[i].valid) valid_slots[count++] = i;
+        }
+        if (count == 0) {
+            Say("No party members", "query", Priority::High);
+            return;
+        }
+        g_st.ally_cursor = (g_st.ally_cursor + delta + count * 4) % count;
+        int idx = valid_slots[g_st.ally_cursor];
+        uint32_t base = g_map.battle_entities + static_cast<uint32_t>(idx) * kBattleEntityStride;
+        int16_t sta = RS16(base + 0x19Eu);
+        int chg_raw = -1, maxg_raw = 0;
+        char buf[160];
+        if (ReadBattleCharge(static_cast<uint8_t>(idx), chg_raw, maxg_raw)) {
+            std::snprintf(buf, sizeof(buf), "%s, %u of %u HP, Sta %s, Charge %d of %d",
+                          ents[idx].label.c_str(), ents[idx].hp, ents[idx].max_hp,
+                          FormatStaminaTenths(sta).c_str(), chg_raw + 1, maxg_raw + 1);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s, %u of %u HP, Sta %s",
+                          ents[idx].label.c_str(), ents[idx].hp, ents[idx].max_hp,
+                          FormatStaminaTenths(sta).c_str());
+        }
+        Say(buf, "query", Priority::High);
+        return;
+    }
+
+    if (g_map.party_slots == 0 || g_map.char_records == 0) {
+        Say("Party roster unmapped", "query", Priority::High);
+        return;
+    }
+    uint32_t cids[3];
+    int count = 0;
+    for (int i = 0; i < 3; ++i) {
+        uint32_t cid = R32(g_map.party_slots + static_cast<uint32_t>(i) * 4u);
+        if (cid < 45) cids[count++] = cid;
+    }
+    if (count == 0) {
+        Say("No active party", "query", Priority::High);
+        return;
+    }
+    g_st.ally_cursor = (g_st.ally_cursor + delta + count * 4) % count;
+    uint32_t cid = cids[g_st.ally_cursor];
+    uint32_t rec = g_map.char_records + cid * kCharRecordStride;
+    uint16_t hp = R16(rec + 0x16u);
+    uint16_t mhp = R16(rec + 0xB8u);
+    uint8_t str_val = R8(rec + 0x18u);
+    uint8_t res_val = R8(rec + 0x19u);
+    uint8_t mag_val = R8(rec + 0x1Cu);
+    std::string wpn = DecodeEquipName(R16(rec + 0x20u));
+    std::string arm = DecodeEquipName(R16(rec + 0x22u));
+    char buf[192];
+    std::snprintf(buf, sizeof(buf),
+                  "%s, %u of %u HP, STR %u, RES %u, MAG %u, Weapon %s, Armor %s",
+                  DecodeCharName(cid).c_str(), hp, mhp, str_val, res_val, mag_val,
+                  wpn.c_str(), arm.c_str());
+    Say(buf, "query", Priority::High);
+}
+
+void CmdCycleEnemy(int delta, bool list_all) {
+    if (g_st.screen != CcScreen::Battle) {
+        Say("Not in battle", "query", Priority::High);
+        return;
+    }
+    std::array<BattleEntitySnap, 6> ents;
+    ReadBattleEntities(ents);
+    int alive[6];
+    int count = 0;
+    for (int i = 3; i < 6; ++i) {
+        if (ents[i].valid && ents[i].hp > 0) alive[count++] = i;
+    }
+    if (count == 0) {
+        Say("No active enemies", "query", Priority::High);
+        return;
+    }
+    if (list_all) {
+        std::string out;
+        for (int k = 0; k < count; ++k) {
+            int i = alive[k];
+            char buf[64];
+            std::snprintf(buf, sizeof(buf), "%s %u of %u",
+                          ents[i].label.c_str(), ents[i].hp, ents[i].max_hp);
+            if (!out.empty()) out += ", ";
+            out += buf;
+        }
+        Say(out.c_str(), "query", Priority::High);
+        return;
+    }
+    g_st.enemy_cursor = (g_st.enemy_cursor + delta + count * 4) % count;
+    int idx = alive[g_st.enemy_cursor];
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "%s, %u of %u HP, %d of %d",
+                  ents[idx].label.c_str(), ents[idx].hp, ents[idx].max_hp,
+                  g_st.enemy_cursor + 1, count);
+    Say(buf, "query", Priority::High);
+}
+
+void CmdNearby() {
+    if (g_st.screen != CcScreen::Field) {
+        if (g_st.screen == CcScreen::Battle) {
+            Say(DescribeBattleMenu(true, true).c_str(), "guide", Priority::High);
+        } else if (g_st.screen == CcScreen::CampMenu) {
+            Say(DescribeCampState(true).c_str(), "guide", Priority::High);
+        } else {
+            Say(ScreenName(g_st.screen), "guide", Priority::High);
+        }
+        return;
+    }
+    if (g_map.actor_array_ptr == 0 || g_map.actor_count == 0) {
+        Say("Nearby scanner unmapped", "guide", Priority::High);
+        return;
+    }
+    uint32_t ab = R32(g_map.actor_array_ptr);
+    if (!IsRamAddr(ab + kFieldActorStride * 2u, 2)) {
+        Say("No nearby actors", "guide", Priority::High);
+        return;
+    }
+    uint32_t p = ab + kFieldActorStride;
+    int16_t px = RS16(p + 0x3Eu);
+    int16_t pz = RS16(p + 0x46u);
+    std::vector<NearbyTarget> targets;
+    CollectNearbyTargets(px, pz, targets);
+    if (targets.empty()) {
+        g_st.nearby_cursor = -1;
+        g_st.nearby_last_count = 0;
+        Say("No nearby interactables", "guide", Priority::High);
+        return;
+    }
+    int count = static_cast<int>(targets.size());
+    if (count != g_st.nearby_last_count || g_st.nearby_cursor < 0 ||
+        (g_st.frames - g_st.nearby_last_frame) > 300u) {
+        g_st.nearby_cursor = 0;
+    } else {
+        g_st.nearby_cursor = (g_st.nearby_cursor + 1) % count;
+    }
+    g_st.nearby_last_count = count;
+    g_st.nearby_last_frame = g_st.frames;
+
+    const NearbyTarget& t = targets[g_st.nearby_cursor];
+    std::string dir = DescribeDirectionSteps(t.dx, t.dz, t.dist_sq);
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), "%d of %d, %s, %s",
+                  g_st.nearby_cursor + 1, count,
+                  t.is_enemy ? "enemy" : "object", dir.c_str());
+    Say(buf, "guide", Priority::High);
+}
+
+void CmdObjective() {
+    std::string out = ScreenName(g_st.screen);
+    char buf[160];
+    if (g_st.screen == CcScreen::Field) {
+        uint16_t room = g_map.room_id ? R16(g_map.room_id) : 0u;
+        out = "Explore Field";
+        if (room != 0u) {
+            std::snprintf(buf, sizeof(buf), ", room %u", room);
+            out += buf;
+        }
+        if (g_map.gold != 0) {
+            std::snprintf(buf, sizeof(buf), ", %u gold", R32(g_map.gold));
+            out += buf;
+        }
+        if (g_map.star_level != 0) {
+            uint16_t smax = g_map.star_max ? R16(g_map.star_max) : 0u;
+            if (smax > 0u) std::snprintf(buf, sizeof(buf), ", Star %u of %u", R16(g_map.star_level), smax);
+            else std::snprintf(buf, sizeof(buf), ", Star %u", R16(g_map.star_level));
+            out += buf;
+        }
+        if (!g_st.last_victory_summary.empty()) {
+            out += ". " + g_st.last_victory_summary;
+        }
+    } else if (g_st.screen == CcScreen::Victory) {
+        out = !g_st.last_victory_summary.empty() ? g_st.last_victory_summary : "Victory results";
+    } else if (g_st.screen == CcScreen::Battle) {
+        out = DescribeBattleMenu(false, true);
+        std::string rings = FormatFieldRings();
+        if (!rings.empty() && out.find("Field ") == std::string::npos) out += ", " + rings;
+    } else if (g_st.screen == CcScreen::CampMenu) {
+        out = DescribeCampState(true);
+        if (g_map.gold != 0) {
+            std::snprintf(buf, sizeof(buf), ", %u gold", R32(g_map.gold));
+            out += buf;
+        }
+    }
+    Say(out.c_str(), "query", Priority::High);
+}
+
+void CmdMenuState() {
+    switch (g_st.screen) {
+        case CcScreen::NameEntry:
+            Say(DescribeNameEntryState().c_str(), "query", Priority::High);
+            break;
+        case CcScreen::CampMenu:
+            Say(DescribeCampState(true).c_str(), "query", Priority::High);
+            break;
+        case CcScreen::Battle:
+            Say(DescribeBattleMenu(true, true).c_str(), "query", Priority::High);
+            break;
+        case CcScreen::Field:
+            if (!g_st.active_dlg_full.empty()) {
+                Say(g_st.active_dlg_full.c_str(), "query", Priority::High);
+            } else {
+                Say("Field, no menu open", "query", Priority::High);
+            }
+            break;
+        default:
+            Say(ScreenName(g_st.screen), "query", Priority::High);
+            break;
+    }
+}
+
+void CmdDumpState() {
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "cc dump: screen=%s raw=%s mode=%u ov=0x%08X sub=0x%X fsid=0x%X phase=%u bcmd=%u bcur=%u room=%u gold=%u",
+                  ScreenName(g_st.screen), ScreenName(g_st.raw_screen),
+                  g_map.mode_byte ? R8(g_map.mode_byte) : 0,
+                  g_map.overlay_base ? R32(g_map.overlay_base) : 0,
+                  g_map.sub_mode ? R32(g_map.sub_mode) : 0,
+                  g_map.field_screen_id ? R32(g_map.field_screen_id) : 0,
+                  g_map.battle_phase ? R8(g_map.battle_phase) : 0,
+                  g_map.battle_cmd_mode ? R8(g_map.battle_cmd_mode) : 0,
+                  g_map.battle_cursor ? R8(g_map.battle_cursor) : 0,
+                  g_map.room_id ? R16(g_map.room_id) : 0,
+                  g_map.gold ? R32(g_map.gold) : 0);
+    LogLine(buf);
+    Say("State dumped", "query", Priority::High);
+}
+
+void OnCommand(Command cmd) {
+    if (!g_st.attached || !g_host) return;
+    switch (cmd) {
+        case Command::WhereAmI:
+            CmdWhereAmI();
+            break;
+        case Command::Objective:
+            CmdObjective();
+            break;
+        case Command::Guide:
+            CmdNearby();
+            break;
+        case Command::Status:
+            CmdStatus();
+            break;
+        case Command::NextAlly:
+            CmdCycleAlly(1);
+            break;
+        case Command::PrevAlly:
+            CmdCycleAlly(-1);
+            break;
+        case Command::NextEnemy:
+            CmdCycleEnemy(1, false);
+            break;
+        case Command::PrevEnemy:
+            CmdCycleEnemy(-1, false);
+            break;
+        case Command::Enemies:
+            CmdCycleEnemy(0, true);
+            break;
+        case Command::MenuState:
+            CmdMenuState();
+            break;
+        case Command::DumpState:
+            CmdDumpState();
+            break;
+        default:
+            break;
+    }
+}
+
+bool Ready() {
+    return g_st.attached && g_host != nullptr;
+}
+
+void Detach() {
+    g_st = AdapterState{};
+    g_host = nullptr;
+}
+
+bool OnCueSnapshot(CueSnapshot* out) {
+    if (!out || !g_st.attached) return false;
+    *out = CueSnapshot{};
+    out->battle = (g_st.screen == CcScreen::Battle);
+    if (out->battle && g_map.battle_phase != 0 && g_map.battle_cmd_mode != 0) {
+        out->locked = (R8(g_map.battle_phase) == 2 && R8(g_map.battle_cmd_mode) == 0);
+    }
+    if (g_st.foe_beep_frames > 0) {
+        out->foe_beep = true;
+        out->foe_beep_hz = g_st.foe_beep_hz;
+        out->foe_beep_pan = 0.8f;
+    }
+    if (g_st.own_beep_frames > 0) {
+        out->own_beep = true;
+        out->own_beep_hz = g_st.own_beep_hz;
+        out->own_beep_pan = -0.8f;
+    }
+    return true;
+}
+
+}  // namespace
+
+void CcSetMap(const CcMap& m) {
+    g_map = m;
+}
+
+const CcMap& CcCurrentMap() {
+    return g_map;
+}
+
+const Adapter kChronoCross = {
+    "cc",
+    "Chrono Cross",
+    "SLUS01041",
+    Attach,
+    OnFrame,
+    OnCommand,
+    Ready,
+    Detach,
+    OnCueSnapshot,
+    "Disc 1 (SLUS-01041): mode detection, Name Entry, Field dialogue (dialect & icons), nearby camera-relative actor scanner, Gold & Star Level, Deep Camp (char select, Status details, Elements grid/descriptions, Equip stat deltas, Key Items), and Battle HUD/Charge/Used-element/Field-Effect/hit cues + post-battle summary.",
+    "Title New Game/Continue & Vibration cursors live in CPU register s4; room_id, area_id, camp_memcard_slot, dialogue_choice_cursor, shop_cursor, and world_map_mode stay 0 (unmapped) pending later-area progression captures.",
+};
+
+}  // namespace oga

@@ -129,6 +129,15 @@ object AdapterLibraryData {
             commands = listOf(0, 7, 40, 6),
         ),
         AdapterGameInfo(
+            id = "cc",
+            name = "Chrono Cross",
+            code = "SLUS01041",
+            coverage = "Disc 1 (SLUS-01041): mode detection, Name Entry, Field dialogue (dialect & icons), nearby camera-relative actor scanner, Gold & Star Level, Deep Camp (char select, Status details, Elements grid/descriptions, Equip stat deltas, Key Items), and Battle HUD/Charge/Used-element/Field-Effect/hit cues + post-battle summary.",
+            notes = "Title New Game/Continue & Vibration cursors live in CPU register s4; room_id, area_id, camp_memcard_slot, dialogue_choice_cursor, shop_cursor, and world_map_mode stay 0 (unmapped) pending later-area progression captures.",
+            console = "ps1",
+            commands = listOf(0, 7, 40, 1, 2, 3, 4, 43, 41, 42, 6),
+        ),
+        AdapterGameInfo(
             id = "ps2",
             name = "PlayStation 2",
             code = "",

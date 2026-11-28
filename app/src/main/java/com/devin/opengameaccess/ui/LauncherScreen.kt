@@ -69,6 +69,7 @@ import com.devin.opengameaccess.GenesisGameSession
 import com.devin.opengameaccess.GenesisKeys
 import com.devin.opengameaccess.N64GameSession
 import com.devin.opengameaccess.N64Keys
+import com.devin.opengameaccess.Ps1AdapterCommands
 import com.devin.opengameaccess.Ps1GameSession
 import com.devin.opengameaccess.Ps1Keys
 import com.devin.opengameaccess.Ps2GameSession
@@ -508,8 +509,22 @@ fun LauncherScreen(
                 say("No reader command there for this game.")
             }
             ps1Running -> {
-                // Nor a PlayStation reader: the same honest line.
-                say("No reader command there for this game.")
+                val commands = AdapterLibraryData.games
+                    .firstOrNull { it.id == Ps1GameSession.adapterId }?.commands
+                    ?: emptyList()
+                if (Ps1AdapterCommands.WHERE_AM_I in commands) {
+                    if (!Ps1GameSession.sendAdapterCommand(Ps1AdapterCommands.WHERE_AM_I)) {
+                        say(
+                            if (Ps1GameSession.adapterName.isNotEmpty()) {
+                                "Not ready yet."
+                            } else {
+                                "No reader."
+                            }
+                        )
+                    }
+                } else {
+                    say("No reader command there for this game.")
+                }
             }
             ps2Running -> {
                 // Nor a PlayStation 2 reader: the same honest line.
@@ -1119,14 +1134,14 @@ fun LauncherScreen(
                 GenesisStateGroup(GenesisGameSession) { message -> say(message) }
                 QuitGenesisGame(GenesisGameSession, { message -> say(message) })
             } else if (ps1Running) {
-                // Running a PlayStation game: the digital pad, the
-                // speech controls, the whole-core savestates and
-                // quit-with-save. NO reader group: PlayStation has no
-                // reader in this build (see Ps1GameSession).
+                // Running a PlayStation game: the digital pad, the game's
+                // reader commands (when its adapter exposes any), the
+                // speech controls, the whole-core savestates and quit-with-save.
                 Ps1DirectionalPad(Ps1GameSession)
                 Ps1ActionButtons(Ps1GameSession)
                 Ps1ShoulderButtons(Ps1GameSession)
                 Ps1SystemButtons(Ps1GameSession)
+                Ps1ReaderGroup(Ps1GameSession) { message -> say(message) }
                 Ps1SpeechGroup(Ps1GameSession, sayControl = { message -> sayControl(message) })
                 Ps1StateGroup(Ps1GameSession) { message -> say(message) }
                 QuitPs1Game(Ps1GameSession, { message -> say(message) })
@@ -2222,6 +2237,44 @@ private fun MesenSystemButtons(session: MesenGameSession) {
  * refused command speaks the refusal — iOS's two lines, chosen the way
  * iOS chooses them. [DsReaderGroup]'s twin.
  */
+@Composable
+private fun Ps1ReaderGroup(session: Ps1GameSession, say: (String) -> Unit) {
+    val game = AdapterLibraryData.games.firstOrNull { it.id == session.adapterId }
+    val commands = game?.commands ?: emptyList()
+    if (commands.isEmpty()) return
+    GroupLabel("Reader")
+    commands.chunked(2).forEach { rowCommands ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (command in rowCommands) {
+                val title = AdapterCommandTitles.byId[command] ?: continue
+                Button(
+                    onClick = {
+                        if (!session.sendAdapterCommand(command)) {
+                            say(
+                                if (session.adapterName.isNotEmpty()) {
+                                    "Not ready yet."
+                                } else {
+                                    "No reader."
+                                }
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.outlinedButtonColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .semantics { contentDescription = title },
+                ) {
+                    Text(title, fontSize = 14.sp)
+                }
+            }
+            if (rowCommands.size == 1) {
+                Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 @Composable
 private fun MesenReaderGroup(session: MesenGameSession, say: (String) -> Unit) {
     val game = AdapterLibraryData.games.firstOrNull { it.id == session.adapterId }

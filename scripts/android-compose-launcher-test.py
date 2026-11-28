@@ -1199,14 +1199,17 @@ else:
         "the Back handler, the GamePicture branch or the quit control "
         "is missing")
 
-if "Ps1ReaderGroup" not in screen_kt and "ps1Running ->" in screen_kt:
-    ok("the PlayStation page offers no reader group and answers Where "
-       "Am I honestly")
+if ("Ps1ReaderGroup" in screen_kt
+        and "fun sendAdapterCommand" in ps1_session
+        and "Ps1GameSession.sendAdapterCommand(" in screen_raw
+        and "ps1Running ->" in screen_kt):
+    ok("the PlayStation page offers Ps1ReaderGroup when a game reader "
+       "supports commands and answers Where Am I")
 else:
-    bad("the PlayStation page offers no reader group and answers Where "
-        "Am I honestly",
-        "a Ps1ReaderGroup appeared (no PlayStation reader exists), or "
-        "the Where Am I arm is missing")
+    bad("the PlayStation page offers Ps1ReaderGroup when a game reader "
+        "supports commands and answers Where Am I",
+        "Ps1ReaderGroup, Ps1GameSession.sendAdapterCommand, or the Where "
+        "Am I arm is missing")
 
 if ("EmuButton.Ps1" in controller_kt
         and "Ps1Keys.L1" in controller_kt and "Ps1Keys.R1" in controller_kt

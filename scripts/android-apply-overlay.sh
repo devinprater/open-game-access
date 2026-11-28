@@ -2009,8 +2009,8 @@ fi
 #                 the dynarec is a later, Android-only build flag.
 #   oga-ps1-glue  Core/ps1_core.cpp (the wrapper), Core/ps1_adapter.cpp,
 #                 Core/ps2_adapter.cpp (the PS2 registry row -- it rides
-#                 here because Core/adapters.cpp references it) and
-#                 Core/mkt_adapter.cpp
+#                 here because Core/adapters.cpp references it),
+#                 Core/mkt_adapter.cpp and Core/cc_adapter.cpp
 #                 (the registry's console row), as C++, needing only
 #                 libretro.h from the tree.
 #
@@ -2053,7 +2053,7 @@ else
   echo "     PCSX ReARMed source copied (pinned $(git -C "$PCSX_SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)); image check asserted"
 
   mkdir -p "$PS1_DIR/glue/pcsx" "$PS1_DIR/gen"
-  cp "$ROOT/Core/ps1_core.cpp" "$ROOT/Core/ps1_adapter.cpp" "$ROOT/Core/ps2_adapter.cpp" "$ROOT/Core/mkt_adapter.cpp" "$PS1_DIR/glue/"
+  cp "$ROOT/Core/ps1_core.cpp" "$ROOT/Core/ps1_adapter.cpp" "$ROOT/Core/ps2_adapter.cpp" "$ROOT/Core/mkt_adapter.cpp" "$ROOT/Core/cc_adapter.cpp" "$PS1_DIR/glue/"
   cp "$ROOT"/Core/*.h "$PS1_DIR/glue/"
   cp "$ROOT/Core/pcsx/revision.h" "$PS1_DIR/glue/pcsx/revision.h"
   cp "$ROOT/scripts/ps1-prefix-symbols.py" "$PS1_DIR/gen/ps1-prefix-symbols.py"
@@ -2116,6 +2116,7 @@ else ()
         ${CMAKE_CURRENT_SOURCE_DIR}/glue/ps1_adapter.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/glue/ps2_adapter.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/glue/mkt_adapter.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/glue/cc_adapter.cpp
     )
     target_include_directories(oga-ps1-glue PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/glue
