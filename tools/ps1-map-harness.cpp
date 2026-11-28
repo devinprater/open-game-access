@@ -48,6 +48,7 @@ const Adapter kGameBoyAdvance         = {"gba", "GBA", "", s_att, s_frm, s_cmd, 
 static Ps1Core *g_core = nullptr;
 static unsigned long long g_frame = 0;
 static bool g_adapterOn = false;
+static const oga::Adapter *g_adapter = nullptr;
 static uint8_t hr8 (void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 1, &v) ? (uint8_t) v : 0; }
 static uint16_t hr16(void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 2, &v) ? (uint16_t) v : 0; }
 static uint32_t hr32(void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 4, &v) ? v : 0; }
@@ -90,7 +91,7 @@ static void frames(Ps1Core *c, int n)
         if (!ps1_frame(c)) { fprintf(stderr, "frame failed: %s\n", ps1_last_error(c)); exit(3); }
         ps1_read_audio(c, audio, 8192);
         g_frame++;
-        if (g_adapterOn) oga::kMortalKombatTrilogy.on_frame();
+        if (g_adapterOn && g_adapter && g_adapter->on_frame) g_adapter->on_frame();
     }
 }
 
@@ -154,22 +155,38 @@ int main(int argc, char **argv)
         } else if (C == "load" && n >= 2) {
             if (!ps1_load_state(c, (out + "/" + a + ".state").c_str())) fprintf(stderr, "load state failed\n");
         } else if (C == "adapter") {
+            g_adapter = oga::find_by_game_code(code);
+            if (!g_adapter) g_adapter = &oga::kMortalKombatTrilogy;
             static oga::Host H = {};
             H.read8 = hr8; H.read16 = hr16; H.read32 = hr32; H.speak = hspeak; H.log = hlog;
-            oga::kMortalKombatTrilogy.attach(&H);
+            g_adapter->attach(&H);
+            printf("[%llu] ADAPTER: %s (%s) serial=%s\n", g_frame,
+                   g_adapter->id ? g_adapter->id : "?",
+                   g_adapter->display_name ? g_adapter->display_name : "?",
+                   code);
             g_adapterOn = true;
         } else if (C == "cmd" && n >= 2) {
-            // the reader's own keys: where (Where Am I), status, menu, dump
+            // the reader's own keys: where, status, menu, dump, nextally, prevally, nextenemy, prevenemy, guide, objective, enemies
             oga::Command k = oga::Command::WhereAmI;
             if (!strcmp(a, "status")) k = oga::Command::Status;
             else if (!strcmp(a, "menu")) k = oga::Command::MenuState;
             else if (!strcmp(a, "dump")) k = oga::Command::DumpState;
-            oga::kMortalKombatTrilogy.command(k);
+            else if (!strcmp(a, "nextally")) k = oga::Command::NextAlly;
+            else if (!strcmp(a, "prevally")) k = oga::Command::PrevAlly;
+            else if (!strcmp(a, "nextenemy")) k = oga::Command::NextEnemy;
+            else if (!strcmp(a, "prevenemy")) k = oga::Command::PrevEnemy;
+            else if (!strcmp(a, "guide")) k = oga::Command::Guide;
+            else if (!strcmp(a, "objective")) k = oga::Command::Objective;
+            else if (!strcmp(a, "enemies")) k = oga::Command::Enemies;
+            if (g_adapter && g_adapter->command) g_adapter->command(k);
         } else if (C == "cue") {
             oga::CueSnapshot cs;
-            bool ok = oga::kMortalKombatTrilogy.cue_snapshot && oga::kMortalKombatTrilogy.cue_snapshot(&cs);
-            printf("[%llu] CUE: %s battle=%d locked=%d dist=%.1f foe_beep=%d own_beep=%d\n", g_frame, ok ? "ok" : "none",
-                   ok ? cs.battle : 0, ok ? cs.locked : 0, ok ? cs.dist : 0.0f, ok ? cs.foe_beep : 0, ok ? cs.own_beep : 0);
+            bool ok = g_adapter && g_adapter->cue_snapshot && g_adapter->cue_snapshot(&cs);
+            printf("[%llu] CUE: %s battle=%d locked=%d dist=%.1f foe_beep=%d foe_hz=%.1f foe_pan=%.2f own_beep=%d own_hz=%.1f own_pan=%.2f\n",
+                   g_frame, ok ? "ok" : "none",
+                   ok ? cs.battle : 0, ok ? cs.locked : 0, ok ? cs.dist : 0.0f,
+                   ok ? cs.foe_beep : 0, ok ? cs.foe_beep_hz : 0.0f, ok ? cs.foe_beep_pan : 0.0f,
+                   ok ? cs.own_beep : 0, ok ? cs.own_beep_hz : 0.0f, ok ? cs.own_beep_pan : 0.0f);
         } else if (C == "say") {
             printf("%s\n", l.c_str() + 4);
             fflush(stdout);

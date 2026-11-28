@@ -12,6 +12,8 @@ cp -f "$W/Core/genesis_adapter.cpp" "$R/Core/genesis_adapter.cpp"
 cp -f "$W/Core/ps1_adapter.cpp" "$W/Core/ps2_adapter.cpp" "$R/Core/ps1_adapter.cpp" "$R/Core/ps2_adapter.cpp"
 cp -f "$W/Core/mkt_adapter.cpp" "$R/Core/mkt_adapter.cpp"
 cp -f "$W/Core/mkt_adapter.h" "$R/Core/mkt_adapter.h"
+cp -f "$W/Core/cc_adapter.cpp" "$R/Core/cc_adapter.cpp"
+cp -f "$W/Core/cc_adapter.h" "$R/Core/cc_adapter.h"
 cp -f "$W/Core/mku_adapter.cpp" "$R/Core/mku_adapter.cpp" 2>/dev/null || true
 cp -f "$W/scripts/build-host.sh" "$R/scripts/build-host.sh"
 cp -f "$W/scripts/core-sources.sh" "$R/scripts/core-sources.sh"
@@ -29,7 +31,7 @@ g++ -O1 -g -fwrapv -fno-strict-aliasing -I"$R/Core" -I"$R/Sources/CPokeCore/incl
   "$R/Core/dissidia_adapter_test.cpp" \
   "$R/Core/dissidia_adapter.cpp Core/dbzar_adapter.cpp" \
   "$R/Core/osk_echo.cpp" \
-  "$R/Core/adapters.cpp" "$R/Core/genesis_adapter.cpp" "$R/Core/ps1_adapter.cpp" "$R/Core/ps2_adapter.cpp" "$R/Core/mkt_adapter.cpp" "$R/Core/mku_adapter.cpp"
+  "$R/Core/adapters.cpp" "$R/Core/genesis_adapter.cpp" "$R/Core/ps1_adapter.cpp" "$R/Core/ps2_adapter.cpp" "$R/Core/mkt_adapter.cpp" "$R/Core/cc_adapter.cpp" "$R/Core/mku_adapter.cpp"
 echo "build rc=$?"
 echo "=== run ==="
 /home/devin/oga-test/dissidia-test

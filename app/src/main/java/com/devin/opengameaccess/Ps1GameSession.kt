@@ -646,6 +646,15 @@ object Ps1GameSession {
      * and the game died while the screen still said it was running.
      * scripts/android-stop-speech-test.py holds every session to this.
      */
+    fun sendAdapterCommand(command: Int): Boolean {
+        if (!running) return false
+        return try {
+            Ps1AccessibilityScript.adapterCommand(command)
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
     fun stopSpeech(context: Context) {
         try {
             AccessibilityScript.speechBridge(context.applicationContext).stop()
@@ -853,5 +862,6 @@ fun rememberPs1FrameClock(running: Boolean) {
  * checks the value against the enum).
  */
 object Ps1AdapterCommands {
+    const val WHERE_AM_I = 0
     const val STOP_SPEECH = 37
 }

@@ -207,7 +207,7 @@ private fun AdapterGamePage(
     // button exists either way (see the file header); this decides
     // whether its press opens the picker or speaks the honest line.
     val canRun = game.console == "gb" || game.console == "psp" ||
-        game.console == "nes" || game.console == "snes"
+        game.console == "nes" || game.console == "snes" || game.console == "ps1"
     val context = LocalContext.current
 
     // The page's spoken answers (a cancelled picker, a wrong file, an
@@ -565,6 +565,7 @@ private fun consoleName(console: String): String = when (console) {
     "nds" -> "Nintendo DS"
     "gb" -> "Game Boy, Game Boy Color and Game Boy Advance"
     "psp" -> "PlayStation Portable"
+    "ps1" -> "PlayStation"
     "snes" -> "Super Nintendo"
     "nes" -> "Nintendo Entertainment System"
     "n64" -> "Nintendo 64"
@@ -576,6 +577,7 @@ private fun formatLine(console: String): String = when (console) {
     "nds" -> "Game files for this console are Nintendo DS .nds files."
     "gb" -> "Game files for this console are .gba, .gbc and .gb files."
     "psp" -> "Game files for this console are PSP .iso, .cso and .pbp files."
+    "ps1" -> "Game files for this console are .chd, .cue, .m3u, .ccd, .iso, .pbp and .bin files."
     "snes" -> "Game files for this console are .sfc, .smc, .fig and .swc files."
     "nes" -> "Game files for this console are .nes, .fds and .unf files."
     else -> "Game files for this console use the file types this console uses."
@@ -619,6 +621,9 @@ private fun platformLine(console: String): String = when (console) {
     "nds" -> "Nintendo DS games run in this Android build, and this " +
         "game's reader is in the build too: use Load this game above, or " +
         "pick the game with Select Game on the launcher."
+    "ps1" -> "PlayStation games run in this Android build, and this " +
+        "game's reader is in the build too: use Load game on this page, " +
+        "or pick one with Select Game on the launcher."
     "psp" -> "PlayStation Portable games run in this Android build, and this " +
         "game's reader is in the build too: use Load game on this page, " +
         "or pick one with Select Game on the launcher."
@@ -644,6 +649,7 @@ private fun consoleExtensions(console: String): Set<String> = when (console) {
     "nds" -> setOf("nds")
     "gb" -> setOf("gba", "gbc", "gb")
     "psp" -> setOf("iso", "cso", "pbp")
+    "ps1" -> setOf("chd", "cue", "m3u", "ccd", "iso", "pbp", "bin")
     "snes" -> setOf("sfc", "smc", "fig", "swc")
     "nes" -> setOf("nes", "fds", "unf")
     "n64" -> setOf("z64", "n64", "v64")

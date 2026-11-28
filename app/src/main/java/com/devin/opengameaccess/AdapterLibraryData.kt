@@ -138,6 +138,15 @@ object AdapterLibraryData {
             commands = listOf(0, 7, 40, 6),
         ),
         AdapterGameInfo(
+            id = "cc",
+            name = "Chrono Cross",
+            code = "SLUS01041",
+            coverage = "Disc 1 & 2 (SLUS-01041 / SLUS-01080): room-independent screen detection, Name Entry, Field dialogue & choices (dialect & icons), room announcements & nearby actor scanner, El Nido World Map banners & facing, Element Shop & Blacksmith UIs, Deep Camp (Allocation pick-list, Memory Card slot selection, Status, Elements, Equip stat deltas), and Battle HUD/Charge/Used-element/Field-Effect/hit cues + Victory summary.",
+            notes = "Title New Game/Continue & Vibration cursors live in CPU register s4 and stay unmapped; secondary area_id & battle_elem_lv remain 0. World Map and non-battle town/village rooms use dynamic heap watermark detection.",
+            console = "ps1",
+            commands = listOf(0, 7, 40, 1, 2, 3, 4, 43, 41, 42, 6),
+        ),
+        AdapterGameInfo(
             id = "ps2",
             name = "PlayStation 2",
             code = "",

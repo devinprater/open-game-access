@@ -913,6 +913,9 @@ object ControllerInput {
             // MesenAdapterCommands mirrors them for this session.
             AdapterLibraryData.games.firstOrNull { it.id == MesenGameSession.adapterId }
                 ?.commands?.toSet() ?: emptySet()
+        } else if (Ps1GameSession.isRunning) {
+            AdapterLibraryData.games.firstOrNull { it.id == Ps1GameSession.adapterId }
+                ?.commands?.toSet() ?: emptySet()
         } else {
             emptySet()
         }
@@ -965,6 +968,16 @@ object ControllerInput {
                     if (!MesenGameSession.sendAdapterCommand(action.command)) {
                         announce(
                             if (MesenGameSession.adapterName.isNotEmpty()) {
+                                "Not ready yet."
+                            } else {
+                                "No reader."
+                            }
+                        )
+                    }
+                } else if (Ps1GameSession.isRunning) {
+                    if (!Ps1GameSession.sendAdapterCommand(action.command)) {
+                        announce(
+                            if (Ps1GameSession.adapterName.isNotEmpty()) {
                                 "Not ready yet."
                             } else {
                                 "No reader."

@@ -114,6 +114,8 @@ extern const Adapter kSonyPlayStation;
 // Mortal Kombat Trilogy (Core/mkt_adapter.cpp), the first PlayStation game reader: it
 // registers the disc serial SLUS00330, so LoadPs1Rom picks it before the console row.
 extern const Adapter kMortalKombatTrilogy;
+// Chrono Cross (Core/cc_adapter.cpp), Disc 1 (SLUS01041) & Disc 2 (SLUS01080) USA.
+extern const Adapter kChronoCross;
 // The PlayStation 2 console row (Core/ps2_adapter.cpp): refuses, and never
 // matches a disc. A game reader registers its disc serial as its own row.
 extern const Adapter kSonyPlayStation2;
@@ -135,6 +137,7 @@ static const Adapter* const kAdapters[] = {
     &kSegaGenesis,
     &kSonyPlayStation,
     &kMortalKombatTrilogy,
+    &kChronoCross,
     &kSonyPlayStation2,
 };
 
@@ -183,6 +186,8 @@ const Adapter* find_by_game_code(const char* code)
         // PSP game to whichever PSP adapter sorts first.
         if (strcmp(code, a->game_code) == 0) return a;
     }
+    // Chrono Cross USA Disc 2 (SLUS-01080) shares Disc 1's engine and RAM layout.
+    if (strcmp(code, "SLUS01080") == 0) return &kChronoCross;
     return nullptr;
 }
 

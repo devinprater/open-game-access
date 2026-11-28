@@ -379,6 +379,14 @@ enum AdapterCommand: Int32, CaseIterable {
             // Pokémon on the field (or the lineup), Status gives the long form (every
             // move with PP, stat stages), and the ally and enemy steps walk the teams.
             return [.whereAmI, .status, .nextAlly, .prevAlly, .nextEnemy, .prevEnemy, .dumpState]
+        case "cc":
+            // Chrono Cross (PlayStation, Disc 1 SLUS-01041). Screens, Name Entry,
+            // Field dialogue, Deep Camp and Battle menus/damage speak automatically;
+            // on-demand commands read location, menu/element descriptions, party/gold/star
+            // status, allies, enemies, camera-relative nearby scanner, objective/victory
+            // summary, and debug state.
+            return [.whereAmI, .menuState, .status, .nextAlly, .prevAlly,
+                    .nextEnemy, .prevEnemy, .enemies, .guide, .objective, .dumpState]
 
         case "dbzar":
             // Dragon Ball Z: Shin Budokai — Another Road. Where Am I and the

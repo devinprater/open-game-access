@@ -84,6 +84,7 @@ ps1_adapter.cpp
 ps2_core.cpp
 ps2_adapter.cpp
 mkt_adapter.cpp
+cc_adapter.cpp
 dbz_adapter.cpp
 dissidia_adapter.cpp
 dissidia012_adapter.cpp
