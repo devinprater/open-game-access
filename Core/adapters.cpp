@@ -102,6 +102,11 @@ extern const Adapter kNintendoEntertainmentSystem;
 //      read even with a core. See docs/research/accessibility-mods-survey.md.
 // A StarFox reader for this app would be a NEW N64 Lua reader, gated on blocker 1.
 extern const Adapter kNintendo64;
+// Pokémon Stadium (USA, Rev 2), the first N64 game reader. Defined in n64_adapter.cpp
+// beside the console row (that file is already in every build list). Keyed on
+// "n64:NPOE:2" -- cartridge ID plus header revision -- which LoadN64Rom builds, so
+// Rev 1.0/1.1 fall through to the console row instead of reading Rev 2 addresses.
+extern const Adapter kPokemonStadium;
 extern const Adapter kSegaGenesis;
 // The PlayStation console row (Core/ps1_adapter.cpp): refuses, and never
 // matches a disc. A game reader registers its disc serial as its own row.
@@ -128,6 +133,7 @@ static const Adapter* const kAdapters[] = {
     &kZeldaLinkToThePast,
     &kNintendoEntertainmentSystem,
     &kNintendo64,
+    &kPokemonStadium,
     &kSegaGenesis,
     &kSonyPlayStation,
     &kMortalKombatTrilogy,

@@ -110,6 +110,25 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Brief battle speech — THE GLOBAL DEFAULT for the one reader that
+    /// has the mode today (Pokémon Stadium): true speaks health only when
+    /// it falls below half or a quarter, moves without PP, and no reader
+    /// lines the game's own battle text already carries; false speaks
+    /// every settled health change. A game can override it in its Per
+    /// Game Settings; the effective value is pushed into the adapter at
+    /// start() through poke_set_stadium_brief_speech. Default false,
+    /// matching the adapter's own default.
+    @Published var stadiumBriefSpeech: Bool =
+        UserDefaults.standard.object(forKey: "stadiumBriefSpeech") as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(stadiumBriefSpeech, forKey: "stadiumBriefSpeech")
+            if !UIAccessibility.isVoiceOverRunning {
+                speech?.announce(stadiumBriefSpeech
+                    ? "Brief battle speech: on." : "Brief battle speech: off.")
+            }
+        }
+    }
+
     /// Which DS screen is rendered large. The accessibility script reads both,
     /// but the player is looking at whichever one matters right now.
     @Published var focusScreen: Int32 = POKE_SCREEN_BOTTOM
@@ -541,6 +560,11 @@ final class GameSession: ObservableObject {
         if let c = poke_adapter_id(core), String(cString: c) == "khbbs" {
             poke_set_hud_gauge_cues(core, GameSettings.effective(
                 .hudGaugeCues, forGameID: "khbbs", globalDefault: hudGaugeCuesSound))
+        }
+        // Pokémon Stadium's battle speech mode: adapter state, pushed the same way.
+        if let c = poke_adapter_id(core), String(cString: c) == "pokestadium" {
+            poke_set_stadium_brief_speech(core, GameSettings.effective(
+                .stadiumBriefSpeech, forGameID: "pokestadium", globalDefault: stadiumBriefSpeech))
         }
         guard poke_start(core) else {
             let message = String(cString: poke_last_error(core))

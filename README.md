@@ -47,6 +47,7 @@ from earlier milestones are in [`docs/history/`](docs/history/).
 | Dragon Quest IX (DS, YDQE) | native | scaffold: where-am-I, party cycling, dump — [notes](docs/reverse-engineering/dragon-quest-ix.md) |
 | Mortal Kombat: Unchained (PSP, ULUS10102) | native | menus, character select, fight state, pause, Konquest dialogue — host-tested; [notes](docs/reverse-engineering/mortal-kombat-unchained.md) |
 | Kingdom Hearts: Birth by Sleep (PSP, ULUS10505) | native | title/difficulty, field state (world, room, position, health, command, gauge), camp menu + command inventory + meld, lock-on foe readout — host-tested, local only; [notes](docs/reverse-engineering/kingdom-hearts-birth-by-sleep.md) |
+| Pokémon Stadium (N64, USA Rev 2) | native | lineup picks; battles: the game's own battle text, both Pokémon on the field, moves by C button with PP, switch list, hits, status, faints, stat stages; brief-speech setting — host-tested and driven live through three turns; [spec](docs/design/pokemon-stadium-adapter.md) |
 
 Every native reader reads the game's own structures, verified against a running
 emulator; what is verified, what is not, and the method for each is in the linked

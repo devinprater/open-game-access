@@ -1298,6 +1298,7 @@ const char *poke_adapter_library_console(int index)
     if (strcmp(a->id, "genesis") == 0) return "genesis";
     if (strcmp(a->id, "ps1") == 0) return "ps1";
     if (strcmp(a->id, "ps2") == 0) return "ps2";
+    if (a->game_code && strncmp(a->game_code, "n64:", 4) == 0) return "n64";
     if (a->game_code && strncmp(a->game_code, "crc:", 4) == 0) return "snes";
     if (a->game_code && strncmp(a->game_code, "ULUS", 4) == 0) return "psp";
     if (a->game_code && strlen(a->game_code) == 4) return "nds";
@@ -1516,6 +1517,14 @@ void poke_set_alttp_auto_walk(PokeCore *core, bool enabled)
 {
     (void)core;
     oga::AlttpAutoWalk(enabled);
+}
+
+/* The per-game-settings seam for Pokémon Stadium's brief battle speech: the
+ * same pass-through shape as the two above, applied once at session start. */
+void poke_set_stadium_brief_speech(PokeCore *core, bool brief)
+{
+    (void)core;
+    oga::PokemonStadiumBriefSpeech(brief);
 }
 
 bool poke_command(PokeCore *core, int cmd)
@@ -1953,10 +1962,17 @@ static bool LoadN64Rom(PokeCore* core, const char* rom_path, const char* save_pa
     }
     core->backend = oga_n64_core(core->n64);
     strncpy(core->gameCode, code, sizeof(core->gameCode) - 1);
-    // A console row that REFUSES by design (Core/n64_adapter.cpp): no N64 game
-    // has a reader yet. Selected directly because the "n64:XXXX" code is the
-    // cartridge ID, not a key the registry matches.
-    core->adapter = &oga::kNintendo64;
+    // A game reader is keyed on the cartridge ID AND the header revision
+    // ("n64:NPOE:2"): revisions of one game move their RAM, so Pokémon Stadium's
+    // Rev 2 addresses must never be read on a Rev 1.0 cartridge. gameCode keeps
+    // the bare "n64:NPOE" the apps already show and key on. No match falls back
+    // to the console row (Core/n64_adapter.cpp), which refuses by design.
+    {
+        char key[24];
+        snprintf(key, sizeof key, "%s:%d", code, n64_rom_revision(core->n64));
+        core->adapter = oga::find_by_game_code(key);
+    }
+    if (!core->adapter) core->adapter = &oga::kNintendo64;
     return true;
 }
 

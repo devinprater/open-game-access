@@ -40,11 +40,12 @@ app-layer shape, as `AdapterCommand.supported`).
 
 | Setting | What it is | Global default | Games |
 |---|---|---|---|
-| Battle cue sounds (`battle_cues`) | The whole cue family: lock-on/field beacon, health hit beeps, gauge-full earcons. Gates the app-side synth only; the adapter computes the same either way. | OFF | dissidia, dbzar, mku, mkt, khbbs — exactly the adapters with a non-null `cue_snapshot` in Core |
+| Battle cue sounds (`battle_cues`) | The whole cue family: lock-on/field beacon, health hit beeps, gauge-full earcons. Gates the app-side synth only; the adapter computes the same either way. | OFF | dissidia, dbzar, mku, mkt, khbbs, and on iOS pokestadium — exactly the adapters with a non-null `cue_snapshot` in Core, on a platform whose session plays cues |
 | Gauge-full cues (`hud_gauge_cues_sound`) | Birth by Sleep's HUD gauge-full moments: sound (earcon) vs the adapter's spoken lines ("Focus full." / "D-Link ready."). The decision-C split from the sound-first pass. | sounds (ON) | khbbs only — the seam is that adapter's own setter, `oga::KhbbsHudGaugeCues(bool)` |
+| Brief battle speech (`stadium_brief_speech`) | Pokémon Stadium's battle speech: brief = HP only below half or a quarter, moves without PP, no reader lines the game's own battle text carries; full = every settled HP change. Added 2026-11-26. | full (OFF) | pokestadium only — `oga::PokemonStadiumBriefSpeech(bool)`, pushed at start through `poke_set_stadium_brief_speech` (iOS `GameSession.start`; Android `N64GameSession` → `N64AccessibilityScript.setStadiumBriefSpeech` → `N64SessionJNI.cpp`). Android's Stadium panel omits Battle cue sounds: its N64 session plays no cues yet. |
 
-No other per-game-meaningful toggle existed in the codebase when this
-was built; none was invented. If a future setting appears, it joins
+No other per-game-meaningful toggle existed in the codebase when the
+first two were built; none was invented. If a future setting appears, it joins
 through the checklist at the end, not by growing a parallel system.
 
 ## Store keys
@@ -52,11 +53,13 @@ through the checklist at the end, not by growing a parallel system.
 **iOS** (UserDefaults):
 - Global battle cues: `cueBeacon` (owned by `GameSession.cueBeaconEnabled`) — unchanged from before this panel existed.
 - Global gauge cues: `hudGaugeCuesSound` (owned by `GameSession.hudGaugeCuesSound`), default true.
+- Global brief battle speech: `stadiumBriefSpeech` (owned by `GameSession.stadiumBriefSpeech`), default false.
 - Override: `gameSetting.<setting raw value>.<adapter id>`, e.g. `gameSetting.battle_cues.khbbs`. Presence of the key IS the override; clearing removes the key.
 
 **Android** (SharedPreferences file `oga_settings`):
 - Global battle cues: `battle_cues` (owned by `CueSettings`, including its silence-the-synth-on-off behaviour) — unchanged.
 - Global gauge cues: `hud_gauge_cues_sound` (owned by `GameSettings`), default true.
+- Global brief battle speech: `stadium_brief_speech` (owned by `GameSettings`), default false.
 - Override: `game.<adapter id>.<setting key>`, e.g. `game.khbbs.battle_cues`. Same presence-is-the-override rule.
 
 The game id on both platforms is the **adapter registry id**

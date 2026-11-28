@@ -77,6 +77,7 @@ struct N64Core {
     std::string savePath;       /* .srm (the core's saved_memory block); empty = none */
     std::vector<uint8_t> saveShadow;
     std::vector<uint8_t> romData;   /* retro_load_game copies it, but keep it for the call */
+    int revision = -1;              /* header byte 0x3F of the loaded ROM */
 
     /* Input: N64_BTN_* bits and the stick (-0x7FFF..0x7FFF, libretro's range). */
     uint32_t buttons = 0;
@@ -497,6 +498,7 @@ bool n64_load_rom(N64Core *core, const char *rom_path, const char *save_path, ch
         id[4] = '\0';
         snprintf(code_out, 16, "n64:%s", id);
     }
+    core->revision = header[0x3F];
     return true;
 }
 
@@ -644,3 +646,5 @@ bool n64_read(N64Core *core, uint32_t addr, int width, uint32_t *out)
 }
 
 const char *n64_core_version(void) { return gVersion.c_str(); }
+
+int n64_rom_revision(N64Core *core) { return (core && core->loaded) ? core->revision : -1; }

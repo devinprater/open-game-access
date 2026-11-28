@@ -62,6 +62,7 @@ object N64AccessibilityScript
     private external fun nativeN64AdapterName(): String
     private external fun nativeN64AdapterReady(): Boolean
     private external fun nativeN64AdapterCommand(command: Int): Boolean
+    private external fun nativeN64SetStadiumBriefSpeech(brief: Boolean)
 
     /**
      * True when the Nintendo 64 glue is linked into this build. Throws
@@ -205,8 +206,17 @@ object N64AccessibilityScript
         setN64SpeechBridge(bridge)
     }
 
-    /** The loaded game's adapter id ("n64"), or "" before a load. */
+    /** The loaded game's adapter id ("n64", "pokestadium"), or "" before a load. */
     fun adapterId(): String = nativeN64AdapterId()
+
+    /**
+     * Pokémon Stadium's battle speech mode, pushed once at session start
+     * (poke_set_stadium_brief_speech): true = brief, false = full.
+     */
+    fun setStadiumBriefSpeech(brief: Boolean)
+    {
+        nativeN64SetStadiumBriefSpeech(brief)
+    }
 
     /** The loaded game's adapter display name ("Nintendo 64"), or "" before a load. */
     fun adapterName(): String = nativeN64AdapterName()

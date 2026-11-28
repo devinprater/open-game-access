@@ -256,6 +256,9 @@ class MainActivity : ComponentActivity() {
         var hudGaugeCuesSound by remember {
             mutableStateOf(GameSettings.globalDefault(context, GameSettings.Setting.HUD_GAUGE_CUES))
         }
+        var stadiumBriefSpeech by remember {
+            mutableStateOf(GameSettings.globalDefault(context, GameSettings.Setting.STADIUM_BRIEF_SPEECH))
+        }
         var gameSound by remember { mutableStateOf(GameSoundSettings.gameSoundEnabled(context)) }
         var showPicture by remember { mutableStateOf(DisplaySettings.showPicture(context)) }
 
@@ -287,6 +290,11 @@ class MainActivity : ComponentActivity() {
                 onHudGaugeCuesChanged = { useSound ->
                     hudGaugeCuesSound = useSound
                     GameSettings.setGlobalHudGaugeCuesSound(context, useSound)
+                },
+                stadiumBriefSpeech = stadiumBriefSpeech,
+                onStadiumBriefSpeechChanged = { brief ->
+                    stadiumBriefSpeech = brief
+                    GameSettings.setGlobalStadiumBriefSpeech(context, brief)
                 },
                 gameSoundEnabled = gameSound,
                 onGameSoundChanged = { enabled ->

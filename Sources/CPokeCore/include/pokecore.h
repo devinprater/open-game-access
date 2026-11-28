@@ -392,6 +392,14 @@ void poke_set_hud_gauge_cues(PokeCore *core, bool use_sound);
  * flag. */
 void poke_set_alttp_auto_walk(PokeCore *core, bool enabled);
 
+/* Push the player's battle speech mode into the Pokémon Stadium reader
+ * (oga::PokemonStadiumBriefSpeech, adapter.h): true = brief (HP only at half
+ * and a quarter, moves without PP, no reader lines the game's own battle text
+ * already carries), false = full. The same contract as the two above: the app
+ * resolves the effective value and calls this once when a session starts.
+ * Only the pokestadium adapter reads the flag. */
+void poke_set_stadium_brief_speech(PokeCore *core, bool brief);
+
 /* Announcement-queue completion hooks (additive: estimate pacing works without
  * them). The queue releases one line at a time; a platform that can report
  * "finished" calls poke_announce_done with the utterance id it got from the

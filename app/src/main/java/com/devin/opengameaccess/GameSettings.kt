@@ -33,9 +33,11 @@ object GameSettings {
 
     private const val PREFS = "oga_settings"
     private const val KEY_HUD_GAUGE_CUES_SOUND = "hud_gauge_cues_sound"
+    private const val KEY_STADIUM_BRIEF_SPEECH = "stadium_brief_speech"
 
     /** Adapter registry ids, named where other code must match them. */
     const val ID_KHBBS = "khbbs"
+    const val ID_POKESTADIUM = "pokestadium"
 
     /** One setting a game can carry an override for. */
     enum class Setting(val key: String, val title: String) {
@@ -45,6 +47,9 @@ object GameSettings {
         /** Birth by Sleep's HUD gauge-full moments: earcon sounds
          * (true) or the adapter's spoken lines (false). */
         HUD_GAUGE_CUES("hud_gauge_cues_sound", "Gauge-full cues"),
+
+        /** Pokémon Stadium's battle speech mode: brief (true) or full. */
+        STADIUM_BRIEF_SPEECH("stadium_brief_speech", "Brief battle speech"),
     }
 
     // ---- which games can use which setting ------------------------------
@@ -56,10 +61,14 @@ object GameSettings {
      * does today. BATTLE_CUES belongs to exactly the adapters that fill
      * a cue snapshot in Core (dissidia, dbzar, mku, mkt, khbbs);
      * HUD_GAUGE_CUES belongs to khbbs alone — the seam is that
-     * adapter's own setter (oga::KhbbsHudGaugeCues).
+     * adapter's own setter (oga::KhbbsHudGaugeCues); likewise
+     * STADIUM_BRIEF_SPEECH to pokestadium. Pokémon Stadium fills a cue
+     * snapshot too, but this platform's N64 session plays no cues yet,
+     * so BATTLE_CUES would be a dead control here (iOS lists it).
      */
     fun supportedSettings(gameId: String): List<Setting> = when (gameId) {
         ID_KHBBS -> listOf(Setting.BATTLE_CUES, Setting.HUD_GAUGE_CUES)
+        ID_POKESTADIUM -> listOf(Setting.STADIUM_BRIEF_SPEECH)
         "dissidia", "dbzar", "mku", "mkt" -> listOf(Setting.BATTLE_CUES)
         else -> emptyList()
     }
@@ -70,11 +79,17 @@ object GameSettings {
     fun globalDefault(context: Context, setting: Setting): Boolean = when (setting) {
         Setting.BATTLE_CUES -> CueSettings.battleCuesEnabled(context)
         Setting.HUD_GAUGE_CUES -> prefs(context).getBoolean(KEY_HUD_GAUGE_CUES_SOUND, true)
+        Setting.STADIUM_BRIEF_SPEECH -> prefs(context).getBoolean(KEY_STADIUM_BRIEF_SPEECH, false)
     }
 
     /** The Settings screen's write path for the gauge-cues global. */
     fun setGlobalHudGaugeCuesSound(context: Context, useSound: Boolean) {
         prefs(context).edit().putBoolean(KEY_HUD_GAUGE_CUES_SOUND, useSound).apply()
+    }
+
+    /** The Settings screen's write path for the brief-battle-speech global. */
+    fun setGlobalStadiumBriefSpeech(context: Context, brief: Boolean) {
+        prefs(context).edit().putBoolean(KEY_STADIUM_BRIEF_SPEECH, brief).apply()
     }
 
     // ---- overrides --------------------------------------------------------
@@ -124,6 +139,9 @@ object GameSettings {
 
     fun effectiveHudGaugeCuesSound(context: Context, gameId: String?): Boolean =
         effective(context, gameId, Setting.HUD_GAUGE_CUES)
+
+    fun effectiveStadiumBriefSpeech(context: Context, gameId: String?): Boolean =
+        effective(context, gameId, Setting.STADIUM_BRIEF_SPEECH)
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

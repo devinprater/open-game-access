@@ -1,7 +1,18 @@
 # Pokémon Stadium (N64, USA Rev 2) — reverse-engineering notes
 
-Status: **DATA / SPEC, no adapter yet** (2026-10-20). OGA has no N64
-core, so nothing here ships in the app today. What exists is a
+> **2026-11-26: the battle reader exists** (`Core/n64_adapter.cpp`,
+> spec `docs/design/pokemon-stadium-adapter.md`). ⛔ Every address in this
+> doc is a **raw** (host-order word, little-endian) bench address; the app
+> reads the CPU's big-endian view, so sub-word offsets differ — the spec's
+> "Address translation" section has the table. Live on the app's own core
+> that day: the party store is **already filled on the lineup screen**
+> ("please select three", both HUD words 0) — not only at battle setup; the
+> species byte is the national dex number; and the "Metronome PP byte from
+> 208" is Gen 1 PP-Up packing (0xD0 = three PP Ups, 16 PP), so PP is the low
+> six bits.
+
+Status (2026-10-20): **DATA / SPEC.** OGA had no N64
+core, so nothing here shipped in the app then. What exists is a
 screen-verified memory picture of the battle and the road to it,
 gathered in a custom mupen64plus bench harness (outside this repo),
 plus the completion plan the data serves: a blind player completing

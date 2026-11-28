@@ -72,6 +72,8 @@ fun SettingsScreen(
     onBattleCuesChanged: (Boolean) -> Unit,
     hudGaugeCuesSound: Boolean,
     onHudGaugeCuesChanged: (Boolean) -> Unit,
+    stadiumBriefSpeech: Boolean = false,
+    onStadiumBriefSpeechChanged: (Boolean) -> Unit = {},
     gameSoundEnabled: Boolean,
     onGameSoundChanged: (Boolean) -> Unit,
     showPicture: Boolean,
@@ -286,6 +288,38 @@ fun SettingsScreen(
                 "plays when the Focus or D-Link gauge fills; when off, a spoken " +
                 "line says so instead. This is the app default; the game can " +
                 "override it for itself from Per Game Settings on its page in " +
+                "the games list.",
+            fontSize = 14.sp,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
+        )
+
+        Text(
+            text = "Battle speech",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = "Brief battle speech", fontSize = 16.sp)
+            Switch(
+                checked = stadiumBriefSpeech,
+                onCheckedChange = { brief ->
+                    onStadiumBriefSpeechChanged(brief)
+                    // iOS's own words for this change.
+                    changed(if (brief) "Brief battle speech: on." else "Brief battle speech: off.")
+                },
+            )
+        }
+        Text(
+            text = "For Pokémon Stadium. When on, health is spoken only when it " +
+                "falls below half or a quarter, moves are read without PP, and the " +
+                "game's own battle text is read without extra lines. When off, " +
+                "every health change is spoken. This is the app default; the game " +
+                "can override it for itself from Per Game Settings on its page in " +
                 "the games list.",
             fontSize = 14.sp,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),

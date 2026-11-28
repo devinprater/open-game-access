@@ -1,8 +1,118 @@
-# Pokémon Stadium — adapter design (spec ahead of the core)
+# Pokémon Stadium — adapter design
 
-Status: **design only.** Open Game Access has no N64 backend today, so no
-adapter code ships yet. This document is the transcription source for the
-adapter when a core lands: every address and format below is crowned —
+Status: **lineup + battle reader, run live (2026-11-26)** — `kPokemonStadium`
+in `Core/n64_adapter.cpp`, keyed `n64:NPOE:2` (cartridge ID + header
+revision), host test `Core/stadium_adapter_test.cpp` via
+`scripts/stadium-adapter-test.sh`. Driven headless on the owner's Rev 2
+cartridge through the app's own N64 core from boot, through the lineup (three
+picks) and three battle turns, with the reader attached. What it said is in
+"What the live run spoke" below.
+
+## Live findings, 2026-11-26 (this app's core, owner's cartridge)
+
+These were measured from full RDRAM dumps and per-frame watches, with
+screenshots for each claim. They correct or extend the bench record:
+
+- **Screens are identified by the overlay loaded.** `gFragments[]` at
+  `0x800A58F0` (8 bytes each, u32 base first): the **lineup** loads fragment
+  94, the VS screen 97, a battle 42 and 89. "Fragment 94 loaded" is the lineup
+  signature; the store-full/HUD-0 shape also holds on the ladder and VS
+  screens, so it cannot be the signature on its own.
+- **Lineup pick count:** lineup fragment base `+0x37AA`, and a second copy at
+  `+0x37BB`; 0, 1, 2, 3 as picks land. The reader needs both to agree.
+- **Lineup buttons:** the screen draws each team as B, C-left, C-up / A,
+  C-down, C-right, in the store's roster order (all twelve Pokémon matched).
+  The picks are made with those buttons; earlier "only the first pick
+  registers" was the driver pressing during the ladder and VS screens.
+- **Team count:** the byte at store − `0x1A` (`0x800AE676`, `0x800AE892`)
+  reads 6 before battle and **3 in battle**, where the store is in **pick
+  order** with the three unpicked Pokémon left behind it in slots 3–5. The
+  team, the switch list and the walks use only the first *count* records.
+- **The store is full before battle** — on the ladder, VS and lineup screens,
+  with both HUD words 0 (not only "at battle setup").
+- **The "HUD" words are the target, the record is the bar.** On a hit the
+  word jumps to the new HP at once; the record's HP holds for several hundred
+  frames while the attack animates, then drains to it (142 → 124 → 89 → 53 →
+  52). Damage is spoken from the record, once it has held still. The battle
+  gate must not require the two to match after entry (an earlier gate did,
+  dropped out of battle mid-hit, and spoke no damage).
+- **Phase word:** 0 also covers the send-out intro before the command menu.
+- **Moves are picked with the C buttons** (C-up, C-right, C-down, C-left for
+  slots Up, Right, Down, Left). The d-pad does not pick a move.
+- **Nicknames** sit at record `+0x30`, NUL-terminated ("CHOP-MA"; the ♀/♂
+  glyph is a non-ASCII byte).
+- **The game's battle text is ASCII in RAM**: lines `0x40` apart from
+  `0x802860F9` (eight read). An action's lines are written together as it
+  resolves, slightly ahead of the animation; a line is cleared by zeroing its
+  first byte. The template table nearby holds the full set ("It's super
+  effective!", "Its attack missed!", "It's confused!", "But, it failed!").
+- **A fainted Pokémon keeps its status byte.**
+- Species bytes are national dex numbers; types sit at `+0x06/+0x07`.
+
+### What the live run spoke (the reader attached, unedited)
+
+> Choose your team. B, Bulbasaur. C-left, Ivysaur. C-up, Venusaur. A,
+> Charmander. C-down, Charmeleon. C-right, Charizard. / Picked 1. / Picked 2.
+> / Picked 3. / Go! Enemy Machop! / Your Charmander, 126 of 126. Enemy Machop,
+> 142 of 142. / C-up, Flamethrower, 15 PP. C-right, Slash, 20 PP. C-down, Dig,
+> 10 PP. C-left, Fire Spin, 15 PP. / Charmander used Flamethrower! It was
+> burned! / Enemy Machop is burned. / Enemy Machop took 98. 44 of 142. / Enemy
+> Machop used Karate Chop! It's hurt by the burn! / Your Charmander took 14.
+> 112 of 126. / Enemy Machop took 8. 36 of 142. / … / Charmander used Slash!
+> Critical hit! Enough! Come back! / Enemy Machop fainted. / Go! Enemy
+> Hitmonlee! / Enemy sent out Hitmonlee.
+
+(The one wording it got wrong, "Enemy Machop, burned, 0 of 142" after the
+faint, is fixed: a fainted battler is read as fainted.)
+
+## Reader behaviour and its sources
+
+Ideas taken from `docs/accessibility-tricks.md`:
+
+| Behaviour | Source |
+|---|---|
+| The game's own battle text, enemy nickname → "Enemy" + species | §15.12 (game's words first) |
+| The lineup read as a menu, buttons named, picks counted | §2.4 (decision screens are menus) |
+| Team walks say "2 of 3" | §1.8, §15.1 (item, then position) |
+| **Brief battle speech** setting: HP only below half / a quarter, moves without PP, no reader lines the game's text carries | §1.7, §3.2, §4.4, §25.4 |
+| Status = the long form (every move with PP, moved stages) | §3.2 (detail on request) |
+| In battle, the enemy walk names only Pokémon that have been on the field | §25.1 (parity) |
+| Unreadables go to the reading log once (`UNREAD stadium: ...`) | §25.3 |
+
+Brief battle speech is a per-game setting (`stadium_brief_speech`, default
+off = full), pushed at session start through `poke_set_stadium_brief_speech`
+on both platforms (docs/design/per-game-settings.md).
+
+### ⛔ Address translation (read before comparing with the code)
+
+The bench behind the evidence doc snapshotted RDRAM **raw**: host-order
+32-bit words, values read little-endian. The app's reads (`n64_read`) return
+the N64 CPU's big-endian view. An aligned u32 is the same in both; a raw byte
+at R is the CPU byte at `R ^ 3`; a raw little-endian u16 at R is the CPU
+big-endian u16 at `R ^ 2`. The addresses in this document are the bench's
+(raw); `Core/n64_adapter.cpp` carries the CPU addresses with the raw figure
+beside each. In CPU terms a party record is a naturally aligned Gen 1 struct:
+
+| CPU offset | Field | Raw (this doc) |
+|---|---|---|
+| +0x00 | species (national dex number) | +0x03 |
+| +0x02 | current HP, u16 | u16 LE +0x00 |
+| +0x04 | level | +0x07 |
+| +0x05 | status | +0x06 |
+| +0x06/+0x07 | types (Gen 1 ids: Grass 0x16, Poison 0x03, Fire 0x14) | — |
+| +0x09..+0x0C | moves, slots Up, Right, Down, Left | +0x0A, +0x09, +0x08, +0x0F |
+| +0x20..+0x23 | PP, slots Up, Right, Down, Left (low 6 bits; top 2 = PP Ups) | +0x23 .. +0x20 |
+| +0x26 | max HP, u16 | u16 LE +0x24 |
+| +0x28..+0x2E | Attack, Defense, Speed, Special (u16) | — |
+
+The "PP in L, D, R, U order" quirk below is this byte swap, not the game:
+moves and PP run in the same slot order. The stage array likewise reads
+Attack, Defense, (Speed), Special at CPU `0x80285318..1B`. Measured live
+2026-11-26 on the lineup screen (Bulbasaur `01 00 0084`, `32 00 16 03`, moves
+Leech Seed / Toxic / Body Slam / Razor Leaf with PP 10/10/15/25, max HP 132;
+the foe's six matching the on-screen reversed nicknames one for one).
+
+Every address and format below is crowned —
 measured on the running game and verified against the screen — in
 `docs/reverse-engineering/pokemon-stadium.md`, which is the evidence record
 behind this spec. Anything not proven there is listed under "Not yet known"
@@ -112,7 +222,11 @@ shapes follow `docs/design/cue-synth.md`.
 
 ## Not yet known (the adapter stays silent on all of these)
 
-- Confusion — never observed. No trainer through battle 4 carries a fishable
+- The switch screen's input (which button sends which Pokémon in).
+- The "Your move" chime: CueSnapshot has no field for it; the command-menu
+  line stands in.
+- Confusion as state — never observed. (The game's own text, "It's
+  confused!", is read when it appears.) No trainer through battle 4 carries a fishable
   confusion move; the hunt climbs the cup ladder, reading each trainer's
   full six first and fishing only when a confusion move is present.
 - Freeze (status bit encoded, never seen live) and substitute.
@@ -125,12 +239,17 @@ shapes follow `docs/design/cue-synth.md`.
   works with one D-pad Down per fainted pick above the target, then A; the
   second send-in has never landed with that pattern, and the pick screen's
   actual input semantics are unproven. No adapter behaviour depends on this
-  — it is bench knowledge, recorded here so it is not re-derived.
+  — it is bench knowledge, recorded here so it is not re-derived. (The
+  LINEUP's picks are now understood: one button per Pokémon, above.)
 
 ## Acceptance
 
 The Dissidia standard, from the completion plan's Phase 5: a blind player
 completes the Poké Cup Poké Ball division and the first Gym Leader Castle
 gym screen-unavailable, on speech + cues alone. Every moment the player had
-to guess becomes a gap item against this spec. Until an N64 core exists in
-OGA, this document and the evidence record are the deliverable.
+to guess becomes a gap item against this spec.
+
+The C-up gap the live run found (moves are picked with the four C buttons,
+and the app's pad had no C-up) is closed by devinprater/open-game-access#56:
+C-up and the N64's own L ride the extended pad slots, on both apps' pads and
+on a controller's right stick.

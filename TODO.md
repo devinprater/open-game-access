@@ -1037,9 +1037,30 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   Board/minigames/arena entry. Detail:
   docs/reverse-engineering/kingdom-hearts-birth-by-sleep.md.
 
-- [~] **Pokémon Stadium (N64, USA Rev 2) — data and spec, no adapter yet:**
-  the N64 core (Mupen64Plus-Next) now runs on iOS and Android, so this
-  address/spec work is ready for an adapter; none is written yet. Crowned and screen-verified: the party store (HP, species, level,
+- [~] **Pokémon Stadium (N64, USA Rev 2) — lineup + battle reader, run live (2026-11-26):**
+  `kPokemonStadium` in Core/n64_adapter.cpp, keyed `n64:NPOE:2` (LoadN64Rom
+  looks up cartridge ID + header revision before the console row). Reads the
+  lineup (your six with their buttons, each pick), the game's own battle text
+  (enemy nickname → species), the command-menu line, the Fight menu by C button
+  with PP, the switch list (the battle's three only), settled HP changes from
+  the draining record, faints, switches, status and Attack/Defense/Special
+  stages; health beeps; Where Am I, Status (long form), team walks with
+  positions — the enemy's limited to Pokémon seen on the field (parity). Brief
+  battle speech is a per-game setting on both platforms; unreadables go to the
+  reading log. Ideas from docs/accessibility-tricks.md (table in the spec).
+  Host test: 118 checks; 25 sabotage mutations all caught. Driven live headless
+  from boot through the lineup and three battle turns on the owner's cartridge
+  (transcript in the spec). ⛔ The bench addresses are RAW (host-order words);
+  the reader uses CPU addresses — translation table in the spec.
+  Moves are picked with the C buttons; the app's pad gained C-up (and the
+  N64's L) in devinprater/open-game-access#56, so every move is reachable. **Next:** a phone
+  run; the switch screen's buttons; the "Keep battling?" prompt (its
+  signature's hand-word addresses are not in the repo); a "your move" chime
+  (needs a CueSnapshot field); an `n64:` display form for the library's
+  "Supported game code" line. Not built on device: the Swift UI files
+  (GameSession, SettingsView) and all Kotlin — swift-check type-checked only
+  GameSettings.swift and AdapterCommand.swift.
+  Earlier data work: crowned and screen-verified: the party store (HP, species, level,
   status byte, moves + PP for all six, both teams), HUD HP, the battle-phase
   word, the "Keep battling?" dialog word, and stat-stage indices 0 (Special),
   2 (Defense) and 3 (Attack). Battles 1–3 are banked via Save and Quit. Still

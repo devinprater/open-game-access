@@ -286,6 +286,17 @@ void KhbbsHudGaugeCues(bool use_sound);
 /// starts: iOS through poke_set_alttp_auto_walk.
 void AlttpAutoWalk(bool enabled);
 
+/// Pokémon Stadium's battle speech mode — the per-game setting "Brief
+/// battle speech", the same seam as the two above. false (the default,
+/// full): every settled HP change, status, switch and stage line, and
+/// moves with PP. true (brief): HP only when it falls below half or a
+/// quarter, moves without PP, and no reader lines for what the game's own
+/// battle text already says; faints, the prompts and the game's text are
+/// spoken either way. Defined in n64_adapter.cpp; adapter state, NOT reset
+/// by attach/detach. Pushed at session start: iOS and Android through
+/// poke_set_stadium_brief_speech.
+void PokemonStadiumBriefSpeech(bool brief);
+
 // TWO CORE SIGNALS, because the evidence supports both (2026-10-05), with an honest
 // correction attached:
 //   is_core  -- the lock ring reaches an EX Core and the adapter labels it (list-verified).

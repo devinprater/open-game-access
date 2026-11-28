@@ -50,10 +50,14 @@ struct SettingsView: View {
                 // its Per Game Settings on its library page.
                 Toggle("Gauge-full cues", isOn: $session.hudGaugeCuesSound)
                     .accessibilityHint("On: a short sound when the Focus or D-Link gauge fills. Off: a spoken line instead. Applies to Kingdom Hearts: Birth by Sleep.")
+                // Battle speech verbosity, for readers that have a brief
+                // mode (today Pokémon Stadium). An app default, like the two above.
+                Toggle("Brief battle speech", isOn: $session.stadiumBriefSpeech)
+                    .accessibilityHint("On: health only when it falls below half or a quarter, moves without PP, and the game's own battle text without extra lines. Off: every health change. Applies to Pokémon Stadium.")
             } header: {
                 Text("Sound")
             } footer: {
-                Text("The lock cue plays only for games whose reader reports a locked target. It never changes what the game does. Both switches here are app defaults: a game can override them for itself from Per Game Settings on its library page.")
+                Text("The lock cue plays only for games whose reader reports a locked target. It never changes what the game does. The switches here are app defaults: a game can override them for itself from Per Game Settings on its library page.")
             }
 
             // The app's own voice. Only heard with VoiceOver off — with
