@@ -240,7 +240,8 @@ int main(void)
     check(oga::find_by_game_code("n64:NPOE:1") == nullptr, "Rev 1.1 (n64:NPOE:1) selects no reader");
     check(oga::find_by_game_code("n64:NPOE") == nullptr, "the bare cartridge code is not a key");
     check(A->coverage && A->notes && strstr(A->notes, "Rev 2"), "the library notes name the supported version");
-    check(strstr(A->notes, "C-up has no button") != nullptr, "the notes say the C-up gap on the app's pad");
+    check(strstr(A->notes, "C up, C left, C right and C down") != nullptr && strstr(A->notes, "has no button") == nullptr,
+          "the notes say where the four C buttons are, and no longer claim C-up is missing");
     check(oga::kNintendo64.attach(&host) == false, "the console row still refuses");
 
     // ---- attach and out-of-battle silence ----

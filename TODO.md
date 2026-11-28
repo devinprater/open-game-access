@@ -1052,9 +1052,8 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   from boot through the lineup and three battle turns on the owner's cartridge
   (transcript in the spec). ⛔ The bench addresses are RAW (host-order words);
   the reader uses CPU addresses — translation table in the spec.
-  **Blocker for play in the app:** moves are picked with C buttons and the
-  app's shared pad has no C-up (Core/oga_core.cpp), so the Up-slot move and
-  the C-up lineup pick are unreachable until the pad grows. **Next:** a phone
+  Moves are picked with the C buttons; the app's pad gained C-up (and the
+  N64's L) in devinprater/open-game-access#56, so every move is reachable. **Next:** a phone
   run; the switch screen's buttons; the "Keep battling?" prompt (its
   signature's hand-word addresses are not in the repo); a "your move" chime
   (needs a CueSnapshot field); an `n64:` display form for the library's

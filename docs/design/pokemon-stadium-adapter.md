@@ -222,10 +222,6 @@ shapes follow `docs/design/cue-synth.md`.
 
 ## Not yet known (the adapter stays silent on all of these)
 
-- **On the app's pad, C-up has no button** (`Core/oga_core.cpp`, the N64
-  pad table), so the move in the Up slot cannot be picked in the app, and
-  neither can the C-up Pokémon on the lineup. The honest fix is a wider
-  shared pad, recorded there; until it lands, the library notes say so.
 - The switch screen's input (which button sends which Pokémon in).
 - The "Your move" chime: CueSnapshot has no field for it; the command-menu
   line stands in.
@@ -251,5 +247,9 @@ shapes follow `docs/design/cue-synth.md`.
 The Dissidia standard, from the completion plan's Phase 5: a blind player
 completes the Poké Cup Poké Ball division and the first Gym Leader Castle
 gym screen-unavailable, on speech + cues alone. Every moment the player had
-to guess becomes a gap item against this spec. The C-up gap above fails this
-standard today for any Pokémon whose best move sits in the Up slot.
+to guess becomes a gap item against this spec.
+
+The C-up gap the live run found (moves are picked with the four C buttons,
+and the app's pad had no C-up) is closed by devinprater/open-game-access#56:
+C-up and the N64's own L ride the extended pad slots, on both apps' pads and
+on a controller's right stick.

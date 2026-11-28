@@ -1159,7 +1159,9 @@ const Adapter kPokemonStadium = {
     "Not yet read: the menus, cup and Gym Leader Castle screens and the rental grid; the switch "
     "screen's buttons; confusion, freeze and substitute as state (the game's own text still says "
     "them); Speed, Accuracy and Evasion stages and the enemy's stages; the Keep battling prompt; "
-    "minigames. On the app's pad, C-up has no button yet, so the move in that slot cannot be picked.\n"
+    "minigames.\n"
+    "Moves and lineup picks use the C buttons: on the app's pad they are C up, C left, C right and "
+    "C down; on a game controller, the right stick.\n"
     "Supported version: Pokémon Stadium, USA, Rev 2 (V1.2) only.",
 };
 
