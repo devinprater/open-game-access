@@ -118,6 +118,16 @@ int snes_provider_last_type(SnesCore *core);
 #define SNES_SRAM_BASE 0x700000u
 #define SNES_SRAM_SIZE 0x10000u
 
+/* The cartridge ROM, read-only, at 0xC00000 + its byte offset (up to 4 MiB).
+ * For a HiROM cartridge (Chrono Trigger) that IS the CPU's own address in
+ * banks $C0-$FF, so an adapter reads a ROM table at the address the
+ * disassembly names it ($E5:0000, the exit records). A LoROM game's CPU
+ * mapping differs; there the window is simply the ROM image by offset. Read
+ * directly from the loaded image (no bus, no side effects), refused past its
+ * end like the other two windows. */
+#define SNES_ROM_BASE 0xC00000u
+#define SNES_ROM_SIZE 0x400000u
+
 bool snes_read(SnesCore *core, uint32_t addr, int width, uint32_t *out);
 
 /* ---- memory writes (harness only) ----

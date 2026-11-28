@@ -143,8 +143,11 @@ static const int kSupportedDbzar[] = {CMD(WhereAmI), CMD(Status),
     CMD(DumpState)};
 static const int kSupportedPokestadium[] = {CMD(WhereAmI), CMD(Status),
     CMD(NextAlly), CMD(PrevAlly), CMD(NextEnemy), CMD(PrevEnemy), CMD(DumpState)};
+static const int kSupportedCt[] = {CMD(WhereAmI), CMD(Guide), CMD(Status),
+    CMD(NextAlly), CMD(PrevAlly), CMD(DumpState)};
 static const SupportedRow kSupported[] = {
     {"fe11", kSupportedFe11, 7},
+    {"ct", kSupportedCt, 6},
     {"dbz-saiyans", kSupportedDbzSaiyans, 4},
     {"gba", nullptr, 0},
     {"alttp", kSupportedAlttp, 5},

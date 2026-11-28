@@ -120,6 +120,15 @@ object AdapterLibraryData {
             commands = listOf(0, 40, 41, 42, 6),
         ),
         AdapterGameInfo(
+            id = "ct",
+            name = "Chrono Trigger",
+            code = "crc:2d206bf7",
+            coverage = "Reads where you are, the room's exits and where they lead, the naming screen, and the party",
+            notes = "Places: each room's name as you arrive, and the world map's era (Present, 1000 A.D.).\nWhere Am I: the place, how many exits it has, and when the game has taken control (a scene or a text box). Guide: each exit in turn, where it leads and how far it is in tiles from your lead character (\"To Crono's Kitchen: 1 tile left, 5 down\"). The exits come from the game's own exit table, so a room's ways out are known without walking it.\nNaming screen: said when it opens. A types a letter there; Start keeps the name shown.\nStatus: each party member's level, HP and MP, and your gold. Next and Previous Ally walk the party.\nNot yet read: dialogue and text boxes, menus, shops, battles, chests, the world map's own position and entrances, and a walking route to an exit. Characters are spoken by their default names even if you renamed them.\nSupported version: Chrono Trigger, USA (SNES).",
+            console = "snes",
+            commands = listOf(0, 41, 40, 1, 2, 6),
+        ),
+        AdapterGameInfo(
             id = "pokestadium",
             name = "Pokémon Stadium",
             code = "n64:NPOE:2",

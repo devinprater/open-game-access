@@ -1448,7 +1448,7 @@ fi
 DS_GLUE="$FRONTEND/app/ds-glue"
 mkdir -p "$DS_GLUE"
 for f in pokecore oga_core systems adapters fe_adapter fe_access \
-         dbz_adapter dq9_adapter gba_adapter nes_adapter alttp_adapter \
+         dbz_adapter dq9_adapter gba_adapter nes_adapter alttp_adapter ct_adapter \
          alttp_text alttp_names alttp_rooms alttp_graph alttp_dungeon_graph \
          n64_adapter gba_core; do
   cp "$ROOT/Core/$f.cpp" "$DS_GLUE/$f.cpp" || { echo "   !! Core/$f.cpp missing" >&2; exit 1; }
@@ -1468,7 +1468,7 @@ s = open(p, encoding="utf-8").read()
 NL = chr(10)
 tus = ["pokecore", "oga_core", "systems", "adapters", "fe_adapter",
        "fe_access", "dbz_adapter", "dq9_adapter", "gba_adapter",
-       "nes_adapter", "alttp_adapter", "alttp_text", "alttp_names",
+       "nes_adapter", "alttp_adapter", "ct_adapter", "alttp_text", "alttp_names",
        "alttp_rooms", "alttp_graph", "alttp_dungeon_graph", "n64_adapter",
        "gba_core"]
 lines = [

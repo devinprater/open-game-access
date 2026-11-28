@@ -1,0 +1,299 @@
+/*
+ * ct_adapter_test.cpp — host test for the Chrono Trigger (SNES, USA) reader, against
+ * synthetic memory laid out from LIVE reads of the owner's cartridge on this app's own SNES
+ * core (2026-11-28; the replay in docs/design/chrono-trigger-adapter.md):
+ *   - Crono's Room (002): the lead at offset 02, (0x18A4, 0x08FF) = tile (24, 8); one exit,
+ *     record 17 0D 81 01 16 0C 06 (column 23, rows 13-14, to 001);
+ *   - Crono's Kitchen (001): the lead at offset 04, (0x0C80, 0x079F) = tile (12, 7); two
+ *     exits, 0A 0D 01 F0 03 37 23 (the front door, columns 10-11 row 13, to 1F0) and
+ *     09 03 81 02 14 14 0C (the stairs, column 9 rows 3-4, back to 002);
+ *   - the party 00 80 80, Crono 70/70 HP, 8/8 MP, level 1; gold 400.
+ * Work RAM is 0x7E0000-0x7FFFFF; the ROM's exit table is bank $E5 through the core's ROM window.
+ */
+#include "adapter.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace oga { extern const Adapter kChronoTrigger; }
+
+// The registry lists the FE and GBA readers too; this focused test links neither.
+namespace oga {
+extern const Adapter kFireEmblemShadowDragon;
+extern const Adapter kGameBoyAdvance;
+static void s_frm() {}
+static bool s_att(const Host*) { return false; }
+static void s_cmd(Command) {}
+static bool s_rdy() { return false; }
+static void s_det() {}
+const Adapter kFireEmblemShadowDragon = {"fe11", "FE", "YFEE", s_att, s_frm, s_cmd, s_rdy, s_det};
+const Adapter kGameBoyAdvance         = {"gba", "GBA", "", s_att, s_frm, s_cmd, s_rdy, s_det};
+}
+
+static uint8_t WRAM[0x20000];   // 0x7E0000-0x7FFFFF
+static uint8_t BANKE5[0x10000]; // ROM 0xE50000-0xE5FFFF
+
+static bool mapped(uint32_t a, uint8_t** p)
+{
+    if (a >= 0x7E0000 && a < 0x800000) { *p = &WRAM[a - 0x7E0000]; return true; }
+    if (a >= 0xE50000 && a < 0xE60000) { *p = &BANKE5[a - 0xE50000]; return true; }
+    return false;
+}
+static uint8_t  r8 (void*, uint32_t a) { uint8_t* p; return mapped(a, &p) ? *p : 0; }
+static uint16_t r16(void* c, uint32_t a) { return (uint16_t) (r8(c, a) | (r8(c, a + 1) << 8)); }
+static uint32_t r32(void* c, uint32_t a) { return r16(c, a) | ((uint32_t) r16(c, a + 2) << 16); }
+
+static char SPOKEN[128][400]; static int NSPOKEN = 0;
+static bool INTERRUPT[128];
+static char LOGGED[64][256];  static int NLOGGED = 0;
+static void spk(void*, const char* s, bool i) { if (NSPOKEN < 128) { INTERRUPT[NSPOKEN] = i; snprintf(SPOKEN[NSPOKEN++], 400, "%s", s); } }
+static void lg(void*, const char* s) { if (NLOGGED < 64) snprintf(LOGGED[NLOGGED++], 256, "%s", s); }
+
+static void w8 (uint32_t a, uint8_t v)  { uint8_t* p; if (mapped(a, &p)) *p = v; }
+static void w16(uint32_t a, uint16_t v) { w8(a, (uint8_t) v); w8(a + 1, (uint8_t) (v >> 8)); }
+
+static int g_fail = 0, g_pass = 0;
+static void check(bool c, const char* what)
+{
+    if (c) { g_pass++; return; }
+    g_fail++;
+    printf("FAIL: %s\n", what);
+    for (int i = 0; i < NSPOKEN; i++) printf("   spoken[%d]: %s\n", i, SPOKEN[i]);
+    for (int i = 0; i < NLOGGED; i++) printf("   logged[%d]: %s\n", i, LOGGED[i]);
+}
+static bool saidExact(const char* line) { for (int i = 0; i < NSPOKEN; i++) if (!strcmp(SPOKEN[i], line)) return true; return false; }
+static bool said(const char* s) { for (int i = 0; i < NSPOKEN; i++) if (strstr(SPOKEN[i], s)) return true; return false; }
+static int loggedCount(const char* s) { int n = 0; for (int i = 0; i < NLOGGED; i++) if (strstr(LOGGED[i], s)) n++; return n; }
+static void clear(void) { NSPOKEN = 0; NLOGGED = 0; oga::AdapterSpeechReset(); }
+
+static const oga::Adapter* A = &oga::kChronoTrigger;
+static void frames(int n) { for (int i = 0; i < n; i++) A->on_frame(); }
+
+static const uint32_t R = 0x7E0000;
+static void loc(unsigned l) { w16(R + 0x100, (uint16_t) l); }
+static void lead(uint8_t off, uint16_t x, uint16_t y)
+{
+    w8(R + 0x197, off); w16(R + 0x1800 + off, x); w16(R + 0x1880 + off, y);
+    w8(R + 0x1D1E, 0x3F); w8(R + 0x1D1F, 0x3F);   // both rooms are 64 x 64 (measured)
+}
+
+/// The exit table as the ROM holds it: u16 pointers (into bank $E5) per location, then records.
+static void exitTable(void)
+{
+    // locations 0..3: 000 none, 001 two records, 002 one record, 003 none.
+    w16(0xE50000 + 0 * 2, 0x0400);
+    w16(0xE50000 + 1 * 2, 0x0400);
+    w16(0xE50000 + 2 * 2, 0x040E);
+    w16(0xE50000 + 3 * 2, 0x0415);
+    w16(0xE50000 + 4 * 2, 0x0415);
+    const uint8_t kitchen[14] = { 0x0A, 0x0D, 0x01, 0xF0, 0x03, 0x37, 0x23,
+                                  0x09, 0x03, 0x81, 0x02, 0x14, 0x14, 0x0C };
+    const uint8_t bedroom[7] = { 0x17, 0x0D, 0x81, 0x01, 0x16, 0x0C, 0x06 };
+    memcpy(&BANKE5[0x0400], kitchen, sizeof kitchen);
+    memcpy(&BANKE5[0x040E], bedroom, sizeof bedroom);
+}
+
+static void party(void)
+{
+    w8(R + 0x2980, 0x00); w8(R + 0x2981, 0x80); w8(R + 0x2982, 0x80);
+    uint32_t c = R + 0x2600;
+    w16(c + 3, 70); w16(c + 5, 70); w16(c + 7, 8); w16(c + 9, 8); w8(c + 0x12, 1);
+    uint32_t m = R + 0x2600 + 0x50;   // Marle's block (HP 65 measured live at $2653)
+    w16(m + 3, 65); w16(m + 5, 65); w16(m + 7, 12); w16(m + 9, 12); w8(m + 0x12, 1);
+    w16(R + 0x2C53, 400); w8(R + 0x2C55, 0);
+}
+
+static void bedroom(void) { loc(0x002); lead(0x02, 0x18A4, 0x08FF); w8(R + 0x11F, 1); w8(R + 0x117, 0); }
+
+int main(void)
+{
+    oga::Host host{};
+    host.read8 = r8; host.read16 = r16; host.read32 = r32; host.speak = spk; host.log = lg;
+
+    check(oga::find_by_game_code("crc:2d206bf7") == A, "the USA cartridge's CRC selects the reader");
+    check(oga::find_by_game_code("crc:777aac2f") != A, "...and A Link to the Past's does not");
+    check(A->notes && strstr(A->notes, "Chrono Trigger, USA"), "the library notes name the supported version");
+
+    memset(WRAM, 0, sizeof WRAM);
+    exitTable();
+    party();
+    check(A->attach(&host), "attach");
+    check(A->ready(), "ready once attached");
+
+    // ---- the title's attract demo: scenes from all over the game, none of them the player's ----
+    clear();
+    w8(R + 0x10057, 0x04);
+    loc(0x1B6); frames(40);   // the demo's courtroom
+    loc(0x0A4); frames(40);
+    check(NSPOKEN == 0, "the attract demo's scenes are not announced");
+    A->command(oga::Command::WhereAmI);
+    check(saidExact("The title demo is playing."), "Where Am I during the demo says so");
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("The title demo is playing."), "Guide during the demo says so too, not the demo room's exits");
+    w8(R + 0x10057, 0x00);
+
+    // ---- the load screen and the title are not announced as places ----
+    clear();
+    loc(0x000); frames(40);
+    loc(0x1B1); w8(R + 0x197, 0x80); frames(40);
+    check(NSPOKEN == 0, "the load screen and the title are not announced");
+    A->command(oga::Command::WhereAmI);
+    check(saidExact("Title screen."), "Where Am I on the title says so");
+    // LIVE: at the title the party bytes hold the attract demo's party, not the player's.
+    clear();
+    A->command(oga::Command::Status);
+    A->command(oga::Command::NextAlly);
+    check(NSPOKEN == 2 && saidExact("No game in progress.") && !said("Crono"),
+          "Status and the party walk at the title do not read the demo's party");
+
+    // ---- arriving in Crono's Room: announced once the location settles ----
+    clear();
+    bedroom();
+    w8(R + 0x117, 0x80);   // the transfer still pending
+    frames(40);
+    check(NSPOKEN == 0, "no announcement while a transfer is pending");
+    w8(R + 0x117, 0x00);
+    frames(1);
+    check(saidExact("Crono's Room."), "arrival is announced by the room's name");
+    frames(60);
+    check(NSPOKEN == 1, "...once");
+
+    clear();
+    A->command(oga::Command::WhereAmI);
+    check(saidExact("Crono's Room. 1 exit."), "Where Am I: the room and its exit count");
+    check(INTERRUPT[0], "...as a High answer");
+    w8(R + 0x11F, 0);
+    clear();
+    A->command(oga::Command::WhereAmI);
+    check(saidExact("Crono's Room. 1 exit. The game has control."), "Where Am I says when the game has control");
+    w8(R + 0x11F, 1);
+
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 1 tile left, 5 down. 1 of 1."),
+          "Guide: the stairs' destination from the ROM record, and the offset from tile (24,8) to column 23 rows 13-14");
+
+    // ---- down the stairs into the kitchen ----
+    clear();
+    loc(0x001); lead(0x04, 0x0C80, 0x079F);
+    frames(30);
+    check(saidExact("Crono's Kitchen."), "the kitchen is announced");
+    clear();
+    A->command(oga::Command::WhereAmI);
+    check(saidExact("Crono's Kitchen. 2 exits."), "the kitchen has two exits");
+    clear();
+    A->command(oga::Command::Guide);
+    A->command(oga::Command::Guide);
+    A->command(oga::Command::Guide);
+    check(strcmp(SPOKEN[0], "To the Present world map: 1 tile left, 6 down. 1 of 2.") == 0,
+          "Guide: the front door leads to the Present world map (dest 1F0 from b3 F0 + b4 bit 0)");
+    check(strcmp(SPOKEN[1], "To Crono's Room: 3 tiles left, 3 up. 2 of 2.") == 0,
+          "...the stairs back up, clamped to the near end of the span (row 4)");
+    check(strcmp(SPOKEN[2], SPOKEN[0]) == 0, "...and Guide wraps");
+    clear();
+    lead(0x04, 0x0A80, 0x0D10);   // standing on the door (Guide is on the stairs next, then the door)
+    A->command(oga::Command::Guide);
+    A->command(oga::Command::Guide);
+    check(saidExact("To the Present world map: right here. 1 of 2."), "standing on an exit says right here");
+    lead(0x04, 0x0C80, 0x079F);
+
+    // ---- the naming screen ----
+    clear();
+    w8(R + 0xD13, 0x1D); w8(R + 0x117, 0x40);
+    frames(1);
+    check(saidExact("Naming screen. A types a letter; Start keeps the name shown."), "the naming screen is announced, with how to leave it");
+    clear();
+    A->command(oga::Command::WhereAmI);
+    check(said("Naming screen."), "Where Am I on the naming screen says so");
+    clear();
+    lead(0x04, 0x7280, 0x6B10);   // LIVE: the naming screen leaves the position at (114, 107)
+    A->command(oga::Command::Guide);
+    check(saidExact("Naming screen. Start keeps the name shown.") && !said("tiles"),
+          "Guide on the naming screen gives no directions from a garbage position");
+    lead(0x04, 0x0C80, 0x079F);
+    w8(R + 0xD13, 0x01); w8(R + 0x117, 0x00);
+    frames(1);
+    clear();
+    w8(R + 0xD13, 0x1D);   // 1D without the $0117 bit-6 flag is not the naming screen
+    frames(2);
+    check(NSPOKEN == 0, "context 1D alone does not announce the naming screen");
+    w8(R + 0xD13, 0x01);
+
+    // A position outside the room's own map is not turned into directions.
+    clear();
+    lead(0x04, 0x7280, 0x0700);   // column 114 in a 64-wide room
+    A->command(oga::Command::Guide);
+    check(said("position unknown") && !said("tiles"), "a tile outside the room's map is reported as unknown");
+    lead(0x04, 0x0C80, 0x079F);
+
+    // ---- out the front door: the world map ----
+    clear();
+    loc(0x1F0); w8(R + 0xD13, 0x1D); w8(R + 0x117, 0x40);   // the world map reuses $0D13: never naming there
+    frames(30);
+    check(saidExact("World map: Present, 1000 A.D."), "the world map is announced with its era");
+    check(!said("Naming"), "the world map is never taken for the naming screen");
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("On the world map, places are not listed yet."), "Guide on the world map says what is not read");
+    w8(R + 0xD13, 0x01); w8(R + 0x117, 0x00);
+
+    // ---- the party and gold ----
+    clear();
+    A->command(oga::Command::Status);
+    check(saidExact("Crono, level 1, HP 70 of 70, MP 8 of 8. Gold 400."), "Status: the party and gold");
+    w8(R + 0x2981, 0x01);   // Marle joins
+    clear();
+    A->command(oga::Command::Status);
+    check(saidExact("Crono, level 1, HP 70 of 70, MP 8 of 8. Marle, level 1, HP 65 of 65, MP 12 of 12. Gold 400."),
+          "Status after Marle joins reads her block at $2650");
+    clear();
+    A->command(oga::Command::NextAlly);
+    A->command(oga::Command::NextAlly);
+    A->command(oga::Command::PrevAlly);
+    check(strcmp(SPOKEN[0], "Crono, level 1, HP 70 of 70, MP 8 of 8. 1 of 2.") == 0, "Next Ally starts with the leader");
+    check(strcmp(SPOKEN[1], "Marle, level 1, HP 65 of 65, MP 12 of 12. 2 of 2.") == 0, "...then the next member");
+    check(strcmp(SPOKEN[2], SPOKEN[0]) == 0, "Previous Ally walks back");
+    w16(R + 0x2C53, 0x86A0); w8(R + 0x2C55, 0x01);   // 100000 gold: the third byte counts
+    clear();
+    A->command(oga::Command::Status);
+    check(said("Gold 100000."), "gold is three bytes");
+
+    // ---- unreadables ----
+    clear();
+    loc(0x1F9);   // "empty" in the scene table
+    frames(30);
+    check(NSPOKEN == 0, "an unnamed location is not announced");
+    check(loggedCount("UNREAD ct: location 0x1F9 has no name") == 1, "...and is logged as unreadable once");
+    A->command(oga::Command::WhereAmI);
+    check(said("This place has no name yet."), "Where Am I there says so plainly");
+    clear();
+    loc(0x003);   // pointer table end < beg for 003 in this fixture? make it so:
+    w16(0xE50000 + 3 * 2, 0x0500); w16(0xE50000 + 4 * 2, 0x0400);
+    frames(30);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("No exits found here."), "an exit table that does not read as exits is not spoken");
+    check(loggedCount("exit table does not read as exits") == 1, "...and is logged");
+
+    // ---- dump and menu state go to the log ----
+    exitTable();   // restore the table the case above broke
+    clear();
+    bedroom();
+    frames(30);
+    clear();
+    A->command(oga::Command::DumpState);
+    check(NSPOKEN == 0 && NLOGGED == 2, "the dump logs the state and the one exit");
+    check(strstr(LOGGED[0], "loc=002") && strstr(LOGGED[0], "tile=24,8"), "...with the location and the lead's tile");
+    check(strstr(LOGGED[1], "(23,13) len 2 vertical -> 001") != nullptr, "...and the exit record decoded");
+    clear();
+    A->command(oga::Command::MenuState);
+    check(NLOGGED == 1 && !strcmp(LOGGED[0], "MENU field"), "MenuState logs the mode");
+
+    A->detach();
+    check(!A->ready(), "detach clears ready");
+
+    printf("%s: %d passed, %d failed\n", g_fail ? "FAIL" : "PASS", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
