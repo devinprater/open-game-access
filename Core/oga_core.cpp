@@ -550,10 +550,12 @@ OgaCore oga_genesis_core(GenesisCore* genesis)
  *     player's finger and most games use it where others use L);
  *   R is R;
  *   X is C-left, Y is C-right, Select is C-down.
- * C-UP AND THE N64's OWN L HAVE NO SLOT. Of the fourteen they are the two the
- * fewest games depend on (C-up is mostly a look/zoom key, L is unused by most
- * games), and the honest fix is a wider shared pad, not a hidden chord. The
- * stick goes through set_analog.
+ * C-UP AND THE N64's OWN L RIDE THE EXTENDED SLOTS (POKE_BTN_N64_C_UP = 12,
+ * POKE_BTN_N64_L = 13, pokecore.h) — the wider pad, not a hidden chord. They
+ * had no slot until Pokémon Stadium proved C-up is not a look key everywhere:
+ * its Fight menu picks moves with the four C buttons, so the Up-slot move was
+ * unreachable. The registry row (Core/systems.cpp) lists both, so the pads
+ * show them. The stick goes through set_analog.
  */
 
 static bool N64Start(void* s) { return n64_start((N64Core*) s); }
@@ -578,8 +580,9 @@ static bool N64Framebuffer(void* s, int screen, int* w, int* h, const uint8_t** 
 static void N64SetButton(void* s, int pad_button, bool down)
 {
     /* Shared indices: A=0 B=1 Select=2 Start=3 Right=4 Left=5 Up=6 Down=7
-     * R=8 L=9 X=10 Y=11. */
-    static const int kN64Button[12] = {
+     * R=8 L=9 X=10 Y=11, then the extended POKE_BTN_N64_C_UP=12 and
+     * POKE_BTN_N64_L=13. */
+    static const int kN64Button[14] = {
         N64_BTN_A,       /* 0: A      -> A */
         N64_BTN_B,       /* 1: B      -> B */
         N64_BTN_C_DOWN,  /* 2: Select -> C-down */
@@ -592,8 +595,10 @@ static void N64SetButton(void* s, int pad_button, bool down)
         N64_BTN_Z,       /* 9: L      -> Z */
         N64_BTN_C_LEFT,  /* 10: X     -> C-left */
         N64_BTN_C_RIGHT, /* 11: Y     -> C-right */
+        N64_BTN_C_UP,    /* 12: extended -> C-up */
+        N64_BTN_L,       /* 13: extended -> the N64's own L */
     };
-    if (pad_button < 0 || pad_button >= 12) return;
+    if (pad_button < 0 || pad_button >= 14) return;
     n64_set_button((N64Core*) s, kN64Button[pad_button], down);
 }
 

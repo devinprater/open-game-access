@@ -125,7 +125,9 @@ struct GameSystem: Equatable {
     /// broken one, so a console must not advertise a button its hardware lacks —
     /// which is why this is not a switch with a default case.
     var faceButtons: [(title: String, symbol: String, hint: String, raw: Int32)] {
-        let max = 8
+        // Room for the longest row (the Nintendo 64's nine) with spare: the C
+        // side copies at most `max`, so a short cap would silently drop buttons.
+        let max = 16
         var titles = [UnsafePointer<CChar>?](repeating: nil, count: max)
         var symbols = [UnsafePointer<CChar>?](repeating: nil, count: max)
         var hints = [UnsafePointer<CChar>?](repeating: nil, count: max)

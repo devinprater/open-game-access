@@ -3268,10 +3268,11 @@ private fun N64ActionButtons(session: N64GameSession) {
     N64PadButton("Start", session, N64Keys.START)
 }
 
-/** The C buttons the shared pad carries (no C-up yet). */
+/** The four C buttons, laid out as on the pad: up, left and right, down. */
 @Composable
 private fun N64CButtons(session: N64GameSession) {
     GroupLabel("C buttons")
+    N64PadButton("C up", session, N64Keys.C_UP)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         N64PadButton("C left", session, N64Keys.C_LEFT, Modifier.weight(1f))
         N64PadButton("C right", session, N64Keys.C_RIGHT, Modifier.weight(1f))
@@ -3279,7 +3280,7 @@ private fun N64CButtons(session: N64GameSession) {
     N64PadButton("C down", session, N64Keys.C_DOWN)
 }
 
-/** Z (the trigger under the pad) and R. */
+/** Z (the trigger under the pad), R, and the N64's own L (beside the d-pad). */
 @Composable
 private fun N64TriggerButtons(session: N64GameSession) {
     GroupLabel("Triggers")
@@ -3287,6 +3288,7 @@ private fun N64TriggerButtons(session: N64GameSession) {
         N64PadButton("Z", session, N64Keys.Z, Modifier.weight(1f))
         N64PadButton("R", session, N64Keys.R, Modifier.weight(1f))
     }
+    N64PadButton("L", session, N64Keys.L)
 }
 
 /** Stop speech and the repeat walk: [Ps1SpeechGroup]'s twin. */

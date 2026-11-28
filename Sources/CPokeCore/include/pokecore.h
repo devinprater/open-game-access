@@ -42,6 +42,11 @@ extern "C" {
 #define POKE_BTN_L3     14
 #define POKE_BTN_R3     15
 #define POKE_BTN_EXT_COUNT 16
+/* The first two slots again, on the Nintendo 64, whose pad has fourteen
+ * inputs: C-up (no shared slot before — Pokémon Stadium picks moves with the C
+ * buttons) and the N64's own L shoulder. Core/oga_core.cpp's kN64Button maps them. */
+#define POKE_BTN_N64_C_UP 12
+#define POKE_BTN_N64_L    13
 
 #define POKE_SCREEN_TOP    0
 #define POKE_SCREEN_BOTTOM 1

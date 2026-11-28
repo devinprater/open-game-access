@@ -710,6 +710,10 @@ want_ds = {k: int(v) for k, v in
            re.findall(r"#define\s+POKE_BTN_(\w+)\s+(\d+)", poke_header)}
 want_ds.pop("COUNT", None)  # a count, not a button; DsKeys holds buttons
 want_ds.pop("EXT_COUNT", None)
+# The Nintendo 64's names for two of the extended slots (POKE_BTN_N64_C_UP,
+# POKE_BTN_N64_L): aliases of slots 12 and 13, checked in section 12c.
+want_n64_ext = {k[len("N64_"):]: want_ds.pop(k) for k in list(want_ds)
+                if k.startswith("N64_")}
 # The extended slots (POKE_BTN_L2..R3, past POKE_BTN_COUNT) exist only on
 # the PlayStation's pad; the twelve-button consoles hold the shared twelve.
 want_ext = {k: v for k, v in want_ds.items() if v >= 12}
@@ -1253,16 +1257,20 @@ n64_session = strip_kt(read(N64_SESSION_KT))
 N64_SLOTS = {"A": "A", "B": "B", "C_DOWN": "SELECT", "START": "START",
              "RIGHT": "RIGHT", "LEFT": "LEFT", "UP": "UP", "DOWN": "DOWN",
              "R": "R", "Z": "L", "C_LEFT": "X", "C_RIGHT": "Y"}
+# C-up and the N64's own L ride the extended slots, under pokecore.h's own
+# N64 names (POKE_BTN_N64_C_UP / POKE_BTN_N64_L).
+N64_EXT_SLOTS = {"C_UP": "C_UP", "L": "L"}
+want_n64 = {k: want_ds[slot] for k, slot in N64_SLOTS.items()}
+want_n64.update({k: want_n64_ext.get(slot) for k, slot in N64_EXT_SLOTS.items()})
 block = re.search(r"object\s+N64Keys\s*\{(.*?)\}", n64_session, re.S)
 if not block:
     bad("N64Keys is defined", "no `object N64Keys {` found")
 else:
     got_n64 = {k: int(v) for k, v in
                re.findall(r"const\s+val\s+(\w+)\s*=\s*(\d+)", block.group(1))}
-    wrong = {k: (got_n64.get(k), want_ds[slot])
-             for k, slot in N64_SLOTS.items()
-             if got_n64.get(k) != want_ds[slot]}
-    if not wrong and len(got_n64) == 12:
+    wrong = {k: (got_n64.get(k), v) for k, v in want_n64.items()
+             if v is None or got_n64.get(k) != v}
+    if not wrong and len(got_n64) == 14:
         ok("the Nintendo 64 button ids are the shared slots their names "
            "ride (%d buttons)" % len(got_n64))
     else:
@@ -1271,17 +1279,16 @@ else:
 
 n64_btns = {k: int(v) for k, v in
             re.findall(r"#define\s+N64_BTN_(\w+)\s+(\d+)", read(N64_CORE_H))}
-table = re.search(r"kN64Button\[12\]\s*=\s*\{(.*?)\};",
+table = re.search(r"kN64Button\[14\]\s*=\s*\{(.*?)\};",
                   read(OGA_CORE_CPP), re.S)
 table_names = re.findall(r"N64_BTN_(\w+)", table.group(1)) if table else []
 wrong = {}
-if len(table_names) != 12:
+if len(table_names) != 14:
     wrong["table"] = table_names
 else:
-    for name, slot in N64_SLOTS.items():
-        idx = want_ds[slot]
-        if table_names[idx] != name or name not in n64_btns:
-            wrong[name] = (table_names[idx], n64_btns.get(name))
+    for name, idx in want_n64.items():
+        if idx is None or table_names[idx] != name or name not in n64_btns:
+            wrong[name] = (table_names[idx] if idx is not None else None, n64_btns.get(name))
 if not wrong:
     ok("the core's Nintendo 64 translation table lands every slot on "
        "the same-named N64_BTN_*")
