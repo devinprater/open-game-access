@@ -373,6 +373,13 @@ enum AdapterCommand: Int32, CaseIterable {
             // status and the status line are the on-demand reads. Nothing to cycle.
             return [.whereAmI, .menuState, .status, .dumpState]
 
+        case "pokestadium":
+            // Pokémon Stadium (N64, Rev 2). The lineup, battle prompts, the game's own
+            // battle text and turn events speak automatically; Where Am I reads both
+            // Pokémon on the field (or the lineup), Status gives the long form (every
+            // move with PP, stat stages), and the ally and enemy steps walk the teams.
+            return [.whereAmI, .status, .nextAlly, .prevAlly, .nextEnemy, .prevEnemy, .dumpState]
+
         case "dbzar":
             // Dragon Ball Z: Shin Budokai — Another Road. Where Am I and the
             // debug dump are real, and Status reads the field summary

@@ -41,12 +41,15 @@ enum GameSettings {
         /// Birth by Sleep's HUD gauge-full moments: earcon sounds
         /// (true) or the adapter's spoken lines (false).
         case hudGaugeCues = "hud_gauge_cues"
+        /// Pokémon Stadium's battle speech mode: brief (true) or full.
+        case stadiumBriefSpeech = "stadium_brief_speech"
 
         /// The row's name, in the words the global Settings use.
         var title: String {
             switch self {
             case .battleCues: return "Battle cue sounds"
             case .hudGaugeCues: return "Gauge-full cues"
+            case .stadiumBriefSpeech: return "Brief battle speech"
             }
         }
 
@@ -58,6 +61,8 @@ enum GameSettings {
                 return "The lock-on beacon, a beep on every hit that drops a health bar, and the gauge-full earcons, played over the game sound."
             case .hudGaugeCues:
                 return "When the Focus or D-Link gauge fills: on plays a short sound, off speaks a line instead. Kingdom Hearts: Birth by Sleep only."
+            case .stadiumBriefSpeech:
+                return "On: health only when it falls below half or a quarter, moves without PP, and the game's own battle text without extra lines. Off: every health change. Pokémon Stadium only."
             }
         }
     }
@@ -71,12 +76,15 @@ enum GameSettings {
     ///
     /// battleCues belongs to exactly the adapters that fill a
     /// CueSnapshot (a non-null cue_snapshot in Core): dissidia, dbzar,
-    /// mku, mkt, khbbs. hudGaugeCues belongs to khbbs alone — the seam is
-    /// that adapter's own setter (oga::KhbbsHudGaugeCues).
+    /// mku, mkt, khbbs, pokestadium. hudGaugeCues belongs to khbbs alone — the
+    /// seam is that adapter's own setter (oga::KhbbsHudGaugeCues); likewise
+    /// stadiumBriefSpeech to pokestadium (oga::PokemonStadiumBriefSpeech).
     static func supportedSettings(forGameID gameID: String) -> [Setting] {
         switch gameID {
         case "khbbs":
             return [.battleCues, .hudGaugeCues]
+        case "pokestadium":
+            return [.battleCues, .stadiumBriefSpeech]
         case "dissidia", "dbzar", "mku", "mkt":
             return [.battleCues]
         default:
@@ -97,6 +105,8 @@ enum GameSettings {
             return defaults.object(forKey: "cueBeacon") as? Bool ?? false
         case .hudGaugeCues:
             return defaults.object(forKey: "hudGaugeCuesSound") as? Bool ?? true
+        case .stadiumBriefSpeech:
+            return defaults.object(forKey: "stadiumBriefSpeech") as? Bool ?? false
         }
     }
 

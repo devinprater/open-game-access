@@ -69,6 +69,7 @@ extern const Adapter kDissidia012;
 extern const Adapter kDragonQuestIX;
 extern const Adapter kNintendoEntertainmentSystem;
 extern const Adapter kNintendo64;
+extern const Adapter kPokemonStadium;   // defined beside kNintendo64 in n64_adapter.cpp
 const Adapter kFireEmblemShadowDragon = { "fe11", "stub", "B2FE", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
 const Adapter kGameBoyAdvance = { "gba", "stub", "AGB", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
 const Adapter kDragonBallZSaiyans = { "dbz", "stub", "BRPE", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
@@ -77,6 +78,7 @@ const Adapter kDissidia012 = { "dissidia012", "stub", "ULUS10566", NoAttach, NoF
 const Adapter kDragonQuestIX = { "dq9", "stub", "YDQE", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
 const Adapter kNintendoEntertainmentSystem = { "nes", "stub", "", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
 const Adapter kNintendo64 = { "n64", "stub", "", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
+const Adapter kPokemonStadium = { "pokestadium", "stub", "n64:NPOE:2", NoAttach, NoFrame, NoCommand, NoReady, NoDetach };
 }
 
 // ---- the live-verified constants, repeated here on purpose -------------------------

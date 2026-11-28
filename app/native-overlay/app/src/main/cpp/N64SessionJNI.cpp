@@ -421,3 +421,13 @@ Java_me_magnum_melonds_accessibility_N64AccessibilityScript_nativeN64AdapterComm
   PokeCore *core = g_core;
   return (core && poke_command(core, (int)cmd)) ? JNI_TRUE : JNI_FALSE;
 }
+
+// Pokémon Stadium's battle speech mode (docs/design/per-game-settings.md): the
+// session resolves the effective value and pushes it once at start, as iOS does
+// through the same pokecore call.
+extern "C" JNIEXPORT void JNICALL
+Java_me_magnum_melonds_accessibility_N64AccessibilityScript_nativeN64SetStadiumBriefSpeech(
+    JNIEnv * /*env*/, jobject /*self*/, jboolean brief) {
+  PokeCore *core = g_core;
+  if (core) poke_set_stadium_brief_speech(core, brief == JNI_TRUE);
+}

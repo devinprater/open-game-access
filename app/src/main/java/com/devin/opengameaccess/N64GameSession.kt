@@ -202,6 +202,17 @@ object N64GameSession {
                 } catch (t: Throwable) {
                     ""
                 }
+                // Per-game settings apply at start (docs/design/per-game-settings.md):
+                // Pokémon Stadium's battle speech mode is adapter state, pushed before
+                // the first frame.
+                if (selectedAdapterId == GameSettings.ID_POKESTADIUM) {
+                    try {
+                        N64AccessibilityScript.setStadiumBriefSpeech(
+                            GameSettings.effectiveStadiumBriefSpeech(app, selectedAdapterId))
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Stadium speech mode push threw: ${t.message}")
+                    }
+                }
                 storedAnnouncementView?.let { AccessibilityScript.setAnnouncementView(it) }
                 startAudio()
                 startFrameLoop(gen)

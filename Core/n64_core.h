@@ -65,6 +65,11 @@ void n64_destroy(N64Core *core);
 bool n64_load_rom(N64Core *core, const char *rom_path, const char *save_path,
                   char code_out[16]);
 
+/* The loaded ROM's header revision byte (0x3F: 0 = 1.0, 1 = 1.1, 2 = 1.2), or
+ * -1 before a load. Revisions of one cartridge ID move their RAM layout, so a
+ * game reader is keyed on the ID and this byte together (see LoadN64Rom). */
+int n64_rom_revision(N64Core *core);
+
 bool n64_start(N64Core *core);
 void n64_stop(N64Core *core);
 bool n64_running(N64Core *core);
