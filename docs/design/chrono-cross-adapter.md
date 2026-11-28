@@ -1,20 +1,22 @@
 # Chrono Cross Adapter Design (`Core/cc_adapter.cpp`)
 
-Game: **Chrono Cross (USA, Disc 1 — serial `SLUS01041`)**
+Game: **Chrono Cross (USA, Disc 1 `SLUS01041` & Disc 2 `SLUS01080`)**
 Backend: PCSX ReARMed HLE (`Core/ps1_core.cpp`) via `Host` read-only RAM callbacks.
 
 ---
 
 ## Scope and Fail-Closed Boundaries
 
-The adapter (`kChronoCross`) reads PS1 main RAM (`0x80000000`..`0x801FFFFF`) strictly read-only across Field, Camp, Name Entry, Battle, and Victory:
+The adapter (`kChronoCross`) reads PS1 main RAM (`0x80000000`..`0x801FFFFF`) strictly read-only across Field, World Map, Shops, Camp, Name Entry, Battle, and Victory:
 
-- **Screen & Overlay Discrimination (4-frame debounce + active-actor Field recovery):** `Fmv` (`Cutscene`), `TitlePressStart`, `TitleMenu` (`New Game or Continue`), `VibrationMenu`, `NameEntry`, `Field`, `CampMenu`, `Battle`, and `Victory` (with an active-actor check in `DetectRawScreen` for Victory -> Field return when overlay/mode lag).
+- **Screen & Overlay Discrimination (4-frame debounce + overlay code signatures):** `Fmv` (`Cutscene`), `TitlePressStart`, `TitleMenu` (`New Game or Continue`), `VibrationMenu`, `NameEntry`, `Field`, `WorldMap` (`World map`), `Shop` (`Shop`), `CampMenu` (`Camp menu`), `Battle`, and `Victory`. `DetectRawScreen` matches both Disc 1 (`SLUS01041`) and Disc 2 (`SLUS01080`) in `find_by_game_code()`, discriminates Camp vs Shop/Blacksmith via room-independent overlay code signatures at `0x801D6000` / `0x801DC000` when the bump-allocated `overlay_base` watermark (`0x8006B438`) shifts across areas, and keeps active-actor recovery for Victory/Transition -> Field.
 - **Name Entry:** Side menu (`Change name`, `Confirm`, `Default` with `N of 3`), full 7x10 character grid (`A-Z`, `a-z`, `0-9`, and empty/blank cells), and live echo when typing or deleting letters in the name buffer.
-- **Field, Dialogue & Nearby Scanner:** Stale-window signature guard (`0xE100000A`, `0xE2000000`, `0x0280`), speaker lookup via actor `char_id`, global string archive and dialect resolver (`0x800CF764`, `0x07`/`0x08`/`0x12`/`0x18`/`0x1B` opcodes), `gold` & `star_level`/`star_max`, post-battle Victory summary (`Victory summary: gained X gold, total Y; <Ally> max HP +Z`), and on-demand camera-relative nearby interactable scanner (`Command::Guide` sorts active Field objects/enemies nearest-first via `(f38 & 0x00200000) != 0 && (f38 & 0x00400000) == 0`, projects onto `camera_matrix` right/up steps, and resets after 300 frames or target-count changes).
-- **Deep Camp Menu:** Top menu (`Status`, `Elements`, `Equip`, `Items`, `Customize`, `Save or Load`, with `N of 6`), Status character select (`1 of N` with HP) and details (STR/RES/ACC/AGI/MAG/M.RES, Weapon, Armor, Accessories 1..3), Elements `Use`/`Allocate` choice + `ReadCharGridElement` (`+0x30` mask & `+0x40` packed grid) + full Element descriptions (`table[2][eid * 3 + 0..2]`) on explicit commands, Equip slot browsing (`Weapon`..`Accessory 3`), Equip replacement list with live `ATK`/`DEF`/`HIT%`/`EVD%`/`MGC`/`M.DEF` deltas (`Remove` and owned gear), Items / Key Items (`table[5]`, `Items screen, Key Items empty` vs item slot), and Save/Load + Memory Card slot prompt. Debounced with `kCampDebounceFrames = 3`, `kCampSubExitDebounceFrames = 12` when `camp_sub_screen` transiently resets to `0` during Equip slot transitions (`0x801E60E0`), and a `raw == CcScreen::CampMenu` exit guard in `OnFrame()` so stale Field/Battle RAM cannot leak speech during the 4-frame screen exit window.
+- **Field, Dialogue Choices, Named Rooms & Nearby Scanner:** Named rooms via `KnownRoomName` on verified `room_id` (`0x8007E6E8`), stale-window signature guard (`0xE100000A`, `0xE2000000`, `0x0280`), NPC speaker lookup restricted to `cid < 44` (rejecting archive battle strings `>= 44`), global string archive and dialect resolver (`0x800CF764`, `0x07`/`0x08`/`0x12`/`0x18`/`0x1B` opcodes), active dialogue choice prompts (`w+0x548` bit `0x00010000`, `(flags & 0x03FE) >> 1` cursor + `*(w+0x4A8)` option lines with `N of M`), `gold` & `star_level`/`star_max`, post-battle Victory summary (`Victory summary: gained X gold, total Y; <Ally> max HP +Z`), and on-demand camera-relative nearby interactable scanner (`Command::Guide` sorts active Field objects/enemies nearest-first via `(f38 & 0x00200000) != 0 && (f38 & 0x00400000) == 0`, projects onto `camera_matrix` right/up steps, and resets after 300 frames or target-count changes).
+- **World Map (`El Nido World Map`, `room_id == 0x00FC`):** Tracks player X/Z position and 8-way compass heading (`act[1]+0xFA`), plus floating destination banners (`!IsRamAddr(w+0x4A4)` & `IsRamAddr(w+0x4A0)`) spoken cleanly on enter and queryable via `WhereAmI` / `MenuState` / `Guide`.
+- **Element Shop & Blacksmith (`Shop`):** Announces `Element shop` Buy/Sell mode, item list entry, buy/sell price, and currently allocated count (`N allocated`), plus full Element descriptions on explicit commands; announces `Blacksmith` top mode (`Forge`, `Disassemble`, `Sell`), equipment category (`Weapons`, `Armor`, `Accessories`), and selected equipment name.
+- **Deep Camp Menu:** Top menu (`Status`, `Elements`, `Equip`, `Items`, `Customize`, `Save or Load`, with `N of 6`), Status character select (`1 of N` with HP) and details (STR/RES/ACC/AGI/MAG/M.RES, Weapon, Armor, Accessories 1..3), Elements `Use`/`Allocate` choice + `ReadCharGridElement` (`+0x30` mask & `+0x40` packed grid) + Allocation Pick-List element resolution (`camp_elem_pick_ids` `0x801F4390` / `camp_elem_pick_ptr` `0x801F4358`) + full Element descriptions (`table[2][eid * 3 + 0..2]`) on explicit commands, Equip slot browsing (`Weapon`..`Accessory 3`), Equip replacement list with live `ATK`/`DEF`/`HIT%`/`EVD%`/`MGC`/`M.DEF` deltas (`Remove` and owned gear), Items / Key Items (`table[5]`, `Items screen, Key Items empty` vs item slot), and Save/Load + Memory Card slot select (`Memory card slot select, slot 1, 1 of 2` / `slot 2, 2 of 2`). Debounced with `kCampDebounceFrames = 3`, `kCampSubExitDebounceFrames = 12` when `camp_sub_screen` transiently resets to `0` during Equip slot transitions (`0x801E60E0`), and a `raw == CcScreen::CampMenu` exit guard in `OnFrame()` so stale Field/Battle RAM cannot leak speech during the 4-frame screen exit window.
 - **Fort Dragonia Battle & Audio Cues:** Acting ally tracking with `Charge C of M` (`+0x16E`/`+0x1BC`), Top Command cursor (`Attack..Run Away`), Attack/Element Targets, Attack Level Hit%, Element Grid cursor resolving the active character's element name plus `, used` (`+0x1DE` bit `0x0001`) / `, needs level N` / on-demand Element descriptions (`MenuState`/`Guide`), concise HP-loss / defeat callouts, 3-ring Field Effect shifts, and stereo `CueSnapshot` hit beeps (`foe_beep` at `+0.8` pan, `own_beep` at `-0.8` pan, frequency scaled `220..880 Hz` by remaining HP fraction).
-- **Fail-Closed Features (`0` in `CcMap`):** `title_menu_cursor` and `vib_cursor` (CPU reg `s4`), `room_id` (`0x80088900` cycled during idle dialogue and `0x8006E8CC` ticked upward with elapsed frames/time), `area_id` (`0x80088FBC` changed `792->1011` mid-cutscene), `battle_elem_lv` (per-actor `+0x16E` used instead), `camp_memcard_slot`, `dialogue_choice_cursor`, `shop_cursor`, and `world_map_mode` remain `0` and emit a single `UNREAD cc:` diagnostic log on attach rather than guessing unverified addresses.
+- **Fail-Closed Features (`0` in `CcMap`):** `title_menu_cursor` and `vib_cursor` (CPU reg `s4`), `area_id` (`0x80088FBC` changed `792->1011` mid-cutscene), and `battle_elem_lv` (per-actor `+0x16E` used instead) remain `0` and emit a single `UNREAD cc:` diagnostic log on attach rather than guessing unverified addresses.
 
 ---
 
@@ -26,9 +28,9 @@ From `docs/accessibility-tricks.md`, `docs/research/applying-the-mod-research.md
 | --- | --- | --- |
 | Speech priority separation | §15.1 / applying-the-mod-research | `Priority::High` (interrupt) is used strictly inside player-requested `command()` handlers; `on_frame()` uses `Priority::Normal` (`screen`, `menu`, `dialogue`, `combat`, `field_effect`) and `Priority::Low` (`room`). |
 | Icon-to-word expansion before tag stripping | §15.10 | Control/icon glyph bytes (`0x80` Item, `0x81` Tech, `0x82` Trap, `0x83` Material, `0xB8` Summon, `0xCC` Circle, `0xB6` Cross, `0xB9`/`0xBA` Face) expand into English words before unknown bytes are skipped. |
-| Concise cursor + on-demand description split | §1.8 / §15.2 | Scrolling Element grids in Camp/Battle speaks slot/name (`+ , used` / `, needs level N`), while `MenuState`/`Guide`/`Objective`/`WhereAmI` appends full Element descriptions (`table[2]`) and `Guide` cycles nearby targets (`1 of N`) without frame spam. |
+| Concise cursor + on-demand description split | §1.8 / §15.2 | Scrolling Element grids in Camp/Battle or items in Element Shop speaks concise slot/name/price (`+ , used` / `, needs level N` / `N gold, M allocated`), while `MenuState`/`Guide`/`Objective`/`WhereAmI` appends full Element descriptions (`table[2]`) and `Guide` cycles nearby targets (`1 of N`) without frame spam. |
 | Brief combat callouts & directional health beeps | §15.4 / Pokémon Stadium design | Battle HP drops speak concise delta + remaining HP (`Alphabat A took 47, 48 left`) and trigger `CueSnapshot` stereo hit beeps instead of dumping full multi-line battle stats on every frame. |
-| Stale pointer & fade/redraw debounce guards | KhBBS / MKT safety contracts | Uses `kDebounceFrames = 4` steady mode samples, `kCampSubExitDebounceFrames = 12` to suppress Equip slot redraw `sub = 0` resets, `raw == CcScreen::CampMenu` guard on exit, GPU command-header magic before `dialogue_win_ptr`, and scroll-tail deduplication. |
+| Stale pointer & fade/redraw debounce guards | KhBBS / MKT safety contracts | Uses `kDebounceFrames = 4` steady mode samples, `kCampSubExitDebounceFrames = 12` to suppress Equip slot redraw `sub = 0` resets, `raw == CcScreen::CampMenu` guard on exit, GPU command-header magic before `dialogue_win_ptr`, `cid < 44` speaker validation, overlay code signatures (`0x801D6000`/`0x801DC000`), and scroll-tail deduplication. |
 | Honest `UNREAD` logging | §25.3 | Logs unmapped register-only or unconfirmed `CcMap` fields once at `attach()` and keeps every `0` field cleanly disabled in code. |
 
 ---
@@ -37,16 +39,15 @@ From `docs/accessibility-tricks.md`, `docs/research/applying-the-mod-research.md
 
 | Command | Outside Battle | In Battle |
 | --- | --- | --- |
-| `WhereAmI` | Screen, Field X/Y/Z coords + active dialogue, Name Entry state, or Camp submenu + Element desc | Active menu state + Charge Level + Element desc |
-| `Objective` | `Explore Field`, `gold`, `Star X of Y`, persistent post-battle Victory summary; Camp submenu + Element desc + `gold` | Active menu state + Charge Level + 3-ring Field Effect |
+| `WhereAmI` | Screen, named room & Field X/Y/Z coords + active dialogue/choices, World Map banner/heading/coords, Shop item + desc, Name Entry state, or Camp submenu + Element desc | Active menu state + Charge Level + Element desc |
+| `Objective` | `Explore Field` + named room + `gold`, `Star X of Y`, persistent post-battle Victory summary; World Map exploration; Shop state + desc + `gold`; Camp submenu + Element desc + `gold` | Active menu state + Charge Level + 3-ring Field Effect |
 | `Status` | Active party `HP of MaxHP`, `gold`, and `Star X of Y` | Active party `HP of MaxHP`, `Sta`, `Charge C of M`, and 3-ring Field Effect |
 | `NextAlly` / `PrevAlly` | Cycle active allies with HP, STR/RES/MAG, Weapon, and Armor | Cycle battle allies with HP, Stamina, and `Charge C of M` |
 | `NextEnemy` / `PrevEnemy` | Reports `Not in battle` | Cycle living enemy slots with duplicate-suffix name (`Alphabat A`, `B`), HP, and `N of total` |
 | `Enemies` | Reports `Not in battle` | Lists all surviving enemies with current/max HP |
-| `MenuState` | Repeats Name Entry item/grid cell, Camp submenu + Element desc, or open dialogue | Repeats current Battle menu selection, Hit%, or Element grid entry + Element desc |
-| `Guide` | Cycles nearby active Field objects/enemies nearest-first with camera-relative step directions; Camp submenu + desc otherwise | Repeats current Battle menu selection + Charge Level + Element desc |
+| `MenuState` | Repeats Name Entry item/grid cell, Shop item + desc, Camp submenu + Element desc, World Map location banner, or open dialogue/choice | Repeats current Battle menu selection, Hit%, or Element grid entry + Element desc |
+| `Guide` | Cycles nearby active Field objects/enemies nearest-first with camera-relative step directions; speaks `Near <banner>` on World Map, Shop state + desc, or Camp submenu + desc otherwise | Repeats current Battle menu selection + Charge Level + Element desc |
 | `DumpState` | Logs raw mode/overlay/battle/room state words and speaks confirmation | Same |
-
 ---
 
 ## Live Headless Run Transcript (`SLUS01041`)
@@ -234,4 +235,74 @@ serial=SLUS01041 hle=1 fps=60.00
 [4778] SAY: Field, position 357, -413, 490
 [4778] SAY: Explore Field, 307 gold, Star 20 of 20. Victory summary: gained 207 gold, total 307; Serge max HP +1; Kid max HP +1; Zappa max HP +2
 [4778] SAY: Serge 244 of 244, Kid 215 of 215, Zappa 237 of 237, 307 gold, Star 20 of 20
+```
+
+### Phase 3 Transcript (Named Rooms, Dialogue Choices, Element Shop, Blacksmith, Allocation Pick-List, Memory Card Slot 1/2, El Nido World Map, Disc 2)
+
+Unedited output captured via `scripts/ps1-map-harness.sh` against Chrono Cross (USA) (Disc 1).chd (`SLUS01041`, HLE BIOS mode):
+
+```text
+serial=SLUS01041 hle=1 fps=60.00
+[0] LOG: UNREAD cc: title_menu_cursor, vib_cursor, area_id, battle_elem_lv remain 0 (unmapped)
+[0] LOG: cc: attached SLUS01041 (Disc 1/2)
+[0] ADAPTER: cc (Chrono Cross) serial=SLUS01041
+[4] SAY: Field
+[4] SAY: Arni Village, room 27
+[6] SAY: Field, Arni Village, room 27, position -1153, 6, 1109
+[6] SAY: Explore Field, Arni Village, room 27, 100 gold, Star 0
+[66] SAY: Field, no menu open
+[67] SAY: No, thank you, 1 of 3
+[70] SAY: No, thank you, 1 of 3
+[71] SAY: Show me your Elements, 2 of 3
+[75] SAY: Show me your Weapons/Armor, 3 of 3
+[78] SAY: Show me your Weapons/Armor, 3 of 3
+[82] SAY: Shop
+[84] SAY: Element shop, Buy, 1 of 2
+[89] SAY: Element shop, Sell, 2 of 2
+[93] SAY: Element shop, Buy, Item Tablet, 10 gold, 5 allocated
+[94] SAY: Element shop, Buy, Item Tablet, 10 gold, 5 allocated. Single Ally "Consum.": Restores HP "Small", 100 gold
+[97] SAY: Element shop, Buy, Cure, 100 gold, 1 allocated
+[101] SAY: Element shop, Buy, Fireball, 50 gold, 0 allocated
+[105] SAY: Element shop, Sell, Item Tablet, 2 gold, 5 allocated
+[109] SAY: Blacksmith, Forge, 1 of 3
+[117] SAY: Blacksmith, Forge, Weapons, 1 of 3
+[121] SAY: Blacksmith, Weapons, Ivory Dagger
+[125] SAY: Blacksmith, Weapons, Bone Glove
+[130] SAY: Camp menu
+[132] SAY: Status, 1 of 6
+[137] SAY: Memory card slot select, slot 1, 1 of 2
+[143] SAY: Memory card slot select, slot 2, 2 of 2
+[150] SAY: Field
+[150] SAY: Fort Dragonia, room 22
+[154] SAY: Camp menu
+[204] SAY: Status, 1 of 6
+[326] SAY: Elements, 2 of 6
+[339] SAY: Elements, Use, 1 of 2
+[404] SAY: Elements, Allocate, 2 of 2
+[427] SAY: Elements, 2 of 6
+[537] SAY: Elements, Allocate grid, Serge, Level 1 slot 1, Item Tablet
+[562] SAY: Elements, Allocate grid, Serge, Level 2 slot 1, Cure
+[585] SAY: Elements, Allocate grid, Serge, Level 2 slot 2, PhotonBeam
+[608] SAY: Elements, Allocate grid, Serge, Level 1 slot 2, PhotonRay
+[631] SAY: Elements, Allocate grid, Serge, Item Tablet
+[674] SAY: Elements, Allocate grid, Serge, Item Tablet. Single Ally "Consum.": Restores HP "Small"
+[677] SAY: Elements, Allocate grid, Serge, PhotonRay
+[697] SAY: Elements, Allocate grid, Serge, PhotonRay. Single Enemy: Shoots a bright laser beam at your opponent
+[701] SAY: World map
+[703] SAY: World map, facing North, position -1363, -1097
+[704] SAY: Arni Village
+[709] SAY: World map, near Arni Village, facing East, position -1064, -1097
+[709] SAY: Near Arni Village
+[710] SAY: Fossil Valley - South -
+[715] SAY: Fossil Valley - South -
+[721] SAY: World map, facing South, position -848, -757
+```
+
+Unedited Disc 2 attach verification against Chrono Cross (USA) (Disc 2).chd (`SLUS01080`, HLE BIOS mode):
+
+```text
+serial=SLUS01080 hle=1 fps=60.00
+[0] LOG: UNREAD cc: title_menu_cursor, vib_cursor, area_id, battle_elem_lv remain 0 (unmapped)
+[0] LOG: cc: attached SLUS01041 (Disc 1/2)
+[0] ADAPTER: cc (Chrono Cross) serial=SLUS01080
 ```

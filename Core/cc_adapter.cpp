@@ -1,8 +1,9 @@
-// Chrono Cross (PS1, SLUS-01041 Disc 1) Open Game Access adapter.
+// Chrono Cross (PS1, SLUS-01041 Disc 1 / SLUS-01080 Disc 2) Open Game Access adapter.
 //
 // Reads verified PS1 main RAM strictly read-only through Host::read8/16/32 and turns
-// screen transitions, menus, Name Entry grids, Field/Dialogue (with dialect & icon
-// resolution), Camp Menu navigation, and Fort Dragonia Battle HUD/Field-Effect events into
+// screen transitions, menus, Name Entry grids, Field/Dialogue (with choices, rooms, dialect &
+// icons), El Nido World Map banners/headings, Element Shop & Blacksmith UIs, Camp Menu navigation
+// (including Element Allocation pick-list & Memory Card slots), and Battle HUD/cues into
 // priority-tagged speech and health-cue audio pulses.
 
 #include "cc_adapter.h"
@@ -32,8 +33,13 @@ constexpr uint32_t kFieldActorStride = 0x278u;
 constexpr uint32_t kBattleEntityStride = 0x438u;
 constexpr uint32_t kOverlayCamp = 0x8017766Cu;
 constexpr uint32_t kOverlayBattle = 0x8016C0ACu;
+constexpr uint32_t kCampSig0 = 0x000511C3u;
+constexpr uint32_t kCampSig1 = 0x96220000u;
+constexpr uint32_t kShopSig0 = 0x9442E9EAu;
+constexpr uint32_t kShopSig1 = 0x24020002u;
+constexpr uint16_t kWorldMapRoomId = 0x00FCu;
 
-// Verified Disc 1 (SLUS-01041) memory map. Unconfirmed or register-only fields stay 0.
+// Verified Disc 1 (SLUS-01041) / Disc 2 (SLUS-01080) map. Register-only/unconfirmed fields stay 0.
 constexpr CcMap kShippedMap = {
     /*mode_byte=*/0x8006B479u,
     /*overlay_base=*/0x8006B438u,
@@ -55,7 +61,7 @@ constexpr CcMap kShippedMap = {
     /*party_slots=*/0x8007E6C0u,
     /*char_records=*/0x8006EBC8u,
     /*actor_array_ptr=*/0x800E257Cu,
-    /*room_id=*/0u,
+    /*room_id=*/0x8007E6E8u,
     /*area_id=*/0u,
     /*gold=*/0x800719A8u,
     /*star_level=*/0x80071C76u,
@@ -92,10 +98,28 @@ constexpr CcMap kShippedMap = {
     /*camp_list_buf_ptr=*/0x801F440Cu,
     /*camp_elem_grid_col=*/0x801F3318u,
     /*owned_equip_ids=*/0x800712E0u,
-    /*camp_memcard_slot=*/0u,
-    /*dialogue_choice_cursor=*/0u,
-    /*shop_cursor=*/0u,
-    /*world_map_mode=*/0u,
+    /*camp_memcard_slot=*/0x801F3CB0u,
+    /*dialogue_choice_cursor=*/0x0548u,
+    /*shop_cursor=*/0x801DFD28u,
+    /*world_map_mode=*/0x8007E6E8u,
+    /*camp_elem_pick_ids=*/0x801F4390u,
+    /*camp_elem_pick_ptr=*/0x801F4358u,
+    /*menu_overlay_sig0=*/0x801D6000u,
+    /*menu_overlay_sig1=*/0x801DC000u,
+    /*shop_elem_active=*/0x801DFD0Cu,
+    /*shop_elem_top=*/0x801DFD08u,
+    /*shop_elem_depth=*/0x801DFD1Cu,
+    /*shop_elem_scroll=*/0x801DFEACu,
+    /*shop_elem_list_ptr=*/0x801DFFB8u,
+    /*shop_elem_table_ptr=*/0x801DFFC0u,
+    /*shop_elem_alloc_cnt=*/0x801DFFCCu,
+    /*shop_smith_active=*/0x801DFDA0u,
+    /*shop_smith_top=*/0x801DFD9Cu,
+    /*shop_smith_depth=*/0x801DFDC8u,
+    /*shop_smith_cat=*/0x801DFDCCu,
+    /*shop_smith_cursor=*/0x801DFDD8u,
+    /*shop_smith_scroll=*/0x801E0350u,
+    /*shop_smith_list_ptr=*/0x801E045Cu,
 };
 
 CcMap g_map = kShippedMap;
@@ -152,6 +176,34 @@ const char* const kElementColors[6] = {
     "Blue",
 };
 
+const char* const kShopElemTopItems[2] = {
+    "Buy",
+    "Sell",
+};
+
+const char* const kShopSmithTopItems[3] = {
+    "Forge",
+    "Disassemble",
+    "Sell",
+};
+
+const char* const kShopSmithCatItems[3] = {
+    "Weapons",
+    "Armor",
+    "Accessories",
+};
+
+const char* const kHeadingNames[8] = {
+    "East",
+    "Southeast",
+    "South",
+    "Southwest",
+    "West",
+    "Northwest",
+    "North",
+    "Northeast",
+};
+
 struct BattleEntitySnap {
     bool valid = false;
     bool is_ally = false;
@@ -182,11 +234,19 @@ struct AdapterState {
     uint32_t last_grid_row = 0xFFFFFFFFu;
     std::string last_name_text;
 
-    // Dialogue tracking
+    // Dialogue & choice tracking
     uint32_t last_dlg_p0 = 0;
     uint32_t last_dlg_end = 0;
     std::string last_dlg_spoken;
     std::string active_dlg_full;
+    bool dlg_choice_active = false;
+    uint32_t last_dlg_choice_cur = 0xFFFFFFFFu;
+    uint32_t last_dlg_choice_cnt = 0;
+    std::string last_dlg_choice_text;
+
+    // World Map banner tracking
+    std::string last_wm_banner;
+    uint32_t wm_banner_clear_streak = 0;
 
     // Field & party query state
     uint16_t last_room = 0xFFFFu;
@@ -234,6 +294,25 @@ struct AdapterState {
     uint32_t last_camp_list2_cur = 0xFFFFFFFFu;
     uint32_t last_camp_elem_col = 0xFFFFFFFFu;
     uint32_t last_camp_list_buf = 0xFFFFFFFFu;
+    uint32_t raw_camp_mc_slot = 0xFFFFFFFFu;
+    uint32_t last_camp_mc_slot = 0xFFFFFFFFu;
+
+    // Shop / Blacksmith tracking
+    uint32_t raw_shop_kind = 0xFFFFFFFFu;
+    uint32_t raw_shop_top = 0xFFFFFFFFu;
+    uint32_t raw_shop_depth = 0xFFFFFFFFu;
+    uint32_t raw_shop_cat = 0xFFFFFFFFu;
+    uint32_t raw_shop_row = 0xFFFFFFFFu;
+    uint32_t raw_shop_scr = 0xFFFFFFFFu;
+    uint32_t raw_shop_list = 0xFFFFFFFFu;
+    uint32_t shop_streak = 0;
+    uint32_t last_shop_kind = 0xFFFFFFFFu;
+    uint32_t last_shop_top = 0xFFFFFFFFu;
+    uint32_t last_shop_depth = 0xFFFFFFFFu;
+    uint32_t last_shop_cat = 0xFFFFFFFFu;
+    uint32_t last_shop_row = 0xFFFFFFFFu;
+    uint32_t last_shop_scr = 0xFFFFFFFFu;
+    uint32_t last_shop_list = 0xFFFFFFFFu;
 
     // Battle tracking
     uint8_t last_b_phase = 0xFFu;
@@ -398,7 +477,8 @@ void ExpandIconOrGlyph(uint8_t b, std::string& out, bool& cap_next, bool& pendin
     }
 }
 
-std::string DecodeCcText(uint32_t addr, int16_t char_id, int depth = 0, int max_bytes = 512) {
+std::string DecodeCcText(uint32_t addr, int16_t char_id, int depth = 0, int max_bytes = 512,
+                         bool stop_on_newline = false) {
     if (depth > 2 || !IsRamAddr(addr, 1)) return {};
     std::string out;
     bool cap_next = false;
@@ -428,7 +508,11 @@ std::string DecodeCcText(uint32_t addr, int16_t char_id, int depth = 0, int max_
         uint8_t b = R8(cur++);
         if (b == 0x00) break;
 
+        if ((b == 0x05u || b == 0x06u) && IsRamAddr(cur, 1) && R8(cur) == 0xFFu) {
+            break;
+        }
         if (b == 0x01 || b == 0x02 || b == 0x03) {
+            if (stop_on_newline && b == 0x01u) break;
             pending_icon_space = false;
             if (!out.empty() && out.back() != ' ') out.push_back(' ');
             continue;
@@ -558,6 +642,29 @@ std::string ReadNameEntryBuffer() {
     return s;
 }
 
+const char* KnownRoomName(uint16_t room) {
+    switch (room) {
+        case 0x0016u:
+        case 0x0017u:
+        case 0x0018u:
+        case 0x0019u:
+        case 0x001Au: return "Fort Dragonia";
+        case 0x001Bu: return "Arni Village";
+        case 0x001Du: return "Serge's House";
+        case 0x001Fu: return "Serge's Bedroom";
+        case 0x0025u: return "Arni Pier";
+        case 0x002Du: return "Arni Cafe";
+        case 0x002Fu: return "Arni Hut";
+        case 0x00FCu: return "El Nido World Map";
+        default: return nullptr;
+    }
+}
+
+const char* HeadingName(uint16_t facing_angle) {
+    uint32_t oct = (static_cast<uint32_t>((facing_angle + 0x0100u) & 0x0FFFu)) >> 9u;
+    return kHeadingNames[oct & 7u];
+}
+
 CcScreen DetectRawScreen() {
     if (g_map.mode_byte == 0 && g_map.overlay_base == 0 && g_map.sub_mode == 0) {
         return CcScreen::Unknown;
@@ -567,15 +674,26 @@ CcScreen DetectRawScreen() {
     uint32_t sub = g_map.sub_mode ? R32(g_map.sub_mode) : 0;
     uint32_t fsid = g_map.field_screen_id ? R32(g_map.field_screen_id) : 0;
 
-    if (mode == 1 && (ov == kOverlayBattle || ov == 0)) {
+    if (mode == 1) {
         if (g_map.battle_phase != 0 && R8(g_map.battle_phase) == 12) {
             return CcScreen::Victory;
         }
-        if (ov == kOverlayBattle || fsid == 0x0C77u || fsid == 0x0FD9u || fsid == 0x10E3u) {
+        if (ov == kOverlayBattle || ov != 0 || fsid == 0x0C77u || fsid == 0x0FD9u || fsid == 0x10E3u) {
             return CcScreen::Battle;
         }
     }
-    if (ov == kOverlayCamp) {
+
+    uint32_t sig0 = g_map.menu_overlay_sig0 ? R32(g_map.menu_overlay_sig0) : 0u;
+    uint32_t sig1 = g_map.menu_overlay_sig1 ? R32(g_map.menu_overlay_sig1) : 0u;
+    bool has_shop_sig = (g_map.shop_cursor != 0 && sig0 == kShopSig0 && sig1 == kShopSig1);
+    bool shop_live = (g_map.shop_elem_active != 0 && R32(g_map.shop_elem_active) == 1u) ||
+                     (g_map.shop_smith_active != 0 && R32(g_map.shop_smith_active) == 1u);
+    if (has_shop_sig && shop_live && ov != 0 && fsid == 0x0025u && (mode == 2 || mode == 0)) {
+        return CcScreen::Shop;
+    }
+
+    bool has_camp_sig = (sig0 == kCampSig0 && sig1 == kCampSig1);
+    if (ov != 0 && (ov == kOverlayCamp || (has_camp_sig && (mode == 2 || fsid == 0x0025u)))) {
         return CcScreen::CampMenu;
     }
     if (mode == 2 && ov == 0 && sub == 0x26u) {
@@ -585,15 +703,19 @@ CcScreen DetectRawScreen() {
         uint32_t tsub = g_map.title_sub_screen ? R32(g_map.title_sub_screen) : 0;
         return tsub == 1u ? CcScreen::VibrationMenu : CcScreen::TitleMenu;
     }
-    if (mode == 0 && (ov == 0 || ov == kOverlayBattle)) {
+    if (mode == 0) {
         if (ov == 0 && sub == 0x11u) return CcScreen::Fmv;
         if (sub == 0x01u) {
             bool has_actors = (g_map.actor_count != 0 && R8(g_map.actor_count) >= 2 &&
                                g_map.actor_array_ptr != 0 &&
                                IsRamAddr(R32(g_map.actor_array_ptr), kFieldActorStride * 2u));
-            if (ov == kOverlayBattle || has_actors) return CcScreen::Field;
+            if (has_actors || ov == kOverlayBattle || (ov == 0 && fsid == 0x00EDu)) {
+                if (g_map.world_map_mode != 0 && R16(g_map.world_map_mode) == kWorldMapRoomId) {
+                    return CcScreen::WorldMap;
+                }
+                return CcScreen::Field;
+            }
             if (ov == 0 && fsid == 0x0943u) return CcScreen::TitlePressStart;
-            if (ov == 0 && fsid == 0x00EDu) return CcScreen::Field;
         }
     }
     return CcScreen::Unknown;
@@ -607,6 +729,8 @@ const char* ScreenName(CcScreen s) {
         case CcScreen::VibrationMenu: return "Vibration Function menu";
         case CcScreen::NameEntry: return "Name Entry";
         case CcScreen::Field: return "Field";
+        case CcScreen::WorldMap: return "World map";
+        case CcScreen::Shop: return "Shop";
         case CcScreen::CampMenu: return "Camp menu";
         case CcScreen::Battle: return "Battle";
         case CcScreen::Victory: return "Victory results";
@@ -646,8 +770,9 @@ bool ReadActiveDialogue(std::string& out_speaker, std::string& out_text, uint32_
             }
         }
     }
+    // Playable/named character IDs sit in 0..43; 44+ are status/combat labels or dialect IDs.
     std::string speaker;
-    if (cid >= 0 && cid < 64) {
+    if (cid >= 0 && cid < 44) {
         speaker = DecodeCharName(static_cast<uint32_t>(cid));
     }
 
@@ -663,6 +788,97 @@ bool ReadActiveDialogue(std::string& out_speaker, std::string& out_text, uint32_
     out_p0 = p0;
     out_end = end;
     return true;
+}
+
+bool ReadDialogueChoice(uint32_t& out_cur, uint32_t& out_count, std::string& out_label) {
+    if (g_map.dialogue_choice_cursor == 0) return false;
+    uint32_t w = 0;
+    if (!IsDialogueWindowOpen(w)) return false;
+    uint32_t off = g_map.dialogue_choice_cursor;
+    if (off < 2u || !IsRamAddr(w + off, 4u)) return false;
+
+    uint32_t flags = R32(w + off);
+    if ((flags & 0x00010000u) == 0u) return false;
+    uint8_t min_c = R8(w + off - 2u);
+    uint8_t max_c = R8(w + off - 1u);
+    uint32_t raw_cur = (flags & 0x03FEu) >> 1u;
+    if (max_c < min_c || max_c >= 16u || raw_cur < min_c || raw_cur > max_c) return false;
+
+    out_cur = raw_cur - min_c;
+    out_count = static_cast<uint32_t>(max_c - min_c) + 1u;
+    out_label.clear();
+
+    // Choice lines live at *(w+0x4A8) (following a page NUL/newline + 0x75 indents) or fallback *(w+0x4A4).
+    std::vector<std::string> options;
+    auto collect_lines = [&](uint32_t start_addr, bool skip_leading_nul) {
+        options.clear();
+        if (!IsRamAddr(start_addr, 1u)) return;
+        uint32_t cur = start_addr;
+        if (skip_leading_nul && R8(cur) == 0x00u && IsRamAddr(cur + 1u, 1u)) ++cur;
+        for (int guard = 0; guard < 16 && IsRamAddr(cur, 1u); ++guard) {
+            while (IsRamAddr(cur, 1u)) {
+                uint8_t b = R8(cur);
+                if (b == 0x01u || b == 0x02u || b == 0x03u || b == 0x1Fu || b == 0x20u || b == 0x75u) {
+                    ++cur;
+                } else {
+                    break;
+                }
+            }
+            if (!IsRamAddr(cur, 1u) || R8(cur) == 0x00u) break;
+            std::string opt = DecodeCcText(cur, 0, 0, 128, /*stop_on_newline=*/true);
+            if (!opt.empty()) options.push_back(opt);
+            while (IsRamAddr(cur, 1u)) {
+                uint8_t b = R8(cur);
+                if (b == 0x00u) break;
+                if (b == 0x01u) { ++cur; break; }
+                ++cur;
+            }
+            if (!IsRamAddr(cur, 1u) || R8(cur) == 0x00u) break;
+        }
+    };
+
+    uint32_t a4a8 = R32(w + 0x4A8u);
+    if (IsRamAddr(a4a8, 1u)) collect_lines(a4a8, true);
+    if (out_cur < options.size()) {
+        out_label = options[out_cur];
+    } else {
+        uint32_t a4a4 = R32(w + 0x4A4u);
+        if (IsRamAddr(a4a4, 1u)) {
+            collect_lines(a4a4, false);
+            if (options.size() >= out_count) {
+                size_t base = options.size() - out_count;
+                out_label = options[base + out_cur];
+            } else if (out_cur < options.size()) {
+                out_label = options[out_cur];
+            }
+        }
+    }
+    if (out_label.empty()) {
+        char fallback[32];
+        std::snprintf(fallback, sizeof(fallback), "Choice %u", static_cast<unsigned>(out_cur + 1u));
+        out_label = fallback;
+    }
+    return true;
+}
+
+bool ReadWorldMapBanner(std::string& out_banner) {
+    out_banner.clear();
+    uint32_t w = 0;
+    if (!IsDialogueWindowOpen(w)) return false;
+    // Floating World Map location banners leave p0 (+0x4A4) invalid while end (+0x4A0) points into the table.
+    if (IsRamAddr(R32(w + 0x4A4u), 1u)) return false;
+    uint32_t end = R32(w + 0x4A0u);
+    if (!IsRamAddr(end, 1u)) return false;
+
+    uint32_t start = end;
+    for (int back = 0; back < 96 && IsRamAddr(start - 2u, 2u); ++back) {
+        if ((R8(start - 2u) == 0x05u && R8(start - 1u) == 0xFFu) || R8(start - 1u) == 0x00u) {
+            break;
+        }
+        --start;
+    }
+    out_banner = DecodeCcText(start, 0, 0, 96, /*stop_on_newline=*/false);
+    return !out_banner.empty();
 }
 
 void ReadBattleEntities(std::array<BattleEntitySnap, 6>& out) {
@@ -895,6 +1111,25 @@ std::string DescribeCampState(bool include_desc = false) {
         const char* mode = (sub == 0x0Fu || et == 1u) ? "Allocate grid" : "Use";
         uint32_t cid = active_cid(g_map.camp_active_slot ? aslot : 0u);
         if (sub == 0x0Fu && st == 1u && cid < 45u) {
+            int16_t pick_eid = 0;
+            if (g_map.camp_elem_pick_ids != 0 && l2cur < 12u) {
+                pick_eid = RS16(g_map.camp_elem_pick_ids + l2cur * 2u);
+            } else if (g_map.camp_elem_pick_ptr != 0) {
+                uint32_t pbuf = R32(g_map.camp_elem_pick_ptr);
+                uint32_t pidx = lscroll + ic;
+                if (IsRamAddr(pbuf + pidx * 2u, 2u)) pick_eid = RS16(pbuf + pidx * 2u);
+            }
+            if (pick_eid > 0) {
+                std::string ename = DecodeElementName(static_cast<uint16_t>(pick_eid));
+                std::snprintf(buf, sizeof(buf), "Elements, %s, %s, %s",
+                              mode, DecodeCharName(cid).c_str(), ename.c_str());
+                std::string msg = buf;
+                if (include_desc) {
+                    std::string desc = DecodeElementDesc(static_cast<uint16_t>(pick_eid));
+                    if (!desc.empty()) msg += ". " + desc;
+                }
+                return msg;
+            }
             std::snprintf(buf, sizeof(buf), "Elements, %s, %s, pick item %u",
                           mode, DecodeCharName(cid).c_str(), static_cast<unsigned>(l2cur + 1u));
             return buf;
@@ -985,7 +1220,18 @@ std::string DescribeCampState(bool include_desc = false) {
     }
 
     if (top == 5) {
-        if (st == 1u) return "Memory card slot select";
+        if (st == 1u) {
+            if (g_map.camp_memcard_slot != 0) {
+                uint32_t mcs = R32(g_map.camp_memcard_slot);
+                if (mcs < 2u) {
+                    std::snprintf(buf, sizeof(buf), "Memory card slot select, slot %u, %u of 2",
+                                  static_cast<unsigned>(mcs + 1u), static_cast<unsigned>(mcs + 1u));
+                    return buf;
+                }
+            }
+            return "Memory card slot select";
+        }
+        if (st == 0x50u) return "Memory card status";
         std::snprintf(buf, sizeof(buf), "Save or Load, %s", sv == 0 ? "Save, 1 of 2" : "Load, 2 of 2");
         return buf;
     }
@@ -1050,6 +1296,93 @@ std::string DescribeCampState(bool include_desc = false) {
         return buf;
     }
     return "Camp menu";
+}
+
+std::string DescribeShopState(bool include_desc = false) {
+    char buf[320];
+    bool is_elem = (g_map.shop_elem_active != 0 && R32(g_map.shop_elem_active) == 1u);
+    bool is_smith = (!is_elem && g_map.shop_smith_active != 0 && R32(g_map.shop_smith_active) == 1u);
+
+    if (is_elem) {
+        uint32_t top = g_map.shop_elem_top ? R32(g_map.shop_elem_top) : 0u;
+        uint32_t depth = g_map.shop_elem_depth ? R32(g_map.shop_elem_depth) : 0u;
+        if (depth == 0u) {
+            const char* lbl = top < 2u ? kShopElemTopItems[top] : "Option";
+            std::snprintf(buf, sizeof(buf), "Element shop, %s, %u of 2",
+                          lbl, static_cast<unsigned>(top < 2u ? top + 1u : 1u));
+            return buf;
+        }
+        const char* mode_lbl = (depth == 2u) ? "Sell" : "Buy";
+        uint32_t row = g_map.shop_cursor ? R32(g_map.shop_cursor) : 0u;
+        uint32_t scr = g_map.shop_elem_scroll ? R32(g_map.shop_elem_scroll) : 0u;
+        uint32_t idx = scr + row;
+        uint32_t lptr = g_map.shop_elem_list_ptr ? R32(g_map.shop_elem_list_ptr) : 0u;
+        if (IsRamAddr(lptr + idx * 2u, 2u)) {
+            int16_t eid = RS16(lptr + idx * 2u);
+            if (eid > 0) {
+                std::string ename = DecodeElementName(static_cast<uint16_t>(eid));
+                int32_t price = -1;
+                uint32_t tbl = g_map.shop_elem_table_ptr ? R32(g_map.shop_elem_table_ptr) : 0u;
+                if (IsRamAddr(tbl + static_cast<uint32_t>(eid) * 16u + 10u, 2u)) {
+                    int16_t bp = RS16(tbl + static_cast<uint32_t>(eid) * 16u + 8u);
+                    if (bp >= 0) price = (depth == 2u) ? (bp / 4) : bp;
+                }
+                std::string msg = std::string("Element shop, ") + mode_lbl + ", " + ename;
+                if (price >= 0) {
+                    std::snprintf(buf, sizeof(buf), ", %d gold", price);
+                    msg += buf;
+                }
+                if (g_map.shop_elem_alloc_cnt != 0) {
+                    uint32_t alloc = R32(g_map.shop_elem_alloc_cnt);
+                    std::snprintf(buf, sizeof(buf), ", %u allocated", static_cast<unsigned>(alloc));
+                    msg += buf;
+                }
+                if (include_desc) {
+                    std::string desc = DecodeElementDesc(static_cast<uint16_t>(eid));
+                    if (!desc.empty()) msg += ". " + desc;
+                }
+                return msg;
+            }
+        }
+        std::snprintf(buf, sizeof(buf), "Element shop, %s, slot %u",
+                      mode_lbl, static_cast<unsigned>(idx + 1u));
+        return buf;
+    }
+
+    if (is_smith) {
+        uint32_t top = g_map.shop_smith_top ? R32(g_map.shop_smith_top) : 0u;
+        uint32_t depth = g_map.shop_smith_depth ? R32(g_map.shop_smith_depth) : 0u;
+        uint32_t cat = g_map.shop_smith_cat ? R32(g_map.shop_smith_cat) : 0u;
+        const char* top_lbl = top < 3u ? kShopSmithTopItems[top] : "Option";
+        const char* cat_lbl = cat < 3u ? kShopSmithCatItems[cat] : "Category";
+        if (depth == 0u) {
+            std::snprintf(buf, sizeof(buf), "Blacksmith, %s, %u of 3",
+                          top_lbl, static_cast<unsigned>(top < 3u ? top + 1u : 1u));
+            return buf;
+        }
+        if (depth < 16u) {
+            std::snprintf(buf, sizeof(buf), "Blacksmith, %s, %s, %u of 3",
+                          top_lbl, cat_lbl, static_cast<unsigned>(cat < 3u ? cat + 1u : 1u));
+            return buf;
+        }
+        uint32_t row = g_map.shop_smith_cursor ? R32(g_map.shop_smith_cursor) : 0u;
+        uint32_t scr = g_map.shop_smith_scroll ? R32(g_map.shop_smith_scroll) : 0u;
+        uint32_t idx = scr + row;
+        uint32_t lptr = g_map.shop_smith_list_ptr ? R32(g_map.shop_smith_list_ptr) : 0u;
+        if (IsRamAddr(lptr + idx * 2u, 2u)) {
+            int16_t eid = RS16(lptr + idx * 2u);
+            if (eid > 0) {
+                std::snprintf(buf, sizeof(buf), "Blacksmith, %s, %s",
+                              cat_lbl, DecodeEquipName(static_cast<uint16_t>(eid)).c_str());
+                return buf;
+            }
+        }
+        std::snprintf(buf, sizeof(buf), "Blacksmith, %s, slot %u",
+                      cat_lbl, static_cast<unsigned>(idx + 1u));
+        return buf;
+    }
+
+    return "Shop";
 }
 
 std::string DescribeNameEntryState() {
@@ -1251,6 +1584,8 @@ void HandleCampFrame() {
     uint32_t eff_l2cur = ((sub == 0x11u || sub == 0x0Fu) && st == 1u) ? l2cur : 0u;
     uint32_t eff_ecol = in_grid ? ecol : 0u;
     uint32_t eff_lbuf = (sub == 0x15u || (sub == 0x11u && st == 1u)) ? lbuf : 0u;
+    uint32_t mcs = (g_map.camp_memcard_slot != 0) ? R32(g_map.camp_memcard_slot) : 0u;
+    uint32_t eff_mc = (top == 5u && st == 1u) ? mcs : 0u;
 
     if (top == g_st.raw_camp_top && sub == g_st.raw_camp_sub &&
         st == g_st.raw_camp_status && et == g_st.raw_camp_elem_tab &&
@@ -1258,7 +1593,8 @@ void HandleCampFrame() {
         eff_cc == g_st.raw_camp_char_cur && eff_eact == g_st.raw_camp_elem_act &&
         eff_esub == g_st.raw_camp_entered && eff_aslot == g_st.raw_camp_active_slot &&
         eff_lscroll == g_st.raw_camp_list_scroll && eff_l2cur == g_st.raw_camp_list2_cur &&
-        eff_ecol == g_st.raw_camp_elem_col && eff_lbuf == g_st.raw_camp_list_buf) {
+        eff_ecol == g_st.raw_camp_elem_col && eff_lbuf == g_st.raw_camp_list_buf &&
+        eff_mc == g_st.raw_camp_mc_slot) {
         ++g_st.camp_streak;
     } else {
         g_st.raw_camp_top = top;
@@ -1275,6 +1611,7 @@ void HandleCampFrame() {
         g_st.raw_camp_list2_cur = eff_l2cur;
         g_st.raw_camp_elem_col = eff_ecol;
         g_st.raw_camp_list_buf = eff_lbuf;
+        g_st.raw_camp_mc_slot = eff_mc;
         g_st.camp_streak = 1;
     }
     uint32_t required_streak = kCampDebounceFrames;
@@ -1294,7 +1631,8 @@ void HandleCampFrame() {
                     eff_cc != g_st.last_camp_char_cur || eff_eact != g_st.last_camp_elem_act ||
                     eff_esub != g_st.last_camp_entered || eff_aslot != g_st.last_camp_active_slot ||
                     eff_lscroll != g_st.last_camp_list_scroll || eff_l2cur != g_st.last_camp_list2_cur ||
-                    eff_ecol != g_st.last_camp_elem_col || eff_lbuf != g_st.last_camp_list_buf);
+                    eff_ecol != g_st.last_camp_elem_col || eff_lbuf != g_st.last_camp_list_buf ||
+                    eff_mc != g_st.last_camp_mc_slot);
 
     g_st.last_camp_top = top;
     g_st.last_camp_sub = sub;
@@ -1310,6 +1648,7 @@ void HandleCampFrame() {
     g_st.last_camp_list2_cur = eff_l2cur;
     g_st.last_camp_elem_col = eff_ecol;
     g_st.last_camp_list_buf = eff_lbuf;
+    g_st.last_camp_mc_slot = eff_mc;
 
     if (changed) {
         if (sub == 0x15u && prev_sub == 0x15u && top == 3 && prev_top == 3) {
@@ -1328,6 +1667,104 @@ void HandleCampFrame() {
     }
 }
 
+void HandleShopFrame() {
+    uint32_t kind = 0;
+    if (g_map.shop_elem_active && R32(g_map.shop_elem_active) == 1u) kind = 1u;
+    else if (g_map.shop_smith_active && R32(g_map.shop_smith_active) == 1u) kind = 2u;
+    if (kind == 0u) return;
+
+    uint32_t top = (kind == 1u)
+                       ? (g_map.shop_elem_top ? R32(g_map.shop_elem_top) : 0u)
+                       : (g_map.shop_smith_top ? R32(g_map.shop_smith_top) : 0u);
+    uint32_t depth = (kind == 1u)
+                         ? (g_map.shop_elem_depth ? R32(g_map.shop_elem_depth) : 0u)
+                         : (g_map.shop_smith_depth ? R32(g_map.shop_smith_depth) : 0u);
+    uint32_t cat = (kind == 2u && g_map.shop_smith_cat) ? R32(g_map.shop_smith_cat) : 0u;
+    uint32_t row = (kind == 1u)
+                       ? ((depth > 0u && g_map.shop_cursor) ? R32(g_map.shop_cursor) : 0u)
+                       : ((depth >= 16u && g_map.shop_smith_cursor) ? R32(g_map.shop_smith_cursor) : 0u);
+    uint32_t scr = (kind == 1u)
+                       ? ((depth > 0u && g_map.shop_elem_scroll) ? R32(g_map.shop_elem_scroll) : 0u)
+                       : ((depth >= 16u && g_map.shop_smith_scroll) ? R32(g_map.shop_smith_scroll) : 0u);
+    uint32_t lptr = (kind == 1u)
+                        ? ((depth > 0u && g_map.shop_elem_list_ptr) ? R32(g_map.shop_elem_list_ptr) : 0u)
+                        : ((depth >= 16u && g_map.shop_smith_list_ptr) ? R32(g_map.shop_smith_list_ptr) : 0u);
+
+    if (kind == g_st.raw_shop_kind && top == g_st.raw_shop_top && depth == g_st.raw_shop_depth &&
+        cat == g_st.raw_shop_cat && row == g_st.raw_shop_row && scr == g_st.raw_shop_scr &&
+        lptr == g_st.raw_shop_list) {
+        ++g_st.shop_streak;
+    } else {
+        g_st.raw_shop_kind = kind;
+        g_st.raw_shop_top = top;
+        g_st.raw_shop_depth = depth;
+        g_st.raw_shop_cat = cat;
+        g_st.raw_shop_row = row;
+        g_st.raw_shop_scr = scr;
+        g_st.raw_shop_list = lptr;
+        g_st.shop_streak = 1;
+    }
+    if (g_st.shop_streak < kCampDebounceFrames) return;
+
+    bool changed = (kind != g_st.last_shop_kind || top != g_st.last_shop_top ||
+                    depth != g_st.last_shop_depth || cat != g_st.last_shop_cat ||
+                    row != g_st.last_shop_row || scr != g_st.last_shop_scr ||
+                    lptr != g_st.last_shop_list);
+    g_st.last_shop_kind = kind;
+    g_st.last_shop_top = top;
+    g_st.last_shop_depth = depth;
+    g_st.last_shop_cat = cat;
+    g_st.last_shop_row = row;
+    g_st.last_shop_scr = scr;
+    g_st.last_shop_list = lptr;
+
+    if (changed) {
+        Say(DescribeShopState().c_str(), "menu", Priority::Normal);
+    }
+}
+
+void UpdateFieldDialogueAndChoices() {
+    uint32_t cur = 0, cnt = 0;
+    std::string choice_lbl;
+    if (ReadDialogueChoice(cur, cnt, choice_lbl)) {
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%s, %u of %u",
+                      choice_lbl.c_str(), static_cast<unsigned>(cur + 1u),
+                      static_cast<unsigned>(cnt));
+        g_st.active_dlg_full = buf;
+        if (!g_st.dlg_choice_active || cur != g_st.last_dlg_choice_cur ||
+            cnt != g_st.last_dlg_choice_cnt || buf != g_st.last_dlg_choice_text) {
+            g_st.dlg_choice_active = true;
+            g_st.last_dlg_choice_cur = cur;
+            g_st.last_dlg_choice_cnt = cnt;
+            g_st.last_dlg_choice_text = buf;
+            Say(buf, "menu", Priority::Normal);
+        }
+        return;
+    }
+
+    g_st.dlg_choice_active = false;
+    g_st.last_dlg_choice_cur = 0xFFFFFFFFu;
+    g_st.last_dlg_choice_cnt = 0;
+    g_st.last_dlg_choice_text.clear();
+
+    std::string speaker, text;
+    uint32_t p0 = 0, end = 0;
+    if (ReadActiveDialogue(speaker, text, p0, end)) {
+        g_st.active_dlg_full = speaker.empty() ? text : (speaker + ": " + text);
+        bool is_scroll_tail = (end == g_st.last_dlg_end && text.size() <= 3);
+        if ((p0 != g_st.last_dlg_p0 || text != g_st.last_dlg_spoken) && !is_scroll_tail) {
+            g_st.last_dlg_p0 = p0;
+            g_st.last_dlg_end = end;
+            g_st.last_dlg_spoken = text;
+            Say(g_st.active_dlg_full.c_str(), "dialogue", Priority::Normal);
+        }
+    } else {
+        g_st.active_dlg_full.clear();
+        g_st.last_dlg_p0 = 0;
+    }
+}
+
 void HandleFieldFrame() {
     if (g_map.room_id != 0) {
         uint16_t room = R16(g_map.room_id);
@@ -1335,8 +1772,15 @@ void HandleFieldFrame() {
         if (room != 0 && (room != g_st.last_room || area != g_st.last_area)) {
             g_st.last_room = room;
             g_st.last_area = area;
-            char buf[64];
-            if (area != 0) {
+            const char* rname = KnownRoomName(room);
+            char buf[96];
+            if (rname && area != 0) {
+                std::snprintf(buf, sizeof(buf), "%s, room %u, area %u",
+                              rname, static_cast<unsigned>(room), static_cast<unsigned>(area));
+            } else if (rname) {
+                std::snprintf(buf, sizeof(buf), "%s, room %u",
+                              rname, static_cast<unsigned>(room));
+            } else if (area != 0) {
                 std::snprintf(buf, sizeof(buf), "Room %u, area %u",
                               static_cast<unsigned>(room), static_cast<unsigned>(area));
             } else {
@@ -1354,21 +1798,24 @@ void HandleFieldFrame() {
         }
     }
 
-    std::string speaker, text;
-    uint32_t p0 = 0, end = 0;
-    if (ReadActiveDialogue(speaker, text, p0, end)) {
-        g_st.active_dlg_full = speaker.empty() ? text : (speaker + ": " + text);
-        bool is_scroll_tail = (end == g_st.last_dlg_end && text.size() <= 3);
-        if ((p0 != g_st.last_dlg_p0 || text != g_st.last_dlg_spoken) && !is_scroll_tail) {
-            g_st.last_dlg_p0 = p0;
-            g_st.last_dlg_end = end;
-            g_st.last_dlg_spoken = text;
-            Say(g_st.active_dlg_full.c_str(), "dialogue", Priority::Normal);
+    UpdateFieldDialogueAndChoices();
+}
+
+void HandleWorldMapFrame() {
+    std::string banner;
+    if (ReadWorldMapBanner(banner)) {
+        g_st.wm_banner_clear_streak = 0;
+        if (banner != g_st.last_wm_banner) {
+            g_st.last_wm_banner = banner;
+            Say(banner.c_str(), "location", Priority::Normal);
         }
-    } else {
-        g_st.active_dlg_full.clear();
-        g_st.last_dlg_p0 = 0;
+    } else if (!g_st.last_wm_banner.empty()) {
+        ++g_st.wm_banner_clear_streak;
+        if (g_st.wm_banner_clear_streak >= kDebounceFrames) {
+            g_st.last_wm_banner.clear();
+        }
     }
+    UpdateFieldDialogueAndChoices();
 }
 
 void HandleBattleFrame() {
@@ -1542,6 +1989,35 @@ void ResetPerScreenCaches(CcScreen next) {
         g_st.last_camp_list2_cur = 0xFFFFFFFFu;
         g_st.last_camp_elem_col = 0xFFFFFFFFu;
         g_st.last_camp_list_buf = 0xFFFFFFFFu;
+        g_st.raw_camp_mc_slot = 0xFFFFFFFFu;
+        g_st.last_camp_mc_slot = 0xFFFFFFFFu;
+    }
+    if (next != CcScreen::Shop) {
+        g_st.raw_shop_kind = 0xFFFFFFFFu;
+        g_st.raw_shop_top = 0xFFFFFFFFu;
+        g_st.raw_shop_depth = 0xFFFFFFFFu;
+        g_st.raw_shop_cat = 0xFFFFFFFFu;
+        g_st.raw_shop_row = 0xFFFFFFFFu;
+        g_st.raw_shop_scr = 0xFFFFFFFFu;
+        g_st.raw_shop_list = 0xFFFFFFFFu;
+        g_st.shop_streak = 0;
+        g_st.last_shop_kind = 0xFFFFFFFFu;
+        g_st.last_shop_top = 0xFFFFFFFFu;
+        g_st.last_shop_depth = 0xFFFFFFFFu;
+        g_st.last_shop_cat = 0xFFFFFFFFu;
+        g_st.last_shop_row = 0xFFFFFFFFu;
+        g_st.last_shop_scr = 0xFFFFFFFFu;
+        g_st.last_shop_list = 0xFFFFFFFFu;
+    }
+    if (next != CcScreen::Field && next != CcScreen::WorldMap) {
+        g_st.dlg_choice_active = false;
+        g_st.last_dlg_choice_cur = 0xFFFFFFFFu;
+        g_st.last_dlg_choice_cnt = 0;
+        g_st.last_dlg_choice_text.clear();
+    }
+    if (next != CcScreen::WorldMap) {
+        g_st.last_wm_banner.clear();
+        g_st.wm_banner_clear_streak = 0;
     }
     if (next != CcScreen::Battle) {
         g_st.last_b_phase = 0xFFu;
@@ -1556,8 +2032,8 @@ bool Attach(const Host* host) {
     g_st = AdapterState{};
     g_st.attached = true;
     AdapterSpeechReset();
-    LogLine("UNREAD cc: title_menu_cursor, vib_cursor, room_id, area_id, camp_memcard_slot, dialogue_choice_cursor, shop_cursor, world_map_mode remain 0 (unmapped)");
-    LogLine("cc: attached SLUS01041");
+    LogLine("UNREAD cc: title_menu_cursor, vib_cursor, area_id, battle_elem_lv remain 0 (unmapped)");
+    LogLine("cc: attached SLUS01041 (Disc 1/2)");
     return true;
 }
 
@@ -1592,8 +2068,14 @@ void OnFrame() {
         case CcScreen::NameEntry:
             HandleNameEntryFrame();
             break;
+        case CcScreen::Shop:
+            if (raw == CcScreen::Shop) HandleShopFrame();
+            break;
         case CcScreen::CampMenu:
             if (raw == CcScreen::CampMenu) HandleCampFrame();
+            break;
+        case CcScreen::WorldMap:
+            HandleWorldMapFrame();
             break;
         case CcScreen::Field:
             HandleFieldFrame();
@@ -1690,13 +2172,25 @@ void CmdWhereAmI() {
                 pz = RS16(p + 0x46u);
             }
         }
-        char buf[160];
-        if (g_map.room_id != 0 && g_map.area_id != 0) {
-            std::snprintf(buf, sizeof(buf), "Field, room %u area %u, position %d, %d, %d",
-                          room, area, px, py, pz);
-        } else if (g_map.room_id != 0) {
-            std::snprintf(buf, sizeof(buf), "Field, room %u, position %d, %d, %d",
-                          room, px, py, pz);
+        bool has_room = (g_map.room_id != 0 && room != 0u);
+        const char* rname = has_room ? KnownRoomName(room) : nullptr;
+        char buf[192];
+        if (has_room && g_map.area_id != 0) {
+            if (rname) {
+                std::snprintf(buf, sizeof(buf), "Field, %s, room %u area %u, position %d, %d, %d",
+                              rname, room, area, px, py, pz);
+            } else {
+                std::snprintf(buf, sizeof(buf), "Field, room %u area %u, position %d, %d, %d",
+                              room, area, px, py, pz);
+            }
+        } else if (has_room) {
+            if (rname) {
+                std::snprintf(buf, sizeof(buf), "Field, %s, room %u, position %d, %d, %d",
+                              rname, room, px, py, pz);
+            } else {
+                std::snprintf(buf, sizeof(buf), "Field, room %u, position %d, %d, %d",
+                              room, px, py, pz);
+            }
         } else if (g_map.area_id != 0) {
             std::snprintf(buf, sizeof(buf), "Field, area %u, position %d, %d, %d",
                           area, px, py, pz);
@@ -1707,6 +2201,32 @@ void CmdWhereAmI() {
         if (!g_st.active_dlg_full.empty()) {
             msg += ". " + g_st.active_dlg_full;
         }
+    } else if (g_st.screen == CcScreen::WorldMap) {
+        int16_t px = 0, pz = 0;
+        uint16_t fa = 0;
+        if (g_map.actor_array_ptr != 0) {
+            uint32_t ab = R32(g_map.actor_array_ptr);
+            if (IsRamAddr(ab + kFieldActorStride * 2u, 2)) {
+                uint32_t p = ab + kFieldActorStride;
+                px = RS16(p + 0x3Eu);
+                pz = RS16(p + 0x46u);
+                fa = R16(p + 0xFAu);
+            }
+        }
+        std::string banner;
+        bool has_banner = ReadWorldMapBanner(banner) || !g_st.last_wm_banner.empty();
+        if (banner.empty()) banner = g_st.last_wm_banner;
+        char buf[192];
+        if (has_banner && !banner.empty()) {
+            std::snprintf(buf, sizeof(buf), "World map, near %s, facing %s, position %d, %d",
+                          banner.c_str(), HeadingName(fa), px, pz);
+        } else {
+            std::snprintf(buf, sizeof(buf), "World map, facing %s, position %d, %d",
+                          HeadingName(fa), px, pz);
+        }
+        msg = buf;
+    } else if (g_st.screen == CcScreen::Shop) {
+        msg = DescribeShopState(true);
     } else if (g_st.screen == CcScreen::NameEntry) {
         msg = DescribeNameEntryState();
     } else if (g_st.screen == CcScreen::CampMenu) {
@@ -1893,15 +2413,28 @@ void CmdCycleEnemy(int delta, bool list_all) {
 }
 
 void CmdNearby() {
-    if (g_st.screen != CcScreen::Field) {
+    if (g_st.screen != CcScreen::Field && g_st.screen != CcScreen::WorldMap) {
         if (g_st.screen == CcScreen::Battle) {
             Say(DescribeBattleMenu(true, true).c_str(), "guide", Priority::High);
         } else if (g_st.screen == CcScreen::CampMenu) {
             Say(DescribeCampState(true).c_str(), "guide", Priority::High);
+        } else if (g_st.screen == CcScreen::Shop) {
+            Say(DescribeShopState(true).c_str(), "guide", Priority::High);
         } else {
             Say(ScreenName(g_st.screen), "guide", Priority::High);
         }
         return;
+    }
+    if (g_st.screen == CcScreen::WorldMap) {
+        std::string banner;
+        bool has_banner = ReadWorldMapBanner(banner) || !g_st.last_wm_banner.empty();
+        if (banner.empty()) banner = g_st.last_wm_banner;
+        if (has_banner && !banner.empty()) {
+            char bbuf[160];
+            std::snprintf(bbuf, sizeof(bbuf), "Near %s", banner.c_str());
+            Say(bbuf, "guide", Priority::High);
+            return;
+        }
     }
     if (g_map.actor_array_ptr == 0 || g_map.actor_count == 0) {
         Say("Nearby scanner unmapped", "guide", Priority::High);
@@ -1945,11 +2478,13 @@ void CmdNearby() {
 void CmdObjective() {
     std::string out = ScreenName(g_st.screen);
     char buf[160];
-    if (g_st.screen == CcScreen::Field) {
+    if (g_st.screen == CcScreen::Field || g_st.screen == CcScreen::WorldMap) {
         uint16_t room = g_map.room_id ? R16(g_map.room_id) : 0u;
-        out = "Explore Field";
-        if (room != 0u) {
-            std::snprintf(buf, sizeof(buf), ", room %u", room);
+        const char* rname = g_map.room_id ? KnownRoomName(room) : nullptr;
+        out = (g_st.screen == CcScreen::WorldMap) ? "Explore World map" : "Explore Field";
+        if (room != 0u && g_st.screen != CcScreen::WorldMap) {
+            if (rname) std::snprintf(buf, sizeof(buf), ", %s, room %u", rname, room);
+            else std::snprintf(buf, sizeof(buf), ", room %u", room);
             out += buf;
         }
         if (g_map.gold != 0) {
@@ -1964,6 +2499,12 @@ void CmdObjective() {
         }
         if (!g_st.last_victory_summary.empty()) {
             out += ". " + g_st.last_victory_summary;
+        }
+    } else if (g_st.screen == CcScreen::Shop) {
+        out = DescribeShopState(true);
+        if (g_map.gold != 0) {
+            std::snprintf(buf, sizeof(buf), ", %u gold", R32(g_map.gold));
+            out += buf;
         }
     } else if (g_st.screen == CcScreen::Victory) {
         out = !g_st.last_victory_summary.empty() ? g_st.last_victory_summary : "Victory results";
@@ -1986,12 +2527,27 @@ void CmdMenuState() {
         case CcScreen::NameEntry:
             Say(DescribeNameEntryState().c_str(), "query", Priority::High);
             break;
+        case CcScreen::Shop:
+            Say(DescribeShopState(true).c_str(), "query", Priority::High);
+            break;
         case CcScreen::CampMenu:
             Say(DescribeCampState(true).c_str(), "query", Priority::High);
             break;
         case CcScreen::Battle:
             Say(DescribeBattleMenu(true, true).c_str(), "query", Priority::High);
             break;
+        case CcScreen::WorldMap: {
+            std::string banner;
+            if (!g_st.active_dlg_full.empty()) {
+                Say(g_st.active_dlg_full.c_str(), "query", Priority::High);
+            } else if (ReadWorldMapBanner(banner) || !g_st.last_wm_banner.empty()) {
+                if (banner.empty()) banner = g_st.last_wm_banner;
+                Say(banner.c_str(), "query", Priority::High);
+            } else {
+                Say("World map, no menu open", "query", Priority::High);
+            }
+            break;
+        }
         case CcScreen::Field:
             if (!g_st.active_dlg_full.empty()) {
                 Say(g_st.active_dlg_full.c_str(), "query", Priority::High);
@@ -2113,8 +2669,8 @@ const Adapter kChronoCross = {
     Ready,
     Detach,
     OnCueSnapshot,
-    "Disc 1 (SLUS-01041): mode detection, Name Entry, Field dialogue (dialect & icons), nearby camera-relative actor scanner, Gold & Star Level, Deep Camp (char select, Status details, Elements grid/descriptions, Equip stat deltas, Key Items), and Battle HUD/Charge/Used-element/Field-Effect/hit cues + post-battle summary.",
-    "Title New Game/Continue & Vibration cursors live in CPU register s4; room_id, area_id, camp_memcard_slot, dialogue_choice_cursor, shop_cursor, and world_map_mode stay 0 (unmapped) pending later-area progression captures.",
+    "Disc 1 & 2 (SLUS-01041 / SLUS-01080): room-independent screen detection, Name Entry, Field dialogue & choices (dialect & icons), room announcements & nearby actor scanner, El Nido World Map banners & facing, Element Shop & Blacksmith UIs, Deep Camp (Allocation pick-list, Memory Card slot selection, Status, Elements, Equip stat deltas), and Battle HUD/Charge/Used-element/Field-Effect/hit cues + Victory summary.",
+    "Title New Game/Continue & Vibration cursors live in CPU register s4 and stay unmapped; secondary area_id & battle_elem_lv remain 0. World Map and non-battle town/village rooms use dynamic heap watermark detection.",
 };
 
 }  // namespace oga

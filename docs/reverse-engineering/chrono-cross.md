@@ -1,7 +1,7 @@
-# Chrono Cross (PS1, SLUS-01041) — Memory Map and Engine Notes
+# Chrono Cross (PS1, SLUS-01041 / SLUS-01080) — Memory Map and Engine Notes
 
-Target image: **Chrono Cross (USA, Disc 1 — serial `SLUS01041`)** running under PCSX ReARMed HLE (`tools/ps1-map-harness`).
-All addresses below are PS1 main RAM (`0x80000000`..`0x801FFFFF`, 2 MiB) measured strictly read-only across multiple live states (FMV, Title, New Game/Continue, Vibration Function, Name Entry, Fort Dragonia Intro Dialogue, Field Roam, Camp Menu, Fort Dragonia Intro Battle, and Victory/Power Up) plus MIPS disassembly where noted.
+Target images: **Chrono Cross (USA, Disc 1 — serial `SLUS01041`, and Disc 2 — serial `SLUS01080`)** running under PCSX ReARMed HLE (`tools/ps1-map-harness`).
+All addresses below are PS1 main RAM (`0x80000000`..`0x801FFFFF`, 2 MiB) measured strictly read-only across live states (FMV, Title, New Game/Continue, Vibration Function, Name Entry, Fort Dragonia, Arni Village, Dialogue Choices, Camp Menu, Element Shop, Blacksmith, El Nido World Map, Battle, and Victory/Power Up) plus MIPS disassembly where noted.
 
 Per contributor policy, any address that could not be confirmed across two independent live checks stays `0` in `Core/cc_adapter.h` so the adapter fails closed rather than guessing.
 
@@ -11,10 +11,11 @@ Per contributor policy, any address that could not be confirmed across two indep
 
 | Field | Address | Size | Verified Values / Evidence |
 | --- | --- | --- | --- |
-| `mode_byte` | `0x8006B479` | `u8` | `0` = FMV / Title / Vibration / Field, `1` = Battle / Victory, `2` = Name Entry / Camp Menu |
-| `overlay_base` | `0x8006B438` | `u32` | `0x8017766C` = Camp Menu (constant across all Camp subscreens & Save/Load), `0x8016C0AC` = Battle / Victory, `0` = Title / Name Entry / Field |
-| `sub_mode` | `0x8006CEC0` | `u32` | `0x11` = FMV, `0x01` = Title Press Start / Field / Battle, `0x26` = Name Entry / Camp Menu, `0x27` = Title Menu / Vibration / Save-Load |
-| `field_screen_id` | `0x800878F8` | `u32` | `0x0943` = Title Press Start, `0x0025` = Menus/Name Entry/Camp, `0x00ED` = Field/Save-Load/Victory, `0x09DF` = Load/Transition, `0x0C77`/`0x0FD9`/`0x10E3` = Battle |
+| `mode_byte` | `0x8006B479` | `u8` | `0` = FMV / Title / Vibration / Field / World Map (or Shop return), `1` = Battle / Victory, `2` = Name Entry / Camp Menu / Shop |
+| `overlay_base` | `0x8006B438` | `u32` | Written by the arena bump allocator (`0x8003D8F4`, `0x8003DA54`/`0x8003DAFC`/`0x8003DCE4`), so the watermark floats with room heap usage (`0x80172DE8` Arni Field/Shop/WM, `0x8017766C` Fort Dragonia Camp, `0x8017F81C` Arni Camp, `0x8016EB2C` World Map Camp); `0` = Title / Name Entry / static Field states |
+| `menu_overlay_sig0/1` | `0x801D6000` / `0x801DC000` | `2 x u32` | Room-independent `fsid == 0x0025` overlay code signatures when `ov != 0`: Camp = `0x000511C3` / `0x96220000`; Shop/Blacksmith = `0x9442E9EA` / `0x24020002` |
+| `sub_mode` | `0x8006CEC0` | `u32` | `0x11` = FMV, `0x01` = Title Press Start / Field / World Map / Battle, `0x26` = Name Entry / Camp Menu / Shop, `0x27` = Title Menu / Vibration / Save-Load |
+| `field_screen_id` | `0x800878F8` | `u32` | `0x0943` = Title Press Start, `0x0025` = Menus/Name Entry/Camp/Shop, `0x00ED` = Field/World Map/Save-Load/Victory, `0x09DF` = Load/Transition, `0x0C77`/`0x0FD9`/`0x10E3` = Battle |
 | `title_sub_screen` | `0x801F4110` | `u32` | On Title (`ov == 0, sub_mode == 0x27, mode == 2` or `0`): `0` = New Game/Continue, `1` = Vibration Function |
 
 - **Unmapped Title/Vibration Cursors:** MIPS disassembly of the title menu loop (`0x801D4754`..`0x801D4B50`) and the draw routine (`0x801D420C`) shows the New Game/Continue cursor and Vibration On/Off cursor live in CPU register `s4` (passing via stack `sp` frames / GPU ordering-table Y coords in `0x801BF0xx`), not a static main-RAM global. Both `title_menu_cursor` and `vib_cursor` remain `0`.
@@ -36,24 +37,24 @@ Verified across `menus/name_m0..m2`, `menus/grid_00..type`, and `menus2/g_r2c5..
 
 ---
 
-## Field Dialogue, String Archive, and Dialect Resolution
+## Field Dialogue, String Archive, Choice Prompts, and Dialect Resolution
 
-Disassembled from the dialogue VM jump table (`0x800A3648`, 60 opcode handlers) and global string/dialect resolver (`0x800CF764`), verified against live Fort Dragonia Zappa/Kid dialogue (`i09`, `i11`, `i13`, `f04`, `w01`..`w06`) and closed-window states (`i06`, `b01`, `b12`, `p00`):
+Disassembled from the dialogue VM jump table (`0x800A3648`, 60 opcode handlers), choice handler (`0x800C7734`..`0x800C77B0`, `0x800D1598`..`0x800D16CC`), and global string/dialect resolver (`0x800CF764`), verified against live Fort Dragonia Zappa/Kid dialogue (`i09`, `i11`, `i13`, `f04`, `w01`..`w06`), Arni Village choices (`ch0`..`ch2`), NPC speakers (`arni_d20`..`d24`), and closed-window states (`i06`, `b01`, `b12`, `p00`):
 
 | Field | Address / Offset | Size | Verified Behavior |
 | --- | --- | --- | --- |
 | `dialogue_win_ptr` | `0x800E4190` | `u32` | Points to window struct when open; **not cleared on close** |
 | Window open guard | `w+0x04`, `w+0x08`, `w+0x496` | `u32/u16` | Must equal `0xE100000A`, `0xE2000000`, `0x0280` to reject stale heap pointers |
-| Window text ptrs | `w+0x49C`, `w+0x4A0`, `w+0x4A4`, `w+0x4A8` | `u32` | `cur`, `end`, `p0` (page/segment start), `end2` |
-| Speaker actor | `w+0x4BA` (`s16`) | actor idx | Indexes `[0x800E257C] + idx * 0x278 + 0xFE` (`s16 char_id`, e.g. `actor 3 -> 14 = Zappa`, `-1 -> 0`) |
-| Window flags | `w+0x548` | `u32` | Bits `0x0C00`: dialect/subroutine push depth (`w+0x4A4` holds parent pointer); bit `0x00100000`: choice prompt |
-| `string_archive_ptr` | `0x8007E6B4` | `u32` | Points to archive (`0x8005783C`, 55 subtables): `0` Equip, `1` Chars, `3` Buttons, `4` Elements, `5` Key Items, `6` Monsters/NPCs, `7..43` Dialect |
+| Window text ptrs | `w+0x49C`, `w+0x4A0`, `w+0x4A4`, `w+0x4A8` | `u32` | `cur`, `end`, `p0` (page/segment start, `!IsRamAddr` on World Map floating banners), `end2` (choice prompt text block start) |
+| Speaker actor | `w+0x4BA` (`s16`) | actor idx | Indexes `[0x800E257C] + idx * 0x278 + 0xFE` (`s16 char_id`); valid character IDs are strictly `< 44` (`live_names_base` & `table[1]` have 44 playable entries, whereas IDs `>= 44` index status/combat strings like `"Poisoned"` and indicate an unnamed NPC) |
+| Window flags & `dialogue_choice_cursor` | `w+0x548` (`u32`), `w+0x546/547` (`u8`) | `u32` / `u8` | Bits `0x0C00`: dialect/subroutine push depth (`w+0x4A4` holds parent pointer). Bit `0x00100000`: choice prompt active (`0x00010000` flag active); `(flags & 0x03FE) >> 1` = raw choice cursor row bounded by `[u8(w+0x546) .. u8(w+0x547)]` (`N of M`); option lines live at `*(w+0x4A8)` after leading `0x00`/`0x01`/`0x75` indents |
+| `string_archive_ptr` | `0x8007E6B4` | `u32` | Points to archive (`0x8005783C`, 55 subtables): `0` Equip, `1` Chars (`0..43`), `3` Buttons, `4` Elements, `5` Key Items, `6` Monsters/NPCs, `7..43` Dialect |
 | `live_names_base` | `0x800719B0` | `0x10` stride | Live player-entered character names (`cid < 44`) |
-| `dialect_table` | `0x800E1D8C` | `u8[char_id]` | Dialect profile (`idx = u8(0x800E1D8C + cid) + 1`, except `tid == 38` uses `cid + 1`) |
+| `dialect_table` | `0x800E1D8C` | `u8[char_id]` | Dialect profile (`idx = u8(0x800E1D8C + cid) + 1`, except `tid == 38` uses `cid + 1`; non-playable NPC actors can hold `cid >= 44` such as `72`/`75`) |
 
 ### Character Map and Control Opcodes (`0x800A3648` / `0x800D1A24..0x800D2E00`)
 
-- **Glyph encoding:** `0x32..0x4B` -> `'A'..'Z'` (`b + 0x0F`), `0x4C..0x65` -> `'a'..'z'` (`b + 0x15`), `0x28..0x31` -> `'0'..'9'` (`b + 8`), `0x1F`/`0x20` -> `' '`, `0x23` `'-'`, `0x26` `'.'`, `0x27` `'/'`, `0x67` `'!'`, `0x6A` `'%'`, `0x6B` `'&'`, `0x6D` `':'`, `0x6E` `'?'`, `0x73` `'\''`, `0x21`/`0x22`/`0x7E`/`0x7F` `'"'`, `0xDB` `','`.
+- **Glyph encoding:** `0x32..0x4B` -> `'A'..'Z'` (`b + 0x0F`), `0x4C..0x65` -> `'a'..'z'` (`b + 0x15`), `0x28..0x31` -> `'0'..'9'` (`b + 8`), `0x1F`/`0x20` -> `' '`, `0x23` `'-'`, `0x26` `'.'`, `0x27` `'/'`, `0x67` `'!'`, `0x6A` `'%'`, `0x6B` `'&'`, `0x6D` `':'`, `0x6E` `'?'`, `0x73` `'''`, `0x21`/`0x22`/`0x7E`/`0x7F` `'"'`, `0xDB` `','`.
 - **Icons expanded to words before stripping:** `0x80` Consumable Item, `0x81` Tech/Skill, `0x82` Trap Element, `0x83` Crafting Material, `0xB8` Summon Star, `0xCC` Circle (`0x800641A4 = 0x76543201`), `0xB6` Cross, `0xB9`/`0xBA` Face button.
 - **Opcodes handled:** `0x00` end, `0x01`/`0x02`/`0x03` newline/page/wait, `0x07 lo hi` archive `table[0]` lookup, `0x08 cid` live/char name, `0x12 tok` dialect phrase (`table[tok + 6]`), `0x18 slot` party-slot name, `0x1B btn` `table[3]` button, `0x1C 00` capitalize next character, and 1-byte argument skips (`0x04,0x05,0x06,0x0A,0x0B,0x0E,0x10,0x15,0x16,0x17,0x19,0x1C,0x1E`). Element descriptions read `table[2][elem_id * 3 + 0..2]`.
 
@@ -61,30 +62,31 @@ Disassembled from the dialogue VM jump table (`0x800A3648`, 60 opcode handlers) 
 
 ## Field, Party Roster, Progression, and Deep Camp
 
-Verified across `p2_camp`, `p2_camp2`, `p2_camp3` (`eqc0..eqs4`, `eqlist0..2`, `it0..it_right`, `mc0..2`), `p2_camp4` (`cs0..cs2`, `cs1_det`, `al_00..al_pick1`, `r43_0..1`), `w13`, `step_05`, `step_10`, and `sweep4`, plus MIPS disassembly of the grid pack helper (`0x800DD798`) and Equip stat calculator (`0x801E5B88`..`0x801E5FB8`):
+Verified across `p2_camp`, `p2_camp2`, `p2_camp3`, `p2_camp4`, `p3_re/` (`r1B_village`, `arni_camp`, `mc_slot0..1`, `world_map`, `wm_camp_real`), plus MIPS disassembly of room loaders (`0x8001AC3C`, `0x800A5C80`, `0x800B590C`, `0x800BDCFC`), Camp Element allocation pick-list (`0x801DFCDC`, `0x801E23D8`, `0x801DFD00`), Memory Card UI (`0x801EB2A8`, `0x801EC584..0x801EC694`), grid pack helper (`0x800DD798`), and Equip stat calculator (`0x801E5B88`..`0x801E5FB8`):
 
 | Field | Address | Size | Verified Behavior |
 | --- | --- | --- | --- |
 | `party_slots` | `0x8007E6C0` | `3 x u32` | Active party character IDs (`[0, 1, 14]` = Serge, Kid, Zappa; `0xFF` = empty) |
 | `char_records` | `0x8006EBC8` | `0xCC` stride | 45 entries: `+0x16` HP (`u16`), `+0x18..+0x1D` (`u8`) base STR/RES/ACC/AGI/MAG/M.RES, `+0x20` Weapon, `+0x22` Armor, `+0x24/+0x26/+0x28` Accessories 1..3, `+0x30` (`u16[8]`) row-enable bitmask (bits `0..10`), `+0x40..` packed `u16` Element grid (max 48 slots ordered by set bits in `+0x30`, `0x4000` empty), `+0xB8` Max HP (`u16`) |
 | `actor_count` | `0x800E2578` | `u8` | Number of active entries in the Field actor table |
-| `actor_array_ptr` | `0x800E257C` | ptr | Field actors (`stride 0x278`, actor 1 = Serge): `+0x38` flags (`(f38 & 0x00200000) != 0 && (f38 & 0x00400000) == 0` isolates active NPCs/enemies/objects while excluding party/props; bit `0x00000100` marks enemies), `+0x3E` X, `+0x42` Y, `+0x46` Z (`s16`), `+0xFE` char ID (`s16`) |
+| `actor_array_ptr` | `0x800E257C` | ptr | Field/World Map actors (`stride 0x278`, actor 1 = Serge): `+0x38` flags (`(f38 & 0x00200000) != 0 && (f38 & 0x00400000) == 0` isolates active NPCs/enemies/objects while excluding party/props; bit `0x00000100` marks enemies), `+0x3E` X, `+0x42` Y, `+0x46` Z (`s16`), `+0xFA` facing angle (`u16`: `0` East, `0x400` South, `0x800` West, `0xC00` North), `+0xFE` char ID (`s16`) |
 | `camera_matrix` | `0x800E253C` | `9 x s16` | PS1 GTE 3x3 view matrix (`4096 = 1.0`): row 0 `(m[0], m[2])` = screen Right, row 2 `(m[6], m[8])` (negated row 1 fallback when degenerate) = screen Up |
 | `gold` | `0x800719A8` | `u32` | Party Gold (`100` pre-battle -> `307` on Victory return to Field) |
-| `star_level` | `0x80071C76` | `u16` | Current Star Level (`20`) |
-| `star_max` | `0x80071C74` | `u16` | Max Star Level (`20`) |
+| `star_level` | `0x80071C76` | `u16` | Current Star Level (`20` Fort Dragonia, `0` Arni early game) |
+| `star_max` | `0x80071C74` | `u16` | Max Star Level (`20` Fort Dragonia, `0` Arni early game) |
 | `owned_equip_ids` | `0x800712E0` | `384 x u16` | Owned Equipment/Material ID array indexed by Equip list buffers (`entry & 0x3FFF`) |
-| `room_id` | `0` (disqualified) | — | Candidate `0x80088900` oscillated `50/53/55/57` during idle Fort Dragonia dialogue; candidate `0x8006E8CC` ticked upward with elapsed time (`35->36`, `42->43`, `41->42`); kept `0` (fail closed) |
+| `room_id` / `world_map_mode` | `0x8007E6E8` | `u16` | Stable room ID verified across 12 rooms + 60-frame idle (`0x0016..0x001A` Fort Dragonia, `0x001B` Arni Village, `0x001D` Serge's House, `0x001F` Serge's Bedroom, `0x0025` Arni Pier, `0x002D` Arni Cafe, `0x002F` Arni Hut, `0x00FC` El Nido World Map) |
 | `area_id` | `0` (disqualified) | — | Candidate `0x80088FBC` changed mid-cutscene (`792->1011`) during live capture; kept `0` (fail closed) |
 | `camp_party_count` | `0x801F3188` | `u32` | Active Camp party size (`1..3`) |
 | `camp_top_cursor` | `0x801F31DC` | `u32` | `0` Status, `1` Elements, `2` Equip, `3` Items, `4` Customize, `5` Save/Load |
 | `camp_elem_tab` | `0x801F31E4` | `u32` | `0` Use, `1` Allocate |
 | `camp_save_cursor` | `0x801F31E8` | `u32` | `0` Save, `1` Load |
+| `camp_memcard_slot` | `0x801F3CB0` | `u32` | `0` Slot 1, `1` Slot 2 when `camp_top_cursor == 5` and `camp_status_state == 1` (`0x50` card status msg) |
 | `camp_elem_grid_col` | `0x801F3318` | `u32` | Elements grid column cursor (`0..7` = Lv `1..8`) |
 | `camp_char_cursor` | `0x801F4100` | `u32` | Character-select cursor (`0..camp_party_count - 1`) |
 | `camp_elem_action` | `0x801F4104` | `u32` | Elements `Use` (`0`) / `Allocate` (`1`) choice |
 | `camp_entered_sub` | `0x801F4108` | `u32` | Entered Camp submenu (`0` Status, `1` Elements, `2` Equip, `3` Items) |
-| `camp_status_state` | `0x801F4110` | `u32` | `1` Char select / Equip replacement / Element pick, `2` Elements Use/Allocate, `0x10` Status details |
+| `camp_status_state` | `0x801F4110` | `u32` | `1` Char select / Equip replacement / Element pick / MemCard slot select, `2` Elements Use/Allocate, `0x10` Status details, `0x50` MemCard status prompt |
 | `camp_active_slot` | `0x801F4114` | `u32` | Active party slot (`0..2`) inside Camp submenus |
 | `camp_sub_screen` | `0x801F4120` | `u32` | Subscreen transition/idle frame counter (reset to `0` by `0x801E60E0` during Equip slot transitions, settling at `0x0D` Elem Use, `0x0F` Elem Alloc, `0x11` Equip, `0x15` Items) |
 | `camp_list_scroll` | `0x801F4128` | `u32` | Panel-0 scroll offset in Elements grid, Equip, and Items |
@@ -92,6 +94,8 @@ Verified across `p2_camp`, `p2_camp2`, `p2_camp3` (`eqc0..eqs4`, `eqlist0..2`, `
 | `camp_list2_cursor` | `0x801F4134` | `u32` | Panel-1 replacement/pick cursor |
 | `camp_list_count` | `0x801F4148` | `u32` | Filtered list entry count in Equip/Elements/Items |
 | `camp_equip_stat_ptr` | `0x801F4280` | ptr | Points to Equip stat table (`0x80181FC4`, stride `0x1C`): `+4/+5/+6` (`u8`) ATK/DEF/HIT-or-EVD stats, `+8` (`u16`) accessory flags (`0x20` offensive ATK/MGC/ACC, `0x40` defensive DEF/M.DEF/EVD) |
+| `camp_elem_pick_ids` | `0x801F4390` | `12 x s16` | Allocation Pick-List element IDs indexed by `camp_list2_cursor` (`0..11`) |
+| `camp_elem_pick_ptr` | `0x801F4358` | ptr | Allocation Pick-List full `s16[]` element ID array indexed by `camp_list_scroll + camp_items_cursor` |
 | `camp_list_buf_ptr` | `0x801F440C` | ptr | Points to `u16` filtered Equip/Key Item list buffer (`0x80187184`; `entry & 0x4000` = `Remove`, otherwise `entry & 0x3FFF` indexes `owned_equip_ids` in Equip or `table[5]` in Items) |
 
 - **Equip Stat Delta Formulas (`0x801E5B88`..`0x801E5FB8`, verified on `p2_camp3/eqs0`):**
@@ -101,7 +105,22 @@ Verified across `p2_camp`, `p2_camp2`, `p2_camp3` (`eqc0..eqs4`, `eqlist0..2`, `
   - `M.DEF = rec[+0x1D] + arm[+5] + sum(acc[+5] if fl & 0x40)`
   - `HIT% = (rec[+0x1A] + sum(acc[+6]/3 if fl & 0x20)) * 2 / 3 + wpn[+6] / 3`
   - `EVD% = rec[+0x1B] + arm[+6] + sum(acc[+6] if fl & 0x40)`
-- **Unmapped Progression / Later-Area Fields (`0` in `CcMap`):** `title_menu_cursor`, `vib_cursor` (CPU reg `s4`), `room_id`, `area_id`, `camp_memcard_slot`, `dialogue_choice_cursor`, `shop_cursor`, and `world_map_mode` remain `0` pending later-area progression captures (Fort Dragonia push reached `room 43` bridge without hitting Shops or World Map).
+- **Remaining Unmapped Fields (`0` in `CcMap`):** `title_menu_cursor`, `vib_cursor` (CPU reg `s4`), `area_id`, and `battle_elem_lv` (per-actor `+0x16E` used instead) remain `0`.
+
+---
+
+## Element Shop, Blacksmith, and World Map
+
+Verified across `p3_re/` Element Shop (`es_top0..1`, `es_buy0..2`, `es_sell0`), Blacksmith (`ws_menu0`, `ws_list0`, `ws_wep0..1`), and El Nido World Map (`world_map`, `wm_camp_real`, `wm_far_ne`, `wm_clear`), plus MIPS disassembly of Shop handlers (`0x801D3A78..0x801D3BDC`, `0x801D4D2C..0x801D4F5C`, `0x801D93BC..0x801D9400`):
+
+| Subsystem | Address | Size | Verified Behavior |
+| --- | --- | --- | --- |
+| Element Shop active / top / depth | `0x801DFD0C`, `0x801DFD08`, `0x801DFD1C` | `3 x u32` | `active == 1` when Element Shop open (`mode 0/2`, `fsid == 0x0025`, shop sig); `top` `0` Buy, `1` Sell; `depth` `0` top, `1`/`2` list |
+| `shop_cursor` (Element Shop) | `0x801DFD28`, `0x801DFEAC` | `2 x u32` | List row cursor (`shop_cursor`) and scroll offset (`shop_elem_scroll`); item index `= scroll + cursor` (up to `0x801DFFCC` alloc count when Sell) |
+| Element Shop list & prices | `0x801DFFB8`, `0x801DFFC0`, `0x80071760/8E0` | ptr / tables | `list_ptr` -> `s16[]` element IDs; `table_ptr + eid * 16 + 8` (`s16` buy price, `/ 4` sell price); owned element IDs (`0x80071760`, `192 x u16`) and allocated counts (`0x800718E0`, `192 x u8`) |
+| Blacksmith active / top / depth / cat | `0x801DFDA0`, `0x801DFD9C`, `0x801DFDC8`, `0x801DFDCC` | `4 x u32` | `active == 1` when Blacksmith open; `top` `0` Forge, `1` Disassemble, `2` Sell; `depth` `0` top, `1`/`2` category, `16` item list; `cat` `0` Weapons, `1` Armor, `2` Accessories |
+| Blacksmith cursor / scroll / list | `0x801DFDD8`, `0x801E0350`, `0x801E045C` | `2 x u32` + ptr | List row cursor (`shop_smith_cursor`), scroll offset (`shop_smith_scroll`), and `list_ptr -> s16[]` equip IDs resolved via `table[0]` |
+| World Map banner & facing | `room_id == 0x00FC`, `dialogue_win_ptr`, `act[1]+0xFA` | `u16` / ptr | When `room_id == 0x00FC` (`mode == 0`, `sub == 0x01`), `act[1]` holds X/Z (`+0x3E`/`+0x46`) and heading (`+0xFA`); floating location banners reuse `dialogue_win_ptr` with `!IsRamAddr(w+0x4A4)` and `IsRamAddr(w+0x4A0)` scanning back to `0x05 0xFF` header |
 
 ---
 

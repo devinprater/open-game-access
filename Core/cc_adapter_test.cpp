@@ -1,4 +1,4 @@
-// Host unit tests for Core/cc_adapter.cpp (Chrono Cross SLUS-01041).
+// Host unit tests for Core/cc_adapter.cpp (Chrono Cross SLUS-01041 / SLUS-01080).
 // Uses a synthetic 2 MiB PS1 RAM buffer and stub Host callbacks (no ROM, no emulator).
 
 #include "adapter.h"
@@ -234,18 +234,22 @@ void SeedArchiveAndParty(FakeHost& fh) {
     add_entry(tp0, 32, 0x220, str_vec("Sea Swallow"));
     add_entry(tp0, 35, 0x240, str_vec("Silver Swallow"));
     add_entry(tp0, 39, 0x260, str_vec("Ivory Dagger"));
+    add_entry(tp0, 117, 0x300, str_vec("Bone Glove"));
     add_entry(tp0, 150, 0x280, str_vec("Ivory Mail"));
     add_entry(tp0, 153, 0x2A0, str_vec("Mythril Mail"));
     add_entry(tp0, 156, 0x2C0, str_vec("Ivory Vest"));
     add_entry(tp0, 200, 0x2E0, str_vec("Power Glove"));
 
-    // Table 1: fallback Char names
+    // Table 1: fallback Char names + out-of-range combat label at id=45
+    add_entry(tp1, 45, 0x220, str_vec("Enemy:"));
     add_entry(tp1, 49, 0x200, str_vec("Lynx"));
 
     // Table 2: Element descriptions (3 entries per elem_id; max idx 257*2=0x202 < 0x400)
     add_entry(tp2, 7u * 3u + 0u, 0x400, str_vec("Single Enemy:"));
     add_entry(tp2, 7u * 3u + 1u, 0x420, str_vec("Hurls a fiery ball"));
     add_entry(tp2, 7u * 3u + 2u, 0x440, str_vec("at one foe"));
+    add_entry(tp2, 25u * 3u + 0u, 0x4C0, str_vec("Single Enemy:"));
+    add_entry(tp2, 25u * 3u + 1u, 0x4E0, str_vec("Shoots white beam."));
     add_entry(tp2, 85u * 3u + 0u, 0x480, str_vec("Single Ally:"));
     add_entry(tp2, 85u * 3u + 1u, 0x4A0, str_vec("Restores HP"));
 
@@ -255,6 +259,7 @@ void SeedArchiveAndParty(FakeHost& fh) {
 
     // Table 4: Elements/Techs/Consumables
     add_entry(tp4, 7, 0x200, str_vec("Fireball"));
+    add_entry(tp4, 25, 0x320, str_vec("PhotonRay"));
     add_entry(tp4, 10, 0x220, str_vec("MagmaBomb"));
     add_entry(tp4, 13, 0x240, str_vec("Bushwhacker"));
     add_entry(tp4, 85, 0x260, str_vec("Cure"));
@@ -326,6 +331,8 @@ void TestIdentityAndAttach() {
     check(std::strcmp(oga::kChronoCross.display_name, "Chrono Cross") == 0);
     check(std::strcmp(oga::kChronoCross.game_code, "SLUS01041") == 0);
     check(oga::find_by_game_code("SLUS01041") == &oga::kChronoCross);
+    check(oga::find_by_game_code("SLUS01080") == &oga::kChronoCross);
+    check(oga::find_by_game_code("SLUS0108") == nullptr);
     check(oga::kChronoCross.ready() == false);
     check(oga::kChronoCross.attach(nullptr) == false);
 
@@ -454,8 +461,15 @@ void TestDialogueAndDecoder() {
     const auto& m = oga::CcCurrentMap();
 
     SetModeWords(fh, 0, 0, 0x01u, 0x00EDu);
-    check(m.room_id == 0u);
+    check(m.room_id == 0x8007E6E8u);
+    check(m.camp_memcard_slot == 0x801F3CB0u);
+    check(m.dialogue_choice_cursor == 0x0548u);
+    check(m.shop_cursor == 0x801DFD28u);
+    check(m.world_map_mode == 0x8007E6E8u);
+    check(m.title_menu_cursor == 0u);
+    check(m.vib_cursor == 0u);
     check(m.area_id == 0u);
+    check(m.battle_elem_lv == 0u);
     StepFrames(4);
     check(HasSpeechContaining(fh, "Field"));
 
@@ -1196,6 +1210,412 @@ void TestZeroedMapFailClosed() {
     oga::CcSetMap(saved);
 }
 
+
+void TestPhase3ScreenDetectionAndRooms() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    // Dynamic heap watermark ov=0x80172DE8 in Arni Village (room 0x001B = 27)
+    SetModeWords(fh, 0, 0x80172DE8u, 0x01u, 0x00EDu);
+    fh.W16(m.room_id, 0x001Bu);
+    fh.W8(m.actor_count, 10u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Field"));
+    check(HasSpeechContaining(fh, "Arni Village, room 27"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::WhereAmI);
+    check(HasSpeechContaining(fh, "Field, Arni Village, room 27, position -432, 0, 268"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::Objective);
+    check(HasSpeechContaining(fh, "Explore Field, Arni Village, room 27, 100 gold, Star 20 of 20"));
+
+    // Transition to Serge's House (0x001D = 29)
+    fh.ClearOut();
+    fh.W16(m.room_id, 0x001Du);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Serge's House, room 29"));
+
+    // Room-independent Camp detection across Arni (ov=0x8017F81C) & Save/Load (sub=0x27)
+    fh.ClearOut();
+    SetModeWords(fh, 2, 0x8017F81Cu, 0x26u, 0x0025u);
+    fh.W32(m.menu_overlay_sig0, 0x000511C3u);
+    fh.W32(m.menu_overlay_sig1, 0x96220000u);
+    fh.W32(m.camp_top_cursor, 0u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Camp menu"));
+
+    fh.ClearOut();
+    fh.W32(m.sub_mode, 0x27u);
+    fh.W32(m.camp_top_cursor, 5u);
+    fh.W32(m.camp_save_cursor, 1u);
+    StepFrames(4);
+    check(!HasSpeechContaining(fh, "Title"));  // ov != 0 keeps CampMenu on sub=0x27
+
+    // Clear sigs + ov=0 returns to TitleMenu on sub=0x27
+    fh.ClearOut();
+    fh.W32(m.menu_overlay_sig0, 0u);
+    fh.W32(m.menu_overlay_sig1, 0u);
+    SetModeWords(fh, 2, 0u, 0x27u, 0x0025u, 0u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "New Game or Continue"));
+
+    oga::kChronoCross.detach();
+}
+
+void TestPhase3DialogueChoicesAndNpcGuard() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    SetModeWords(fh, 0, 0x80172DE8u, 0x01u, 0x00EDu);
+    fh.W16(m.room_id, 0x001Bu);
+    fh.W8(m.actor_count, 10u);
+    StepFrames(4);
+
+    // Build dialogue window with choice options at w+0x4A8 (NUL + 0x01 + 3x0x75 indent!)
+    constexpr uint32_t kWin = 0x8017F7E4u;
+    constexpr uint32_t kText = 0x80109159u;
+    constexpr uint32_t kChoiceStart = 0x801091BDu;
+    fh.W32(m.dialogue_win_ptr, kWin);
+    fh.W32(kWin + 0x04u, 0xE100000Au);
+    fh.W32(kWin + 0x08u, 0xE2000000u);
+    fh.W16(kWin + 0x496u, 0x0280u);
+    fh.W16(kWin + 0x4BAu, 4u);  // Actor 4 has id=45 (>=44 -> must NOT resolve Archive 1 "Enemy:")
+    fh.W16(0x8010A0D8u + 4u * 0x278u + 0xFEu, 45u);
+
+    WriteCcAscii(fh, kText, "Take a look?");
+    std::vector<uint8_t> choices = {0x00u, 0x01u, 0x75u, 0x75u, 0x75u};
+    for (char c : std::string("No, thank you")) choices.push_back(EncodeCcChar(c));
+    choices.push_back(0x01u); choices.push_back(0x75u); choices.push_back(0x75u); choices.push_back(0x75u);
+    for (char c : std::string("Show me your Elements")) choices.push_back(EncodeCcChar(c));
+    choices.push_back(0x01u); choices.push_back(0x75u); choices.push_back(0x75u); choices.push_back(0x75u);
+    for (char c : std::string("Show me your Weapons/Armor")) choices.push_back(EncodeCcChar(c));
+    choices.push_back(0x00u);
+    WriteCcBytes(fh, kChoiceStart, choices);
+
+    fh.W32(kWin + 0x4A4u, kText);
+    fh.W32(kWin + 0x49Cu, kChoiceStart + static_cast<uint32_t>(choices.size()) - 2u);
+    fh.W32(kWin + 0x4A0u, kChoiceStart + static_cast<uint32_t>(choices.size()));
+    fh.W32(kWin + 0x4A8u, kChoiceStart);
+
+    // First verify normal dialogue skips cid>=44 speaker
+    fh.ClearOut();
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Take a look?"));
+    check(!HasSpeechContaining(fh, "Enemy:"));
+
+    // Activate 3-choice prompt: min=0, max=2, bit 0x00010000 set, cursor = (bits 1..9) >> 1
+    fh.ClearOut();
+    fh.W8(kWin + 0x546u, 0u);
+    fh.W8(kWin + 0x547u, 2u);
+    fh.W32(kWin + 0x548u, 0x00610000u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "No, thank you, 1 of 3"));
+
+    fh.ClearOut();
+    fh.W32(kWin + 0x548u, 0x00610002u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Show me your Elements, 2 of 3"));
+
+    fh.ClearOut();
+    fh.W32(kWin + 0x548u, 0x00610004u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Show me your Weapons/Armor, 3 of 3"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::MenuState);
+    check(HasSpeechContaining(fh, "Show me your Weapons/Armor, 3 of 3"));
+
+    // Fail closed when dialogue_choice_cursor == 0
+    oga::CcMap saved = oga::CcCurrentMap();
+    oga::CcMap zmap = saved;
+    zmap.dialogue_choice_cursor = 0u;
+    oga::CcSetMap(zmap);
+    fh.ClearOut();
+    StepFrames(1);
+    check(!HasSpeechContaining(fh, "Show me your Weapons/Armor"));
+    oga::CcSetMap(saved);
+
+    oga::kChronoCross.detach();
+}
+
+void TestPhase3CampPickListAndMemCard() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    SetModeWords(fh, 2, 0x8017766Cu, 0x26u, 0x0025u);
+    fh.W32(m.camp_party_count, 3u);
+    fh.W32(m.camp_top_cursor, 1u);
+    fh.W32(m.camp_sub_screen, 0x0Fu);
+    fh.W32(m.camp_status_state, 1u);
+    fh.W32(m.camp_active_slot, 0u);
+    fh.W16(m.camp_elem_pick_ids + 5u * 2u, 105u);  // Item Tablet
+    fh.W16(m.camp_elem_pick_ids + 6u * 2u, 25u);   // PhotonRay
+    fh.W32(m.camp_list2_cursor, 5u);
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Elements, Allocate grid, Serge, Item Tablet"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_list2_cursor, 6u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Elements, Allocate grid, Serge, PhotonRay"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::MenuState);
+    check(HasSpeechContaining(fh, "PhotonRay. Single Enemy: Shoots white beam."));
+
+    // Fail-closed pick-list fallback when pick addresses = 0 -> "pick item"
+    oga::CcMap saved = oga::CcCurrentMap();
+    oga::CcMap zmap = saved;
+    zmap.camp_elem_pick_ids = 0u;
+    zmap.camp_elem_pick_ptr = 0u;
+    oga::CcSetMap(zmap);
+    fh.ClearOut();
+    fh.W32(m.camp_list2_cursor, 7u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "pick item 8"));
+    oga::CcSetMap(saved);
+
+    // Memory Card slot 1 <-> slot 2
+    fh.ClearOut();
+    fh.W32(m.camp_sub_screen, 0u);
+    fh.W32(m.camp_top_cursor, 5u);
+    fh.W32(m.sub_mode, 0x27u);
+    fh.W32(m.camp_save_cursor, 1u);
+    fh.W32(m.camp_status_state, 1u);
+    fh.W32(m.camp_memcard_slot, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card slot select, slot 1, 1 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_memcard_slot, 1u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card slot select, slot 2, 2 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_memcard_slot, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card slot select, slot 1, 1 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_status_state, 0x50u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card status"));
+
+    // Fail-closed memcard slot = 0
+    zmap = saved;
+    zmap.camp_memcard_slot = 0u;
+    oga::CcSetMap(zmap);
+    fh.ClearOut();
+    fh.W32(m.camp_status_state, 1u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card slot select"));
+    check(!HasSpeechContaining(fh, "slot 1"));
+    oga::CcSetMap(saved);
+
+    oga::kChronoCross.detach();
+}
+
+void TestPhase3ShopAndBlacksmith() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    // Seed Element Shop overlay + list + price table
+    SetModeWords(fh, 2, 0x80172DE8u, 0x26u, 0x0025u);
+    fh.W32(m.menu_overlay_sig0, 0x9442E9EAu);
+    fh.W32(m.menu_overlay_sig1, 0x24020002u);
+    fh.W32(m.shop_elem_active, 1u);
+    fh.W32(m.shop_elem_top, 0u);
+    fh.W32(m.shop_elem_depth, 0u);
+
+    constexpr uint32_t kShopList = 0x801A187Cu;
+    constexpr uint32_t kElemTbl = 0x801A74A4u;
+    fh.W32(m.shop_elem_list_ptr, kShopList);
+    fh.W32(m.shop_elem_table_ptr, kElemTbl);
+    fh.W16(kShopList + 0u, 105u);  // Item Tablet
+    fh.W16(kShopList + 2u, 85u);   // Cure
+    fh.W16(kShopList + 4u, 7u);    // Fireball
+    fh.W16(kElemTbl + 105u * 16u + 8u, 10u);
+    fh.W16(kElemTbl + 85u * 16u + 8u, 100u);
+    fh.W16(kElemTbl + 7u * 16u + 8u, 50u);
+
+    // 4 frames screen debounce + 2 more for 3-frame Shop menu debounce
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Shop"));
+    check(HasSpeechContaining(fh, "Element shop, Buy, 1 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_elem_top, 1u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Sell, 2 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_elem_top, 0u);
+    fh.W32(m.shop_elem_depth, 1u);
+    fh.W32(m.shop_cursor, 0u);
+    fh.W32(m.shop_elem_alloc_cnt, 5u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Buy, Item Tablet, 10 gold, 5 allocated"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_cursor, 1u);
+    fh.W32(m.shop_elem_alloc_cnt, 1u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Buy, Cure, 100 gold, 1 allocated"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::Objective);
+    check(HasSpeechContaining(fh, "Element shop, Buy, Cure, 100 gold, 1 allocated"));
+    check(HasSpeechContaining(fh, ", 100 gold"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_elem_depth, 2u);
+    fh.W32(m.shop_cursor, 0u);
+    fh.W32(m.shop_elem_alloc_cnt, 5u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Sell, Item Tablet, 2 gold, 5 allocated"));
+
+    // Switch to Blacksmith UI inside same Shop overlay
+    fh.ClearOut();
+    fh.W32(m.shop_elem_active, 0u);
+    fh.W32(m.shop_smith_active, 1u);
+    fh.W32(m.shop_smith_top, 0u);
+    fh.W32(m.shop_smith_depth, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Blacksmith, Forge, 1 of 3"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_smith_depth, 1u);
+    fh.W32(m.shop_smith_cat, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Blacksmith, Forge, Weapons, 1 of 3"));
+
+    fh.W32(m.shop_smith_list_ptr, 0x801A2800u);
+    fh.W16(0x801A2800u + 0u, 39u);   // Ivory Dagger
+    fh.W16(0x801A2800u + 2u, 117u);  // Bone Glove
+
+    fh.ClearOut();
+    fh.W32(m.shop_smith_depth, 16u);
+    fh.W32(m.shop_smith_cursor, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Blacksmith, Weapons, Ivory Dagger"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_smith_cursor, 1u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Blacksmith, Weapons, Bone Glove"));
+
+    // Fail-closed shop_cursor == 0 disables CcScreen::Shop (falls back cleanly)
+    oga::CcMap saved = oga::CcCurrentMap();
+    oga::CcMap zmap = saved;
+    zmap.shop_cursor = 0u;
+    oga::CcSetMap(zmap);
+    fh.ClearOut();
+    StepFrames(4);
+    check(!HasSpeechContaining(fh, "Blacksmith"));
+    oga::CcSetMap(saved);
+
+    oga::kChronoCross.detach();
+}
+
+void TestPhase3WorldMap() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    SetModeWords(fh, 0, 0x80172DE8u, 0x01u, 0x0943u);
+    fh.W16(m.world_map_mode, 0x00FCu);
+    fh.W8(m.actor_count, 10u);
+    constexpr uint32_t kAct1 = 0x8010A0D8u + 1u * 0x278u;
+    fh.W16(kAct1 + 0x3Eu, static_cast<uint16_t>(int16_t(-1064)));
+    fh.W16(kAct1 + 0x46u, static_cast<uint16_t>(int16_t(-1097)));
+    fh.W16(kAct1 + 0xFAu, 0x0C00u);  // North
+
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "World map"));
+
+    // Seed floating location table & banner pointer (p0 invalid, end inside string)
+    constexpr uint32_t kWmStr = 0x8010A048u;
+    std::vector<uint8_t> arni = {0x05u, 0xFFu};
+    for (char c : std::string("Arni Village")) arni.push_back(EncodeCcChar(c));
+    uint32_t arni_end = kWmStr + static_cast<uint32_t>(arni.size());
+    arni.push_back(0x06u); arni.push_back(0xFFu); arni.push_back(0x01u); arni.push_back(0x05u); arni.push_back(0xFFu);
+    for (char c : std::string("Fossil Valley")) arni.push_back(EncodeCcChar(c));
+    arni.push_back(0x01u); arni.push_back(0x20u); arni.push_back(0x20u);
+    for (char c : std::string("- South -")) arni.push_back(EncodeCcChar(c));
+    uint32_t fv_end = kWmStr + static_cast<uint32_t>(arni.size());
+    arni.push_back(0x06u); arni.push_back(0xFFu); arni.push_back(0x00u);
+    WriteCcBytes(fh, kWmStr, arni);
+
+    constexpr uint32_t kWin = 0x8016EAF4u;
+    fh.W32(m.dialogue_win_ptr, kWin);
+    fh.W32(kWin + 0x04u, 0xE100000Au);
+    fh.W32(kWin + 0x08u, 0xE2000000u);
+    fh.W16(kWin + 0x496u, 0x0280u);
+    fh.W32(kWin + 0x4A4u, 0xFFFFFC13u);  // invalid RAM ptr (World Map banner convention)
+    fh.W32(kWin + 0x4A0u, arni_end);
+
+    fh.ClearOut();
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Arni Village"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::WhereAmI);
+    check(HasSpeechContaining(fh, "World map, near Arni Village, facing North, position -1064, -1097"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::Guide);
+    check(HasSpeechContaining(fh, "Near Arni Village"));
+
+    // Facing South
+    fh.W16(kAct1 + 0xFAu, 0x0400u);
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::WhereAmI);
+    check(HasSpeechContaining(fh, "facing South"));
+
+    // Walk onto Fossil Valley - South -
+    fh.ClearOut();
+    fh.W32(kWin + 0x4A0u, fv_end);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Fossil Valley - South -"));
+
+    // Clear banner for 4 frames then return to Arni Village -> announces again
+    fh.ClearOut();
+    fh.W32(kWin + 0x4A0u, 0u);
+    StepFrames(4);
+    check(fh.speech.empty());
+    fh.W32(kWin + 0x4A0u, arni_end);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Arni Village"));
+
+    // Fail-closed world_map_mode = 0 falls back to Field instead of WorldMap
+    oga::CcMap saved = oga::CcCurrentMap();
+    oga::CcMap zmap = saved;
+    zmap.world_map_mode = 0u;
+    oga::CcSetMap(zmap);
+    fh.ClearOut();
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Field"));
+    oga::CcSetMap(saved);
+
+    oga::kChronoCross.detach();
+}
+
 }  // namespace
 
 int main() {
@@ -1209,6 +1629,11 @@ int main() {
     TestPhase2BattleAndVictory();
     TestFieldNearbyScanner();
     TestZeroedMapFailClosed();
+    TestPhase3ScreenDetectionAndRooms();
+    TestPhase3DialogueChoicesAndNpcGuard();
+    TestPhase3CampPickListAndMemCard();
+    TestPhase3ShopAndBlacksmith();
+    TestPhase3WorldMap();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }
