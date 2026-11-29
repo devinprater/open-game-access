@@ -335,11 +335,73 @@ Porre." and, ~1,800 frames later, "Porre Ticket Office." Walking out of the Truc
 about it could be measured; the vehicle records at `$7E8300`/`$7E8180` (counts `$1B39`/`$1B3A`)
 stay unparsed until one does.
 
+## Battles (added 2026-11-29)
+
+A field battle runs inside its location (the decomp's `battle_menu_synthesis.md`, `battle_actionfx.md`,
+`battle_atbmode.md`, `battle_item_slice.md`, `battle_multitarget_cursor.md`, read again live here):
+
+| Address | Meaning |
+|---|---|
+| `$0117` bit 0 | a battle is running (op `D8` sets it; LIVE: `01` from the fight's start to its end) |
+| `$AEFF` | the seats: character ids, `FF` empty |
+| `$5E2D + seat x 0x80` | a member's battle block: +0 id, +3 HP, +5 max HP, +7 MP, +9 max MP (LIVE: Crono 70/70, Marle 65/65) |
+| `$AF02 + slot` | the eight enemy slots' ids, `FF` gone (LIVE: Gato `92` in slot 3) |
+| `$5FAD + slot x 0x80` | an enemy's block: +3 HP, +5 max HP (LIVE: Gato 76/76) |
+| `$95D5` | the seat whose command menu is open; `FF` none, `80` out of battle (`00` from the boot's clear, then `FF`) |
+| `$95DC` | its cursor row: 0 Attack, 1 Tech, 2 Item |
+| `$95DB` | the list open: 1 techs, 2 items |
+| `$9609` / `$A62D` | 1 while choosing a target / the target under the hand: 0-2 a seat, 3-10 an enemy slot + 3 (LIVE: `06` on Gato; `$960D` read `07`, not a combatant) |
+| `$1580` | the battle's item list, 5-byte records (+0 id, +3 count); the cursor `$95E6` + `$95E5` |
+
+The reader says the start ("Battle: Gato.", grouped: "2 Imp, Gato") once the boot has staged
+(`$95D5` goes to `FF`); each member's turn with the row ("Crono's turn. Attack."), each cursor move,
+"Tech list." / "Item list." and the highlighted item ("Tonic, 2."); the target under the hand with its
+HP ("Gato, HP 76 of 76."); every HP change ("Crono, HP 61 of 70."), "Crono is down.", "Gato
+defeated."; and "Battle over." Where Am I lists the foes and their HP; Status reads the battle's own HP;
+Guide says "In battle."
+
+**Live (2026-11-29), the Gato fight on the owner's cartridge** (the decomp's recipes from Marle's
+join, every expect matched, then A to start the fight): "Battle: Gato.", "Crono's turn. Attack.",
+Down/Down/Up/Up "Tech." "Item." "Tech." "Attack.", A: "Gato, HP 76 of 76.", "Marle's turn. Attack.",
+then each hit ("Crono, HP 61 of 70.", "Gato, HP 60 of 76.", ...) to "Gato, HP 0 of 76.", "Gato
+defeated.", "Battle over.", and Gato's own closing box. With two Tonics and a Heal put in the inventory
+before the fight (a test fixture; the game built its own battle list from them): "Item list.",
+"Tonic, 2.", "Heal, 1.", "Empty.", and on choosing Heal, "Crono, HP 70 of 70." then "Marle, HP 65 of
+65." for its target.
+
+⚠ **Not read in battle yet:** the tech list's entries (no member had a tech this early, so its reads
+could not be measured), the results window (experience, tech points, gold), and who struck whom.
+
+## The main menu (added 2026-11-29)
+
+The menu is the C2 menu program, run with the field frozen (`menu_phase2.md`, `menu2_item_rest.md`):
+
+| Address | Meaning |
+|---|---|
+| `$0A00` | `0x0601` while the menu is open (LIVE: the bytes `01 06`; the notes give them in memory order) |
+| `$0067` | the screen: 0 the ribbon, then 1 Equip, 2 Item, 3 Tech, 4 Config, 5 Form, 6 Save (the ribbon's A sets option + 1) |
+| `$0411` | the ribbon's option, 0-5 |
+| `$0054` | the Item screen's one cursor: rows 0-9 the list (slot `$0416` + row, in `$2400`/`$2500`), `0x0A` Use/Move, `0x0B` Organize, `0x0C` up the member (`$0054 - $0DBB`) |
+
+The reader says "Menu. Equip." on opening, each ribbon option, the screen opened ("Items."), and on
+the Item screen the highlighted item and count ("Tonic, 2."), "Empty.", "Use or move.", "Organize.",
+and the member an item would go to; then "Menu closed."
+
+**Live:** X in Gato's exhibit: "Menu. Equip.", Right/Right/Left "Items." "Techs." "Items.", A
+"Items." and "Pendant, 1.", Down "Tonic, 2.", "Empty.", B "Use or move.", B "Menu. Items." The
+Items screen sets its cursor the frame after its screen id (LIVE: `$0054` still held the ribbon's
+option for a frame), so the first read waits that frame.
+
+⚠ **Not read in the menu yet:** the Equip, Tech, Config, Form and Save screens' contents (their names
+only), and item descriptions.
+
 ## Not yet read (the reader stays silent)
 
-- Menus, shops, battles, chests, save points.
+- Shops, chests, save points; in battle the tech list's entries and the results; in the menu
+  the screens past Items.
 - The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
 ## Next
 
-1. Menus and battles.
-2. The Epoch, given a save from that far in.
+1. Battle: the tech list's entries (once a member has a tech), the results window.
+2. Menu: the Equip, Tech and Save screens.
+3. The Epoch, given a save from that far in.

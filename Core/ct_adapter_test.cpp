@@ -645,6 +645,117 @@ int main(void)
     }
     w8(R + 0xD13, 0x01); w8(R + 0x117, 0x00);
 
+    // ---- a battle (op D8: $0117 bit 0 for its length), laid out as the Gato fight read live ----
+    {
+        auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
+        put(0xCC6500 + 1 * 11, { 0xA8, 0xC6, 0xC9, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });      // "Imp"
+        put(0xCC6500 + 0x92 * 11, { 0xA6, 0xBA, 0xCD, 0xC8, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });   // "Gato"
+        put(0xCC0B5E + 0xBD * 11, { 0x2A, 0xB3, 0xC8, 0xC7, 0xC2, 0xBC, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });   // "Tonic"
+        put(0xCC0B5E + 0xC6 * 11, { 0x2A, 0xA7, 0xBE, 0xBA, 0xC5, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });   // "Heal"
+        bedroom(); frames(25);
+        w8(R + 0xAEFF, 0x00); w8(R + 0xAF00, 0x01); w8(R + 0xAF01, 0xFF);   // seats: Crono, Marle
+        w16(R + 0x5E2D + 3, 70); w16(R + 0x5E2D + 5, 70); w16(R + 0x5E2D + 7, 8); w16(R + 0x5E2D + 9, 8);
+        w16(R + 0x5EAD + 3, 65); w16(R + 0x5EAD + 5, 65); w16(R + 0x5EAD + 7, 12); w16(R + 0x5EAD + 9, 12);
+        for (int k = 0; k < 8; k++) w8(R + 0xAF02 + (uint32_t) k, 0xFF);
+        w8(R + 0xAF02 + 0, 0x01); w8(R + 0xAF02 + 1, 0x01); w8(R + 0xAF02 + 3, 0x92);   // 2 Imp, Gato
+        w16(R + 0x5FAD + 0 * 0x80 + 3, 9);  w16(R + 0x5FAD + 0 * 0x80 + 5, 9);
+        w16(R + 0x5FAD + 1 * 0x80 + 3, 9);  w16(R + 0x5FAD + 1 * 0x80 + 5, 9);
+        w16(R + 0x5FAD + 3 * 0x80 + 3, 76); w16(R + 0x5FAD + 3 * 0x80 + 5, 76);
+        w8(R + 0x95D5, 0x00); w8(R + 0x95DB, 0x00); w8(R + 0x95DC, 0x00); w8(R + 0x9609, 0);
+        clear();
+        w8(R + 0x117, 0x01); frames(3);
+        check(NSPOKEN == 0, "while the battle boots (its menu seat not yet FF) nothing is said");
+        w8(R + 0x95D5, 0xFF); frames(1);
+        check(saidExact("Battle: 2 Imp, Gato."), "the battle's start names its enemies, grouped (LIVE: Battle: Gato.)");
+        A->command(oga::Command::WhereAmI);
+        check(saidExact("In battle. Imp, HP 9 of 9. Imp, HP 9 of 9. Gato, HP 76 of 76."), "Where Am I in a battle lists the foes and their HP");
+        A->command(oga::Command::Guide);
+        check(saidExact("In battle."), "Guide in a battle says so");
+        clear();
+        w8(R + 0x95D5, 0x00); frames(1);
+        check(saidExact("Crono's turn. Attack."), "a member's command menu opening says whose turn and the row");
+        w8(R + 0x95DC, 1); frames(1);
+        check(saidExact("Tech.") && INTERRUPT[NSPOKEN - 1], "moving the cursor says the row at once");
+        w8(R + 0x95DB, 1); frames(1);
+        check(saidExact("Tech list."), "opening the tech list says so");
+        w8(R + 0x95DB, 0); w8(R + 0x95DC, 2); frames(1);
+        check(saidExact("Item."), "...back on the ring, Item");
+        // The item list: the battle's own copy at $1580, the shared cursor $95E6 + $95E5.
+        w8(R + 0x1580, 0xBD); w8(R + 0x1583, 2); w8(R + 0x1585, 0xC6); w8(R + 0x1588, 1);   // Tonic 2, Heal 1
+        w8(R + 0x95E5, 0); w8(R + 0x95E6, 0);
+        clear();
+        w8(R + 0x95DB, 2); frames(1);
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[0], "Item list.") && !strcmp(SPOKEN[1], "Tonic, 2."), "the item list says its highlighted item and count");
+        w8(R + 0x95E5, 1); frames(1);
+        check(saidExact("Heal, 1.") && INTERRUPT[NSPOKEN - 1], "moving in the list says the new entry at once (5-byte records)");
+        w8(R + 0x95E5, 0); w8(R + 0x95E6, 1); frames(1);
+        check(NSPOKEN == 3, "the index is scroll + row: the same entry is not said again");
+        w8(R + 0x95E6, 0); w8(R + 0x95DB, 0); w8(R + 0x95DC, 0); frames(1);
+        // Choosing a target: the highlight table's first entry $A62D.
+        clear();
+        w8(R + 0x9609, 1); w8(R + 0xA62D, 6); frames(1);
+        check(saidExact("Gato, HP 76 of 76."), "choosing a target says the one under the hand, with its HP");
+        w8(R + 0xA62D, 1); frames(1);
+        check(saidExact("Marle, HP 65 of 65."), "...a member too");
+        w8(R + 0x9609, 0); w8(R + 0x95D5, 0xFF); frames(1);
+        // Hits and their ends.
+        clear();
+        w16(R + 0x5FAD + 3 * 0x80 + 3, 50); frames(1);
+        check(saidExact("Gato, HP 50 of 76."), "a foe's HP change is said");
+        frames(5);
+        check(NSPOKEN == 1, "...once");
+        w16(R + 0x5E2D + 3, 61); frames(1);
+        check(saidExact("Crono, HP 61 of 70."), "a member's HP change is said");
+        A->command(oga::Command::Status);
+        check(said("Crono, level 1, HP 61 of 70"), "Status in a battle reads the battle's HP, not the sheet's");
+        w16(R + 0x5E2D + 3, 0); frames(1);
+        check(saidExact("Crono is down."), "a member at 0 HP is down");
+        w8(R + 0xAF02 + 0, 0xFF); frames(1);
+        check(saidExact("Imp defeated."), "a foe gone from the alive list is defeated, by its name");
+        clear();
+        w8(R + 0x117, 0x00); frames(1);
+        check(saidExact("Battle over."), "the battle's end is said");
+        frames(3);
+        check(NSPOKEN == 1, "...once");
+        w16(R + 0x5E2D + 3, 70);
+    }
+
+    // ---- the main menu (X): $0A00 0x0601 while open, $0067 the screen, $0411 the ribbon ----
+    {
+        w8(R + 0x2400, 0xBD); w8(R + 0x2500, 3); w8(R + 0x2401, 0); w8(R + 0x2501, 0); w8(R + 0x2402, 0xC6); w8(R + 0x2502, 1);
+        w8(R + 0x0067, 0); w8(R + 0x0411, 0); w8(R + 0x0416, 0); w8(R + 0x0054, 0); w8(R + 0x0DBB, 0x0C);
+        clear();
+        w16(R + 0x0A00, 0x0601); frames(1);
+        check(saidExact("Menu. Equip."), "opening the menu says it and the ribbon's option");
+        w8(R + 0x0411, 1); frames(1);
+        check(saidExact("Items.") && INTERRUPT[NSPOKEN - 1], "moving on the ribbon says the option at once");
+        clear();
+        w8(R + 0x0054, 1); w8(R + 0x0067, 2); frames(1);   // the screen opens with the ribbon's option still in $0054...
+        check(NSPOKEN == 1 && !strcmp(SPOKEN[0], "Items."), "the Items screen says its name first");
+        w8(R + 0x0054, 0); frames(1);                       // ...and sets its cursor the frame after (LIVE)
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[1], "Tonic, 3."), "...then the highlighted item, once the screen has set its cursor");
+        w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Empty."), "an empty slot");
+        w8(R + 0x0416, 1); w8(R + 0x0054, 0); frames(1);
+        check(NSPOKEN == 3, "the slot is the list's top + the row: the same slot is not said again");
+        w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Heal, 1."), "...and the row below it is slot top + 1");
+        w8(R + 0x0054, 0x0A); frames(1);
+        check(saidExact("Use or move."), "the label row");
+        w8(R + 0x0054, 0x0B); frames(1);
+        check(saidExact("Organize."), "...and Organize");
+        w8(R + 0x0054, 0x0C); frames(1);
+        check(saidExact("Crono, HP 70 of 70, MP 8 of 8."), "using an item: the member it would go to (cursor - $0DBB)");
+        w8(R + 0x0067, 0); frames(1);
+        check(saidExact("Menu. Items."), "back to the ribbon");
+        clear();
+        w16(R + 0x0A00, 0x0000); frames(1);
+        check(saidExact("Menu closed."), "closing the menu says so");
+        frames(3);
+        check(NSPOKEN == 1, "...once");
+        w8(R + 0x2400, 0); w8(R + 0x2500, 0); w8(R + 0x2402, 0); w8(R + 0x2502, 0);
+    }
+
     // ---- the party and gold ----
     clear();
     A->command(oga::Command::Status);

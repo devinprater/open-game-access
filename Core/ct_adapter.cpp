@@ -50,8 +50,14 @@
  *     in 8-pixel steps over the mover's own walkability, from the entrance records ($7E7E00)
  *     and the ROM's place names ($06:F400). LIVE: four routes from Truce, walked and entered.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, chests, and the
- * world map's vehicles.
+ *   - BATTLES: the start and its enemies, each turn, the command and item cursors, the target
+ *     under the hand with its HP, every HP change, defeats and the end ($0117 bit 0, the blocks at
+ *     $5E2D/$5FAD, $95D5/$95DC/$95DB, $A62D, $1580). LIVE: the Gato fight, start to finish.
+ *   - THE MENU: opening, the ribbon, the screen opened, the Item screen's cursor ($0A00, $0067,
+ *     $0411, $0054). LIVE: in Gato's exhibit.
+ *
+ * WHAT IT DOES NOT READ YET (and stays silent about): shops, chests, the Epoch, a battle's tech
+ * list entries and results, and the menu screens past Items.
  */
 #include "adapter.h"
 
@@ -1165,6 +1171,302 @@ void TrackRoute(void)
     Say("Off the route.", "ct-route", Priority::Normal);
 }
 
+// ---- battles (the decomp's battle_menu_synthesis.md, battle_actionfx.md, battle_atbmode.md) ----
+// A field battle runs inside the same location: op D8 sets $0117 bit 0 for its whole length (LIVE:
+// 01 from the fight's start to its end). The battle boot clears $2D00-$ACEB, then stages:
+// the party's seats at $AEFF (character ids, FF empty) and their blocks at $5E2D + seat * 0x80
+// (+0 id, +3 HP, +5 max HP, +7 MP, +9 max MP); the eight enemy slots, ids at $AF02 (FF = gone)
+// and blocks at $5FAD + slot * 0x80 (+3 HP, +5 max). LIVE in the Gato fight: Crono 70/70 and
+// Marle 65/65 in seats 0-1, Gato (0x92) 76/76 in slot 3. The command menu: $95D5 the seat whose
+// menu is open (FF none, 80 out of battle), $95DC its cursor row (0 Attack, 1 Tech, 2 Item),
+// $95DB the list open (1 techs, 2 items), $9609 = 1 while choosing a target, $A62D the target
+// (0-2 a seat, 3-10 an enemy slot + 3).
+constexpr uint32_t kBattleReq = kRam + 0x0117;     // bit 0: a battle is running
+constexpr uint32_t kSeats = kRam + 0xAEFF;
+constexpr uint32_t kPcBlock = kRam + 0x5E2D, kEnemyBlock = kRam + 0x5FAD;
+constexpr uint32_t kEnemyAlive = kRam + 0xAF02;
+constexpr uint32_t kMenuSeat = kRam + 0x95D5, kMenuRow = kRam + 0x95DC, kSubmenu = kRam + 0x95DB;
+// The target under the hand: the highlight table's first entry $A62D (the decomp's
+// battle_multitarget_cursor.md: sprite 0 is always $A62D[0]). LIVE: 06 on Gato (slot 3 + 3);
+// $960D read 07 there, not a combatant.
+constexpr uint32_t kTargeting = kRam + 0x9609, kTarget = kRam + 0xA62D;
+constexpr int kEnemySlots = 8, kSeatCount = 3;
+// The item list (the decomp's battle_item_slice.md): the boot copies the battle-usable items to
+// $1580, 5-byte records (+0 id, +3 count); the list's cursor is shared by the party, the index
+// $95E6 (scroll) + $95E5 (row).
+constexpr uint32_t kBattleItems = kRam + 0x1580, kItemRow = kRam + 0x95E5, kItemScroll = kRam + 0x95E6;
+int s_itemSpoken = -1;
+
+/// "Tonic, 2" for the battle list's entry `idx`; "Empty" for a blank one.
+void BattleItemLine(int idx, char* out, size_t cap)
+{
+    uint32_t r = kBattleItems + (uint32_t) idx * 5;
+    unsigned id = Ct8(r), count = Ct8(r + 3);
+    if (!id || !count) { snprintf(out, cap, "Empty"); return; }
+    char name[24];
+    RecordName(kItemNames + id * kNameRecord + 1, kNameRecord - 1, true, name, sizeof name);
+    snprintf(out, cap, "%s, %u", name[0] ? name : "an item", count);
+}
+
+int  s_battle = 0;                 // 0 none, 1 started (the boot is staging), 2 running
+int  s_enemyHp[kEnemySlots];       // -1 = not in the fight
+int  s_enemyId[kEnemySlots];
+int  s_pcHp[kSeatCount];
+int  s_menuSeat = -1, s_menuRow = -1, s_submenu = -1, s_targetSpoken = -1;
+
+bool InBattle(void) { return s_battle == 2; }
+
+void EnemyNameById(unsigned id, char* out, size_t cap)
+{
+    RecordName(kEnemyNames + id * kNameRecord, kNameRecord, false, out, cap);
+    if (!out[0]) snprintf(out, cap, "an enemy");
+}
+
+/// "Gato, HP 76 of 76" for target index 3-10, "Marle, HP 65 of 65" for a seat 0-2.
+bool CombatantLine(int idx, char* out, size_t cap)
+{
+    char name[24];
+    if (idx >= 3 && idx < 3 + kEnemySlots) {
+        int k = idx - 3;
+        unsigned id = Ct8(kEnemyAlive + (uint32_t) k);
+        if (id == 0xFF) return false;
+        EnemyNameById(id, name, sizeof name);
+        uint32_t b = kEnemyBlock + (uint32_t) k * 0x80;
+        snprintf(out, cap, "%s, HP %u of %u", name, Ct16(b + 3), Ct16(b + 5));
+        return true;
+    }
+    if (idx >= 0 && idx < kSeatCount) {
+        unsigned id = Ct8(kSeats + (uint32_t) idx);
+        if (id > 7) return false;
+        NameOf(id, name, sizeof name);
+        uint32_t b = kPcBlock + (uint32_t) idx * 0x80;
+        snprintf(out, cap, "%s, HP %u of %u", name, Ct16(b + 3), Ct16(b + 5));
+        return true;
+    }
+    return false;
+}
+
+/// "Gato" / "2 Hench, Blue Imp": the enemies in the fight, grouped by name in slot order.
+void EnemyList(char* out, size_t cap)
+{
+    char names[kEnemySlots][24];
+    int counts[kEnemySlots], n = 0;
+    for (int k = 0; k < kEnemySlots; k++) {
+        unsigned id = Ct8(kEnemyAlive + (uint32_t) k);
+        if (id == 0xFF) continue;
+        char nm[24];
+        EnemyNameById(id, nm, sizeof nm);
+        int j = 0;
+        while (j < n && strcmp(names[j], nm)) j++;
+        if (j < n) { counts[j]++; continue; }
+        snprintf(names[n], sizeof names[n], "%s", nm);
+        counts[n++] = 1;
+    }
+    size_t u = 0;
+    out[0] = 0;
+    for (int j = 0; j < n && u < cap; j++) {
+        if (counts[j] > 1) u += (size_t) snprintf(out + u, cap - u, "%s%d %s", j ? ", " : "", counts[j], names[j]);
+        else u += (size_t) snprintf(out + u, cap - u, "%s%s", j ? ", " : "", names[j]);
+    }
+    if (!n) snprintf(out, cap, "no enemies");
+}
+
+const char* RowWord(int row) { return row == 0 ? "Attack" : row == 1 ? "Tech" : row == 2 ? "Item" : nullptr; }
+
+void SayLine(const char* text, const char* group, Priority pri)
+{
+    char line[220];
+    snprintf(line, sizeof line, "%s.", text);
+    Say(line, group, pri);
+}
+
+void TrackBattle(void)
+{
+    bool req = (Ct8(kBattleReq) & 0x01) && !Attract() && IsField(Location());
+    if (!req) {
+        if (s_battle == 2) Say("Battle over.", "ct-battle", Priority::Normal);
+        s_battle = 0;
+        return;
+    }
+    if (s_battle == 0) { s_battle = 1; return; }
+    if (s_battle == 1) {
+        // The boot has staged when the battle sets its menu seat to FF (LIVE: 00 from the boot's
+        // clear, FF seven frames later, the enemy list already in place).
+        if (Ct8(kMenuSeat) != 0xFF) return;
+        s_battle = 2;
+        for (int k = 0; k < kEnemySlots; k++) {
+            s_enemyId[k] = Ct8(kEnemyAlive + (uint32_t) k);
+            s_enemyHp[k] = s_enemyId[k] == 0xFF ? -1 : Ct16(kEnemyBlock + (uint32_t) k * 0x80 + 3);
+        }
+        for (int s = 0; s < kSeatCount; s++)
+            s_pcHp[s] = Ct8(kSeats + (uint32_t) s) > 7 ? -1 : Ct16(kPcBlock + (uint32_t) s * 0x80 + 3);
+        s_menuSeat = s_menuRow = s_submenu = s_targetSpoken = -1;
+        char list[160], line[200];
+        EnemyList(list, sizeof list);
+        snprintf(line, sizeof line, "Battle: %s.", list);
+        Say(line, "ct-battle", Priority::Normal);
+        return;
+    }
+    char line[200], name[24];
+    // Hits: each change of HP, a foe gone, a member down.
+    for (int k = 0; k < kEnemySlots; k++) {
+        if (s_enemyHp[k] < 0) continue;
+        if (Ct8(kEnemyAlive + (uint32_t) k) == 0xFF) {
+            EnemyNameById((unsigned) s_enemyId[k], name, sizeof name);
+            snprintf(line, sizeof line, "%s defeated", name);
+            SayLine(line, "ct-battle", Priority::Normal);
+            s_enemyHp[k] = -1;
+            continue;
+        }
+        int hp = Ct16(kEnemyBlock + (uint32_t) k * 0x80 + 3);
+        if (hp == s_enemyHp[k]) continue;
+        s_enemyHp[k] = hp;
+        if (CombatantLine(3 + k, line, sizeof line)) SayLine(line, "ct-battle", Priority::Normal);
+    }
+    for (int s = 0; s < kSeatCount; s++) {
+        if (s_pcHp[s] < 0) continue;
+        int hp = Ct16(kPcBlock + (uint32_t) s * 0x80 + 3);
+        if (hp == s_pcHp[s]) continue;
+        s_pcHp[s] = hp;
+        NameOf(Ct8(kSeats + (uint32_t) s), name, sizeof name);
+        if (hp == 0) snprintf(line, sizeof line, "%s is down", name);
+        else snprintf(line, sizeof line, "%s, HP %d of %u", name, hp, Ct16(kPcBlock + (uint32_t) s * 0x80 + 5));
+        SayLine(line, "ct-battle", Priority::Normal);
+    }
+    // The command menu: whose turn, the row, the list, the target.
+    int seat = Ct8(kMenuSeat);
+    if (seat >= kSeatCount || Ct8(kSeats + (uint32_t) seat) > 7) { s_menuSeat = s_menuRow = s_submenu = s_targetSpoken = -1; return; }
+    int row = Ct8(kMenuRow), sub = Ct8(kSubmenu);
+    bool targeting = Ct8(kTargeting) == 1;
+    if (seat != s_menuSeat) {
+        s_menuSeat = seat; s_menuRow = row; s_submenu = sub; s_targetSpoken = -1;
+        NameOf(Ct8(kSeats + (uint32_t) seat), name, sizeof name);
+        snprintf(line, sizeof line, "%s's turn. %s", name, RowWord(row) ? RowWord(row) : "Command");
+        SayLine(line, "ct-battle-menu", Priority::Normal);
+        return;
+    }
+    if (targeting) {
+        int t = Ct8(kTarget);
+        if (t != s_targetSpoken && CombatantLine(t, line, sizeof line)) {
+            s_targetSpoken = t;
+            SayLine(line, "ct-battle-menu", Priority::High);
+        }
+        return;
+    }
+    s_targetSpoken = -1;
+    if (sub != s_submenu) {
+        s_submenu = sub;
+        s_itemSpoken = -1;
+        if (sub == 1) Say("Tech list.", "ct-battle-menu", Priority::High);
+        else if (sub == 2) Say("Item list.", "ct-battle-menu", Priority::Normal);
+    }
+    if (sub == 2) {
+        int idx = Ct8(kItemScroll) + Ct8(kItemRow);
+        if (idx != s_itemSpoken) {
+            bool first = s_itemSpoken < 0;
+            s_itemSpoken = idx;
+            BattleItemLine(idx, line, sizeof line);
+            SayLine(line, "ct-battle-menu", first ? Priority::Normal : Priority::High);
+        }
+    }
+    if (sub == 0 && row != s_menuRow) {
+        s_menuRow = row;
+        if (RowWord(row)) SayLine(RowWord(row), "ct-battle-menu", Priority::High);
+    }
+}
+
+int PartyIds(unsigned* ids);   // below, with the party commands
+
+// ---- the main menu (X; the decomp's menu_phase2.md, menu2_item_rest.md) ----
+// The menu is the C2 menu program, run with the field frozen: $0A00 reads 0x0601 while it is
+// open (0 when it closes); $0067 the screen (0 the ribbon, then 1 Equip, 2 Item, 3 Tech,
+// 4 Config, 5 Form, 6 Save, as the ribbon's A sets it: option + 1); $0411 the ribbon's option
+// 0-5. On the Item screen one cursor, $0054, runs the whole screen: rows 0-9 are the list (the
+// slot is $0416 + row, in the inventory $2400 ids / $2500 counts), 0x0A "Use/Move", 0x0B
+// "Organize", 0x0C up the party member an item is used on ($0054 - $0DBB).
+constexpr uint32_t kMenuMode = kRam + 0x0A00, kMenuScreen = kRam + 0x0067, kRibbon = kRam + 0x0411;
+constexpr uint32_t kMenuCursor = kRam + 0x0054, kItemTop = kRam + 0x0416, kTargetBase = kRam + 0x0DBB;
+constexpr uint32_t kInventoryIds = kRam + 0x2400, kInventoryCounts = kRam + 0x2500;
+constexpr uint16_t kMenuOpen = 0x0601;   // LIVE: bytes 01 06 (the notes give them in memory order)
+
+bool s_menu = false;
+int  s_menuScreen = -1, s_ribbonSpoken = -1, s_menuCursorSpoken = -1;
+
+const char* ScreenName(int screen)
+{
+    static const char* const kScreens[7] = { "Menu", "Equip", "Items", "Techs", "Settings", "Formation", "Save" };
+    return screen >= 0 && screen < 7 ? kScreens[screen] : nullptr;
+}
+
+/// "Tonic, 2" for inventory slot `slot`; "Empty" for a blank one.
+void InventoryLine(int slot, char* out, size_t cap)
+{
+    unsigned id = Ct8(kInventoryIds + (uint32_t) slot), count = Ct8(kInventoryCounts + (uint32_t) slot);
+    if (!id || !count) { snprintf(out, cap, "Empty"); return; }
+    char name[24];
+    RecordName(kItemNames + id * kNameRecord + 1, kNameRecord - 1, true, name, sizeof name);
+    snprintf(out, cap, "%s, %u", name[0] ? name : "an item", count);
+}
+
+void TrackMenu(void)
+{
+    bool open = Ct16(kMenuMode) == kMenuOpen && !Attract() && Ct8(kMenuScreen) <= 6;
+    if (!open) {
+        if (s_menu) Say("Menu closed.", "ct-menu", Priority::Normal);
+        s_menu = false;
+        return;
+    }
+    char line[160];
+    int screen = Ct8(kMenuScreen);
+    if (!s_menu) { s_menu = true; s_menuScreen = -1; s_ribbonSpoken = -1; }
+    if (screen != s_menuScreen) {
+        bool first = s_menuScreen < 0;
+        s_menuScreen = screen;
+        s_menuCursorSpoken = -1;
+        if (screen == 0) {
+            s_ribbonSpoken = Ct8(kRibbon);
+            snprintf(line, sizeof line, "Menu. %s.", ScreenName(s_ribbonSpoken + 1) ? ScreenName(s_ribbonSpoken + 1) : "Option");
+            Say(line, "ct-menu", first ? Priority::Normal : Priority::High);
+        }
+        else if (ScreenName(screen)) {
+            snprintf(line, sizeof line, "%s.", ScreenName(screen));
+            Say(line, "ct-menu", Priority::High);
+        }
+        // LIVE: the Items screen sets its cursor ($0054 := $0415) the frame after the screen id
+        // changes; until then $0054 still holds the ribbon's option.
+        return;
+    }
+    if (screen == 0) {
+        int opt = Ct8(kRibbon);
+        if (opt != s_ribbonSpoken && ScreenName(opt + 1)) {
+            s_ribbonSpoken = opt;
+            snprintf(line, sizeof line, "%s.", ScreenName(opt + 1));
+            Say(line, "ct-menu", Priority::High);
+        }
+        return;
+    }
+    if (screen == 2) {   // Items: the one cursor
+        int c = Ct8(kMenuCursor);
+        int key = c < 0x0A ? 0x100 + Ct8(kItemTop) + c : c;   // a list row is its slot: a scroll is no move
+        if (key == s_menuCursorSpoken) return;
+        bool first = s_menuCursorSpoken < 0;
+        s_menuCursorSpoken = key;
+        if (c < 0x0A) InventoryLine(Ct8(kItemTop) + c, line, sizeof line);
+        else if (c == 0x0A) snprintf(line, sizeof line, "Use or move");
+        else if (c == 0x0B) snprintf(line, sizeof line, "Organize");
+        else {
+            unsigned ids[3];
+            int n = PartyIds(ids), m = c - Ct8(kTargetBase);
+            if (m < 0 || m >= n) return;
+            char name[16];
+            NameOf(ids[m], name, sizeof name);
+            uint32_t b = kStats + ids[m] * 0x50;
+            snprintf(line, sizeof line, "%s, HP %u of %u, MP %u of %u", name, Ct16(b + 3), Ct16(b + 5), Ct16(b + 7), Ct16(b + 9));
+        }
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+    }
+}
+
 void OnFrame(void)
 {
     if (!s_host) return;
@@ -1175,6 +1477,8 @@ void OnFrame(void)
     TrackFeet();
     TrackWorldEntry();
     TrackRoute();
+    TrackBattle();
+    TrackMenu();
 }
 
 // ---- the world map's commands ----
@@ -1258,6 +1562,15 @@ void CmdWhereAmI(void)
     char line[320], place[160];
     if (s_naming) { Say("Naming screen. A types a letter; Start keeps the name shown.", "whereami", Priority::High); return; }
     if (Attract()) { Say("The title demo is playing.", "whereami", Priority::High); return; }
+    if (InBattle()) {   // the foes and their HP
+        size_t u = (size_t) snprintf(line, sizeof line, "In battle.");
+        for (int k = 0; k < kEnemySlots && u < sizeof line; k++) {
+            char one[64];
+            if (CombatantLine(3 + k, one, sizeof one)) u += (size_t) snprintf(line + u, sizeof line - u, " %s.", one);
+        }
+        Say(line, "whereami", Priority::High);
+        return;
+    }
     if (!PlaceLine(loc, place, sizeof place)) {
         NoteUnnamed(loc);
         snprintf(place, sizeof place, loc == kLoadScreen ? "Loading." : "This place has no name yet.");
@@ -1288,6 +1601,7 @@ void CmdGuide(void)
         Say(s_naming ? "Naming screen. Start keeps the name shown." : "The title demo is playing.", "whereami", Priority::High);
         return;
     }
+    if (InBattle()) { Say("In battle.", "whereami", Priority::High); return; }
     if (IsWorld(loc)) { CmdWorldGuide(); return; }
     if (!IsField(loc)) {
         Say("No exits to list here.", "whereami", Priority::High);
@@ -1353,8 +1667,12 @@ void MemberLine(unsigned id, char* out, size_t cap)
     uint32_t b = kStats + id * 0x50;
     char name[16];
     NameOf(id, name, sizeof name);   // the name the player chose (the RAM name buffer)
+    // In a battle the HP and MP are the battle's own (its blocks, written back at the end).
+    uint32_t hp = b;
+    if (InBattle())
+        for (int s = 0; s < kSeatCount; s++) if (Ct8(kSeats + (uint32_t) s) == id) hp = kPcBlock + (uint32_t) s * 0x80;
     snprintf(out, cap, "%s, level %u, HP %u of %u, MP %u of %u", name, Ct8(b + 0x12),
-             Ct16(b + 3), Ct16(b + 5), Ct16(b + 7), Ct16(b + 9));
+             Ct16(hp + 3), Ct16(hp + 5), Ct16(hp + 7), Ct16(hp + 9));
 }
 
 int PartyIds(unsigned* ids)
@@ -1453,6 +1771,8 @@ static bool ct_attach(const Host* host)
     s_entryDest = 0xFFFF;
     s_worldCount = 0;
     StopRoute();
+    s_battle = 0;
+    s_menu = false;
     s_cueStep = s_cueBump = false;
     AdapterSpeechReset();
     return host != nullptr;
@@ -1503,7 +1823,7 @@ const Adapter kChronoTrigger = {
     ct_ready,
     ct_detach,
     ct_cue_snapshot,      // cue_snapshot: footsteps and wall bumps
-    "Reads dialogue, where you are, the exits and places and routes to them, the naming screen, and the party; sounds footsteps and wall bumps",
+    "Reads dialogue, where you are, routes to exits and places, battles, the menu, the naming screen and the party; sounds footsteps and wall bumps",
     "Dialogue: every text box is read page by page as it appears, in the game's own words, with "
     "your characters' chosen names. Press A as usual to turn the page; the next page is read as "
     "it opens. Repeat speech says a page again.\n"
@@ -1528,8 +1848,15 @@ const Adapter kChronoTrigger = {
     "the nearest place. Guide lists the places, nearest first, with the walking route in steps "
     "(\"To Leene Square: 4 steps left, 6 up, 2 right, then 1 up\"); a place you cannot walk to "
     "across the map, such as Guardia Castle from Truce, says so: the way goes through another "
-    "place, like Guardia Forest. Footsteps tick once a step there.\n"
-    "Not yet read: menus, shops, battles, chests, and the world map's boat and time machine.\n"
+    "place, like Guardia Forest. Footsteps tick once a step there. On the ferry the reader says "
+    "where it is going.\n"
+    "Battles: the start names the enemies; each turn says whose it is and the command; Up and "
+    "Down say Attack, Tech or Item; the item list says each item and how many; choosing a target "
+    "says it and its HP; every hit says the new HP; defeats and the end are said. Where Am I lists "
+    "the enemies' HP.\n"
+    "Menu: opening it, each option, the screen you open, and on Items each item and how many.\n"
+    "Not yet read: shops, chests, the time machine, tech names in battle, battle results, and the "
+    "menu screens past Items.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 
