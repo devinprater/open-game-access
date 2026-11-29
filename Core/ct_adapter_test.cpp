@@ -96,6 +96,34 @@ static void exitTable(void)
     memcpy(&BANKE5[0x040E], bedroom, sizeof bedroom);
 }
 
+/// The house's collision planes, a layout of our own around the measured exits (the real map
+/// is not copied): at (y << 8) | x, the shape byte $7E30C0 (shape = b0 >> 2), the height byte
+/// $7E7040, the treasure plane $7E70C0 (bit 7 clear = a chest). Everything is wall (shape 1,
+/// height 0x81: the solid tail's plane 0) except:
+///   bedroom: floor cols 19-24 rows 5-9 and cols 19-21 rows 10-12; then stairs, slope tiles
+///            (shape 0x17) as the live ones are: a diagonal of FULLY open ones (height 0x89,
+///            both tails plane 1) at (22,13) and (23,14), beside HALF open ones (0x88: the walk
+///            tail plane 0, solid) at (21,13) and (23,13). The exit is column 23 rows 13-14;
+///   kitchen: floor cols 11-13 rows 3-12, the stairs cols 9-10 rows 3-4, the front door
+///            (10,13), (11,13).
+static void setTile(int x, int y, uint8_t shape, uint8_t height)
+{
+    uint32_t i = ((uint32_t) y << 8) | (uint32_t) x;
+    w8(R + 0x30C0 + i, (uint8_t) (shape << 2)); w8(R + 0x7040 + i, height); w8(R + 0x70C0 + i, 0x80);
+}
+static void house(void)
+{
+    for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) setTile(x, y, 1, 0x81);
+    for (int y = 5; y <= 9; y++) for (int x = 19; x <= 24; x++) setTile(x, y, 0, 0x01);
+    for (int y = 10; y <= 12; y++) for (int x = 19; x <= 21; x++) setTile(x, y, 0, 0x01);
+    setTile(22, 13, 0x17, 0x89); setTile(23, 14, 0x17, 0x89);
+    setTile(21, 13, 0x17, 0x88); setTile(23, 13, 0x17, 0x88);
+    for (int y = 3; y <= 12; y++) for (int x = 11; x <= 13; x++) setTile(x, y, 0, 0x01);
+    for (int y = 3; y <= 4; y++) for (int x = 9; x <= 10; x++) setTile(x, y, 0, 0x01);
+    setTile(10, 13, 0, 0x01); setTile(11, 13, 0, 0x01);
+    w8(R + 0x155, 1);   // the player's plane
+}
+
 static void party(void)
 {
     w8(R + 0x2980, 0x00); w8(R + 0x2981, 0x80); w8(R + 0x2982, 0x80);
@@ -119,6 +147,7 @@ int main(void)
 
     memset(WRAM, 0, sizeof WRAM);
     exitTable();
+    house();
     party();
     check(A->attach(&host), "attach");
     check(A->ready(), "ready once attached");
@@ -174,8 +203,46 @@ int main(void)
 
     clear();
     A->command(oga::Command::Guide);
-    check(saidExact("To Crono's Kitchen: 1 tile left, 5 down. 1 of 1."),
-          "Guide: the stairs' destination from the ROM record, and the offset from tile (24,8) to column 23 rows 13-14");
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."),
+          "Guide: the stairs' destination from the ROM record, and a walking route from (24,8): round the block, then "
+          "diagonally down the fully open stair tiles (fewest turns among the shortest)");
+    // A chest in the way ($70C0 bit 7 clear) is solid: the route goes round it.
+    w8(R + 0x70C0 + (11 << 8) + 21, 0x00);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 4 tiles left, 4 down, 1 right, then 2 down-right. 1 of 1."),
+          "a chest on the route is walked round");
+    w8(R + 0x70C0 + (11 << 8) + 21, 0x80);
+    // A half wall (shape 0x19, solid by the sub-tile Y) cannot be crossed up-down, even open.
+    setTile(21, 10, 0x19, 0x09);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 4 tiles left, 4 down, 1 right, then 2 down-right. 1 of 1."),
+          "a half wall (0x19) is not crossed up or down");
+    setTile(21, 10, 0, 0x01);
+    // More than four legs: the first three, then how many more.
+    setTile(20, 9, 1, 0x81); setTile(21, 11, 1, 0x81);
+    for (int y = 10; y <= 12; y++) setTile(19, y, 1, 0x81);
+    clear();
+    A->command(oga::Command::Guide);
+    check(said("To Crono's Kitchen: ") && said(", then 3 more legs. 1 of 1."),
+          "a long route says its first three legs and how many more");
+    for (int y = 10; y <= 12; y++) setTile(19, y, 0, 0x01);
+    setTile(20, 9, 0, 0x01); setTile(21, 11, 0, 0x01);
+    // On another height plane the floor is solid (the height gate, C0/9C37): no route is
+    // invented; the straight offset is said as that, and the failure is logged.
+    w8(R + 0x155, 2);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 1 tile left, 5 down, no walkable route found. 1 of 1."),
+          "with no walkable route, Guide gives the offset and says there is no route");
+    check(loggedCount("no route at loc=002 from (24,8)") == 1, "...and logs it");
+    // Plane 3 (between planes) walks onto either: the route is back.
+    w8(R + 0x155, 3);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "from plane 3 the floor is open again");
+    w8(R + 0x155, 1);
 
     // ---- down the stairs into the kitchen ----
     clear();
@@ -189,10 +256,10 @@ int main(void)
     A->command(oga::Command::Guide);
     A->command(oga::Command::Guide);
     A->command(oga::Command::Guide);
-    check(strcmp(SPOKEN[0], "To the Present world map: 1 tile left, 6 down. 1 of 2.") == 0,
+    check(strcmp(SPOKEN[0], "To the Present world map: 1 tile left, then 6 down. 1 of 2.") == 0,
           "Guide: the front door leads to the Present world map (dest 1F0 from b3 F0 + b4 bit 0)");
-    check(strcmp(SPOKEN[1], "To Crono's Room: 3 tiles left, 3 up. 2 of 2.") == 0,
-          "...the stairs back up, clamped to the near end of the span (row 4)");
+    check(strcmp(SPOKEN[1], "To Crono's Room: 3 tiles up, then 3 left. 2 of 2.") == 0,
+          "...the stairs back up, to the near end of the span (row 4)");
     check(strcmp(SPOKEN[2], SPOKEN[0]) == 0, "...and Guide wraps");
     clear();
     lead(0x04, 0x0A80, 0x0D10);   // standing on the door (Guide is on the stairs next, then the door)

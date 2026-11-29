@@ -36,10 +36,14 @@
  *   - NAMES IN TEXT: {item} (code 1F) names the item in script local 0 ($7F0200); code 12
  *     names a technique (operand 0) or an enemy (operand 1) whose id is the next byte at the
  *     number cursor ($0200), all from the ROM's own name tables ($CC:0B5E, $CC:15C4, $CC:6500).
+ *   - ROUTES: Guide gives a walking route to the exit in counted legs ("4 tiles left, 3 down,
+ *     then 3 down-right"), searched over the room's own collision planes in work RAM ($30C0
+ *     shape, $7040 height, $70C0 treasure) with the ROM's height gate. LIVE: the three house
+ *     routes, walked as spoken, each reached the room the exit leads to.
  *
  * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, the world
- * map's own position and entrances, chests, and the path to an exit (Guide gives the offset
- * in tiles, not a route).
+ * map's own position and entrances, chests, and people in the way (routes walk round walls
+ * and chests, not round the characters standing in the room).
  */
 #include "adapter.h"
 
@@ -413,12 +417,177 @@ void OffsetWords(const Exit& e, int px, int py, char* out, size_t cap)
     else            { tx = px < e.x ? e.x : (px > e.x + e.len - 1 ? e.x + e.len - 1 : px); }
     int dx = tx - px, dy = ty - py;
     if (!dx && !dy) { snprintf(out, cap, "right here"); return; }
-    char h[32] = "", v[32] = "";
+    char h[48] = "", v[48] = "";
     if (dx) snprintf(h, sizeof h, "%d %s %s", dx < 0 ? -dx : dx, (dx == 1 || dx == -1) ? "tile" : "tiles", dx < 0 ? "left" : "right");
     if (dy) snprintf(v, sizeof v, "%d %s", dy < 0 ? -dy : dy, dy < 0 ? "up" : "down");
     if (dx && dy) snprintf(out, cap, "%s, %s", h, v);
     else if (dx) snprintf(out, cap, "%s", h);
     else snprintf(out, cap, "%d %s %s", dy < 0 ? -dy : dy, (dy == 1 || dy == -1) ? "tile" : "tiles", dy < 0 ? "up" : "down");
+}
+
+// ---- a walking route over the room's own collision planes ----
+// (docs/design/chrono-trigger-adapter.md, "Routes"; the decomp's collision.md.) Each tile's
+// properties live in work RAM at (y << 8) | x: the shape byte at $30C0 (shape = b0 >> 2), the
+// height byte at $7040, and the treasure plane at $70C0 (bit 7 clear = a chest: solid). A tile
+// is open when the ROM's height gate (C0/9C37) lets the player's plane ($0155) onto it.
+constexpr uint32_t kShapePlane    = kRam + 0x30C0;
+constexpr uint32_t kHeightPlane   = kRam + 0x7040;
+constexpr uint32_t kTreasurePlane = kRam + 0x70C0;
+constexpr uint32_t kPlayerPlane   = kRam + 0x0155;
+constexpr int kGrid = 64;                       // the planes hold 64 tiles a row (stride 0x100)
+constexpr int kDirs = 8;                        // up, down, left, right, then the diagonals
+constexpr int kHeads = kDirs + 1;               // ... and none (the start)
+constexpr int kStates = kGrid * kGrid * 4 * kHeads;
+constexpr int kHeapCap = 1 << 16;
+constexpr int kMaxLegs = 64;
+
+/// The height gate, C0/9C37: the player's plane after stepping onto a tile with height `z`,
+/// or -1 when that is solid for the plane the player is on.
+int HeightGate(int z, bool ignoreZ, int plane)
+{
+    if (ignoreZ) return plane == 3 ? -1 : plane;   // an IGNORE_Z tile: solid only from plane 3
+    if (z == 0) return -1;
+    if (z == 3 || z == plane || plane == 3) return z;
+    return -1;
+}
+
+/// The player's plane after stepping onto tile (x, y), or -1 when it is not walkable.
+/// A whole tile (shape 0) gives the walk tail's height, a solid one (shape 1) the solid
+/// tail's (C0/9B41, 9B62). A part tile (slopes, ledges, the staircase: shapes 2-0x1E) is part
+/// one and part the other, and a route uses it only when BOTH parts are open: LIVE, the
+/// stairs are a band of part tiles where only the diagonal of fully open ones is walked —
+/// pressing into a half-open one (the kitchen stairs' foot) stopped Crono dead, and walking
+/// past one slid him off the route.
+int StepOnto(int x, int y, int plane)
+{
+    if (x < 0 || y < 0 || x > Ct8(kRam + 0x1D1E) || y > Ct8(kRam + 0x1D1F) || x >= kGrid || y >= kGrid) return -1;
+    uint32_t i = ((uint32_t) y << 8) | (uint32_t) x;
+    if (!(Ct8(kTreasurePlane + i) & 0x80)) return -1;
+    unsigned shape = (Ct8(kShapePlane + i) & 0xFC) >> 2;
+    uint8_t h = Ct8(kHeightPlane + i);
+    int walk = HeightGate(h & 3, (h & 4) != 0, plane);
+    int solid = HeightGate((h & 0x18) >> 3, (h & 0x20) != 0, plane);
+    if (shape == 0 || shape >= 0x1F) return walk;
+    if (shape == 1) return solid;
+    return (walk >= 0 && solid >= 0) ? walk : -1;
+}
+
+unsigned ShapeAt(int x, int y)
+{
+    if (x < 0 || y < 0 || x >= kGrid || y >= kGrid) return 1;
+    return (Ct8(kShapePlane + (((uint32_t) y << 8) | (uint32_t) x)) & 0xFC) >> 2;
+}
+
+/// The half-wall tiles (C0/9B86): shape 0x18 is solid by the sub-tile X, so its solid half
+/// runs top to bottom and it cannot be crossed left-right; 0x19 by the sub-tile Y, so it
+/// cannot be crossed up-down. LIVE: the railing at the top of Crono's stairs is a row of 0x19
+/// tiles, and walking down through it stopped him in the tile.
+bool CrossesHalfWall(int x, int y, int nx, int ny)
+{
+    unsigned wall = nx == x ? 0x19 : 0x18;
+    return ShapeAt(x, y) == wall || ShapeAt(nx, ny) == wall;
+}
+
+/// A stair tile: a slope (shapes 2-0x17). LIVE, the game walks the player diagonally along
+/// these (pressing up on the kitchen stairs carried Crono up-left, pressing right on the
+/// bedroom stairs down-right), so a route may step diagonally only where a stair tile is.
+bool IsStair(int x, int y) { unsigned s = ShapeAt(x, y); return s >= 2 && s <= 0x17; }
+
+struct Leg { int dir; int tiles; };   // dir: 0 up, 1 down, 2 left, 3 right, 4 up-left, 5 up-right, 6 down-left, 7 down-right
+
+uint32_t s_cost[kStates];
+int32_t  s_prev[kStates];
+struct HeapItem { uint32_t cost; int32_t state; };
+HeapItem s_heap[kHeapCap];
+
+/// The shortest walk from the lead to any tile of the exit, fewest turns among the equal
+/// ones (cost = steps x 256 + turns: the heading is part of the state, the prior art's
+/// lesson). Returns the leg count, 0 when already there, -1 when no route, -2 at the limit.
+int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs)
+{
+    static const int kDx[kDirs] = { 0, 0, -1, 1, -1, 1, -1, 1 }, kDy[kDirs] = { -1, 1, 0, 0, -1, -1, 1, 1 };
+    auto isGoal = [&](int x, int y) {
+        return e.vertical ? (x == e.x && y >= e.y && y < e.y + e.len) : (y == e.y && x >= e.x && x < e.x + e.len);
+    };
+    if (isGoal(px, py)) return 0;
+    if (px < 0 || py < 0 || px >= kGrid || py >= kGrid || plane < 0 || plane > 3) return -1;
+    auto index = [](int x, int y, int p, int h) { return (((y * kGrid + x) * 4 + p) * kHeads) + h; };
+    for (int i = 0; i < kStates; i++) { s_cost[i] = 0xFFFFFFFFu; s_prev[i] = -1; }
+    int n = 0;
+    auto push = [&](uint32_t c, int32_t s) {
+        if (n >= kHeapCap) return false;
+        int i = n++;
+        while (i > 0 && s_heap[(i - 1) / 2].cost > c) { s_heap[i] = s_heap[(i - 1) / 2]; i = (i - 1) / 2; }
+        s_heap[i] = HeapItem{ c, s };
+        return true;
+    };
+    auto pop = [&]() {
+        HeapItem top = s_heap[0], last = s_heap[--n];
+        int i = 0;
+        for (;;) {
+            int c = 2 * i + 1;
+            if (c >= n) break;
+            if (c + 1 < n && s_heap[c + 1].cost < s_heap[c].cost) c++;
+            if (s_heap[c].cost >= last.cost) break;
+            s_heap[i] = s_heap[c]; i = c;
+        }
+        if (n > 0) s_heap[i] = last;
+        return top;
+    };
+    int start = index(px, py, plane, kDirs);
+    s_cost[start] = 0;
+    push(0, start);
+    int goal = -1;
+    while (n > 0) {
+        HeapItem it = pop();
+        if (it.cost != s_cost[it.state]) continue;   // a stale entry
+        int s = it.state, h = s % kHeads, p = (s / kHeads) % 4, cell = s / kHeads / 4;
+        int x = cell % kGrid, y = cell / kGrid;
+        if (isGoal(x, y)) { goal = s; break; }
+        for (int d = 0; d < kDirs; d++) {
+            int nx = x + kDx[d], ny = y + kDy[d];
+            int np = StepOnto(nx, ny, p);
+            if (np < 0 && isGoal(nx, ny) && nx >= 0 && ny >= 0 && nx < kGrid && ny < kGrid) np = p;   // the exit tile itself
+            if (np < 0) continue;
+            if (kDx[d] && kDy[d]) {   // diagonal: only on the stairs, never across a half wall
+                if (!IsStair(x, y) && !IsStair(nx, ny)) continue;
+                unsigned a = ShapeAt(x, y), b = ShapeAt(nx, ny);
+                if (a == 0x18 || a == 0x19 || b == 0x18 || b == 0x19) continue;
+            }
+            else if (CrossesHalfWall(x, y, nx, ny)) continue;
+            uint32_t c = it.cost + 256 + ((h != kDirs && h != d) ? 1 : 0);
+            int ns = index(nx, ny, np, d);
+            if (c >= s_cost[ns]) continue;
+            s_cost[ns] = c; s_prev[ns] = s;
+            if (!push(c, ns)) return -2;
+        }
+    }
+    if (goal < 0) return -1;
+    int dirs[kGrid * kGrid];
+    int steps = 0;
+    for (int s = goal; s_prev[s] >= 0 && steps < kGrid * kGrid; s = s_prev[s]) dirs[steps++] = s % kHeads;
+    int k = 0;
+    for (int i = steps - 1; i >= 0; i--) {
+        if (k > 0 && legs[k - 1].dir == dirs[i]) { legs[k - 1].tiles++; continue; }
+        if (k >= maxLegs) return -2;
+        legs[k++] = Leg{ dirs[i], 1 };
+    }
+    return k;
+}
+
+/// "3 tiles left, 5 down, then 2 right" (up to four legs; beyond, the first three and a count).
+void RouteWords(const Leg* legs, int n, char* out, size_t cap)
+{
+    static const char* const kDir[kDirs] = { "up", "down", "left", "right", "up-left", "up-right", "down-left", "down-right" };
+    int say = n > 4 ? 3 : n;
+    size_t u = 0;
+    out[0] = 0;
+    for (int i = 0; i < say && u < cap; i++) {
+        const char* sep = i == 0 ? "" : (i == n - 1 ? ", then " : ", ");
+        if (i == 0) u += (size_t) snprintf(out + u, cap - u, "%d %s %s", legs[i].tiles, legs[i].tiles == 1 ? "tile" : "tiles", kDir[legs[i].dir]);
+        else u += (size_t) snprintf(out + u, cap - u, "%s%d %s", sep, legs[i].tiles, kDir[legs[i].dir]);
+    }
+    if (n > say && u < cap) snprintf(out + u, cap - u, ", then %d more legs", n - say);
 }
 
 /// The place line: "Crono's Kitchen." / "World map: Present, 1000 A.D." / nullptr.
@@ -604,7 +773,7 @@ void CmdWhereAmI(void)
     Say(line, "whereami", Priority::High);
 }
 
-/// Guide: each exit in turn, with where it leads and how far it is in tiles.
+/// Guide: each exit in turn, with where it leads and the walking route to it.
 void CmdGuide(void)
 {
     unsigned loc = Location();
@@ -629,13 +798,28 @@ void CmdGuide(void)
     }
     s_guide = (s_guide + 1) % count;
     const Exit& e = ex[s_guide];
-    char dest[160], where[64], line[320];
+    char dest[160], where[128], line[400];
     const char* name = PlaceName(e.dest, dest, sizeof dest);
     int px, py;
-    if (LeadTile(&px, &py)) OffsetWords(e, px, py, where, sizeof where);
-    else snprintf(where, sizeof where, "position unknown");
-    if (name) snprintf(line, sizeof line, "To %s: %s. %d of %d.", name, where, s_guide + 1, count);
-    else snprintf(line, sizeof line, "Exit: %s. %d of %d.", where, s_guide + 1, count);
+    char route[200];
+    if (LeadTile(&px, &py)) {
+        Leg legs[kMaxLegs];
+        int n = FindRoute(px, py, Ct8(kPlayerPlane), e, legs, kMaxLegs);
+        if (n > 0) RouteWords(legs, n, route, sizeof route);
+        else if (n == 0) snprintf(route, sizeof route, "right here");
+        else {
+            // No walkable route (or the search limit): the straight offset, said as that.
+            OffsetWords(e, px, py, where, sizeof where);
+            snprintf(route, sizeof route, "%s, no walkable route found", where);
+            char what[96];
+            snprintf(what, sizeof what, "no route at loc=%03X from (%d,%d) to exit (%d,%d)%s", loc, px, py, e.x, e.y,
+                     n == -2 ? " (search limit)" : "");
+            Log(what);
+        }
+    }
+    else snprintf(route, sizeof route, "position unknown");
+    if (name) snprintf(line, sizeof line, "To %s: %s. %d of %d.", name, route, s_guide + 1, count);
+    else snprintf(line, sizeof line, "Exit: %s. %d of %d.", route, s_guide + 1, count);
     Say(line, "whereami", Priority::High);
 }
 
@@ -784,15 +968,18 @@ const Adapter kChronoTrigger = {
     "(\"Yes. 1 of 2\"). Up and Down move the cursor and say the new answer at once; A picks it.\n"
     "Places: each room's name as you arrive, and the world map's era (Present, 1000 A.D.).\n"
     "Where Am I: the place, how many exits it has, and when the game has taken control (a scene "
-    "or a text box). Guide: each exit in turn, where it leads and how far it is in tiles from "
-    "your lead character (\"To Crono's Kitchen: 1 tile left, 5 down\"). The exits come from the "
-    "game's own exit table, so a room's ways out are known without walking it.\n"
+    "or a text box). Guide: each exit in turn, where it leads and the walking route to it from "
+    "your lead character, in tiles (\"To Crono's Kitchen: 4 tiles left, 3 down, then 3 "
+    "down-right\"). Diagonal legs are stairs: hold the diagonal, or the one direction, and the "
+    "stairs carry you. At a door, keep walking through it. Routes go round walls and chests, "
+    "not round people. The exits come from the game's own exit table, so a room's ways out are "
+    "known without walking it.\n"
     "Naming screen: said when it opens. A types a letter there; Start keeps the name shown.\n"
     "Status: each party member's level, HP and MP, and your gold. Next and Previous Ally walk "
     "the party.\n"
     "Text boxes say item, technique and enemy names as the game prints them.\n"
-    "Not yet read: menus, shops, battles, chests, the world map's own position and entrances, "
-    "and a walking route to an exit.\n"
+    "Not yet read: menus, shops, battles, chests, and the world map's own position and "
+    "entrances.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 

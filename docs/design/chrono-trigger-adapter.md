@@ -16,7 +16,7 @@ TODO's Chrono Trigger entries).
 | "World map: Present, 1000 A.D." | arriving on one of the eight world maps (`$1F0`–`$1F7`) | the era the game labels the map with |
 | "Naming screen. A types a letter; Start keeps the name shown." | the naming screen opens | `$0D13 = 1D` with `$0117` bit 6, field only |
 | Where Am I: place, exit count, "The game has control." | on request | the above + the ROM's exit table + `$011F` |
-| Guide: "To Crono's Kitchen: 1 tile left, 5 down. 1 of 1." | on request, cycling the exits | the ROM's exit records + the lead's tile |
+| Guide: "To Crono's Kitchen: 4 tiles left, 3 down, then 3 down-right. 1 of 1." | on request, cycling the exits | the ROM's exit records + a route over the room's collision planes (see "Routes") |
 | Status: each member's level, HP and MP; gold | on request | `$2980`–`82`, `$2600 + 0x50 × id`, `$2C53` |
 | Next / Previous Ally: one member, "2 of 3" | on request | the same |
 
@@ -179,16 +179,62 @@ records carry a pad before a trailing "2" ("Ice Sword" `EF` "2"), which the ROM'
 (which run into the technique table, as the ROM's own arithmetic does). No dialogue box naming an
 item was reached live yet: the replay chain's boxes (the opening to Marle's naming) have none.
 
+## Routes (added 2026-11-28)
+
+Guide now speaks a walking route to the selected exit in counted legs — "To Crono's Kitchen: 4
+tiles left, 3 down, then 3 down-right. 1 of 1." — following `docs/design/navigation-prior-art.md`
+(buu420's Foresight, ideas only): the heading is part of the search state so that among the
+shortest routes the one with the fewest turns wins (cost = steps x 256 + turns), and a long route
+says its first three legs and how many more.
+
+The graph is the room's own collision data, read from work RAM at `(y << 8) | x` (the decomp's
+`collision.md`, §6):
+
+| Plane | Meaning |
+|---|---|
+| `$7E30C0` | shape byte: shape = `b0 >> 2`; 0 open, 1 solid, 2-`0x17` slopes (the stairs), `0x18`/`0x19` half walls, `0x1A`-`0x1E` corners and the conveyor |
+| `$7E7040` | height byte: the walk tail's plane `b2 & 3` (`& 4` = ignore height), the solid tail's `(b2 & 0x18) >> 3` (`& 0x20`) |
+| `$7E70C0` | treasure plane: bit 7 clear = a chest, solid (`C0/9AA1`) |
+| `$7E0155` | the player's height plane |
+
+A step onto a tile is allowed when the ROM's height gate (`C0/9C37`) lets the player's plane onto
+it, and the player's plane becomes the tile's. Four rules came from walking live:
+
+1. **Part tiles need both parts open.** A slope is part walk tail and part solid tail (the
+   slope tables at `C0/9BF5`). The stairs are a band of them; only the diagonal of tiles whose
+   BOTH tails pass the gate is walked. Pressing into a half-open one (the kitchen stairs' foot,
+   height `0x81`) stopped Crono dead, and passing one slid him out of the route's column.
+2. **The stairs are diagonal.** Pressing up on the kitchen stairs carried Crono up-left, and right
+   on the bedroom stairs down-right. So a route may step diagonally where a stair tile is (and
+   nowhere else), and says it: "3 down-right".
+3. **Half walls are not crossed.** `0x19` is solid by the sub-tile Y (`C0/9B86`), so it is not
+   crossed up-down; `0x18` not left-right. The bedroom's stair railing is a row of `0x19`, and the
+   first route walked down through it and stopped.
+4. **A door is walked through.** The front door's exit fires when Crono keeps walking past the
+   tile's centre, not on arrival there; the notes tell the player to keep walking.
+
+**Live (2026-11-28), each walked leg by leg as spoken, by a scratch walker holding the leg's
+direction until the lead reached its tile:**
+
+| From | Spoken | Result |
+|---|---|---|
+| Crono's Room (24,8) | "4 tiles left, 3 down, then 3 down-right" | arrived (23,14); "Crono's Kitchen." |
+| Crono's Kitchen (13,7) | "1 tile up, 1 left, then 3 up-left" | arrived (9,3); "Crono's Room." |
+| Crono's Kitchen (13,7) | "2 tiles left, then 6 down" | at the door (11,13); one more step down: the Present world map |
+
+People are not in the graph (the actor table at `$7F2000`, `C0/9923`); a route can be blocked by
+someone standing in it. No route found says the straight offset with "no walkable route found",
+and logs the case.
+
 ## Not yet read (the reader stays silent)
 
+- People standing in a route.
 - Menus, shops, battles, chests, save points.
 - The world map's own position and its entrances (the overworld is a separate engine; the field
   object tables do not move there).
-- A walking route to an exit: Guide gives the offset, not a path. The collision planes
-  (`$7E30C0` shape, `$7E7040` mover-solid) are the passability graph for that, and the navigation
-  prior art (`docs/design/navigation-prior-art.md`) is the design to follow.
 ## Next
 
-1. A route to the chosen exit over the collision planes, spoken as counted legs.
+1. People in the route graph (the actor table), and the route re-spoken leg by leg as it is
+   walked (the prior art's "only the new leg at each turn").
 2. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
 3. The world map: position and the entrances.
