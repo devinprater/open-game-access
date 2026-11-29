@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <initializer_list>
 
 namespace oga { extern const Adapter kChronoTrigger; }
 
@@ -31,13 +32,14 @@ const Adapter kFireEmblemShadowDragon = {"fe11", "FE", "YFEE", s_att, s_frm, s_c
 const Adapter kGameBoyAdvance         = {"gba", "GBA", "", s_att, s_frm, s_cmd, s_rdy, s_det};
 }
 
-static uint8_t WRAM[0x20000];   // 0x7E0000-0x7FFFFF
-static uint8_t BANKE5[0x10000]; // ROM 0xE50000-0xE5FFFF
+static uint8_t WRAM[0x20000];    // 0x7E0000-0x7FFFFF
+static uint8_t ROM[0x400000];    // the SNES core's ROM window, 0xC00000 + file offset
+static uint8_t* BANKE5 = ROM + 0x250000;
 
 static bool mapped(uint32_t a, uint8_t** p)
 {
     if (a >= 0x7E0000 && a < 0x800000) { *p = &WRAM[a - 0x7E0000]; return true; }
-    if (a >= 0xE50000 && a < 0xE60000) { *p = &BANKE5[a - 0xE50000]; return true; }
+    if (a >= 0xC00000 && a < 0x1000000) { *p = &ROM[a - 0xC00000]; return true; }
     return false;
 }
 static uint8_t  r8 (void*, uint32_t a) { uint8_t* p; return mapped(a, &p) ? *p : 0; }
@@ -276,6 +278,93 @@ int main(void)
     A->command(oga::Command::Guide);
     check(saidExact("No exits found here."), "an exit table that does not read as exits is not spoken");
     check(loggedCount("exit table does not read as exits") == 1, "...and is logged");
+
+    // ---- text boxes: our own strings, encoded the way the game encodes its dialogue ----
+    // Character codes: A-Z A0-B9, a-z BA-D3, 0-9 D4-DD; ! DE, . E8, space EF, ... F1.
+    // The dictionary at file 0x1EFA00: 128 u16 pointers, each - 0xFA00 -> [len][tokens].
+    // Entry 0 (token 0x21) = "the", at offset 0x100.
+    w16(0xDEFA00, 0xFA00 + 0x100);
+    ROM[0x1EFA00 + 0x100] = 3; ROM[0x1EFA00 + 0x101] = 0xCD; ROM[0x1EFA00 + 0x102] = 0xC1; ROM[0x1EFA00 + 0x103] = 0xBE;
+    for (int i = 1; i < 128; i++) w16(0xDEFA00 + (uint32_t) i * 2, 0xFA00 + 0x100);
+    // The scene's string table at CPU $F7:0000 (the opening's table, measured live).
+    const uint32_t T = 0xF70000;
+    auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
+    w16(T + 5 * 2, 0x0100);   // string 5: "{Crono}..." [page] "{Crono}!"
+    put(T + 0x0100, { 0x13, 0xF1, 0x0B, 0x13, 0xDE, 0x00 });
+    w16(T + 6 * 2, 0x0200);   // string 6: "Ask " the(dict) " " {Marle} " for " {num} "." -- one page, then an auto page "Ok."
+    put(T + 0x0200, { 0xA0, 0xCC, 0xC4, 0xEF, 0x21, 0xEF, 0x14, 0xEF, 0xBF, 0xC8, 0xCB, 0xEF, 0x0D, 0xE8, 0x09, 0xAE, 0xC4, 0xE8, 0x00 });
+    auto open = [&](uint8_t idx) {
+        w16(R + 0x12B, (uint16_t) T); w8(R + 0x12D, (uint8_t) (T >> 16)); w8(R + 0x12A, idx);
+        w8(R + 0x129, 1); frames(1); w8(R + 0x129, 6); frames(1); w8(R + 0x129, 7); frames(1);
+    };
+    auto turn = [&]() { w8(R + 0x129, 8); frames(1); w8(R + 0x129, 6); frames(1); w8(R + 0x129, 7); frames(1); };
+    auto close = [&]() { w8(R + 0x129, 0x0D); frames(1); w8(R + 0x129, 0); frames(1); };
+
+    exitTable();
+    bedroom();
+    frames(30);
+    clear();
+    open(5);
+    check(saidExact("Crono..."), "a box speaks its first page as it opens, with the character's name from RAM");
+    check(NSPOKEN == 1, "...only the first page");
+    turn();
+    check(saidExact("Crono!"), "the next page is spoken when the box turns the page (state 8)");
+    close();
+    check(NSPOKEN == 2, "closing the box says nothing more");
+
+    // Two {num} codes print consecutive values at $0200 (the number cursor advances).
+    w16(T + 7 * 2, 0x0300);
+    put(T + 0x0300, { 0x0D, 0xEF, 0x0D, 0x00 });
+    w8(R + 0x200, 7); w8(R + 0x201, 9);
+    clear();
+    open(7);
+    check(saidExact("7 9"), "a second {num} reads the next value, not the first again");
+    close();
+
+    // A table pointer into work RAM is not a string table: never read RAM bytes as dialogue.
+    w8(R + 0x0400, 0x00); w8(R + 0x0401, 0x05);   // pointer 0 -> $7E:0500
+    w8(R + 0x0500, 0xA0); w8(R + 0x0501, 0xBB); w8(R + 0x0502, 0xBC); w8(R + 0x0503, 0x00);
+    clear();
+    w16(R + 0x12B, 0x0400); w8(R + 0x12D, 0x7E); w8(R + 0x12A, 0);
+    w8(R + 0x129, 1); frames(2);
+    check(NSPOKEN == 0, "a table that points into work RAM is not read as text");
+    close();
+
+    clear();
+    w8(R + 0x200, 7);
+    open(6);
+    check(saidExact("Ask the Marle for 7."), "dictionary words, a second name and a {num} from $0200 decode in place");
+    turn();
+    check(saidExact("Ok."), "an auto page (0x09) is a page of its own");
+    close();
+
+    // A renamed hero: the name buffer at $2C23 is what the game prints.
+    clear();
+    w8(R + 0x2C23, 0xAA); w8(R + 0x2C24, 0xBA); w8(R + 0x2C25, 0xC2); w8(R + 0x2C26, 0x00);   // "Kai"
+    open(5);
+    check(saidExact("Kai..."), "a renamed character is spoken by the chosen name");
+    close();
+    clear();
+    w8(R + 0x2981, 0x80);
+    A->command(oga::Command::Status);
+    check(said("Kai, level 1, HP 70 of 70"), "Status uses the chosen name too");
+    w8(R + 0x2C23, 0xA2); w8(R + 0x2C24, 0xCB); w8(R + 0x2C25, 0xC8); w8(R + 0x2C26, 0xC7); w8(R + 0x2C27, 0xC8); w8(R + 0x2C28, 0x00);
+
+    // A box with no table (bank 0) is not read, and is logged.
+    clear();
+    w16(R + 0x12B, 0x1234); w8(R + 0x12D, 0x00); w8(R + 0x12A, 1);
+    w8(R + 0x129, 1); frames(2);
+    check(NSPOKEN == 0, "a box whose table is not in the ROM is not spoken");
+    check(loggedCount("does not read as text") == 1, "...and is logged as unreadable");
+    close();
+
+    // The attract demo's boxes are the demo's, not the player's.
+    clear();
+    w8(R + 0x10057, 0x04);
+    open(5);
+    check(NSPOKEN == 0, "boxes during the attract demo are not read");
+    close();
+    w8(R + 0x10057, 0x00);
 
     // ---- dump and menu state go to the log ----
     exitTable();   // restore the table the case above broke

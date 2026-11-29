@@ -11,6 +11,7 @@ TODO's Chrono Trigger entries).
 
 | Speaks | When | From |
 |---|---|---|
+| Each text box, page by page, in the game's words | as it opens, then as each page turns | `$0129`/`$012A`/`$012B` + the ROM's strings (see "Text boxes") |
 | The place's name ("Crono's Kitchen.") | on arrival, once the location has held 20 frames and no transfer is pending | `$0100` (9 bits) + the scene table |
 | "World map: Present, 1000 A.D." | arriving on one of the eight world maps (`$1F0`–`$1F7`) | the era the game labels the map with |
 | "Naming screen. A types a letter; Start keeps the name shown." | the naming screen opens | `$0D13 = 1D` with `$0117` bit 6, field only |
@@ -101,21 +102,50 @@ the replay as a way to reach states, verified by their expects, not as a frame-e
 chain also drifts on the 1000 A.D. world map (Crono stops below Leene Square instead of entering
 the fair) — the same drift the MCP harness saw.
 
+## Text boxes (added 2026-11-28)
+
+The field's text box is a state machine in the field's direct page `$0100` (the decomp's
+`disasm/notes/textbox.md` and `text.md`, then read live here):
+
+| Address | Meaning |
+|---|---|
+| `$0129` | the box machine: 0 none, 1-5 opening, 6 typing, 7 waiting for A, 8-C turning the page, D+ closing |
+| `$012A` | the string's index in the scene's table |
+| `$012B`-`$012D` | the scene's 24-bit string table (set by script op `B8`): u16 bank-local pointers |
+| `$2C23 + 6 x id` | the character names the text prints (6 bytes, NUL-padded, the game's codes; Epoch at id 7) |
+| `$0200` | the number a `{num}` code prints (1-3 bytes, consecutive for several) |
+| ROM `0x1EFA00` | the 128-word dictionary (u16 pointers, each - `0xFA00` -> `[len][tokens]`) |
+
+A string is decoded from the ROM through the core's ROM window: `00` ends; `01`/`02` + a literal;
+`03` a wait; `05`-`0A` line breaks; `0B`/`0C` page breaks that wait for A and `09`/`0A` pages that
+turn themselves; `0D`-`0F` numbers; `13`-`19`, `1A`, `20` names; `1B`-`1D` the party's slots;
+`21`-`9F` dictionary words; `A0`-`F3` characters. The reader splits the string at the page breaks,
+speaks page 0 when the box opens (`$0129` leaves 0), and each next page when the machine enters
+state 8 — so speech keeps step with the box as the player presses A.
+
+**Live (2026-11-28, the opening on the owner's cartridge):** the reader spoke the opening's lines
+page by page — "Crono...", "Crono!", "Good morning, Crono!", then the mother's lines — every page
+turn arriving as a state-8 entry, the names from the RAM buffer, the dictionary words decoded, and
+the speaker as the game writes it ("MOM: ..."). The trace showed the scene's table at `$F7:0000`,
+strings 05-09. (No dialogue is stored in this repository: the test uses strings of its own.)
+
+Not read yet inside text: item names (`1F`, said "the item") and tech names (`12`, "the
+technique"); which option a choice's cursor is on (the options are read with the question; the
+result lands at `$7F0A86`, the cursor byte is not yet found).
+
 ## Not yet read (the reader stays silent)
 
-- Dialogue and text boxes — the next big piece; the text lives in the ROM (now readable) and the
-  box state byte is still unknown.
+- The cursor in a choice box; item and tech names inside dialogue.
 - Menus, shops, battles, chests, save points.
 - The world map's own position and its entrances (the overworld is a separate engine; the field
   object tables do not move there).
 - A walking route to an exit: Guide gives the offset, not a path. The collision planes
   (`$7E30C0` shape, `$7E7040` mover-solid) are the passability graph for that, and the navigation
   prior art (`docs/design/navigation-prior-art.md`) is the design to follow.
-- The party's chosen names (spoken by default names).
-
 ## Next
 
-1. Text boxes: find the "a box is up" byte and the text pointer; decode the ROM's strings.
-2. A route to the chosen exit over the collision planes, spoken as counted legs.
-3. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
-4. The world map: position and the entrances.
+1. Choices: find the cursor byte, and speak the highlighted option as it moves.
+2. Item and tech names inside text (the ROM's item names at `0xC0B5E`; the item id at `$7F0200`).
+3. A route to the chosen exit over the collision planes, spoken as counted legs.
+4. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
+5. The world map: position and the entrances.

@@ -1045,12 +1045,16 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   control"), Guide (each exit, where it leads, the tile offset from the lead), Status and the
   party walk. ⭐ The exits come from the ROM's own exit table at `$E5:0000`, read through a new
   read-only ROM window in Core/snes_core.cpp (`SNES_ROM_BASE` 0xC00000) — no game data ships.
-  Host test 49 checks, 16 sabotage mutations caught. Driven live on the owner's cartridge through
+  Host test 61 checks, 26 sabotage mutations caught. Driven live on the owner's cartridge through
   the app's SNES core with the decomp's `fx_a_*` recipes: it found and fixed the attract demo
   being announced (gated on `$7F0057` bit 2) and garbage directions on the naming screen, and Status reading the demo party at the title. ⚠ The
-  replay harness is not frame-exact (Mesen runs on its own thread). **Next:** text boxes
-  and dialogue (the ROM's strings are now readable), a walking route over the collision planes
-  as counted legs (docs/design/navigation-prior-art.md), footstep/wall cues, the world map.
+  replay harness is not frame-exact (Mesen runs on its own thread). ⭐ **Dialogue (same day):**
+  every field text box is read page by page in the game's own words — the box machine at
+  `$0129`, the string at `$012A` in the scene's table `$012B-D`, decoded from the ROM (the
+  dictionary at 0x1EFA00) with the RAM name buffer `$2C23` for names; live on the opening's
+  lines, every page turn a state-8 entry. **Next:** the cursor in a choice box, item/tech
+  names inside text, a walking route over the collision planes as counted legs
+  (docs/design/navigation-prior-art.md), footstep/wall cues, the world map.
   Design: docs/design/chrono-trigger-adapter.md.
 
 - [~] **Pokémon Stadium (N64, USA Rev 2) — lineup + battle reader, run live (2026-11-26):**

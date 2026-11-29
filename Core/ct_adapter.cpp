@@ -23,10 +23,17 @@
  *     $2600 + 0x50 x id (HP +3, max HP +5, MP +7, max MP +9, level +0x12), and gold ($2C53,
  *     3 bytes).
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): dialogue text, menus, shops, battles,
- * the world map's own position and entrances, chests, and the path to an exit (Guide gives
- * the offset in tiles, not a route). Character names: the party's chosen names are not read;
- * each character is spoken by the default name.
+ *   - the field's TEXT BOXES: the box machine's state ($0129), the string index ($012A) and
+ *     the scene's 24-bit string table ($012B-D); the string is decoded from the ROM (control
+ *     codes, the 128-word dictionary at file 0x1EFA00, the character codes) and spoken page
+ *     by page — the first as the box opens, each next one as the machine turns the page
+ *     (state 8). Names come from the RAM name buffer ($2C23, 6 bytes each), so a renamed
+ *     character is spoken by the chosen name. LIVE: the opening's lines, page for page.
+ *
+ * WHAT IT DOES NOT READ YET (and stays silent about): which choice the cursor is on, item
+ * and tech names inside text ("the item", "the technique"), menus, shops, battles, the world
+ * map's own position and entrances, chests, and the path to an exit (Guide gives the offset
+ * in tiles, not a route).
  */
 #include "adapter.h"
 
@@ -65,7 +72,6 @@ constexpr unsigned kWorldFirst = 0x1F0, kWorldLast = 0x1F7;
 constexpr unsigned kLoadScreen = 0x000, kTitle = 0x1B1;
 constexpr int kSettleFrames = 20;
 
-const char* const kCharNames[7] = { "Crono", "Marle", "Lucca", "Robo", "Frog", "Ayla", "Magus" };
 
 // The eight world maps, by the era label the game prints on them.
 struct Era { const char* name; const char* year; };
@@ -77,6 +83,183 @@ const Era kEras[8] = {
 };
 
 struct Exit { int x, y, len; bool vertical; unsigned dest; };
+
+// ---- text boxes (docs/design/chrono-trigger-adapter.md, "Text boxes") ----
+// The box machine lives in the field's direct page $0100 (the decomp's textbox.md):
+constexpr uint32_t kBoxState   = kRam + 0x0129;   // 0 none, 1-5 opening, 6 typing, 7 waiting, 8-C page turn, D+ closing
+constexpr uint32_t kBoxString  = kRam + 0x012A;   // the string's index in the scene's table
+constexpr uint32_t kBoxTable   = kRam + 0x012B;   // 24-bit CPU pointer to the scene's string table (op B8)
+constexpr uint32_t kNames      = kRam + 0x2C23;   // character names, 6 bytes each, NUL-padded, game codes
+constexpr uint32_t kNumber     = kRam + 0x0200;   // the {num} value a string prints (C2/5815 points it here)
+constexpr uint32_t kRom        = 0xC00000;        // the SNES core's ROM window: CPU address = 0xC00000 + file offset
+constexpr uint32_t kDictionary = kRom + 0x1EFA00; // 128 u16 pointers (each - 0xFA00 -> [len][tokens])
+constexpr int      kDictWords  = 128;
+constexpr int      kMaxPages   = 12;
+constexpr int      kPageMax    = 400;
+
+char s_dict[kDictWords][24];      // decoded dictionary words, filled at attach
+bool s_dictLoaded = false;
+char s_pages[kMaxPages][kPageMax];
+int  s_pageCount = 0;
+int  s_page = -1;                 // the page on screen, -1 = no box
+uint8_t s_boxPrev = 0;
+
+/// One character code (0xA0-0xF3) as text; nullptr for a code that is not a character.
+const char* CharText(uint8_t v, char* one)
+{
+    if (v >= 0xA0 && v <= 0xB9) { one[0] = (char) ('A' + v - 0xA0); one[1] = 0; return one; }
+    if (v >= 0xBA && v <= 0xD3) { one[0] = (char) ('a' + v - 0xBA); one[1] = 0; return one; }
+    if (v >= 0xD4 && v <= 0xDD) { one[0] = (char) ('0' + v - 0xD4); one[1] = 0; return one; }
+    switch (v) {
+        case 0xDE: return "!";  case 0xDF: return "?";  case 0xE0: return "/";
+        case 0xE1: return "\""; case 0xE2: return "\""; case 0xE3: return ":";
+        case 0xE4: return "&";  case 0xE5: return "(";  case 0xE6: return ")";
+        case 0xE7: return "'";  case 0xE8: return ".";  case 0xE9: return ",";
+        case 0xEA: return "=";  case 0xEB: return "-";  case 0xEC: return "+";
+        case 0xED: return "%";  case 0xEE: return " (music) "; case 0xEF: return " ";
+        case 0xF0: return " (heart) "; case 0xF1: return "..."; case 0xF2: return " infinity ";
+        case 0xF3: return "#";
+        default: return nullptr;
+    }
+}
+
+/// A name from the RAM name buffer (the player's own choice), or the default.
+void NameOf(unsigned id, char* out, size_t cap)
+{
+    static const char* const kDefaults[8] = { "Crono", "Marle", "Lucca", "Robo", "Frog", "Ayla", "Magus", "Epoch" };
+    size_t n = 0;
+    if (id < 8) {
+        for (int i = 0; i < 6 && n + 2 < cap; i++) {
+            uint8_t c = Ct8(kNames + id * 6 + (uint32_t) i);
+            if (!c) break;
+            char one[2];
+            const char* t = CharText(c, one);
+            if (!t || t[1]) { n = 0; break; }   // not a plain letter: fall back to the default
+            out[n++] = t[0];
+        }
+    }
+    if (!n) { snprintf(out, cap, "%s", id < 8 ? kDefaults[id] : "someone"); return; }
+    out[n] = 0;
+}
+
+struct TextOut {
+    char* buf; size_t cap; size_t n;
+    void put(const char* s) { while (*s && n + 1 < cap) buf[n++] = *s++; buf[n] = 0; }
+};
+
+/// Decode one token stream from the ROM into `out`. `length` < 0: dialogue, to its NUL or end
+/// code, splitting pages into `pages`; otherwise a dictionary word of `length` tokens.
+void DecodeTokens(uint32_t addr, int length, TextOut& out, bool* pageBreakAt, int* pages)
+{
+    int numCursor = 0;
+    for (int count = 0; count < 2048; count++) {
+        if (length >= 0 && count >= length) break;
+        uint8_t v = Ct8(addr++);
+        char one[2], word[24];
+        if (v == 0x00) break;
+        if (v == 0x01 || v == 0x02) { const char* t = CharText(Ct8(addr++), one); if (t) out.put(t); continue; }
+        if (v == 0x03) { uint8_t d = Ct8(addr++); if (!d) break; addr++; continue; }
+        if (length < 0 && (v == 0x09 || v == 0x0A || v == 0x0B || v == 0x0C)) {
+            // A page break (0B/0C wait for A; 09/0A turn the page themselves): the box machine
+            // passes state 8 for each, which is how the reader follows the pages.
+            if (pages && pageBreakAt) { pageBreakAt[out.n] = true; (*pages)++; }
+            out.put("\f");
+            continue;
+        }
+        if (v >= 0x05 && v <= 0x0A) { out.put(" "); continue; }   // line breaks (and their indents)
+        if (v == 0x0B || v == 0x0C) { out.put(" "); continue; }
+        if (v >= 0x0D && v <= 0x0F) {                               // {num}: 1, 2 or 3 bytes at $0200
+            int w = v - 0x0C;
+            unsigned val = 0;
+            for (int i = 0; i < w; i++) val |= (unsigned) Ct8(kNumber + (uint32_t) (numCursor + i)) << (8 * i);
+            numCursor += w;
+            snprintf(word, sizeof word, "%u", val);
+            out.put(word);
+            continue;
+        }
+        if (v == 0x12) { addr++; out.put("the technique"); continue; }  // a tech name (not read yet)
+        if (v >= 0x13 && v <= 0x19) { NameOf(v - 0x13, word, sizeof word); out.put(word); continue; }
+        if (v == 0x1A) { NameOf(0, word, sizeof word); out.put(word); continue; }
+        if (v >= 0x1B && v <= 0x1D) {                               // party slot 1-3
+            unsigned id = Ct8(kParty + (uint32_t) (v - 0x1B));
+            NameOf(id <= 6 ? id : 0, word, sizeof word); out.put(word); continue;
+        }
+        if (v == 0x1E) { out.put("Nadia"); continue; }
+        if (v == 0x1F) { out.put("the item"); continue; }          // an item name (not read yet)
+        if (v == 0x20) { NameOf(7, word, sizeof word); out.put(word); continue; }
+        if (length < 0 && v >= 0x21 && v <= 0x9F) { out.put(s_dict[v - 0x21]); continue; }
+        if ((length < 0 && v > 0x9F) || (length >= 0 && v >= 0x9F)) { const char* t = CharText(v, one); if (t) out.put(t); continue; }
+        // 0x04, 0x10, 0x11: no visible text.
+    }
+}
+
+void LoadDictionary(void)
+{
+    if (s_dictLoaded) return;
+    for (int i = 0; i < kDictWords; i++) {
+        uint16_t p = Ct16(kDictionary + (uint32_t) i * 2);
+        s_dict[i][0] = 0;
+        if (p < 0xFA00) continue;
+        uint32_t at = kDictionary + (uint32_t) (p - 0xFA00);
+        int len = Ct8(at);
+        TextOut o{ s_dict[i], sizeof s_dict[i], 0 };
+        s_dict[i][0] = 0;
+        DecodeTokens(at + 1, len, o, nullptr, nullptr);
+    }
+    s_dictLoaded = true;
+}
+
+/// Tidy one page for speech: collapse runs of spaces, trim.
+void Tidy(char* s)
+{
+    char* w = s;
+    bool space = true;
+    for (char* r = s; *r; r++) {
+        char c = *r == '\f' ? ' ' : *r;
+        if (c == ' ') { if (space) continue; space = true; }
+        else space = false;
+        *w++ = c;
+    }
+    while (w > s && w[-1] == ' ') w--;
+    *w = 0;
+}
+
+/// Decode the string the box is showing into pages. Returns false when it does not read as text.
+bool DecodeBox(void)
+{
+    uint32_t table = Ct16(kBoxTable) | ((uint32_t) Ct8(kBoxTable + 2) << 16);
+    if (table < kRom) return false;                     // no table (bank 0): nothing the reader can trust
+    uint8_t idx = Ct8(kBoxString);
+    uint16_t ptr = Ct16(table + (uint32_t) idx * 2);
+    uint32_t at = (table & 0xFF0000u) | ptr;
+    LoadDictionary();
+    static char whole[kMaxPages * kPageMax];
+    static bool breakAt[kMaxPages * kPageMax];
+    memset(breakAt, 0, sizeof breakAt);
+    TextOut o{ whole, sizeof whole, 0 };
+    whole[0] = 0;
+    int breaks = 0;
+    DecodeTokens(at, -1, o, breakAt, &breaks);
+    // Split at the page breaks.
+    s_pageCount = 0;
+    size_t start = 0;
+    for (size_t i = 0; i <= o.n && s_pageCount < kMaxPages; i++) {
+        if (i == o.n || whole[i] == '\f') {
+            size_t len = i - start;
+            if (len >= kPageMax) len = kPageMax - 1;
+            memcpy(s_pages[s_pageCount], whole + start, len);
+            s_pages[s_pageCount][len] = 0;
+            Tidy(s_pages[s_pageCount]);
+            s_pageCount++;
+            start = i + 1;
+        }
+    }
+    int letters = 0;
+    // Letters or digits: a box can be a number alone; garbage decodes to neither.
+    for (size_t i = 0; i < o.n; i++)
+        if ((whole[i] >= 'A' && whole[i] <= 'Z') || (whole[i] >= 'a' && whole[i] <= 'z') || (whole[i] >= '0' && whole[i] <= '9')) letters++;
+    return letters >= 2;
+}
 
 // ---- state ----
 unsigned s_loc = 0xFFFF;          // the location last seen
@@ -230,11 +413,47 @@ void TrackNaming(void)
         Say("Naming screen. A types a letter; Start keeps the name shown.", "ct-prompt", Priority::Normal);
 }
 
+/// Speak a page of the open box.
+void SayPage(int page)
+{
+    if (page < 0 || page >= s_pageCount || !s_pages[page][0]) return;
+    Say(s_pages[page], "ct-text", Priority::Normal);
+}
+
+/// Follow the field's text box: decode the string when it opens and speak its first page,
+/// then the next page each time the box machine passes into its page-turn state (8).
+void TrackTextBox(void)
+{
+    uint8_t st = Ct8(kBoxState);
+    uint8_t was = s_boxPrev;
+    s_boxPrev = st;
+    if (Attract()) { s_page = -1; return; }
+    if (st == 0) { s_page = -1; return; }
+    if (was == 0 && st != 0) {
+        if (!DecodeBox()) {
+            char what[96];
+            snprintf(what, sizeof what, "a text box (string %02X, table %02X%04X) does not read as text",
+                     Ct8(kBoxString), Ct8(kBoxTable + 2), Ct16(kBoxTable));
+            Unread(0x30000000u | ((uint32_t) Ct8(kBoxTable + 2) << 16) | Ct16(kBoxTable), what);
+            s_page = -1;
+            return;
+        }
+        s_page = 0;
+        SayPage(0);
+        return;
+    }
+    if (st == 8 && was != 8 && s_page >= 0) {
+        s_page++;
+        SayPage(s_page);
+    }
+}
+
 void OnFrame(void)
 {
     if (!s_host) return;
     TrackLocation();
     TrackNaming();
+    TrackTextBox();
 }
 
 // ---- commands ----
@@ -300,7 +519,9 @@ void CmdGuide(void)
 void MemberLine(unsigned id, char* out, size_t cap)
 {
     uint32_t b = kStats + id * 0x50;
-    snprintf(out, cap, "%s, level %u, HP %u of %u, MP %u of %u", kCharNames[id], Ct8(b + 0x12),
+    char name[16];
+    NameOf(id, name, sizeof name);   // the name the player chose (the RAM name buffer)
+    snprintf(out, cap, "%s, level %u, HP %u of %u, MP %u of %u", name, Ct8(b + 0x12),
              Ct16(b + 3), Ct16(b + 5), Ct16(b + 7), Ct16(b + 9));
 }
 
@@ -389,6 +610,10 @@ static bool ct_attach(const Host* host)
     s_naming = false;
     s_guide = s_ally = -1;
     s_unreadCount = 0;
+    s_dictLoaded = false;   // the dictionary is read from the cartridge in hand
+    s_page = -1;
+    s_pageCount = 0;
+    s_boxPrev = 0;
     AdapterSpeechReset();
     return host != nullptr;
 }
@@ -425,7 +650,10 @@ const Adapter kChronoTrigger = {
     ct_ready,
     ct_detach,
     nullptr,              // cue_snapshot: no cues yet
-    "Reads where you are, the room's exits and where they lead, the naming screen, and the party",
+    "Reads dialogue, where you are, the room's exits and where they lead, the naming screen, and the party",
+    "Dialogue: every text box is read page by page as it appears, in the game's own words, with "
+    "your characters' chosen names. Press A as usual to turn the page; the next page is read as "
+    "it opens. Repeat speech says a page again.\n"
     "Places: each room's name as you arrive, and the world map's era (Present, 1000 A.D.).\n"
     "Where Am I: the place, how many exits it has, and when the game has taken control (a scene "
     "or a text box). Guide: each exit in turn, where it leads and how far it is in tiles from "
@@ -434,9 +662,10 @@ const Adapter kChronoTrigger = {
     "Naming screen: said when it opens. A types a letter there; Start keeps the name shown.\n"
     "Status: each party member's level, HP and MP, and your gold. Next and Previous Ally walk "
     "the party.\n"
-    "Not yet read: dialogue and text boxes, menus, shops, battles, chests, the world map's own "
-    "position and entrances, and a walking route to an exit. Characters are spoken by their "
-    "default names even if you renamed them.\n"
+    "Not yet read: which answer the cursor is on in a choice (the options are read with the "
+    "question), item and technique names inside dialogue (said as \"the item\" and \"the "
+    "technique\"), menus, shops, battles, chests, the world map's own position and entrances, "
+    "and a walking route to an exit.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 
