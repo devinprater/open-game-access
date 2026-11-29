@@ -410,6 +410,48 @@ int main(void)
     check(said("Kai, level 1, HP 70 of 70"), "Status uses the chosen name too");
     w8(R + 0x2C23, 0xA2); w8(R + 0x2C24, 0xCB); w8(R + 0x2C25, 0xC8); w8(R + 0x2C26, 0xC7); w8(R + 0x2C27, 0xC8); w8(R + 0x2C28, 0x00);
 
+    // ---- names the text codes print, from the ROM's own name tables (our own names here) ----
+    // Items: $CC:0B5E, 11-byte records: an icon byte, then the name in the menu font (0xFF a
+    // space, 0xEF the pad). Record 3 = icon 0x20, "Iron Blade" (the full ten letters).
+    put(0xCC0B5E + 3 * 11, { 0x20, 0xA8, 0xCB, 0xC8, 0xC7, 0xFF, 0xA1, 0xC5, 0xBA, 0xBD, 0xBE });
+    // Techniques: $CC:15C4. Record 2 = "Cut 10", no icon (menu digits 0x73-0x7C);
+    // record 4 = icon 0x2F, "Aura".
+    put(0xCC15C4 + 2 * 11, { 0xA2, 0xCE, 0xCD, 0xFF, 0x74, 0x73, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });
+    put(0xCC15C4 + 4 * 11, { 0x2F, 0xA0, 0xCE, 0xCB, 0xBA, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });
+    // Enemies: $CC:6500, record 1 = "Imp", no icon, padded.
+    put(0xCC6500 + 1 * 11, { 0xA8, 0xC6, 0xC9, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });
+    w16(T + 10 * 2, 0x0600);   // string 10: "Got " {item} "!"
+    put(T + 0x0600, { 0xA6, 0xC8, 0xCD, 0xEF, 0x1F, 0xDE, 0x00 });
+    w16(T + 11 * 2, 0x0680);   // string 11: {num} " " {tech} " " {num} "." -- the tech's id is the NEXT byte at $0200
+    put(T + 0x0680, { 0x0D, 0xEF, 0x12, 0x00, 0xEF, 0x0D, 0xE8, 0x00 });
+    w16(T + 12 * 2, 0x0700);   // string 12: {enemy} "." then "A" {12 08: no name we read} "."
+    put(T + 0x0700, { 0x12, 0x01, 0xE8, 0xEF, 0xA0, 0x12, 0x08, 0xE8, 0x00 });
+    clear();
+    w8(0x7F0200, 3); w8(0x7F0201, 0x01);   // local 0 = 0x0103: the ROM keeps the low byte (AND #00FF)
+    open(10);
+    check(saidExact("Got Iron Blade!"), "{item} names the item in script local 0 ($7F0200), from the ROM's item table");
+    close();
+    clear();
+    w8(0x7F0200, 0); w8(0x7F0201, 0);
+    open(10);
+    check(saidExact("Got an item!"), "an item with an empty name record is not left as a gap");
+    close();
+    clear();
+    w8(R + 0x200, 5); w8(R + 0x201, 2); w8(R + 0x202, 9);
+    open(11);
+    check(saidExact("5 Cut 10 9."), "a technique takes its id from the number cursor after {num}, and the next {num} reads past it");
+    close();
+    clear();
+    w8(R + 0x201, 4);
+    open(11);
+    check(saidExact("5 Aura 9."), "a technique record's icon (2F) is skipped");
+    close();
+    clear();
+    w8(R + 0x200, 1);
+    open(12);
+    check(saidExact("Imp. A."), "operand 1 names an enemy, its pad not spoken; an operand we cannot read prints nothing");
+    close();
+
     // A box with no table (bank 0) is not read, and is logged.
     clear();
     w16(R + 0x12B, 0x1234); w8(R + 0x12D, 0x00); w8(R + 0x12A, 1);

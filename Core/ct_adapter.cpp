@@ -33,8 +33,11 @@
  *     ($0163) and the option range ($0164-$0165); the option is that line of the page, with
  *     its place ("No. 2 of 2."). LIVE: Marle's pendant question, cursor moved both ways.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): item and tech names inside text
- * ("the item", "the technique"), menus, shops, battles, the world
+ *   - NAMES IN TEXT: {item} (code 1F) names the item in script local 0 ($7F0200); code 12
+ *     names a technique (operand 0) or an enemy (operand 1) whose id is the next byte at the
+ *     number cursor ($0200), all from the ROM's own name tables ($CC:0B5E, $CC:15C4, $CC:6500).
+ *
+ * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, the world
  * map's own position and entrances, chests, and the path to an exit (Guide gives the offset
  * in tiles, not a route).
  */
@@ -97,6 +100,12 @@ constexpr uint32_t kNumber     = kRam + 0x0200;   // the {num} value a string pr
 constexpr uint32_t kRom        = 0xC00000;        // the SNES core's ROM window: CPU address = 0xC00000 + file offset
 constexpr uint32_t kDictionary = kRom + 0x1EFA00; // 128 u16 pointers (each - 0xFA00 -> [len][tokens])
 constexpr int      kDictWords  = 128;
+// Names the text codes print, read the way the ROM's text engine reads them (C2/5A4C, C2/5B9B):
+constexpr uint32_t kItemLocal  = kRam + 0x10200;  // $7F0200: script local 0, the id {item} (code 1F) names
+constexpr uint32_t kItemNames  = kRom + 0x0C0B5E; // $CC:0B5E: 11-byte records, an icon byte then the name
+constexpr uint32_t kTechNames  = kRom + 0x0C15C4; // $CC:15C4: 11-byte records, an optional icon (2F) first
+constexpr uint32_t kEnemyNames = kRom + 0x0C6500; // $CC:6500: 11-byte records, no icon
+constexpr int      kNameRecord = 11;
 constexpr int      kMaxPages   = 12;
 constexpr int      kPageMax    = 400;
 
@@ -145,6 +154,36 @@ void NameOf(unsigned id, char* out, size_t cap)
     out[n] = 0;
 }
 
+/// A name from one of the ROM's fixed-record tables, in the menu font (letters as in dialogue,
+/// 0xFF a space, 0x73-0x7C digits). `stopAtPad`: the text engine's length helpers (C2/5D23,
+/// C2/5D34) stop at the first 0xEF pad; the enemy table is printed at its full width instead.
+void RecordName(uint32_t at, int max, bool stopAtPad, char* out, size_t cap)
+{
+    size_t n = 0;
+    for (int i = 0; i < max && n + 2 < cap; i++) {
+        uint8_t c = Ct8(at + (uint32_t) i);
+        if (c == 0xEF && stopAtPad) break;
+        char one[2];
+        const char* t = nullptr;
+        if (c == 0xFF || c == 0xEF) t = " ";
+        else if (c >= 0x73 && c <= 0x7C) { one[0] = (char) ('0' + c - 0x73); one[1] = 0; t = one; }
+        else if (c >= 0xA0 && c <= 0xF3) t = CharText(c, one);
+        if (!t) continue;                               // an icon or a symbol: not spoken
+        if (t[0] == ' ' && (n == 0 || out[n - 1] == ' ')) continue;
+        while (*t && n + 1 < cap) out[n++] = *t++;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+}
+
+/// {item} (code 1F): the item whose id is the script's local 0 ($7F0200), as C2/5B9B prints it.
+void ItemName(char* out, size_t cap)
+{
+    unsigned id = Ct8(kItemLocal);
+    RecordName(kItemNames + id * kNameRecord + 1, kNameRecord - 1, true, out, cap);
+    if (!out[0]) snprintf(out, cap, "an item");
+}
+
 struct TextOut {
     char* buf; size_t cap; size_t n;
     void put(const char* s) { while (*s && n + 1 < cap) buf[n++] = *s++; buf[n] = 0; }
@@ -182,7 +221,20 @@ void DecodeTokens(uint32_t addr, int length, TextOut& out, bool* pageBreakAt, in
             out.put(word);
             continue;
         }
-        if (v == 0x12) { addr++; out.put("the technique"); continue; }  // a tech name (not read yet)
+        if (v == 0x12) {                                            // a name, by its operand (C2/5A4C)
+            uint8_t op = Ct8(addr++);
+            // 0: a technique, 1: an enemy, the id the next byte at the number cursor ($0200);
+            // the ROM shares that cursor with {num}. Other operands: no name we can read.
+            if (op == 0 || op == 1) {
+                unsigned id = Ct8(kNumber + (uint32_t) numCursor++);
+                uint32_t at = (op == 0 ? kTechNames : kEnemyNames) + id * kNameRecord;
+                int max = kNameRecord;
+                if (op == 0 && Ct8(at) == 0x2F) { at++; max--; }   // the icon, skipped
+                RecordName(at, max, op == 0, word, sizeof word);
+                out.put(word[0] ? word : (op == 0 ? "a technique" : "an enemy"));
+            }
+            continue;
+        }
         if (v >= 0x13 && v <= 0x19) { NameOf(v - 0x13, word, sizeof word); out.put(word); continue; }
         if (v == 0x1A) { NameOf(0, word, sizeof word); out.put(word); continue; }
         if (v >= 0x1B && v <= 0x1D) {                               // party slot 1-3
@@ -190,7 +242,7 @@ void DecodeTokens(uint32_t addr, int length, TextOut& out, bool* pageBreakAt, in
             NameOf(id <= 6 ? id : 0, word, sizeof word); out.put(word); continue;
         }
         if (v == 0x1E) { out.put("Nadia"); continue; }
-        if (v == 0x1F) { out.put("the item"); continue; }          // an item name (not read yet)
+        if (v == 0x1F) { ItemName(word, sizeof word); out.put(word); continue; }
         if (v == 0x20) { NameOf(7, word, sizeof word); out.put(word); continue; }
         if (length < 0 && v >= 0x21 && v <= 0x9F) { out.put(s_dict[v - 0x21]); continue; }
         if ((length < 0 && v > 0x9F) || (length >= 0 && v >= 0x9F)) { const char* t = CharText(v, one); if (t) out.put(t); continue; }
@@ -738,8 +790,8 @@ const Adapter kChronoTrigger = {
     "Naming screen: said when it opens. A types a letter there; Start keeps the name shown.\n"
     "Status: each party member's level, HP and MP, and your gold. Next and Previous Ally walk "
     "the party.\n"
-    "Not yet read: item and technique names inside dialogue (said as \"the item\" and \"the "
-    "technique\"), menus, shops, battles, chests, the world map's own position and entrances, "
+    "Text boxes say item, technique and enemy names as the game prints them.\n"
+    "Not yet read: menus, shops, battles, chests, the world map's own position and entrances, "
     "and a walking route to an exit.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };

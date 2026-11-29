@@ -1045,7 +1045,7 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   control"), Guide (each exit, where it leads, the tile offset from the lead), Status and the
   party walk. ⭐ The exits come from the ROM's own exit table at `$E5:0000`, read through a new
   read-only ROM window in Core/snes_core.cpp (`SNES_ROM_BASE` 0xC00000) — no game data ships.
-  Host test 74 checks, 33 sabotage mutations caught. Driven live on the owner's cartridge through
+  Host test 79 checks, 42 sabotage mutations caught. Driven live on the owner's cartridge through
   the app's SNES core with the decomp's `fx_a_*` recipes: it found and fixed the attract demo
   being announced (gated on `$7F0057` bit 2) and garbage directions on the naming screen, and Status reading the demo party at the title. ⚠ The
   replay harness is not frame-exact (Mesen runs on its own thread). ⭐ **Dialogue (same day):**
@@ -1054,7 +1054,10 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   dictionary at 0x1EFA00) with the RAM name buffer `$2C23` for names; live on the opening's
   lines, every page turn a state-8 entry. ⭐ **Choices:** the decision machine `$0162`-`$0165`;
   the highlighted answer is read as it moves ("No. 2 of 2."), live on Marle's pendant question.
-  **Next:** item/tech names inside text, a walking route over the collision planes as counted legs
+  ⭐ **Names inside text:** {item} (`$7F0200`), techniques and enemies (code `12`, the id at the
+  number cursor) from the ROM's name tables, the way `C2/5A4C`/`C2/5B9B` print them; all 630
+  records checked against the decomp's decoder on the owner's ROM.
+  **Next:** a walking route over the collision planes as counted legs
   (docs/design/navigation-prior-art.md), footstep/wall cues, the world map.
   Design: docs/design/chrono-trigger-adapter.md.
 

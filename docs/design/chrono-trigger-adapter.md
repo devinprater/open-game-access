@@ -158,12 +158,29 @@ and nothing on the confirm. Her next question (`0x2B`, answers on lines 2-3) gav
 The same run's Guide in Leene Square named its exits "To Millennial Fair: 1 tile left, 8 down" and
 "To Telepod Exhibit: 2 tiles left, 13 up" — the plaza's exits the earlier probes mapped.
 
-Not read yet inside text: item names (`1F`, said "the item") and tech names (`12`, "the
-technique").
+### Names inside text (added 2026-11-28)
+
+Read the way the ROM's text engine reads them (its control table at `C2/5903`), from the ROM's
+own name tables — 11-byte records in the menu font (letters as in dialogue, `FF` a space, `EF` the
+pad, `73`-`7C` digits, icons below `A0` not spoken):
+
+| Code | Handler | Prints |
+|---|---|---|
+| `1F` {item} | `C2/5B9B` | the item whose id is the low byte of script local 0 (`$7F0200`), from `$CC:0B5E + id x 11`, skipping the record's icon byte, up to the first pad |
+| `12 00` | `C2/5A8E` | a technique: the id is the next byte at the number cursor (`$0200`, shared with `{num}`), from `$CC:15C4 + id x 11`, an icon `2F` skipped, up to the first pad |
+| `12 01` | `C2/5AD0` | an enemy, the same cursor, from `$CC:6500 + id x 11`, all 11 bytes (trailing pads not spoken) |
+| `12 08+` | `C2/5A58` | a dictionary entry by a computed index; not read (no name is invented) |
+
+**Checked against the owner's ROM:** every item, technique and enemy record, decoded through the
+reader's own text path, against the decomp's `assets/text.py` decoder: 630 records, the same names
+("Wood Sword", "Cyclone", "Reptite", ...) except where the ROM itself stops early — two technique
+records carry a pad before a trailing "2" ("Ice Sword" `EF` "2"), which the ROM's length helper
+(`C2/5D34`) stops at, so dialogue prints "Ice Sword"; and item ids past the item table's 242 records
+(which run into the technique table, as the ROM's own arithmetic does). No dialogue box naming an
+item was reached live yet: the replay chain's boxes (the opening to Marle's naming) have none.
 
 ## Not yet read (the reader stays silent)
 
-- Item and tech names inside dialogue.
 - Menus, shops, battles, chests, save points.
 - The world map's own position and its entrances (the overworld is a separate engine; the field
   object tables do not move there).
@@ -172,7 +189,6 @@ technique").
   prior art (`docs/design/navigation-prior-art.md`) is the design to follow.
 ## Next
 
-1. Item and tech names inside text (the ROM's item names at `0xC0B5E`; the item id at `$7F0200`).
-2. A route to the chosen exit over the collision planes, spoken as counted legs.
-3. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
-4. The world map: position and the entrances.
+1. A route to the chosen exit over the collision planes, spoken as counted legs.
+2. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
+3. The world map: position and the entrances.
