@@ -474,7 +474,8 @@ int main(void)
 
     // ---- out the front door: the world map ----
     clear();
-    loc(0x1F0); w8(R + 0xD13, 0x1D); w8(R + 0x117, 0x40);   // the world map reuses $0D13: never naming there
+    // LIVE: the world map keeps $0117 bit 7 set the whole time it is up, so it is no transfer there.
+    loc(0x1F0); w8(R + 0xD13, 0x1D); w8(R + 0x117, 0xC0);   // the world map reuses $0D13: never naming there
     frames(30);
     check(saidExact("World map: Present, 1000 A.D."), "the world map is announced with its era");
     check(!said("Naming"), "the world map is never taken for the naming screen");
@@ -617,6 +618,25 @@ int main(void)
         w16(R + 0x0D84, 1532); frames(1); wpoll();
         w16(R + 0x0D84, 4);    frames(1); wpoll();   // 8 pixels on, across the seam (X wraps at 1536)
         check(steps == 3, "walking across the map's seam is one step, not a jump");
+        // The ferry: a crossing sailed by script, the ticket's bit copied to $1BA7 at the load.
+        w8(R + 0x1BA7, 0x04); w8(R + 0x027C, 0);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        A->command(oga::Command::Guide);
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[0], "The ferry to Porre.") && !strcmp(SPOKEN[1], "The ferry to Porre."),
+              "on the ferry, Where Am I and Guide say the crossing ($1BA7 bit 2: Truce to Porre)");
+        w8(R + 0x1BA7, 0x08);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(saidExact("The ferry to Truce."), "...bit 3: Porre to Truce");
+        w8(R + 0x117, 0x00); loc(0x038); frames(25); w8(R + 0x117, 0xC0); loc(0x1F0);   // Porre's office, then the crossing
+        clear();
+        frames(25);
+        check(saidExact("The ferry to Truce."), "arriving on the crossing announces the ferry, not the world map");
+        clear();
+        wpoll(); w16(R + 0x0D84, 600); frames(1); wpoll(); w16(R + 0x0D84, 640); frames(1); wpoll();
+        check(steps == 3, "no footsteps on the crossing (the walker is not the player's)");
+        w8(R + 0x1BA7, 0); w8(R + 0x027C, 1);
         memset(&WRAM[0x5800], 0, 0x1800);
         memset(&WRAM[0x7000], 0, 0x200);
         memset(&WRAM[0x7E00], 0, 0x400);

@@ -314,11 +314,32 @@ What it does:
 The three routes' 51 steps sounded 51 footsteps, and no bump; held against the terrain east of the
 house, a bump at the push and every half second.
 
+### The ferry, and arriving on the world map (added 2026-11-29)
+
+Paying at a ticket office sets `$7F01F0` bit 2 (Truce to Porre) or bit 3 (Porre to Truce); the
+world load copies it to `$1BA7` (`C2/26D6`), and with either bit set the map is a crossing sailed
+by script, with no walker and no entrances (the decomp's `ow_ferry.md`). The reader says "The ferry
+to Porre." on arriving, and Where Am I and Guide say it during the crossing; no footsteps sound.
+
+The world map's own arrival line was never spoken before this: the reader waited for the field's
+transfer bit (`$0117` bit 7) to clear, and LIVE the world map keeps it set the whole time it is up.
+On a world map the settle is now the only wait.
+
+**Live (2026-11-29):** from outside Crono's house, Guide's route to the Ticket Office, followed leg
+by leg by the scratch walker from the reader's own turn lines, then A; at the clerk (from (4,59),
+facing up) "It's 10 G to Porre. Hop aboard? Yes. No.", "Yes. 1 of 2.", A; then "The ferry to
+Porre." and, ~1,800 frames later, "Porre Ticket Office." Walking out of the Truce office now says
+"World map: Present, 1000 A.D." on its own. `$1BA7` read `04` and `$027C` `00` on the crossing.
+
+⚠ **The Epoch is not read.** It is far into the game and no save that far exists here, so nothing
+about it could be measured; the vehicle records at `$7E8300`/`$7E8180` (counts `$1B39`/`$1B3A`)
+stay unparsed until one does.
+
 ## Not yet read (the reader stays silent)
 
 - Menus, shops, battles, chests, save points.
-- The world map's vehicles (the boat, the Epoch: the records at `$7E8300`/`$7E8180`).
+- The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
 ## Next
 
-1. The world map's vehicles.
-2. Menus and battles.
+1. Menus and battles.
+2. The Epoch, given a save from that far in.

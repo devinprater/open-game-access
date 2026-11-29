@@ -802,8 +802,22 @@ int LatchedEntry(void)
 }
 
 /// The place line: "Crono's Kitchen." / "World map: Present, 1000 A.D." / nullptr.
+// The ferry (the decomp's ow_ferry.md): paying at a ticket office sets $7F01F0 bit 2 (Truce
+// to Porre) or bit 3 (Porre to Truce); the world load copies it to $1BA7 (C2/26D6), and with
+// either bit set the map is a crossing, sailed by script: no walker, no entrances, $027C = 0.
+// LIVE: $1BA7 = 04 and $027C = 00 on the Truce crossing.
+constexpr uint32_t kFerry = kRam + 0x1BA7;
+const char* FerryLine(void)
+{
+    uint8_t f = Ct8(kFerry);
+    if (f & 0x04) return "The ferry to Porre.";
+    if (f & 0x08) return "The ferry to Truce.";
+    return nullptr;
+}
+
 bool PlaceLine(unsigned loc, char* out, size_t cap)
 {
+    if (IsWorld(loc) && FerryLine()) { snprintf(out, cap, "%s", FerryLine()); return true; }
     if (IsWorld(loc)) {
         const Era& e = kEras[loc - kWorldFirst];
         snprintf(out, cap, "World map: %s, %s", e.name, e.year);   // the year ends in "A.D." / "B.C."
@@ -832,7 +846,9 @@ void TrackLocation(void)
     unsigned loc = Location();
     if (loc != s_loc) { s_loc = loc; s_locFrames = 0; s_guide = -1; return; }
     if (s_locFrames < kSettleFrames) { s_locFrames++; return; }
-    if (loc == s_spokenLoc || (Ct8(kTransfer) & 0x80)) return;
+    // A field transfer holds $0117 bit 7; the world map keeps it set the whole time it is up
+    // (LIVE), so there the settle is the only wait.
+    if (loc == s_spokenLoc || (!IsWorld(loc) && (Ct8(kTransfer) & 0x80))) return;
     s_spokenLoc = loc;
     NoteUnnamed(loc);
     char line[160];
@@ -1198,6 +1214,7 @@ void WorldWhere(char* out, size_t cap)
 /// Guide on the world map: each place in turn, nearest first, with the walking route to it.
 void CmdWorldGuide(void)
 {
+    if (FerryLine()) { Say(FerryLine(), "whereami", Priority::High); return; }
     if (Ct8(kWorldControl) != 1) { Say("The game has control.", "whereami", Priority::High); return; }
     int px = Ct16(kWorldX), py = Ct16(kWorldY);
     Place pl[kMaxEntries];
@@ -1254,6 +1271,7 @@ void CmdWhereAmI(void)
         if (!Ct8(kExplore) && n < sizeof line)
             snprintf(line + n, sizeof line - n, " The game has control.");
     }
+    else if (IsWorld(loc) && FerryLine()) { /* the crossing: the line says it all */ }
     else if (IsWorld(loc) && n < sizeof line) {
         char more[160];
         WorldWhere(more, sizeof more);
