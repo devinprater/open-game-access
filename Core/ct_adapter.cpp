@@ -923,7 +923,7 @@ int FindWorldRoute(int cx, int cy, unsigned dest, Leg* legs, int maxLegs)
     for (int i = steps - 1; i >= 0; i--) {
         if (k > 0 && legs[k - 1].dir == dirs[i]) { legs[k - 1].tiles++; continue; }
         if (k >= maxLegs) return -2;
-        legs[k++] = Leg{ dirs[i], 1 };
+        legs[k++] = Leg{ dirs[i], 1, 0 };
     }
     return k;
 }

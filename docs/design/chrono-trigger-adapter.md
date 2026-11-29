@@ -463,6 +463,13 @@ and item descriptions.
 - The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
 ## Next
 
-1. The Epoch (save #9 slot 1 stands outside Keeper's Dome; slots 2-3 are after it).
+1. The Epoch. **Reached live, 2026-11-29**, from save #9 slot 1 by the reader's own routes: the 2300
+   A.D. world map ("To Keeper's Dome: 1 step up."), into the dome, up to the sealed door ("The pendant
+   shimmers...!", and the corridor's route appeared: "2 tiles up keeping right"), along the corridor
+   through Belthasar's whole recording (every line read, "To those who opened the door..." to "My
+   'Wings of Time'..."), the second Pendant door, and into the Keeper's Dome Hanger. **Not done:**
+   boarding it. A at the Epoch's front and both sides did nothing; the hangar holds no visible Epoch
+   object (two inactive ones at (7,23)/(8,23)), so the boarding is a script touch point still to find,
+   and the Epoch on the world map (the vehicle records `$7E8300`/`$7E8180`, `$0294`/`$029E`) waits on it.
 2. Menu: the Equip and Save screens.
 3. The routes still unreached (Mt. Woe's summit).
