@@ -261,6 +261,17 @@ struct CueSnapshot {
     /// beeps above — the adapter clears it as the snapshot is taken.
     /// The synth owns the fixed recipe; nothing about it varies.
     bool  walk_stop;
+
+    // ---- TRAILING ADDITIONS (footsteps and wall bumps, Chrono Trigger, 2026-11-28) ----
+    /// One frame each, one-shots like walk_stop (the adapter clears them as the
+    /// snapshot is taken). footstep: the player's own walking covered one more
+    /// unit of distance — one tile, the unit the adapter's spoken routes count
+    /// in, so a leg of "4 tiles" is four steps. wall_bump: the player is pushing
+    /// a direction and not moving (the game's move intent with no displacement),
+    /// raised once when the push starts and again every half second while it
+    /// lasts. Never for scripted movement. The synth owns both fixed recipes.
+    bool  footstep;
+    bool  wall_bump;
 };
 
 /// Birth by Sleep's HUD gauge-cue mode — the per-game setting the apps'

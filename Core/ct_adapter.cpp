@@ -42,6 +42,9 @@
  *     routes, walked as spoken, each reached the room the exit leads to.
  *
  *     Routes go round solid people where they stand (the ROM's actor check, C0/9923).
+ *   - SOUNDS (the cue snapshot): a footstep per tile walked, the routes' unit; a wall bump
+ *     when the player pushes and the game does not move them ($1D2C/$1D2D intent with the
+ *     applied velocity $1D32/$1D33 zero). LIVE: four steps for "4 tiles left".
  *
  * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, the world
  * map's own position and entrances, and chests.
@@ -778,6 +781,61 @@ void TrackTextBox(void)
     }
 }
 
+// ---- footsteps and wall bumps (CueSnapshot::footstep / wall_bump) ----
+// One footstep per tile walked: the unit the routes count in, so "4 tiles left" is four steps
+// (the prior art's rule: guidance and footsteps share one unit). The walked distance is the
+// lead's own position, the larger axis per frame (a stair's diagonal tile is one step); the
+// fraction survives a pause. A wall bump is the game's move INTENT with no movement: the d-pad
+// dispatch writes $1D2C/$1D2D (X/Y intent) every frame the player has control, and LIVE, held
+// against Crono's bedroom wall, $1D2C read F0 (left) while the position did not change. The
+// bump also needs the game's APPLIED velocity ($1D32/$1D33, what the collision left of the
+// intent) to be zero: LIVE, a walk's first frames and its hitches hold the position still for
+// a few frames with that velocity still set, and those are not walls.
+constexpr uint32_t kIntentX = kRam + 0x1D2C, kIntentY = kRam + 0x1D2D;
+constexpr uint32_t kAppliedX = kRam + 0x1D32, kAppliedY = kRam + 0x1D33;
+constexpr int kStepUnit = 0x100;      // one tile
+constexpr int kJump = 0x100;          // more than a tile in one frame is a jump, not walking
+constexpr int kBumpAfter = 2;         // frames of pushing without moving before the first bump
+constexpr int kBumpRepeat = 30;       // then one more each half second while still pushing
+int  s_feetLead = -1, s_feetX = 0, s_feetY = 0, s_feetAcc = 0;
+unsigned s_feetLoc = 0xFFFF;
+int  s_pushFrames = 0;
+bool s_cueStep = false, s_cueBump = false;
+
+void ResetFeet(void) { s_feetLead = -1; s_feetAcc = 0; s_pushFrames = 0; }
+
+void TrackFeet(void)
+{
+    unsigned loc = Location();
+    uint8_t lead = Ct8(kLeadOffset);
+    // Only the player's own walking: in a room, the game not in control, no box, no naming.
+    if (Attract() || !IsField(loc) || s_naming || !Ct8(kExplore) || Ct8(kBoxState) != 0 ||
+        lead >= 0x80 || (lead & 1)) { ResetFeet(); return; }
+    int x = Ct16(kObjX + lead), y = Ct16(kObjY + lead);
+    if (s_feetLead != lead || s_feetLoc != loc) {   // a new room or a new lead: start afresh
+        s_feetLead = lead; s_feetLoc = loc; s_feetX = x; s_feetY = y; s_feetAcc = 0; s_pushFrames = 0;
+        return;
+    }
+    int dx = x - s_feetX, dy = y - s_feetY;
+    s_feetX = x; s_feetY = y;
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    int moved = dx > dy ? dx : dy;
+    if (moved > kJump) { s_feetAcc = 0; s_pushFrames = 0; return; }   // a jump: discard the fraction
+    if (moved > 0) {
+        s_pushFrames = 0;
+        s_feetAcc += moved;
+        if (s_feetAcc >= kStepUnit) { s_feetAcc -= kStepUnit; s_cueStep = true; }
+        return;
+    }
+    if ((Ct8(kIntentX) || Ct8(kIntentY)) && !Ct8(kAppliedX) && !Ct8(kAppliedY)) {
+        s_pushFrames++;
+        if (s_pushFrames == kBumpAfter || (s_pushFrames > kBumpAfter && (s_pushFrames - kBumpAfter) % kBumpRepeat == 0))
+            s_cueBump = true;
+    }
+    else s_pushFrames = 0;
+}
+
 void OnFrame(void)
 {
     if (!s_host) return;
@@ -785,6 +843,7 @@ void OnFrame(void)
     TrackNaming();
     TrackTextBox();
     TrackChoice();
+    TrackFeet();
 }
 
 // ---- commands ----
@@ -976,8 +1035,24 @@ static bool ct_attach(const Host* host)
     s_boxPrev = 0;
     s_decisionPrev = 0;
     s_cursorSpoken = -1;
+    ResetFeet();
+    s_feetLoc = 0xFFFF;
+    s_cueStep = s_cueBump = false;
     AdapterSpeechReset();
     return host != nullptr;
+}
+
+/// The cue snapshot: only the footstep and wall-bump one-shots. Fail-closed: false on a frame
+/// with neither, so the host's other cue polls stay silent; a set flag is consumed as it is
+/// taken, so each step and bump sounds exactly once.
+static bool ct_cue_snapshot(CueSnapshot* out)
+{
+    if (!out || !s_host || (!s_cueStep && !s_cueBump)) return false;
+    *out = CueSnapshot{};
+    out->footstep = s_cueStep;
+    out->wall_bump = s_cueBump;
+    s_cueStep = s_cueBump = false;
+    return true;
 }
 
 static void ct_on_frame(void) { OnFrame(); }
@@ -1011,8 +1086,8 @@ const Adapter kChronoTrigger = {
     ct_command,
     ct_ready,
     ct_detach,
-    nullptr,              // cue_snapshot: no cues yet
-    "Reads dialogue, where you are, the room's exits and where they lead, the naming screen, and the party",
+    ct_cue_snapshot,      // cue_snapshot: footsteps and wall bumps
+    "Reads dialogue, where you are, the room's exits and routes to them, the naming screen, and the party; sounds footsteps and wall bumps",
     "Dialogue: every text box is read page by page as it appears, in the game's own words, with "
     "your characters' chosen names. Press A as usual to turn the page; the next page is read as "
     "it opens. Repeat speech says a page again.\n"
@@ -1030,6 +1105,8 @@ const Adapter kChronoTrigger = {
     "Status: each party member's level, HP and MP, and your gold. Next and Previous Ally walk "
     "the party.\n"
     "Text boxes say item, technique and enemy names as the game prints them.\n"
+    "Sounds: a soft tick for each tile you walk, the same tiles the routes count, and a "
+    "dull thud when you push into a wall.\n"
     "Not yet read: menus, shops, battles, chests, and the world map's own position and "
     "entrances.\n"
     "Supported version: Chrono Trigger, USA (SNES).",

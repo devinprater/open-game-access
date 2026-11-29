@@ -289,6 +289,82 @@ int main(void)
     check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "from plane 3 the floor is open again");
     w8(R + 0x155, 1);
 
+    // ---- footsteps and wall bumps: the cue snapshot's one-shots ----
+    {
+        int steps = 0, bumps = 0;
+        auto poll = [&]() {
+            oga::CueSnapshot c{};
+            if (A->cue_snapshot && A->cue_snapshot(&c)) { steps += c.footstep; bumps += c.wall_bump; }
+        };
+        auto walk = [&](int dx, int dy, int n) {   // move the lead dx, dy per frame for n frames
+            for (int i = 0; i < n; i++) {
+                w16(R + 0x1800 + 2, (uint16_t) (r16(nullptr, R + 0x1800 + 2) + dx));
+                w16(R + 0x1880 + 2, (uint16_t) (r16(nullptr, R + 0x1880 + 2) + dy));
+                frames(1); poll();
+            }
+        };
+        bedroom(); frames(2); poll();
+        steps = bumps = 0;
+        oga::CueSnapshot none{};
+        check(!A->cue_snapshot(&none), "the cue snapshot is empty when nothing happened (fail-closed)");
+        walk(-0x10, 0, 16);
+        check(steps == 1 && bumps == 0, "a tile walked (16 frames at 0x10, the live walking speed) is one footstep");
+        walk(-0x10, 0, 8); walk(0, 0, 20); walk(-0x10, 0, 8);
+        check(steps == 2, "half a tile, a pause, half a tile: the fraction survives the pause");
+        walk(0x10, 0x10, 16);
+        check(steps == 3, "a diagonal stair tile is one step (the larger axis), not two");
+        walk(0, 0x10, 8); walk(0, 0x300, 1); walk(0, 0x10, 15);
+        check(steps == 3, "a jump of more than a tile in a frame is not walking, and discards the fraction");
+        walk(0, 0x10, 1);
+        check(steps == 4, "...the count restarts after it");
+        w8(R + 0x11F, 0);
+        walk(0x10, 0, 32);
+        check(steps == 4, "no footsteps while the game has control (a scripted walk)");
+        w8(R + 0x11F, 1);
+        walk(0, 0, 1);
+        w8(R + 0x129, 7);
+        walk(0x10, 0, 32);
+        check(steps == 4, "no footsteps while a text box is up");
+        w8(R + 0x129, 0);
+        walk(0, 0, 2);
+        // Pushing a direction without moving: the game's intent bytes $1D2C/$1D2D.
+        w8(R + 0x1D2C, 0xF0);
+        walk(0, 0, 1);
+        check(bumps == 0, "one frame of pushing is not yet a bump");
+        walk(0, 0, 1);
+        check(bumps == 1, "pushing into a wall bumps once the push holds");
+        walk(0, 0, 29);
+        check(bumps == 1, "...not every frame");
+        walk(0, 0, 1);
+        check(bumps == 2, "...and again each half second while it lasts");
+        walk(-0x10, 0, 4);
+        w8(R + 0x1D2C, 0x00);
+        walk(0, 0, 40);
+        check(bumps == 2, "standing still without pushing is no bump");
+        w8(R + 0x1D2D, 0x10);
+        walk(0, 0, 2);
+        check(bumps == 3, "the Y intent bumps too");
+        // A hitch: still for a few frames with the game's applied velocity set ($1D32/$1D33):
+        // LIVE at a walk's start and mid-walk. Not a wall.
+        w8(R + 0x1D2D, 0x00); walk(0, 0, 1);
+        w8(R + 0x1D2D, 0x10); w8(R + 0x1D33, 0x10);
+        walk(0, 0, 8);
+        check(bumps == 3, "a hitch (intent, still, the game's velocity still set) is not a bump");
+        w8(R + 0x1D33, 0x00);
+        walk(0, 0, 3);
+        check(bumps == 4, "pushing again after the hitch bumps");
+        w8(R + 0x1D2D, 0x00); walk(0, 0, 1);    // let go for a frame, then push again
+        w8(R + 0x1D2D, 0x10); walk(0, 0, 2);
+        check(bumps == 5, "letting go and pushing again is a new push: it bumps at once");
+        w8(R + 0x1D2D, 0x00);
+        walk(0, 0, 2);
+        // A new room starts the count afresh: no step from the old room's fraction.
+        walk(0x10, 0, 8);                 // with the 4 frames above: three quarters of a tile
+        loc(0x001); walk(0x10, 0, 6);     // without the reset, this would complete the step
+        check(steps == 4, "a new room starts the step count afresh");
+        bedroom(); frames(2); poll();
+    }
+
     // ---- down the stairs into the kitchen ----
     clear();
     loc(0x001); lead(0x04, 0x0C80, 0x079F);

@@ -1045,7 +1045,7 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   control"), Guide (each exit, where it leads, the tile offset from the lead), Status and the
   party walk. ⭐ The exits come from the ROM's own exit table at `$E5:0000`, read through a new
   read-only ROM window in Core/snes_core.cpp (`SNES_ROM_BASE` 0xC00000) — no game data ships.
-  Host test 92 checks, 63 sabotage mutations caught. Driven live on the owner's cartridge through
+  Host test 110 checks, 74 sabotage mutations caught. Driven live on the owner's cartridge through
   the app's SNES core with the decomp's `fx_a_*` recipes: it found and fixed the attract demo
   being announced (gated on `$7F0057` bit 2) and garbage directions on the naming screen, and Status reading the demo party at the title. ⚠ The
   replay harness is not frame-exact (Mesen runs on its own thread). ⭐ **Dialogue (same day):**
@@ -1062,7 +1062,10 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   diagonal on stairs; live, all three house routes walked as spoken reached their rooms.
   ⭐ **People:** routes go round solid people (the ROM's actor check `C0/9923`); live, round Mom
   in the kitchen and out the door.
-  **Next:** leg-by-leg re-speaking while walking, footstep/wall cues, the world map.
+  ⭐ **Footsteps and wall bumps:** a tick per tile walked (the routes' unit) and a thud when
+  pushing into a wall (intent `$1D2C/$1D2D` with applied velocity `$1D32/$1D33` zero), new cue
+  bits 32/64 voiced on iOS and Android; live, four steps for "4 tiles left".
+  **Next:** leg-by-leg re-speaking while walking, the world map.
   Design: docs/design/chrono-trigger-adapter.md.
 
 - [~] **Pokémon Stadium (N64, USA Rev 2) — lineup + battle reader, run live (2026-11-26):**

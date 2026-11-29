@@ -347,6 +347,13 @@ int poke_cue_snapshot_field(PokeCore *core, int *kind, float *bearing_deg, float
  *      docs/design/auto-walk.md). Unlike bits 1-8 it is not a battle
  *      cue: it only exists once the player has turned auto walk on, so
  *      the hosts voice it outside the battle-cues switch.
+ *  32  a footstep: the player's own walking covered one more tile, the
+ *      unit the spoken routes count in (Chrono Trigger).
+ *  64  a wall bump: the player is pushing a direction and not moving,
+ *      once when the push starts, then every half second (Chrono
+ *      Trigger). Bits 32 and 64 are navigation, not battle cues: the
+ *      hosts voice them outside the battle-cues switch, gated only by
+ *      audio being on.
  * 0 = nothing happened (stay silent — the fail-closed value, as with
  * poke_cue_snapshot). Any out-pointer may be NULL. This never attaches
  * the adapter and never speaks; it is safe to call at frame rate. */

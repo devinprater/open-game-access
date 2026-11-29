@@ -138,6 +138,14 @@ cannot be exercised from the Core tests):
   NOT a battle cue: hosts voice it outside the battle-cue switch, gated only on game
   audio being on, because a walk can stop with every battle cue off. ALttP is the only
   producer today.
+* Bits 32 and 64 (footstep and wall bump, 2026-11-28): `CueSnapshot::footstep` /
+  `wall_bump`. A footstep is one tile of the player's own walking, the unit the spoken
+  routes count in (so a leg of "4 tiles" is four steps): a short, soft, low tick, 180 Hz,
+  30 ms, fast decay. A wall bump is pushing a direction and not moving, once when the push
+  starts and again each half second: a duller thud, 98 Hz, 80 ms. Both centred, both in
+  the tick family, and both navigation, not battle cues: voiced outside the battle-cue
+  switch, gated only on audio. Chrono Trigger is the producer
+  (`docs/design/chrono-trigger-adapter.md`, "Footsteps and wall bumps").
 
 The general shape for future adapters: hit/health events are one-frame fields on the
 snapshot (adapter detects, core carries, synth sounds), never speech callbacks, and

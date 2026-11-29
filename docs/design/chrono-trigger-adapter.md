@@ -234,6 +234,27 @@ straight "2 tiles left, then 6 down".
 
 No route found says the straight offset with "no walkable route found", and logs the case.
 
+## Footsteps and wall bumps (added 2026-11-28)
+
+Two sounds, through the cue snapshot (`CueSnapshot::footstep` / `wall_bump`, the hosts'
+poll bits 32 and 64; the recipes are in `docs/design/cue-synth.md`):
+
+- **A footstep per tile walked**, the unit the routes count in, so "4 tiles left" is four
+  steps (the prior art's rule: guidance and footsteps share one unit). From the lead's own
+  position, the larger axis per frame, so a stair's diagonal tile is one step; the fraction
+  survives a pause; more than a tile in one frame is a jump and discards it; a new room or
+  lead starts afresh. Only the player's own walking: nothing while the game has control
+  (`$011F` = 0), a text box is up, on the naming screen or in the demo.
+- **A wall bump** when the player pushes and does not move: the d-pad dispatch's intent
+  (`$1D2C`/`$1D2D`) is set, the game's applied velocity (`$1D32`/`$1D33`) is zero, and the
+  position holds — once when the push starts (two frames), then every 30 frames.
+
+**Live (2026-11-28):** walking "4 tiles left" gave four steps; the kitchen's "1 tile up, 1
+left, then 3 up-left" gave five. Held left against the bedroom wall: a bump at the push and
+every half second after, and none elsewhere. The first version took any still frame with
+intent for a wall: LIVE, a walk's first frames and its hitches hold the position still for a
+few frames with the applied velocity still set; requiring it to be zero removed both.
+
 ## Not yet read (the reader stays silent)
 
 - Menus, shops, battles, chests, save points.
@@ -243,5 +264,4 @@ No route found says the straight offset with "no walkable route found", and logs
 
 1. The route re-spoken leg by leg as it is walked (the prior art's "only the new leg at each
    turn").
-2. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
-3. The world map: position and the entrances.
+2. The world map: position and the entrances.
