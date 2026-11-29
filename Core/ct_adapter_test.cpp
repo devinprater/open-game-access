@@ -213,6 +213,51 @@ int main(void)
     check(saidExact("To Crono's Kitchen: 4 tiles left, 4 down, 1 right, then 2 down-right. 1 of 1."),
           "a chest on the route is walked round");
     w8(R + 0x70C0 + (11 << 8) + 21, 0x80);
+    // ---- people (C0/9923): slots $7F2000 x 2 down to 2; on screen ($0F00), active ($1100
+    // bit 7 clear), not the party ($0197/$0199/$019B), solid ($1B01 bit 0) ----
+    auto person = [](uint8_t slot, uint16_t x, uint16_t y, uint8_t solid, uint8_t flags) {
+        w8(R + 0x0F00 + slot, 0x80); w8(R + 0x1100 + slot, flags); w8(R + 0x1B01 + slot, solid);
+        w16(R + 0x1800 + slot, x); w16(R + 0x1880 + slot, y);
+    };
+    w8(0x7F2000, 8);                              // slots 0x10 down to 2
+    person(0x10, 0x1580, 0x0A80, 0x01, 0x04);    // standing at (21,10), on the route's column
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 4 tiles left, 4 down, 1 right, then 2 down-right. 1 of 1."),
+          "a solid person standing on the route is walked round");
+    w8(R + 0x1B01 + 0x10, 0x00);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "...one who is not solid is not");
+    w8(R + 0x1B01 + 0x10, 0x01); w8(R + 0x1100 + 0x10, 0x84);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "...nor one who is inactive");
+    w8(R + 0x1100 + 0x10, 0x04); w8(R + 0x0199, 0x10);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "...nor a party member");
+    w8(R + 0x0199, 0x80);
+    w8(R + 0x0F00 + 0x10, 0x00);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "...nor one off screen");
+    // Someone in the only way through: the route through them, saying so (people move).
+    person(0x10, 0x1580, 0x0C80, 0x01, 0x04);    // at (21,12), the stairs' only entry
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right, but someone is in the way. 1 of 1."),
+          "when only people block the way, the route is given and says someone is in the way");
+    // Off the tile's centre, one person blocks the next tile too (within 0xE0 of its centre).
+    person(0x10, 0x1510, 0x0980, 0x01, 0x04);    // x 0x1510: within 0xE0 of the centres of tiles 20 and 21
+    w8(R + 0x0F00 + 0x10, 0x80);
+    clear();
+    A->command(oga::Command::Guide);
+    check(saidExact("To Crono's Kitchen: 5 tiles left, 4 down, 2 right, then 2 down-right. 1 of 1."),
+          "a person off a tile's centre blocks the neighbouring tile too: columns 20 and 21 of row 9 here");
+    w8(R + 0x0F00 + 0x10, 0x00);
+    w8(0x7F2000, 0);
+
     // A half wall (shape 0x19, solid by the sub-tile Y) cannot be crossed up-down, even open.
     setTile(21, 10, 0x19, 0x09);
     clear();

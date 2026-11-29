@@ -41,9 +41,10 @@
  *     shape, $7040 height, $70C0 treasure) with the ROM's height gate. LIVE: the three house
  *     routes, walked as spoken, each reached the room the exit leads to.
  *
+ *     Routes go round solid people where they stand (the ROM's actor check, C0/9923).
+ *
  * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, the world
- * map's own position and entrances, chests, and people in the way (routes walk round walls
- * and chests, not round the characters standing in the room).
+ * map's own position and entrances, and chests.
  */
 #include "adapter.h"
 
@@ -493,6 +494,42 @@ bool CrossesHalfWall(int x, int y, int nx, int ny)
 /// bedroom stairs down-right), so a route may step diagonally only where a stair tile is.
 bool IsStair(int x, int y) { unsigned s = ShapeAt(x, y); return s >= 2 && s <= 0x17; }
 
+// People: the ROM's actor check, C0/9923 (disassembled from the cartridge). It walks the slots
+// $7F2000 x 2 down to 2, skipping a slot not on screen ($0F00 = 0), inactive ($1100 bit 7) or
+// in the party ($0197/$0199/$019B); a slot with $1B01 bit 0 set blocks the player when within
+// 0xE0 (just under a tile) of the point stepped to, on both axes.
+constexpr uint32_t kActorCount   = kRam + 0x12000;
+constexpr uint32_t kActorPresent = kRam + 0x0F00;
+constexpr uint32_t kActorFlags   = kRam + 0x1100;
+constexpr uint32_t kActorSolid   = kRam + 0x1B01;
+uint8_t s_people[kGrid * kGrid];
+
+/// Mark each tile whose centre a solid person blocks. Returns how many people were marked.
+int MarkPeople(void)
+{
+    memset(s_people, 0, sizeof s_people);
+    int marked = 0;
+    unsigned count = Ct8(kActorCount);
+    uint8_t p0 = Ct8(kRam + 0x0197), p1 = Ct8(kRam + 0x0199), p2 = Ct8(kRam + 0x019B);
+    for (unsigned s = (count * 2) & 0xFF; s != 0; s = (s - 2) & 0xFF) {
+        if (!Ct8(kActorPresent + s) || (Ct8(kActorFlags + s) & 0x80)) continue;
+        if (s == p0 || s == p1 || s == p2) continue;
+        if (!(Ct8(kActorSolid + s) & 0x01)) continue;
+        int ax = Ct16(kObjX + s), ay = Ct16(kObjY + s);
+        bool any = false;
+        for (int ty = (ay >> 8) - 1; ty <= (ay >> 8) + 1; ty++)
+            for (int tx = (ax >> 8) - 1; tx <= (ax >> 8) + 1; tx++) {
+                if (tx < 0 || ty < 0 || tx >= kGrid || ty >= kGrid) continue;
+                int dx = tx * 256 + 0x80 - ax, dy = ty * 256 + 0x80 - ay;
+                if (dx < 0) dx = -dx;
+                if (dy < 0) dy = -dy;
+                if (dx < 0xE0 && dy < 0xE0) { s_people[ty * kGrid + tx] = 1; any = true; }
+            }
+        if (any) marked++;
+    }
+    return marked;
+}
+
 struct Leg { int dir; int tiles; };   // dir: 0 up, 1 down, 2 left, 3 right, 4 up-left, 5 up-right, 6 down-left, 7 down-right
 
 uint32_t s_cost[kStates];
@@ -503,7 +540,7 @@ HeapItem s_heap[kHeapCap];
 /// The shortest walk from the lead to any tile of the exit, fewest turns among the equal
 /// ones (cost = steps x 256 + turns: the heading is part of the state, the prior art's
 /// lesson). Returns the leg count, 0 when already there, -1 when no route, -2 at the limit.
-int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs)
+int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs, bool avoidPeople)
 {
     static const int kDx[kDirs] = { 0, 0, -1, 1, -1, 1, -1, 1 }, kDy[kDirs] = { -1, 1, 0, 0, -1, -1, 1, 1 };
     auto isGoal = [&](int x, int y) {
@@ -549,6 +586,7 @@ int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs)
             int np = StepOnto(nx, ny, p);
             if (np < 0 && isGoal(nx, ny) && nx >= 0 && ny >= 0 && nx < kGrid && ny < kGrid) np = p;   // the exit tile itself
             if (np < 0) continue;
+            if (avoidPeople && s_people[ny * kGrid + nx]) continue;   // someone standing there
             if (kDx[d] && kDy[d]) {   // diagonal: only on the stairs, never across a half wall
                 if (!IsStair(x, y) && !IsStair(nx, ny)) continue;
                 unsigned a = ShapeAt(x, y), b = ShapeAt(nx, ny);
@@ -804,8 +842,22 @@ void CmdGuide(void)
     char route[200];
     if (LeadTile(&px, &py)) {
         Leg legs[kMaxLegs];
-        int n = FindRoute(px, py, Ct8(kPlayerPlane), e, legs, kMaxLegs);
-        if (n > 0) RouteWords(legs, n, route, sizeof route);
+        // Round the people where they stand now; if only people block the way, the route
+        // through them, saying so (people move: LIVE, the kitchen's walker stepped aside).
+        bool blockedByPeople = false;
+        MarkPeople();
+        int n = FindRoute(px, py, Ct8(kPlayerPlane), e, legs, kMaxLegs, true);
+        if (n == -1 && MarkPeople() > 0) {
+            n = FindRoute(px, py, Ct8(kPlayerPlane), e, legs, kMaxLegs, false);
+            blockedByPeople = n > 0;
+        }
+        if (n > 0) {
+            RouteWords(legs, n, route, sizeof route);
+            if (blockedByPeople) {
+                size_t u = strlen(route);
+                snprintf(route + u, sizeof route - u, ", but someone is in the way");
+            }
+        }
         else if (n == 0) snprintf(route, sizeof route, "right here");
         else {
             // No walkable route (or the search limit): the straight offset, said as that.
@@ -971,8 +1023,8 @@ const Adapter kChronoTrigger = {
     "or a text box). Guide: each exit in turn, where it leads and the walking route to it from "
     "your lead character, in tiles (\"To Crono's Kitchen: 4 tiles left, 3 down, then 3 "
     "down-right\"). Diagonal legs are stairs: hold the diagonal, or the one direction, and the "
-    "stairs carry you. At a door, keep walking through it. Routes go round walls and chests, "
-    "not round people. The exits come from the game's own exit table, so a room's ways out are "
+    "stairs carry you. At a door, keep walking through it. Routes go round walls, chests "
+    "and people; if only people block the way, Guide says so. The exits come from the game's own exit table, so a room's ways out are "
     "known without walking it.\n"
     "Naming screen: said when it opens. A types a letter there; Start keeps the name shown.\n"
     "Status: each party member's level, HP and MP, and your gold. Next and Previous Ally walk "

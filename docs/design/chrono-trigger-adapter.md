@@ -222,19 +222,26 @@ direction until the lead reached its tile:**
 | Crono's Kitchen (13,7) | "1 tile up, 1 left, then 3 up-left" | arrived (9,3); "Crono's Room." |
 | Crono's Kitchen (13,7) | "2 tiles left, then 6 down" | at the door (11,13); one more step down: the Present world map |
 
-People are not in the graph (the actor table at `$7F2000`, `C0/9923`); a route can be blocked by
-someone standing in it. No route found says the straight offset with "no walkable route found",
-and logs the case.
+**People** are in the graph too, by the ROM's own actor check `C0/9923` (disassembled from the
+cartridge): it walks the slots from `$7F2000 x 2` down to 2, skipping a slot not on screen (`$0F00`
+= 0), inactive (`$1100` bit 7) or in the party (`$0197`/`$0199`/`$019B`); a slot with `$1B01` bit 0
+blocks the player within `0xE0` of the point stepped to, on both axes. The route avoids every tile
+whose centre a solid person blocks. People move, so when only people block the way the route
+through them is given with ", but someone is in the way". **Live:** in the kitchen save Mom stood
+at (11,11), on the door's column; Guide said "1 tile left, 5 down, 1 left, then 1 down", which,
+walked, went round her and out the door. Forty frames later she had moved, and Guide gave the
+straight "2 tiles left, then 6 down".
+
+No route found says the straight offset with "no walkable route found", and logs the case.
 
 ## Not yet read (the reader stays silent)
 
-- People standing in a route.
 - Menus, shops, battles, chests, save points.
 - The world map's own position and its entrances (the overworld is a separate engine; the field
   object tables do not move there).
 ## Next
 
-1. People in the route graph (the actor table), and the route re-spoken leg by leg as it is
-   walked (the prior art's "only the new leg at each turn").
+1. The route re-spoken leg by leg as it is walked (the prior art's "only the new leg at each
+   turn").
 2. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
 3. The world map: position and the entrances.
