@@ -1045,7 +1045,7 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   control"), Guide (each exit, where it leads, the tile offset from the lead), Status and the
   party walk. ⭐ The exits come from the ROM's own exit table at `$E5:0000`, read through a new
   read-only ROM window in Core/snes_core.cpp (`SNES_ROM_BASE` 0xC00000) — no game data ships.
-  Host test 130 checks, 91 sabotage mutations caught. Driven live on the owner's cartridge through
+  Host test 146 checks, 100 sabotage mutations caught. Driven live on the owner's cartridge through
   the app's SNES core with the decomp's `fx_a_*` recipes: it found and fixed the attract demo
   being announced (gated on `$7F0057` bit 2) and garbage directions on the naming screen, and Status reading the demo party at the title. ⚠ The
   replay harness is not frame-exact (Mesen runs on its own thread). ⭐ **Dialogue (same day):**
@@ -1069,7 +1069,9 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   nearest place, and Guide's routes in 8-pixel steps over the mover's own walkability, from the
   entrance records `$7E7E00` and the ROM's place names `$06:F400`; live, four routes from Truce
   walked as spoken and entered.
-  **Next:** leg-by-leg re-speaking while walking, menus and battles.
+  ⭐ **Route following:** each turn of a Guide route says what is left; straying says "Off the
+  route."; live on the bedroom stairs and to Leene Square.
+  **Next:** the world map's vehicles, menus and battles.
   Design: docs/design/chrono-trigger-adapter.md.
 
 - [~] **Pokémon Stadium (N64, USA Rev 2) — lineup + battle reader, run live (2026-11-26):**

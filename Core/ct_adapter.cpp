@@ -1056,6 +1056,99 @@ void TrackWorldEntry(void)
     Say(line, "ct-place", Priority::Normal);
 }
 
+// ---- following a route leg by leg (the prior art's "only the new leg at each turn") ----
+// Guide speaks the whole route once; then, as the player walks it, each turn speaks what is
+// left from there ("3 tiles down, then 3 down-right."). The route is a list of legs from where
+// Guide was pressed: reaching the end of the current leg (or of a later one: the player may
+// cut a corner) moves on; straying more than a tile from the current leg says "Off the
+// route." and stops following (Guide plans a new one). It ends at the destination, on a new
+// room or map, and when Guide is pressed again.
+constexpr int kRouteDx[8] = { 0, 0, -1, 1, -1, 1, -1, 1 }, kRouteDy[8] = { -1, 1, 0, 0, -1, -1, 1, 1 };
+struct ActiveRoute {
+    bool on, world;
+    unsigned loc;
+    int n, leg, startX, startY;
+    Leg legs[kMaxLegs];
+    int endX[kMaxLegs], endY[kMaxLegs];
+};
+ActiveRoute s_route{};
+
+void StopRoute(void) { s_route.on = false; }
+
+void StartRoute(bool world, int sx, int sy, const Leg* legs, int n)
+{
+    s_route.on = n > 0;
+    s_route.world = world;
+    s_route.loc = Location();
+    s_route.n = n;
+    s_route.leg = 0;
+    s_route.startX = sx;
+    s_route.startY = sy;
+    int x = sx, y = sy;
+    for (int i = 0; i < n; i++) {
+        s_route.legs[i] = legs[i];
+        x += kRouteDx[legs[i].dir] * legs[i].tiles;
+        y += kRouteDy[legs[i].dir] * legs[i].tiles;
+        if (world) { x = WrapCol(x); y = WrapRow(y); }
+        s_route.endX[i] = x;
+        s_route.endY[i] = y;
+    }
+}
+
+/// The player's place in the route's units, when the player has control; false otherwise.
+bool RouteHere(int* x, int* y)
+{
+    if (s_route.world) {
+        if (Ct8(kWorldControl) != 1) return false;
+        *x = WrapCol((Ct16(kWorldX) + 4) >> 3);
+        *y = WrapRow((Ct16(kWorldY) + 4) >> 3);
+        return true;
+    }
+    return Ct8(kExplore) && Ct8(kBoxState) == 0 && LeadTile(x, y);
+}
+
+/// The distance in tiles (the larger axis; across the seam on the world map).
+int RouteGap(int ax, int ay, int bx, int by)
+{
+    int dx = ax - bx, dy = ay - by;
+    if (dx < 0) dx = -dx;
+    if (dy < 0) dy = -dy;
+    if (s_route.world) {
+        if (dx > kWorldCols / 2) dx = kWorldCols - dx;
+        if (dy > kWorldRows / 2) dy = kWorldRows - dy;
+    }
+    return dx > dy ? dx : dy;
+}
+
+void TrackRoute(void)
+{
+    if (!s_route.on) return;
+    if (Attract() || Location() != s_route.loc) { StopRoute(); return; }
+    int x, y;
+    if (!RouteHere(&x, &y)) return;   // a text box, a scene: wait
+    for (int k = s_route.n - 1; k >= s_route.leg; k--) {
+        if (x != s_route.endX[k] || y != s_route.endY[k]) continue;
+        s_route.leg = k + 1;
+        if (s_route.leg >= s_route.n) { StopRoute(); return; }   // there: the exit or the entrance says the rest
+        char words[200], line[220];
+        RouteWords(s_route.legs + s_route.leg, s_route.n - s_route.leg, words, sizeof words, s_route.world);
+        snprintf(line, sizeof line, "%s.", words);
+        Say(line, "ct-route", Priority::Normal);
+        return;
+    }
+    // On the route: within a tile of the current leg, from its start to its end.
+    int lx = s_route.leg ? s_route.endX[s_route.leg - 1] : s_route.startX;
+    int ly = s_route.leg ? s_route.endY[s_route.leg - 1] : s_route.startY;
+    const Leg& l = s_route.legs[s_route.leg];
+    for (int i = 0; i <= l.tiles; i++) {
+        int tx = lx + kRouteDx[l.dir] * i, ty = ly + kRouteDy[l.dir] * i;
+        if (s_route.world) { tx = WrapCol(tx); ty = WrapRow(ty); }
+        if (RouteGap(x, y, tx, ty) <= 1) return;
+    }
+    StopRoute();
+    Say("Off the route.", "ct-route", Priority::Normal);
+}
+
 void OnFrame(void)
 {
     if (!s_host) return;
@@ -1065,6 +1158,7 @@ void OnFrame(void)
     TrackChoice();
     TrackFeet();
     TrackWorldEntry();
+    TrackRoute();
 }
 
 // ---- the world map's commands ----
@@ -1121,6 +1215,8 @@ void CmdWorldGuide(void)
     if (!EntranceName(p->nameId, p->dest, name, sizeof name)) snprintf(name, sizeof name, "a place");
     Leg legs[kMaxLegs];
     int r = FindWorldRoute((px + 4) >> 3, (py + 4) >> 3, p->col, p->row, legs, kMaxLegs);
+    if (r > 0) StartRoute(true, WrapCol((px + 4) >> 3), WrapRow((py + 4) >> 3), legs, r);
+    else StopRoute();
     if (r > 0) RouteWords(legs, r, route, sizeof route, true);
     else if (r == 0) snprintf(route, sizeof route, "right here; A enters");
     else {
@@ -1207,6 +1303,8 @@ void CmdGuide(void)
             n = FindRoute(px, py, Ct8(kPlayerPlane), e, legs, kMaxLegs, false);
             blockedByPeople = n > 0;
         }
+        if (n > 0) StartRoute(false, px, py, legs, n);
+        else StopRoute();
         if (n > 0) {
             RouteWords(legs, n, route, sizeof route);
             if (blockedByPeople) {
@@ -1225,7 +1323,7 @@ void CmdGuide(void)
             Log(what);
         }
     }
-    else snprintf(route, sizeof route, "position unknown");
+    else { snprintf(route, sizeof route, "position unknown"); StopRoute(); }
     if (name) snprintf(line, sizeof line, "To %s: %s. %d of %d.", name, route, s_guide + 1, count);
     else snprintf(line, sizeof line, "Exit: %s. %d of %d.", route, s_guide + 1, count);
     Say(line, "whereami", Priority::High);
@@ -1336,6 +1434,7 @@ static bool ct_attach(const Host* host)
     s_feetLoc = 0xFFFF;
     s_entryDest = 0xFFFF;
     s_worldCount = 0;
+    StopRoute();
     s_cueStep = s_cueBump = false;
     AdapterSpeechReset();
     return host != nullptr;
@@ -1397,7 +1496,8 @@ const Adapter kChronoTrigger = {
     "or a text box). Guide: each exit in turn, where it leads and the walking route to it from "
     "your lead character, in tiles (\"To Crono's Kitchen: 4 tiles left, 3 down, then 3 "
     "down-right\"). Diagonal legs are stairs: hold the diagonal, or the one direction, and the "
-    "stairs carry you. At a door, keep walking through it. Routes go round walls, chests "
+    "stairs carry you. At a door, keep walking through it. As you walk, each turn says what is left; "
+    "straying says Off the route. Routes go round walls, chests "
     "and people; if only people block the way, Guide says so. The exits come from the game's own exit table, so a room's ways out are "
     "known without walking it.\n"
     "Naming screen: said when it opens. A types a letter there; Start keeps the name shown.\n"

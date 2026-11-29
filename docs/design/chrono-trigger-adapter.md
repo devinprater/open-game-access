@@ -222,6 +222,17 @@ direction until the lead reached its tile:**
 | Crono's Kitchen (13,7) | "1 tile up, 1 left, then 3 up-left" | arrived (9,3); "Crono's Room." |
 | Crono's Kitchen (13,7) | "2 tiles left, then 6 down" | at the door (11,13); one more step down: the Present world map |
 
+**Following the route.** Guide speaks the whole route once; as the player walks it, each turn
+says what is left from there ("3 tiles down, then 3 down-right."), the prior art's "only the new
+leg at each turn". Reaching the end of a later leg (a corner cut) moves on to it; straying more
+than a tile from the leg being walked says "Off the route." and stops following (Guide plans a new
+one); arriving says nothing more (the exit, or the world map's "A enters", says the rest); a new
+room or map, or Guide again, ends it; nothing is said while a text box is up or the game has
+control. **Live:** down the bedroom stairs the reader said "3 tiles down, then 3 down-right." and
+"3 tiles down-right." at the two turns; to Leene Square on the world map, "6 steps up, 2 right,
+then 1 up.", "2 steps right, then 1 up.", "1 step up." and then "Leene Square. A enters."; walking
+up instead of left in the kitchen, "Off the route."
+
 **People** are in the graph too, by the ROM's own actor check `C0/9923` (disassembled from the
 cartridge): it walks the slots from `$7F2000 x 2` down to 2, skipping a slot not on screen (`$0F00`
 = 0), inactive (`$1100` bit 7) or in the party (`$0197`/`$0199`/`$019B`); a slot with `$1B01` bit 0
@@ -309,6 +320,5 @@ house, a bump at the push and every half second.
 - The world map's vehicles (the boat, the Epoch: the records at `$7E8300`/`$7E8180`).
 ## Next
 
-1. The route re-spoken leg by leg as it is walked (the prior art's "only the new leg at each
-   turn").
+1. The world map's vehicles.
 2. Menus and battles.

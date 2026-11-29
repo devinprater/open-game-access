@@ -294,6 +294,55 @@ int main(void)
     check(saidExact("To Crono's Kitchen: 3 tiles left, 4 down, then 2 down-right. 1 of 1."), "from plane 3 the floor is open again");
     w8(R + 0x155, 1);
 
+    // ---- following the route: each turn says what is left (legs end at (21,8), (21,12), (23,14)) ----
+    {
+        auto at = [](int tx, int ty) { lead(0x02, (uint16_t) (tx * 256 + 0x80), (uint16_t) (ty * 256 + 0x80)); frames(1); };
+        A->command(oga::Command::Guide);
+        clear();
+        at(23, 8); at(22, 8);
+        check(NSPOKEN == 0, "walking a leg says nothing until its turn");
+        at(21, 8);
+        check(saidExact("4 tiles down, then 2 down-right."), "reaching a turn says the rest of the route from there");
+        at(21, 9); at(21, 10); at(21, 11);
+        check(NSPOKEN == 1, "...once");
+        at(21, 12);
+        check(NSPOKEN == 2 && saidExact("2 tiles down-right."), "the next turn says the last leg");
+        at(22, 13); at(23, 14);
+        check(NSPOKEN == 2, "arriving says nothing more: the exit says the rest");
+        at(24, 8);
+        check(NSPOKEN == 2, "...and the route is over");
+        // Cutting a corner: reaching a later leg's end moves on to it.
+        A->command(oga::Command::Guide);
+        clear();
+        at(21, 12);
+        check(saidExact("2 tiles down-right."), "reaching a later leg's end skips ahead to it");
+        // Straying: more than a tile from the leg being walked.
+        lead(0x02, 0x18A4, 0x08FF); frames(1);
+        A->command(oga::Command::Guide);
+        clear();
+        at(24, 7);
+        check(NSPOKEN == 0, "a tile off the leg is still on the route (the stairs slide the walker)");
+        at(24, 6);
+        check(saidExact("Off the route."), "two tiles off it is off the route, and says so");
+        at(21, 8);
+        check(NSPOKEN == 1, "...and the route is no longer followed");
+        // A text box at a turn: wait for it to close.
+        lead(0x02, 0x18A4, 0x08FF); frames(1);
+        A->command(oga::Command::Guide);
+        clear();
+        w8(R + 0x129, 7);
+        at(21, 8);
+        check(NSPOKEN == 0, "no route speech while a text box is up");
+        w8(R + 0x129, 0); frames(1);
+        check(saidExact("4 tiles down, then 2 down-right."), "...the turn is said once it closes");
+        // Another room ends the route.
+        loc(0x001); frames(1); loc(0x002); frames(1);
+        clear();
+        at(21, 12);
+        check(NSPOKEN == 0, "a room change ends the route");
+        lead(0x02, 0x18A4, 0x08FF); frames(1);
+    }
+
     // ---- footsteps and wall bumps: the cue snapshot's one-shots ----
     {
         int steps = 0, bumps = 0;
@@ -489,7 +538,15 @@ int main(void)
         A->command(oga::Command::Guide);
         check(NSPOKEN == 2 && !strcmp(SPOKEN[1], "To Hut: 1 step right, 13 up, then 1 right. 1 of 2."),
               "a position is walkable only when both cells above it are (C2/39C3)");
-        w16(R + 0x0D84, 480);
+        // Following it, in the world map's steps (the cell is (x + 4) >> 3).
+        clear();
+        w16(R + 0x0D84, 480); frames(1);
+        check(saidExact("13 steps up, then 1 right."), "on the world map each turn says the rest too, in steps");
+        w16(R + 0x0D88, 136); frames(1);
+        check(saidExact("1 step right."), "...and the last leg");
+        w16(R + 0x0D84, 488); frames(1);
+        check(NSPOKEN == 2, "...then nothing: the entrance says the rest");
+        w16(R + 0x0D84, 480); w16(R + 0x0D88, 240); frames(1);
         // Close the gap: no route on the map. The straight offset, said as that.
         w8(R + 0x5800 + 10 * 96 + 29, 1); w8(R + 0x5800 + 10 * 96 + 30, 1);
         clear();
