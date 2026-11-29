@@ -519,7 +519,7 @@ int main(void)
         put(0xC6F600, { 0xA7, 0xCE, 0xCD, 0x00 });        // "Hut"
         put(0xC6F610, { 0xA8, 0xC7, 0xC7, 0x00 });        // "Inn"
         w8(R + 0x027C, 1);
-        w16(R + 0x0D84, 480); w16(R + 0x0D88, 240);       // cell (60, 30)
+        w16(R + 0x0283, 480); w16(R + 0x0285, 240);       // cell (60, 30)
         frames(1);
         clear();
         A->command(oga::Command::WhereAmI);
@@ -535,7 +535,7 @@ int main(void)
         check(NSPOKEN == 3 && !strcmp(SPOKEN[2], SPOKEN[0]), "...and it wraps to the nearest again");
         // One cell to the left (x = 59): the walker needs BOTH cells above it free, and cell 58 is
         // solid, so it cannot go up here; it steps right first.
-        w16(R + 0x0D84, 472);
+        w16(R + 0x0283, 472);
         clear();
         A->command(oga::Command::Guide);
         A->command(oga::Command::Guide);
@@ -543,13 +543,13 @@ int main(void)
               "a position is walkable only when both cells above it are (C2/39C3)");
         // Following it, in the world map's steps (the cell is (x + 4) >> 3).
         clear();
-        w16(R + 0x0D84, 480); frames(1);
+        w16(R + 0x0283, 480); frames(1);
         check(saidExact("13 steps up, then 1 right."), "on the world map each turn says the rest too, in steps");
-        w16(R + 0x0D88, 136); frames(1);
+        w16(R + 0x0285, 136); frames(1);
         check(saidExact("1 step right."), "...and the last leg");
-        w16(R + 0x0D84, 488); frames(1);
+        w16(R + 0x0283, 488); frames(1);
         check(NSPOKEN == 2, "...then nothing: the entrance says the rest");
-        w16(R + 0x0D84, 480); w16(R + 0x0D88, 240); frames(1);
+        w16(R + 0x0283, 480); w16(R + 0x0285, 240); frames(1);
         // Close the gap: no route on the map. The straight offset, said as that.
         w8(R + 0x5800 + 10 * 96 + 29, 1); w8(R + 0x5800 + 10 * 96 + 30, 1);
         clear();
@@ -595,8 +595,8 @@ int main(void)
         auto wpoll = [&]() { oga::CueSnapshot c{}; if (A->cue_snapshot(&c)) { steps += c.footstep; bumps += c.wall_bump; } };
         auto wwalk = [&](int dx, int dy, int n) {
             for (int i = 0; i < n; i++) {
-                w16(R + 0x0D84, (uint16_t) (r16(nullptr, R + 0x0D84) + dx));
-                w16(R + 0x0D88, (uint16_t) (r16(nullptr, R + 0x0D88) + dy));
+                w16(R + 0x0283, (uint16_t) (r16(nullptr, R + 0x0283) + dx));
+                w16(R + 0x0285, (uint16_t) (r16(nullptr, R + 0x0285) + dy));
                 frames(1); wpoll();
             }
         };
@@ -616,9 +616,9 @@ int main(void)
         A->command(oga::Command::Guide);
         check(saidExact("The game has control."), "Guide while the game has the walker says so");
         w8(R + 0x027C, 1);
-        w16(R + 0x0D84, 1532); frames(1); wpoll();   // a new baseline at the map's right edge
-        w16(R + 0x0D84, 1532); frames(1); wpoll();
-        w16(R + 0x0D84, 4);    frames(1); wpoll();   // 8 pixels on, across the seam (X wraps at 1536)
+        w16(R + 0x0283, 1532); frames(1); wpoll();   // a new baseline at the map's right edge
+        w16(R + 0x0283, 1532); frames(1); wpoll();
+        w16(R + 0x0283, 4);    frames(1); wpoll();   // 8 pixels on, across the seam (X wraps at 1536)
         check(steps == 3, "walking across the map's seam is one step, not a jump");
         // The ferry: a crossing sailed by script, the ticket's bit copied to $1BA7 at the load.
         w8(R + 0x1BA7, 0x04); w8(R + 0x027C, 0);
@@ -636,7 +636,7 @@ int main(void)
         frames(25);
         check(saidExact("The ferry to Truce."), "arriving on the crossing announces the ferry, not the world map");
         clear();
-        wpoll(); w16(R + 0x0D84, 600); frames(1); wpoll(); w16(R + 0x0D84, 640); frames(1); wpoll();
+        wpoll(); w16(R + 0x0283, 600); frames(1); wpoll(); w16(R + 0x0283, 640); frames(1); wpoll();
         check(steps == 3, "no footsteps on the crossing (the walker is not the player's)");
         w8(R + 0x1BA7, 0); w8(R + 0x027C, 1);
         memset(&WRAM[0x5800], 0, 0x1800);

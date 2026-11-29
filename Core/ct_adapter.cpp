@@ -730,7 +730,10 @@ void RouteWords(const Leg* legs, int n, char* out, size_t cap, bool steps = fals
 // is entered with A where both top nibbles have bit 2 and (y >> 4, x >> 4) is its cell, and
 // the game latches the record it stands on in $1B32 (0xFFFF none). The names are the ROM's
 // own list at $06:F400 (112 u16 pointers into the bank, the dialogue encoding).
-constexpr uint32_t kWorldX = kRam + 0x0D84, kWorldY = kRam + 0x0D88;
+// The walker's position: the scanner's copy $0283/$0285 (C2/3286), written each step. LIVE: the lead
+// block $0D70 + $14/$18 held it on the 1000 A.D. map but read 0 on the 2300 A.D. one, where the copy
+// read (624, 616) and the game's own cell counter $0102/$0103 (78, 77) agreed.
+constexpr uint32_t kWorldX = kRam + 0x0283, kWorldY = kRam + 0x0285;
 constexpr uint32_t kWorldGrid = kRam + 0x5800, kWorldProps = kRam + 0x7000;
 constexpr uint32_t kEntryRecs = kRam + 0x7E00, kEntryCount = kRam + 0x1B38, kEntryLatch = kRam + 0x1B32;
 constexpr uint32_t kWorldControl = kRam + 0x027C;   // 1 = the player has control

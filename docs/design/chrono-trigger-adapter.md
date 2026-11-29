@@ -445,6 +445,11 @@ and item descriptions.
 - The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
 ## Next
 
-1. The Epoch (save #9 slot 1 stands outside Keeper's Dome; slots 2-3 are after it).
-2. Menu: the Equip and Save screens.
-3. The routes still unreached (Mt. Woe's summit, Algetty's upper rooms).
+1. The world map's walkability on the other eras' maps: on the 2300 A.D. map (save #9 slot 1, outside
+   Keeper's Dome) the step up that LIVE latched the dome reads as blocked, so every place there says no
+   route. The block grid's row stride (96) and the 1536 x 1024 torus were measured on the 1000 A.D. map
+   only. The walker's position is now the scanner's copy `$0283`/`$0285` (the lead block `$0D70` read 0
+   on the 2300 A.D. map), and the nearest place is right there.
+2. The Epoch (save #9 slot 1 stands outside Keeper's Dome; slots 2-3 are after it).
+3. Menu: the Equip and Save screens.
+4. The routes still unreached (Mt. Woe's summit, Algetty's upper rooms).
