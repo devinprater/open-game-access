@@ -1045,7 +1045,7 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   control"), Guide (each exit, where it leads, the tile offset from the lead), Status and the
   party walk. ⭐ The exits come from the ROM's own exit table at `$E5:0000`, read through a new
   read-only ROM window in Core/snes_core.cpp (`SNES_ROM_BASE` 0xC00000) — no game data ships.
-  Host test 184 checks, 123 sabotage mutations caught. Driven live on the owner's cartridge through
+  Host test 202 checks, 140 sabotage mutations caught. Driven live on the owner's cartridge through
   the app's SNES core with the decomp's `fx_a_*` recipes: it found and fixed the attract demo
   being announced (gated on `$7F0057` bit 2) and garbage directions on the naming screen, and Status reading the demo party at the title. ⚠ The
   replay harness is not frame-exact (Mesen runs on its own thread). ⭐ **Dialogue (same day):**
@@ -1078,7 +1078,11 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   end (`$0117` bit 0, blocks `$5E2D`/`$5FAD`, `$95D5`/`$95DC`/`$95DB`, `$A62D`, `$1580`); live, the
   Gato fight start to finish. ⭐ **The menu:** ribbon, screens, the Item screen (`$0A00` `0601`,
   `$0067`, `$0411`, `$0054`); live in Gato's exhibit.
-  **Next:** battle tech names and results, the menu's Equip/Tech/Save screens, the Epoch given a save.
+  ⭐ **Routes by the walker's own probes** (`C0/9AD3` points, `C0/8A6D` sweeps, diagonals landing on
+  stairs): live in Algetty (an 11-leg climb) and the house again. ⭐ **Tech list and rewards in
+  battle** (`$9EE3`, `$B28C`/`$B2A5`/`$B2DB`/`$B2A7`) and **the menu's Tech screen** (`$0F4C`, MP
+  `$CC:253B`); live from Fantasyanime's SNES save #9.
+  **Next:** the Epoch (save #9 slot 1), the menu's Equip/Save screens, Mt. Woe's summit route.
   Design: docs/design/chrono-trigger-adapter.md.
 
 - [~] **Pokémon Stadium (N64, USA Rev 2) — lineup + battle reader, run live (2026-11-26):**

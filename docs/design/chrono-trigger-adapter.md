@@ -222,6 +222,36 @@ direction until the lead reached its tile:**
 | Crono's Kitchen (13,7) | "1 tile up, 1 left, then 3 up-left" | arrived (9,3); "Crono's Room." |
 | Crono's Kitchen (13,7) | "2 tiles left, then 6 down" | at the door (11,13); one more step down: the Present world map |
 
+### The walker's probes (revised 2026-11-29)
+
+The first route rule ("a part tile is used only when both its parts are open") came from the house's
+stairs, and in caves it was far too strict: in Algetty five of six exits, and Mt. Woe's chain, said
+"no walkable route found". The rule now follows the game's own code, disassembled from the
+cartridge:
+
+- **A tile's shape is decided per sub-tile point** (`C0/9AD3`): 0 walk, 1 solid; 2-`0x17` slopes by
+  the ROM's tables at `C0:9BF5`/`9C0B`/`9C21` (`a = (x >> k) [^ FF] + add - (y >> 2)`, xor, walk when
+  bit 7 is clear; the sub-tile bytes only); `0x18` solid in its left half, `0x19` its top half,
+  `0x1A`-`0x1D` one quarter; `0x1E` (the climbing chains and ladders: a conveyor that carries the
+  walker) and beyond walk. The point's part takes the walk or the solid tail's plane to the height
+  gate.
+- **A cardinal step is the walker's own probes** (`C0/8A6D`'s handlers): it stands at X fraction
+  `0x80` with its feet at Y fraction `0xFF`; up or down it probes `0x70` either side of X, `0x70` ahead
+  of the feet going up; left or right one point `0x70` ahead of X, `0x40` above the feet. The sweep
+  samples those across the tile walked; the step's plane is the arrival point's (`0x80`, `0xBF`).
+- **A diagonal** stays the stairs' rule, but must **land** on a stair tile: LIVE in Algetty a
+  diagonal off a corner slope (`0x0C`) onto the floor did not move.
+
+**Live (2026-11-29), each followed from the reader's own turn lines:** the three house routes
+again, unchanged; in Algetty, the Commoner Grotto (11 legs, up two ladders and one stair diagonal)
+and the Beast's Nest; from the fair's entrance, Leene Square. A centre-point-only first try had
+allowed a route to the Algetty Inn that stopped two tiles up; the probes refuse it.
+
+⚠ Still unreached: Mt. Woe's Summit from the Upper Eastern Face (its chain to the summit starts in
+an eastern area this room does not join), several Algetty rooms (the Inn, the Elder's Grotto, the
+Shop, the Entrance), and Bekkler's Lab from the fair's entrance (the crowd?). Each says "no walkable
+route found" or goes off the route; none has been walked by hand yet.
+
 **Following the route.** Guide speaks the whole route once; as the player walks it, each turn
 says what is left from there ("3 tiles down, then 3 down-right."), the prior art's "only the new
 leg at each turn". Reaching the end of a later leg (a corner cut) moves on to it; straying more
@@ -369,8 +399,16 @@ before the fight (a test fixture; the game built its own battle list from them):
 "Tonic, 2.", "Heal, 1.", "Empty.", and on choosing Heal, "Crono, HP 70 of 70." then "Marle, HP 65 of
 65." for its target.
 
-⚠ **Not read in battle yet:** the tech list's entries (no member had a tech this early, so its reads
-could not be measured), the results window (experience, tech points, gold), and who struck whom.
+**The tech list and the rewards (2026-11-29, from a save further in).** The tech list's highlighted
+entry is resolved by the game (`C1/0D4D`) into `$9EE3`, its first byte the tech id (FF empty), a few
+frames after each move; the reader says its name (`$CC:15C4`). The rewards are the fight's totals,
+added as each foe dies (`battle_results_window.md`): experience `$B28C`, gold `$B2A5`, tech points
+`$B2DB`, the drops at `$B2A7`; when the last foe falls the reader says them at once ("Victory: 648
+experience, 18 tech points."). **Live:** a fight with three Gargoyles on Mt. Woe, from Fantasyanime's
+SNES save #9 (slot 3): "Tech list.", "Cyclone.", "Slash.", "Lightning.", "Spincut.", "Lightning2.",
+then "Victory: 648 experience, 18 tech points."
+
+⚠ **Not read in battle yet:** who struck whom, and the level-up and tech-learned lines.
 
 ## The main menu (added 2026-11-29)
 
@@ -392,8 +430,13 @@ and the member an item would go to; then "Menu closed."
 Items screen sets its cursor the frame after its screen id (LIVE: `$0054` still held the ribbon's
 option for a frame), so the first read waits that frame.
 
-⚠ **Not read in the menu yet:** the Equip, Tech, Config, Form and Save screens' contents (their names
-only), and item descriptions.
+**The Tech screen** (`menu2_tech_screen.md`): `$0054` `0x0B`-`0x0D` the character panel (the row
+`$0419`), 0-7 the list; `$0F4C` the highlighted tech (FF none), its name and, for a single tech, its MP
+(`$CC:253B` + id); `$7700` + id bit 6 = not learned. **Live** (the same save): "Crono.", "Marle.",
+"Lucca.", then "Flame Toss, 1 MP.", "Hypno Wave, 1 MP.", "Fire, 2 MP." -- the game's own costs.
+
+⚠ **Not read in the menu yet:** the Equip, Config, Form and Save screens' contents (their names only),
+and item descriptions.
 
 ## Not yet read (the reader stays silent)
 
@@ -402,6 +445,6 @@ only), and item descriptions.
 - The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
 ## Next
 
-1. Battle: the tech list's entries (once a member has a tech), the results window.
-2. Menu: the Equip, Tech and Save screens.
-3. The Epoch, given a save from that far in.
+1. The Epoch (save #9 slot 1 stands outside Keeper's Dome; slots 2-3 are after it).
+2. Menu: the Equip and Save screens.
+3. The routes still unreached (Mt. Woe's summit, Algetty's upper rooms).

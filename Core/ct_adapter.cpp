@@ -543,6 +543,77 @@ int MarkPeople(void)
     return marked;
 }
 
+// ---- the walker's own probes (C0/8A6D, C0/9AD3; disassembled from the cartridge) ----
+// A tile's shape is decided per sub-tile POINT: shape 0 walk, 1 solid; 2-0x17 slopes, by the
+// ROM's own tables at C0:9BF5 (shift, bit 7 = invert), C0:9C0B (add), C0:9C21 (xor), with the
+// point's sub-tile X and Y (low bytes): a = (x >> k) [^ FF] + add - (y >> 2), xor, walk when bit 7
+// is clear; 0x18 solid in its left half, 0x19 its top half, 0x1A-0x1D one quarter (bottom-left,
+// bottom-right, top-right, top-left), 0x1E the conveyor and beyond: walk. The point's part then
+// takes the walk or the solid tail's height to the height gate.
+constexpr uint32_t kSlopeShift = kRom + 0x009BF5, kSlopeAdd = kRom + 0x009C0B, kSlopeXor = kRom + 0x009C21;
+
+bool RegionWalk(unsigned shape, int sx, int sy)
+{
+    if (shape == 0) return true;
+    if (shape == 1) return false;
+    unsigned v = shape - 2;
+    if (v < 0x16) {
+        uint8_t sel = Ct8(kSlopeShift + v);
+        uint8_t a = (uint8_t) (sx >> (sel & 0x7F));
+        if (sel & 0x80) a ^= 0xFF;
+        a = (uint8_t) (a + Ct8(kSlopeAdd + v));
+        a = (uint8_t) (a - (sy >> 2));
+        a ^= Ct8(kSlopeXor + v);
+        return !(a & 0x80);
+    }
+    bool left = sx < 0x80, top = sy < 0x80;
+    switch (v) {
+        case 0x16: return !left;
+        case 0x17: return !top;
+        case 0x18: return !(left && !top);
+        case 0x19: return !(!left && !top);
+        case 0x1A: return !(!left && top);
+        case 0x1B: return !(left && top);
+        default:   return true;
+    }
+}
+
+/// The plane after touching sub-tile point (sx, sy) of tile (x, y), or -1 where it is solid.
+int PointOpen(int x, int y, int sx, int sy, int plane)
+{
+    if (x < 0 || y < 0 || x > Ct8(kRam + 0x1D1E) || y > Ct8(kRam + 0x1D1F) || x >= kGrid || y >= kGrid) return -1;
+    uint32_t i = ((uint32_t) y << 8) | (uint32_t) x;
+    if (!(Ct8(kTreasurePlane + i) & 0x80)) return -1;
+    unsigned shape = (Ct8(kShapePlane + i) & 0xFC) >> 2;
+    uint8_t h = Ct8(kHeightPlane + i);
+    if (RegionWalk(shape, sx, sy)) return HeightGate(h & 3, (h & 4) != 0, plane);
+    return HeightGate((h & 0x18) >> 3, (h & 0x20) != 0, plane);
+}
+
+/// A step up, down, left or right as the walker's handlers probe it. The walker stands at X
+/// fraction 0x80 with its feet at Y fraction 0xFF; going up or down it probes 0x70 either side
+/// of X (sub-tile 0x10 and 0xF0), 0x70 ahead of the feet going up; going left or right one point
+/// 0x70 ahead of X, 0x40 above the feet (0xBF). The sweep samples those probes across the tile
+/// walked; the plane afterwards is the arrival's (0x80, 0xBF). LIVE in Algetty: the route this
+/// sweep gives climbed into the Commoner Grotto, and the one a single centre point allowed stopped
+/// two tiles up.
+int CardinalStep(int x, int y, int dx, int dy, int plane)
+{
+    for (int s = 0; s < 0x100; s += 0x20) {
+        if (dy) {
+            int yy = dy < 0 ? 0xFF - 0x70 - s : 0xFF + s;      // the probe's Y, from the start tile's top
+            int ty = y + (yy < 0 ? -1 : yy >> 8), sy = yy & 0xFF;
+            if (PointOpen(x, ty, 0x10, sy, plane) < 0 || PointOpen(x, ty, 0xF0, sy, plane) < 0) return -1;
+        }
+        else {
+            int xx = dx > 0 ? 0x80 + 0x70 + s : 0x80 - 0x70 - s;
+            int tx = x + (xx < 0 ? -1 : xx >> 8), sx = xx & 0xFF;
+            if (PointOpen(tx, y, sx, 0xBF, plane) < 0) return -1;
+        }
+    }
+    return PointOpen(x + dx, y + dy, 0x80, 0xBF, plane);
+}
+
 struct Leg { int dir; int tiles; };   // dir: 0 up, 1 down, 2 left, 3 right, 4 up-left, 5 up-right, 6 down-left, 7 down-right
 
 uint32_t s_cost[kStates];
@@ -596,16 +667,19 @@ int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs, 
         if (isGoal(x, y)) { goal = s; break; }
         for (int d = 0; d < kDirs; d++) {
             int nx = x + kDx[d], ny = y + kDy[d];
-            int np = StepOnto(nx, ny, p);
+            // A cardinal step as the walker probes it; a diagonal (the stairs) onto a tile whose
+            // walk and solid parts are both open (the stairs' live rule).
+            int np = (kDx[d] && kDy[d]) ? StepOnto(nx, ny, p) : CardinalStep(x, y, kDx[d], kDy[d], p);
             if (np < 0 && isGoal(nx, ny) && nx >= 0 && ny >= 0 && nx < kGrid && ny < kGrid) np = p;   // the exit tile itself
             if (np < 0) continue;
             if (avoidPeople && s_people[ny * kGrid + nx]) continue;   // someone standing there
             if (kDx[d] && kDy[d]) {   // diagonal: only on the stairs, never across a half wall
-                if (!IsStair(x, y) && !IsStair(nx, ny)) continue;
+                // ...landing on a stair tile: LIVE in Algetty a diagonal off a corner slope onto the
+                // floor did not move; on both of the house's staircases every diagonal lands on one.
+                if (!IsStair(nx, ny)) continue;
                 unsigned a = ShapeAt(x, y), b = ShapeAt(nx, ny);
                 if (a == 0x18 || a == 0x19 || b == 0x18 || b == 0x19) continue;
             }
-            else if (CrossesHalfWall(x, y, nx, ny)) continue;
             uint32_t c = it.cost + 256 + ((h != kDirs && h != d) ? 1 : 0);
             int ns = index(nx, ny, np, d);
             if (c >= s_cost[ns]) continue;
@@ -855,6 +929,7 @@ void TrackLocation(void)
     // A field transfer holds $0117 bit 7; the world map keeps it set the whole time it is up
     // (LIVE), so there the settle is the only wait.
     if (loc == s_spokenLoc || (!IsWorld(loc) && (Ct8(kTransfer) & 0x80))) return;
+    if (Ct8(kRam + 0x0117) & 0x01) return;   // a battle is running here: the place waits
     s_spokenLoc = loc;
     NoteUnnamed(loc);
     char line[160];
@@ -1196,6 +1271,38 @@ constexpr int kEnemySlots = 8, kSeatCount = 3;
 // $95E6 (scroll) + $95E5 (row).
 constexpr uint32_t kBattleItems = kRam + 0x1580, kItemRow = kRam + 0x95E5, kItemScroll = kRam + 0x95E6;
 int s_itemSpoken = -1;
+// The tech list: the game's resolver (C1/0D4D) copies the highlighted entry's record to $9EE3,
+// whose first byte is the tech id (FF a header or empty), a few frames after each move. LIVE
+// at Mt. Woe: Crono's list read 01 02 03 04 05 as the cursor went Cyclone, Slash, Lightning,
+// Spincut, Lightning2.
+constexpr uint32_t kTechPick = kRam + 0x9EE3;
+int s_techSpoken = -1;
+// The rewards (the decomp's battle_results_window.md): each enemy's death adds its record to the
+// fight's totals, experience $B28C, gold $B2A5, tech points $B2DB (u16 each), the drops a
+// de-duplicated list of item ids at $B2A7. The results window then shows them one line per A.
+constexpr uint32_t kWonXp = kRam + 0xB28C, kWonGold = kRam + 0xB2A5, kWonTp = kRam + 0xB2DB, kWonDrops = kRam + 0xB2A7;
+constexpr int kMaxDrops = 6;
+bool s_victorySpoken = false;
+
+void VictoryLine(char* out, size_t cap)
+{
+    size_t u = (size_t) snprintf(out, cap, "Victory: %u experience", Ct16(kWonXp));
+    unsigned tp = Ct16(kWonTp), gold = Ct16(kWonGold);
+    if (tp && u < cap) u += (size_t) snprintf(out + u, cap - u, ", %u tech %s", tp, tp == 1 ? "point" : "points");
+    if (gold && u < cap) u += (size_t) snprintf(out + u, cap - u, ", %u gold", gold);
+    if (u < cap) u += (size_t) snprintf(out + u, cap - u, ".");
+    bool any = false;
+    for (int i = 0; i < kMaxDrops && u < cap; i++) {
+        unsigned id = Ct8(kWonDrops + (uint32_t) i);
+        if (!id || id == 0xFF) break;
+        char nm[24];
+        RecordName(kItemNames + id * kNameRecord + 1, kNameRecord - 1, true, nm, sizeof nm);
+        if (!nm[0]) continue;
+        u += (size_t) snprintf(out + u, cap - u, "%s%s", any ? ", " : " Found ", nm);
+        any = true;
+    }
+    if (any && u < cap) snprintf(out + u, cap - u, ".");
+}
 
 /// "Tonic, 2" for the battle list's entry `idx`; "Empty" for a blank one.
 void BattleItemLine(int idx, char* out, size_t cap)
@@ -1301,6 +1408,7 @@ void TrackBattle(void)
         for (int s = 0; s < kSeatCount; s++)
             s_pcHp[s] = Ct8(kSeats + (uint32_t) s) > 7 ? -1 : Ct16(kPcBlock + (uint32_t) s * 0x80 + 3);
         s_menuSeat = s_menuRow = s_submenu = s_targetSpoken = -1;
+        s_victorySpoken = false;
         char list[160], line[200];
         EnemyList(list, sizeof list);
         snprintf(line, sizeof line, "Battle: %s.", list);
@@ -1322,6 +1430,17 @@ void TrackBattle(void)
         if (hp == s_enemyHp[k]) continue;
         s_enemyHp[k] = hp;
         if (CombatantLine(3 + k, line, sizeof line)) SayLine(line, "ct-battle", Priority::Normal);
+    }
+    // The last foe gone: the rewards, all at once (the window then shows them one per A).
+    if (!s_victorySpoken) {
+        bool any = false;
+        for (int k = 0; k < kEnemySlots; k++) if (Ct8(kEnemyAlive + (uint32_t) k) != 0xFF) any = true;
+        if (!any) {
+            s_victorySpoken = true;
+            char v[220];
+            VictoryLine(v, sizeof v);
+            Say(v, "ct-battle", Priority::Normal);
+        }
     }
     for (int s = 0; s < kSeatCount; s++) {
         if (s_pcHp[s] < 0) continue;
@@ -1357,8 +1476,26 @@ void TrackBattle(void)
     if (sub != s_submenu) {
         s_submenu = sub;
         s_itemSpoken = -1;
+        s_techSpoken = -1;
         if (sub == 1) Say("Tech list.", "ct-battle-menu", Priority::High);
         else if (sub == 2) Say("Item list.", "ct-battle-menu", Priority::Normal);
+    }
+    if (sub == 1) {
+        int id = Ct8(kTechPick);
+        if (id != 0 && id != s_techSpoken) {   // 0: the resolver has not run yet (LIVE, the open frame)
+            bool first = s_techSpoken < 0;
+            s_techSpoken = id;
+            char nm[24];
+            if (id == 0xFF) snprintf(nm, sizeof nm, "Empty");
+            else {
+                uint32_t at = kTechNames + (uint32_t) id * kNameRecord;
+                int max = kNameRecord;
+                if (Ct8(at) == 0x2F) { at++; max--; }
+                RecordName(at, max, true, nm, sizeof nm);
+                if (!nm[0]) snprintf(nm, sizeof nm, "a technique");
+            }
+            SayLine(nm, "ct-battle-menu", first ? Priority::Normal : Priority::High);
+        }
     }
     if (sub == 2) {
         int idx = Ct8(kItemScroll) + Ct8(kItemRow);
@@ -1387,6 +1524,13 @@ int PartyIds(unsigned* ids);   // below, with the party commands
 constexpr uint32_t kMenuMode = kRam + 0x0A00, kMenuScreen = kRam + 0x0067, kRibbon = kRam + 0x0411;
 constexpr uint32_t kMenuCursor = kRam + 0x0054, kItemTop = kRam + 0x0416, kTargetBase = kRam + 0x0DBB;
 constexpr uint32_t kInventoryIds = kRam + 0x2400, kInventoryCounts = kRam + 0x2500;
+// The Tech screen (menu2_tech_screen.md): $0054 0x0B-0x0D the character panel (the row $0419),
+// 0-7 the list; $0F4C the highlighted tech's id (FF none), its name at $CC:15C4 + id * 11 and a
+// single tech's MP at $CC:253B + id; $7700 + id bit 6 = shown but not learned. LIVE at Mt. Woe:
+// the panel's rows walked Crono, Marle, Lucca; A on Lucca, then $0F4C 11 12 13 down her list.
+constexpr uint32_t kTechRow = kRam + 0x0419, kTechHover = kRam + 0x0F4C, kTechFlags = kRam + 0x7700;
+constexpr uint32_t kTechMp = kRom + 0x0C253B;
+constexpr int kFirstDoubleTech = 0x39;
 constexpr uint16_t kMenuOpen = 0x0601;   // LIVE: bytes 01 06 (the notes give them in memory order)
 
 bool s_menu = false;
@@ -1443,6 +1587,35 @@ void TrackMenu(void)
             snprintf(line, sizeof line, "%s.", ScreenName(opt + 1));
             Say(line, "ct-menu", Priority::High);
         }
+        return;
+    }
+    if (screen == 3) {   // Techs: the character panel, then the list
+        int c = Ct8(kMenuCursor), id = Ct8(kTechHover);
+        // The panel is keyed on its row alone: the hovered id changes a frame after it opens (LIVE).
+        int key = (c >= 0x0B && c <= 0x0D) ? 0x10000 | c : c | (id << 8);
+        if (key == s_menuCursorSpoken) return;
+        bool first = s_menuCursorSpoken < 0;
+        s_menuCursorSpoken = key;
+        if (c >= 0x0B && c <= 0x0D) {
+            unsigned ids[3];
+            int n = PartyIds(ids), row = Ct8(kTechRow);
+            if (row >= n) return;
+            char name[16];
+            NameOf(ids[row], name, sizeof name);
+            SayLine(name, "ct-menu", first ? Priority::Normal : Priority::High);
+            return;
+        }
+        if (c >= 0x08) return;   // using a tech: its target cursor, not read yet
+        if (id == 0xFF) { SayLine("Empty", "ct-menu", first ? Priority::Normal : Priority::High); return; }
+        char nm[24];
+        uint32_t at = kTechNames + (uint32_t) id * kNameRecord;
+        int max = kNameRecord;
+        if (Ct8(at) == 0x2F) { at++; max--; }
+        RecordName(at, max, true, nm, sizeof nm);
+        size_t u = (size_t) snprintf(line, sizeof line, "%s", nm[0] ? nm : "a technique");
+        if (id < kFirstDoubleTech && u < sizeof line) u += (size_t) snprintf(line + u, sizeof line - u, ", %u MP", Ct8(kTechMp + (uint32_t) id));
+        if ((Ct8(kTechFlags + (uint32_t) id) & 0x40) && u < sizeof line) snprintf(line + u, sizeof line - u, ", not learned");
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
         return;
     }
     if (screen == 2) {   // Items: the one cursor
@@ -1855,8 +2028,10 @@ const Adapter kChronoTrigger = {
     "says it and its HP; every hit says the new HP; defeats and the end are said. Where Am I lists "
     "the enemies' HP.\n"
     "Menu: opening it, each option, the screen you open, and on Items each item and how many.\n"
-    "Not yet read: shops, chests, the time machine, tech names in battle, battle results, and the "
-    "menu screens past Items.\n"
+    "In battle the tech list says each tech, and winning says the experience, tech points, gold "
+    "and items found. On the menu's Tech screen each tech is said with its MP.\n"
+    "Not yet read: shops, chests, the time machine, and the Equip, Settings, Formation and Save "
+    "screens.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 

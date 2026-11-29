@@ -263,8 +263,10 @@ int main(void)
     w8(R + 0x0F00 + 0x10, 0x00);
     w8(0x7F2000, 0);
 
-    // A half wall (shape 0x19, solid by the sub-tile Y) cannot be crossed up-down, even open.
-    setTile(21, 10, 0x19, 0x09);
+    // A half wall (shape 0x19: its top half is the SOLID part) with height 0x88 like the bedroom's
+    // railing (LIVE): the walk part's plane is 0, so its lower half is closed and it cannot be
+    // crossed up-down; the walker's probes sweep through it (C0/9AD3, the probes of C0/8A6D).
+    setTile(21, 10, 0x19, 0x88);
     clear();
     A->command(oga::Command::Guide);
     check(saidExact("To Crono's Kitchen: 4 tiles left, 4 down, 1 right, then 2 down-right. 1 of 1."),
@@ -649,6 +651,8 @@ int main(void)
     {
         auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
         put(0xCC6500 + 1 * 11, { 0xA8, 0xC6, 0xC9, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });      // "Imp"
+        put(0xCC15C4 + 2 * 11, { 0xA2, 0xCE, 0xCD, 0xFF, 0x74, 0x73, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });      // "Cut 10"
+        put(0xCC15C4 + 4 * 11, { 0x2F, 0xA0, 0xCE, 0xCB, 0xBA, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });      // "Aura", icon
         put(0xCC6500 + 0x92 * 11, { 0xA6, 0xBA, 0xCD, 0xC8, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });   // "Gato"
         put(0xCC0B5E + 0xBD * 11, { 0x2A, 0xB3, 0xC8, 0xC7, 0xC2, 0xBC, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });   // "Tonic"
         put(0xCC0B5E + 0xC6 * 11, { 0x2A, 0xA7, 0xBE, 0xBA, 0xC5, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF, 0xEF });   // "Heal"
@@ -672,12 +676,23 @@ int main(void)
         A->command(oga::Command::Guide);
         check(saidExact("In battle."), "Guide in a battle says so");
         clear();
+        loc(0x001); frames(25);
+        check(NSPOKEN == 0, "no place is announced while a battle runs (LIVE: a state loaded mid-fight said the room)");
+        loc(0x002); frames(1);
+        clear();
         w8(R + 0x95D5, 0x00); frames(1);
         check(saidExact("Crono's turn. Attack."), "a member's command menu opening says whose turn and the row");
         w8(R + 0x95DC, 1); frames(1);
         check(saidExact("Tech.") && INTERRUPT[NSPOKEN - 1], "moving the cursor says the row at once");
+        w8(R + 0x9EE3, 0x00);
         w8(R + 0x95DB, 1); frames(1);
-        check(saidExact("Tech list."), "opening the tech list says so");
+        check(saidExact("Tech list.") && !said("a technique"), "opening the tech list says so (id 0: not resolved yet, nothing more)");
+        w8(R + 0x9EE3, 0x04); frames(1);
+        check(saidExact("Aura."), "the tech list says the resolved tech's name ($9EE3; the icon skipped)");
+        w8(R + 0x9EE3, 0x02); frames(1);
+        check(saidExact("Cut 10.") && INTERRUPT[NSPOKEN - 1], "...each move at once");
+        w8(R + 0x9EE3, 0xFF); frames(1);
+        check(saidExact("Empty."), "...an empty entry");
         w8(R + 0x95DB, 0); w8(R + 0x95DC, 2); frames(1);
         check(saidExact("Item."), "...back on the ring, Item");
         // The item list: the battle's own copy at $1580, the shared cursor $95E6 + $95E5.
@@ -712,6 +727,16 @@ int main(void)
         check(saidExact("Crono is down."), "a member at 0 HP is down");
         w8(R + 0xAF02 + 0, 0xFF); frames(1);
         check(saidExact("Imp defeated."), "a foe gone from the alive list is defeated, by its name");
+        // The last foe gone: the rewards, from the fight's totals.
+        w16(R + 0xB28C, 9); w16(R + 0xB2DB, 3); w16(R + 0xB2A5, 48); w8(R + 0xB2A7, 0xBD); w8(R + 0xB2A8, 0x00);
+        clear();
+        w8(R + 0xAF02 + 1, 0xFF); frames(1);
+        check(NSPOKEN == 1 && saidExact("Imp defeated."), "...one foe left: no rewards yet");
+        w8(R + 0xAF02 + 3, 0xFF); frames(1);
+        check(saidExact("Victory: 9 experience, 3 tech points, 48 gold. Found Tonic."), "the last foe gone: the experience, tech points, gold and drops");
+        frames(3);
+        check(NSPOKEN == 3, "...once");
+        w16(R + 0xB2A5, 0); w8(R + 0xB2A7, 0x00);
         clear();
         w8(R + 0x117, 0x00); frames(1);
         check(saidExact("Battle over."), "the battle's end is said");
@@ -722,6 +747,7 @@ int main(void)
 
     // ---- the main menu (X): $0A00 0x0601 while open, $0067 the screen, $0411 the ribbon ----
     {
+        auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
         w8(R + 0x2400, 0xBD); w8(R + 0x2500, 3); w8(R + 0x2401, 0); w8(R + 0x2501, 0); w8(R + 0x2402, 0xC6); w8(R + 0x2502, 1);
         w8(R + 0x0067, 0); w8(R + 0x0411, 0); w8(R + 0x0416, 0); w8(R + 0x0054, 0); w8(R + 0x0DBB, 0x0C);
         clear();
@@ -748,12 +774,79 @@ int main(void)
         check(saidExact("Crono, HP 70 of 70, MP 8 of 8."), "using an item: the member it would go to (cursor - $0DBB)");
         w8(R + 0x0067, 0); frames(1);
         check(saidExact("Menu. Items."), "back to the ribbon");
+        // The Tech screen: the character panel ($0054 0x0B+, the row $0419), then the list ($0F4C).
+        put(0xCC253B + 4, { 2 });                       // Aura: 2 MP
+        w8(R + 0x7700 + 4, 0x00);
+        clear();
+        w8(R + 0x0054, 0x0B); w8(R + 0x0419, 0); w8(R + 0x0F4C, 0x08); w8(R + 0x0067, 3); frames(1);
+        check(saidExact("Techs."), "the Tech screen says its name");
+        frames(1);
+        check(saidExact("Crono."), "...then the panel's member");
+        w8(R + 0x0F4C, 0x10); frames(1);
+        check(NSPOKEN == 2, "on the panel the hovered tech changing is no move (LIVE: it follows a frame later)");
+        w8(R + 0x0054, 0); w8(R + 0x0F4C, 4); frames(1);
+        check(saidExact("Aura, 2 MP."), "in the list: the tech and its MP ($CC:253B + id)");
+        w8(R + 0x7700 + 4, 0x40); w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Aura, 2 MP, not learned."), "...and when it is not learned ($7700 + id bit 6)");
+        w8(R + 0x0F4C, 0xFF); frames(1);
+        check(saidExact("Empty."), "...an empty row");
+        w8(R + 0x7700 + 4, 0x00);
+        w8(R + 0x0067, 0); w8(R + 0x0054, 1); frames(1);
         clear();
         w16(R + 0x0A00, 0x0000); frames(1);
         check(saidExact("Menu closed."), "closing the menu says so");
         frames(3);
         check(NSPOKEN == 1, "...once");
         w8(R + 0x2400, 0); w8(R + 0x2500, 0); w8(R + 0x2402, 0); w8(R + 0x2502, 0);
+    }
+
+    // ---- the walker's probes (C0/8A6D): a room of our own in location 003, cols 43-47 rows 42-50 ----
+    {
+        w16(0xE50000 + 3 * 2, 0x0415); w16(0xE50000 + 4 * 2, 0x041C);
+        const uint8_t rec[7] = { 45, 42, 0x00, 0x02, 0x00, 0x10, 0x10 };   // one tile at (45,42), to Crono's Room
+        memcpy(&BANKE5[0x0415], rec, sizeof rec);
+        for (int y = 41; y <= 51; y++) for (int x = 42; x <= 48; x++) setTile(x, y, 1, 0x81);
+        for (int y = 42; y <= 50; y++) for (int x = 43; x <= 45; x++) setTile(x, y, 0, 0x01);
+        // A tile solid in its LEFT half (shape 0x18; its solid part's plane 0) on column 45: the walker,
+        // 0x70 either side of its centre, cannot pass; a probe at the centre alone would.
+        setTile(45, 46, 0x18, 0x81);
+        loc(0x003); lead(0x02, 45 * 256 + 0x80, 50 * 256 + 0xFF); frames(25);
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("To Crono's Room: 1 tile left, 8 up, then 1 right. 1 of 1."),
+              "the walker's width: a tile solid in its left half is walked round, not through");
+        setTile(45, 46, 0, 0x01);
+        // A diagonal must LAND on a stair tile: from a stair tile onto the floor it is not taken
+        // (LIVE in Algetty: off a corner slope onto the floor, the walker did not move).
+        for (int y = 43; y <= 50; y++) setTile(44, y, 1, 0x81);
+        setTile(46, 43, 0x0C, 0x09); setTile(46, 42, 1, 0x81); setTile(45, 43, 0, 0x01);
+        setTile(46, 44, 0, 0x01); setTile(46, 45, 0, 0x01);
+        lead(0x02, 46 * 256 + 0x80, 43 * 256 + 0xFF); frames(1);
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("To Crono's Room: 1 tile left, then 1 up. 1 of 1."),
+              "no diagonal off a stair tile onto the floor: the route turns the corner instead");
+        // The arrival point (0x80, 0xBF) picks the part a step lands in, and so the plane: a tile
+        // whose walk part is plane 3 (between) and solid part plane 1 is the only way onto the
+        // plane-2 floor above it, and only if the step lands in its walk part -- for a half wall
+        // (0x18: the right half), a top wall (0x19: the bottom half) and a slope alike.
+        for (int y = 42; y <= 50; y++) for (int x = 43; x <= 46; x++) setTile(x, y, 1, 0x81);
+        for (int y = 48; y <= 50; y++) setTile(45, y, 0, 0x01);
+        for (int y = 42; y <= 46; y++) setTile(45, y, 0, 0x02);
+        const uint8_t shapes[3] = { 0x18, 0x19, 0x05 };
+        const char* const what[3] = { "a half wall's open half", "a top wall's open half", "a slope's open part" };
+        for (int k = 0; k < 3; k++) {
+            setTile(45, 47, shapes[k], 0x0B);
+            lead(0x02, 45 * 256 + 0x80, 50 * 256 + 0xFF); w8(R + 0x155, 1); frames(1);
+            clear();
+            A->command(oga::Command::Guide);
+            char why[120];
+            snprintf(why, sizeof why, "arriving in %s takes its plane (3), the way onto the plane-2 floor beyond", what[k]);
+            check(saidExact("To Crono's Room: 8 tiles up. 1 of 1."), why);
+        }
+        w16(0xE50000 + 3 * 2, 0x0415); w16(0xE50000 + 4 * 2, 0x0415);
+        house();
+        bedroom(); frames(25);
     }
 
     // ---- the party and gold ----
