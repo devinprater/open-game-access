@@ -11,7 +11,7 @@ TODO's Chrono Trigger entries).
 
 | Speaks | When | From |
 |---|---|---|
-| Each text box, page by page, in the game's words | as it opens, then as each page turns | `$0129`/`$012A`/`$012B` + the ROM's strings (see "Text boxes") |
+| Each text box, page by page, in the game's words; a choice's highlighted answer | as it opens, as each page turns, as the cursor moves | `$0129`/`$012A`/`$012B` + the ROM's strings (see "Text boxes") |
 | The place's name ("Crono's Kitchen.") | on arrival, once the location has held 20 frames and no transfer is pending | `$0100` (9 bits) + the scene table |
 | "World map: Present, 1000 A.D." | arriving on one of the eight world maps (`$1F0`–`$1F7`) | the era the game labels the map with |
 | "Naming screen. A types a letter; Start keeps the name shown." | the naming screen opens | `$0D13 = 1D` with `$0117` bit 6, field only |
@@ -129,13 +129,41 @@ turn arriving as a state-8 entry, the names from the RAM buffer, the dictionary 
 the speaker as the game writes it ("MOM: ..."). The trace showed the scene's table at `$F7:0000`,
 strings 05-09. (No dialogue is stored in this repository: the test uses strings of its own.)
 
+⚠ The page turn runs through states 8-C (five frames). The reader counts a turn on entering that
+range: LIVE, the replay host skipped frames and saw state 9 without 8, and a reader watching for 8
+alone spoke an option from the wrong page.
+
+### Choices
+
+The decision box's input machine (the decomp's `textbox.md`, "`$0162` is the decision-box input
+machine"):
+
+| Address | Meaning |
+|---|---|
+| `$0162` | 0 none, 1 requested, 2 cursor live, 3 confirmed |
+| `$0163` | the highlighted option's LINE on the page (retired to 4 after a confirm) |
+| `$0164` / `$0165` | the first / last option line |
+| `$0166` | the confirmed line (the script's result goes to `$7F0A80,X`) |
+
+When the cursor goes live the reader queues the highlighted option behind the question ("Yes. 1 of
+2."); each move is spoken at once, interrupting ("No. 2 of 2."); confirming says nothing. The ROM
+arms the cursor only on the string's last page (`C0/2024` waits for `$0215 == 0`), so if the reader
+is still on an earlier page when it arms — a missed page turn — it reads the last page first and
+takes the option from it.
+
+**Live (2026-11-28):** Marle's pendant question (string `0x29`, table `$FC:BA00`: a page, then the
+question with two answers on lines 1-2) — the reader read the question, then "Yes. 1 of 2."; driven
+Down, Up, Down, Up it said "No. 2 of 2.", "Yes. 1 of 2.", "No. 2 of 2.", "Yes. 1 of 2." at each press,
+and nothing on the confirm. Her next question (`0x2B`, answers on lines 2-3) gave "Sure. 1 of 2.".
+The same run's Guide in Leene Square named its exits "To Millennial Fair: 1 tile left, 8 down" and
+"To Telepod Exhibit: 2 tiles left, 13 up" — the plaza's exits the earlier probes mapped.
+
 Not read yet inside text: item names (`1F`, said "the item") and tech names (`12`, "the
-technique"); which option a choice's cursor is on (the options are read with the question; the
-result lands at `$7F0A86`, the cursor byte is not yet found).
+technique").
 
 ## Not yet read (the reader stays silent)
 
-- The cursor in a choice box; item and tech names inside dialogue.
+- Item and tech names inside dialogue.
 - Menus, shops, battles, chests, save points.
 - The world map's own position and its entrances (the overworld is a separate engine; the field
   object tables do not move there).
@@ -144,8 +172,7 @@ result lands at `$7F0A86`, the cursor byte is not yet found).
   prior art (`docs/design/navigation-prior-art.md`) is the design to follow.
 ## Next
 
-1. Choices: find the cursor byte, and speak the highlighted option as it moves.
-2. Item and tech names inside text (the ROM's item names at `0xC0B5E`; the item id at `$7F0200`).
-3. A route to the chosen exit over the collision planes, spoken as counted legs.
-4. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
-5. The world map: position and the entrances.
+1. Item and tech names inside text (the ROM's item names at `0xC0B5E`; the item id at `$7F0200`).
+2. A route to the chosen exit over the collision planes, spoken as counted legs.
+3. Footstep and wall cues from the move flag (`$1A00`) and refused steps.
+4. The world map: position and the entrances.

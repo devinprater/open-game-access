@@ -10,7 +10,7 @@
 Core/alttp_adapter_test.cpp        151
 Core/announce_test.cpp             78
 Core/cc_adapter_test.cpp           199
-Core/ct_adapter_test.cpp           62
+Core/ct_adapter_test.cpp           75
 Core/dbz_adapter_test.cpp          69
 Core/dbzar_adapter_test.cpp        65
 Core/debug_channel_test.cpp        71

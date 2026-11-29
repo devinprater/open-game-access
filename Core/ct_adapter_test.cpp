@@ -338,6 +338,66 @@ int main(void)
     check(saidExact("Ok."), "an auto page (0x09) is a page of its own");
     close();
 
+    // ---- a choice: "Go?" then two option lines, indented the way the game lays them out ----
+    // (0x06 = line break + indent). The decision machine: $0162 1 requested, 2 live, 3 confirmed;
+    // $0163 the highlighted LINE, $0164/$0165 the first/last option lines.
+    w16(T + 8 * 2, 0x0400);
+    put(T + 0x0400, { 0xA6, 0xC8, 0xDF, 0x06, 0xB8, 0xBE, 0xCC, 0xE8, 0x06, 0xAD, 0xC8, 0xE8, 0x00 });
+    clear();
+    open(8);
+    check(saidExact("Go? Yes. No."), "the question is read with its options, as one page");
+    w8(R + 0x162, 1); w8(R + 0x163, 4); w8(R + 0x164, 1); w8(R + 0x165, 2);
+    frames(2);
+    check(NSPOKEN == 1, "a requested choice whose cursor is not armed says nothing yet");
+    w8(R + 0x162, 2); w8(R + 0x163, 1);
+    frames(1);
+    check(NSPOKEN == 2 && saidExact("Yes. 1 of 2.") && !INTERRUPT[1],
+          "when the cursor goes live, the highlighted option is queued behind the question");
+    frames(10);
+    check(NSPOKEN == 2, "...once");
+    w8(R + 0x163, 2); frames(1);
+    check(NSPOKEN == 3 && !strcmp(SPOKEN[2], "No. 2 of 2.") && INTERRUPT[2], "moving the cursor says the new option at once");
+    w8(R + 0x163, 1); frames(1);
+    check(NSPOKEN == 4 && !strcmp(SPOKEN[3], "Yes. 1 of 2.") && INTERRUPT[3], "moving back says the first again");
+    w8(R + 0x162, 3); frames(1);
+    w8(R + 0x163, 4); frames(1);   // C0/1AFE retires the cursor line to 4
+    check(NSPOKEN == 4, "confirming says nothing (the game's next line follows)");
+    w8(R + 0x162, 0); close();
+    // A second choice arms afresh.
+    clear();
+    open(8);
+    w8(R + 0x162, 2); w8(R + 0x163, 2); frames(1);
+    check(saidExact("No. 2 of 2."), "a new choice speaks its highlighted option again, even the same line as before");
+    w8(R + 0x162, 0); close();
+    // LIVE (Marle's pendant, string 0x29): a page, a page break, then the question and its
+    // options. String 9 here: "Hi." [page] "Go?" / "Yes." / "No.".
+    w16(T + 9 * 2, 0x0500);
+    put(T + 0x0500, { 0xA7, 0xC2, 0xE8, 0x0C, 0xA6, 0xC8, 0xDF, 0x06, 0xB8, 0xBE, 0xCC, 0xE8, 0x06, 0xAD, 0xC8, 0xE8, 0x00 });
+    // (a) A host that skips a frame sees the page turn from state 9: still a page turn.
+    clear();
+    open(9);
+    w8(R + 0x129, 9); frames(1); w8(R + 0x129, 6); frames(1); w8(R + 0x129, 7); frames(1);
+    check(NSPOKEN == 2 && !strcmp(SPOKEN[1], "Go? Yes. No."), "a page turn first seen at state 9 still turns the page");
+    w8(R + 0x162, 2); w8(R + 0x164, 1); w8(R + 0x165, 2); w8(R + 0x163, 1); frames(1);
+    check(NSPOKEN == 3 && !strcmp(SPOKEN[2], "Yes. 1 of 2."), "...and the cursor reads from the last page");
+    w8(R + 0x162, 0); close();
+    // (b) The page turn missed entirely: when the cursor arms, the reader catches up to the last
+    // page (the only page the ROM arms a cursor on), reads it, then the option.
+    clear();
+    open(9);
+    w8(R + 0x162, 2); w8(R + 0x164, 1); w8(R + 0x165, 2); w8(R + 0x163, 1); frames(1);
+    check(NSPOKEN == 3 && !strcmp(SPOKEN[0], "Hi.") && !strcmp(SPOKEN[1], "Go? Yes. No.") && !strcmp(SPOKEN[2], "Yes. 1 of 2."),
+          "a missed page turn is caught up when the cursor arms: the question, then the option (not a line of the earlier page)");
+    w8(R + 0x162, 0); close();
+
+    // A cursor on a line the page does not have is not invented, and is logged.
+    clear();
+    open(8);
+    w8(R + 0x162, 2); w8(R + 0x164, 3); w8(R + 0x165, 3); w8(R + 0x163, 3); frames(1);
+    check(NSPOKEN == 1, "a cursor on a line the page lacks says nothing");
+    check(loggedCount("choice cursor on line 3") == 1, "...and is logged");
+    w8(R + 0x162, 0); close();
+
     // A renamed hero: the name buffer at $2C23 is what the game prints.
     clear();
     w8(R + 0x2C23, 0xAA); w8(R + 0x2C24, 0xBA); w8(R + 0x2C25, 0xC2); w8(R + 0x2C26, 0x00);   // "Kai"

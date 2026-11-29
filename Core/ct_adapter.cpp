@@ -27,11 +27,14 @@
  *     the scene's 24-bit string table ($012B-D); the string is decoded from the ROM (control
  *     codes, the 128-word dictionary at file 0x1EFA00, the character codes) and spoken page
  *     by page — the first as the box opens, each next one as the machine turns the page
- *     (state 8). Names come from the RAM name buffer ($2C23, 6 bytes each), so a renamed
+ *     (states 8-C). Names come from the RAM name buffer ($2C23, 6 bytes each), so a renamed
  *     character is spoken by the chosen name. LIVE: the opening's lines, page for page.
+ *   - CHOICES: the decision machine ($0162: 2 = cursor live), the highlighted option's line
+ *     ($0163) and the option range ($0164-$0165); the option is that line of the page, with
+ *     its place ("No. 2 of 2."). LIVE: Marle's pendant question, cursor moved both ways.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): which choice the cursor is on, item
- * and tech names inside text ("the item", "the technique"), menus, shops, battles, the world
+ * WHAT IT DOES NOT READ YET (and stays silent about): item and tech names inside text
+ * ("the item", "the technique"), menus, shops, battles, the world
  * map's own position and entrances, chests, and the path to an exit (Guide gives the offset
  * in tiles, not a route).
  */
@@ -166,8 +169,10 @@ void DecodeTokens(uint32_t addr, int length, TextOut& out, bool* pageBreakAt, in
             out.put("\f");
             continue;
         }
-        if (v >= 0x05 && v <= 0x0A) { out.put(" "); continue; }   // line breaks (and their indents)
-        if (v == 0x0B || v == 0x0C) { out.put(" "); continue; }
+        // Line breaks (and their indents) are kept as '\n': a choice's options are LINES of the
+        // page, and the decision cursor names a line ($0163). Speech flattens them (Tidy).
+        if (v >= 0x05 && v <= 0x0A) { out.put("\n"); continue; }
+        if (v == 0x0B || v == 0x0C) { out.put("\n"); continue; }
         if (v >= 0x0D && v <= 0x0F) {                               // {num}: 1, 2 or 3 bytes at $0200
             int w = v - 0x0C;
             unsigned val = 0;
@@ -209,13 +214,13 @@ void LoadDictionary(void)
     s_dictLoaded = true;
 }
 
-/// Tidy one page for speech: collapse runs of spaces, trim.
+/// Tidy text for speech: line and page breaks become spaces, runs of spaces collapse, trim.
 void Tidy(char* s)
 {
     char* w = s;
     bool space = true;
     for (char* r = s; *r; r++) {
-        char c = *r == '\f' ? ' ' : *r;
+        char c = (*r == '\f' || *r == '\n') ? ' ' : *r;
         if (c == ' ') { if (space) continue; space = true; }
         else space = false;
         *w++ = c;
@@ -248,8 +253,7 @@ bool DecodeBox(void)
             size_t len = i - start;
             if (len >= kPageMax) len = kPageMax - 1;
             memcpy(s_pages[s_pageCount], whole + start, len);
-            s_pages[s_pageCount][len] = 0;
-            Tidy(s_pages[s_pageCount]);
+            s_pages[s_pageCount][len] = 0;   // lines kept ('\n'); SayPage tidies a copy
             s_pageCount++;
             start = i + 1;
         }
@@ -416,8 +420,72 @@ void TrackNaming(void)
 /// Speak a page of the open box.
 void SayPage(int page)
 {
-    if (page < 0 || page >= s_pageCount || !s_pages[page][0]) return;
-    Say(s_pages[page], "ct-text", Priority::Normal);
+    if (page < 0 || page >= s_pageCount) return;
+    char text[kPageMax];
+    snprintf(text, sizeof text, "%s", s_pages[page]);
+    Tidy(text);
+    if (text[0]) Say(text, "ct-text", Priority::Normal);
+}
+
+// ---- choices: the decision box's input machine (the decomp's textbox.md, "$0162") ----
+constexpr uint32_t kDecision   = kRam + 0x0162;   // 0 none, 1 requested, 2 cursor live, 3 confirmed
+constexpr uint32_t kCursorLine = kRam + 0x0163;   // the highlighted option's LINE on the page
+constexpr uint32_t kFirstOpt   = kRam + 0x0164;   // first option line
+constexpr uint32_t kLastOpt    = kRam + 0x0165;   // last option line
+
+uint8_t s_decisionPrev = 0;
+int     s_cursorSpoken = -1;
+
+/// Line `line` of the page on screen, tidied, into `out`. False when the page has no such line.
+bool PageLine(int line, char* out, size_t cap)
+{
+    if (s_page < 0 || s_page >= s_pageCount || line < 0) return false;
+    const char* p = s_pages[s_page];
+    for (int i = 0; i < line; i++) {
+        p = strchr(p, '\n');
+        if (!p) return false;
+        p++;
+    }
+    const char* e = strchr(p, '\n');
+    size_t len = e ? (size_t) (e - p) : strlen(p);
+    if (len >= cap) len = cap - 1;
+    memcpy(out, p, len);
+    out[len] = 0;
+    Tidy(out);
+    return out[0] != 0;
+}
+
+/// Follow a choice's cursor: when it goes live, queue the highlighted option behind the
+/// question; each time it moves, say the new option at once ("No. 2 of 2.").
+void TrackChoice(void)
+{
+    uint8_t d = Ct8(kDecision);
+    uint8_t was = s_decisionPrev;
+    s_decisionPrev = d;
+    if (d != 2 || Attract() || s_page < 0) { if (d != 2) s_cursorSpoken = -1; return; }
+    int line = Ct8(kCursorLine), first = Ct8(kFirstOpt), last = Ct8(kLastOpt);
+    if (first > 3 || last > 3 || last < first || line < first || line > last) return;   // not armed yet
+    if (line == s_cursorSpoken) return;
+    // The ROM arms the cursor only on the string's LAST page (C0/2024 waits for $0215 == 0).
+    // If the reader is behind (a missed page turn), catch up: read that page first, so the
+    // question is never skipped, and take the option from it.
+    if (s_cursorSpoken < 0 && s_page < s_pageCount - 1) {
+        s_page = s_pageCount - 1;
+        SayPage(s_page);
+    }
+    char opt[160], text[200];
+    if (!PageLine(line, opt, sizeof opt)) {
+        char what[96];
+        snprintf(what, sizeof what, "choice cursor on line %d, which the page does not have", line);
+        Unread(0x40000000u | (uint32_t) line, what);
+        return;
+    }
+    snprintf(text, sizeof text, "%s %d of %d.", opt, line - first + 1, last - first + 1);
+    bool moved = was == 2 && s_cursorSpoken >= 0;
+    s_cursorSpoken = line;
+    // The first option waits behind the question being read; a move is the player's own
+    // press, so it interrupts (and replaces a still-pending option).
+    Say(text, "ct-choice", moved ? Priority::High : Priority::Normal);
 }
 
 /// Follow the field's text box: decode the string when it opens and speak its first page,
@@ -442,7 +510,10 @@ void TrackTextBox(void)
         SayPage(0);
         return;
     }
-    if (st == 8 && was != 8 && s_page >= 0) {
+    // The page turn runs through states 8-C (five frames). Count it on ENTERING that range,
+    // not on state 8 alone: LIVE, a host that skips a frame can miss 8 and see 9.
+    bool turning = st >= 8 && st <= 0x0C, wasTurning = was >= 8 && was <= 0x0C;
+    if (turning && !wasTurning && s_page >= 0 && s_page + 1 < s_pageCount) {
         s_page++;
         SayPage(s_page);
     }
@@ -454,6 +525,7 @@ void OnFrame(void)
     TrackLocation();
     TrackNaming();
     TrackTextBox();
+    TrackChoice();
 }
 
 // ---- commands ----
@@ -614,6 +686,8 @@ static bool ct_attach(const Host* host)
     s_page = -1;
     s_pageCount = 0;
     s_boxPrev = 0;
+    s_decisionPrev = 0;
+    s_cursorSpoken = -1;
     AdapterSpeechReset();
     return host != nullptr;
 }
@@ -654,6 +728,8 @@ const Adapter kChronoTrigger = {
     "Dialogue: every text box is read page by page as it appears, in the game's own words, with "
     "your characters' chosen names. Press A as usual to turn the page; the next page is read as "
     "it opens. Repeat speech says a page again.\n"
+    "Choices: the question is read with its answers, then the highlighted answer and its place "
+    "(\"Yes. 1 of 2\"). Up and Down move the cursor and say the new answer at once; A picks it.\n"
     "Places: each room's name as you arrive, and the world map's era (Present, 1000 A.D.).\n"
     "Where Am I: the place, how many exits it has, and when the game has taken control (a scene "
     "or a text box). Guide: each exit in turn, where it leads and how far it is in tiles from "
@@ -662,8 +738,7 @@ const Adapter kChronoTrigger = {
     "Naming screen: said when it opens. A types a letter there; Start keeps the name shown.\n"
     "Status: each party member's level, HP and MP, and your gold. Next and Previous Ally walk "
     "the party.\n"
-    "Not yet read: which answer the cursor is on in a choice (the options are read with the "
-    "question), item and technique names inside dialogue (said as \"the item\" and \"the "
+    "Not yet read: item and technique names inside dialogue (said as \"the item\" and \"the "
     "technique\"), menus, shops, battles, chests, the world map's own position and entrances, "
     "and a walking route to an exit.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
