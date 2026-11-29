@@ -46,8 +46,12 @@
  *     when the player pushes and the game does not move them ($1D2C/$1D2D intent with the
  *     applied velocity $1D32/$1D33 zero). LIVE: four steps for "4 tiles left".
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, the world
- * map's own position and entrances, and chests.
+ *   - THE WORLD MAP: the place names on arrival, the nearest place, and Guide's walking routes
+ *     in 8-pixel steps over the mover's own walkability, from the entrance records ($7E7E00)
+ *     and the ROM's place names ($06:F400). LIVE: four routes from Truce, walked and entered.
+ *
+ * WHAT IT DOES NOT READ YET (and stays silent about): menus, shops, battles, chests, and the
+ * world map's vehicles.
  */
 #include "adapter.h"
 
@@ -442,7 +446,7 @@ constexpr int kGrid = 64;                       // the planes hold 64 tiles a ro
 constexpr int kDirs = 8;                        // up, down, left, right, then the diagonals
 constexpr int kHeads = kDirs + 1;               // ... and none (the start)
 constexpr int kStates = kGrid * kGrid * 4 * kHeads;
-constexpr int kHeapCap = 1 << 16;
+constexpr int kHeapCap = 1 << 17;
 constexpr int kMaxLegs = 64;
 
 /// The height gate, C0/9C37: the player's plane after stepping onto a tile with height `z`,
@@ -617,18 +621,184 @@ int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs, 
 }
 
 /// "3 tiles left, 5 down, then 2 right" (up to four legs; beyond, the first three and a count).
-void RouteWords(const Leg* legs, int n, char* out, size_t cap)
+/// On the world map the unit is the walker's 8-pixel step: "3 steps left".
+void RouteWords(const Leg* legs, int n, char* out, size_t cap, bool steps = false)
 {
+    const char* one = steps ? "step" : "tile";
+    const char* many = steps ? "steps" : "tiles";
     static const char* const kDir[kDirs] = { "up", "down", "left", "right", "up-left", "up-right", "down-left", "down-right" };
     int say = n > 4 ? 3 : n;
     size_t u = 0;
     out[0] = 0;
     for (int i = 0; i < say && u < cap; i++) {
         const char* sep = i == 0 ? "" : (i == n - 1 ? ", then " : ", ");
-        if (i == 0) u += (size_t) snprintf(out + u, cap - u, "%d %s %s", legs[i].tiles, legs[i].tiles == 1 ? "tile" : "tiles", kDir[legs[i].dir]);
+        if (i == 0) u += (size_t) snprintf(out + u, cap - u, "%d %s %s", legs[i].tiles, legs[i].tiles == 1 ? one : many, kDir[legs[i].dir]);
         else u += (size_t) snprintf(out + u, cap - u, "%s%d %s", sep, legs[i].tiles, kDir[legs[i].dir]);
     }
     if (n > say && u < cap) snprintf(out + u, cap - u, ", then %d more legs", n - say);
+}
+
+// ---- the world map (the decomp's ow_camera.md: M3-C the mover, M3-D location entry) ----
+// The overworld is its own engine. The lead's position is in PIXELS at $0D84/$0D88 (the lead
+// block $0D70 + $14/$18), on a 1536 x 1024 torus; on foot the walker moves in 8-pixel steps,
+// cardinal only. A position's walkability is the mover's own test (C2/39D5 + C2/39C3): the
+// 8-pixel cells above-left and above it (cx-1, cy-1) and (cx, cy-1), where cx = x >> 3, each
+// give a prop nibble (C2/62AE: block = $7E5800[(row >> 1) * 96 + (col >> 1)], byte =
+// $7E7000[block * 2 + (row & 1)], high nibble for an even column), and the step is refused
+// when either has bit 0 or 1. The ENTRANCES are the records at $7E7E00 (count $1B38, 7 bytes:
+// column | 0x80 active, row, in 16-pixel cells; the name id; the destination; its tile); one
+// is entered with A where both top nibbles have bit 2 and (y >> 4, x >> 4) is its cell, and
+// the game latches the record it stands on in $1B32 (0xFFFF none). The names are the ROM's
+// own list at $06:F400 (112 u16 pointers into the bank, the dialogue encoding).
+constexpr uint32_t kWorldX = kRam + 0x0D84, kWorldY = kRam + 0x0D88;
+constexpr uint32_t kWorldGrid = kRam + 0x5800, kWorldProps = kRam + 0x7000;
+constexpr uint32_t kEntryRecs = kRam + 0x7E00, kEntryCount = kRam + 0x1B38, kEntryLatch = kRam + 0x1B32;
+constexpr uint32_t kWorldControl = kRam + 0x027C;   // 1 = the player has control
+constexpr uint32_t kWorldPad = kRam + 0x00F8;       // the walker's d-pad word: up 0800, down 0400, left 0200, right 0100
+constexpr uint32_t kPlaceNames = kRom + 0x06F400;
+constexpr int kPlaceNameCount = 112;
+constexpr int kWorldCols = 192, kWorldRows = 128;   // 8-pixel cells
+constexpr int kEntryRecord = 7;
+constexpr int kMaxEntries = 128;
+
+int WrapCol(int c) { return ((c % kWorldCols) + kWorldCols) % kWorldCols; }
+int WrapRow(int r) { return ((r % kWorldRows) + kWorldRows) % kWorldRows; }
+
+int WorldProp(int col, int row)
+{
+    col = WrapCol(col); row = WrapRow(row);
+    uint8_t block = Ct8(kWorldGrid + (uint32_t) ((row >> 1) * 96 + (col >> 1)));
+    uint8_t b = Ct8(kWorldProps + (uint32_t) (block * 2 + (row & 1)));
+    return (col & 1) == 0 ? b >> 4 : b & 15;
+}
+/// The position whose pixel is (cx * 8, cy * 8): may the walker stand there?
+bool WorldFree(int cx, int cy) { return ((WorldProp(cx - 1, cy - 1) | WorldProp(cx, cy - 1)) & 3) == 0; }
+bool WorldEntryBit(int cx, int cy) { return (WorldProp(cx - 1, cy - 1) & 4) && (WorldProp(cx, cy - 1) & 4); }
+
+/// A world place name by its id, from the ROM's list; nullptr when it does not read.
+const char* PlaceNameById(unsigned id, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (id >= (unsigned) kPlaceNameCount) return nullptr;
+    uint16_t ptr = Ct16(kPlaceNames + id * 2);
+    LoadDictionary();
+    TextOut o{ out, cap, 0 };
+    DecodeTokens(kRom + 0x060000 + ptr, -1, o, nullptr, nullptr);
+    Tidy(out);
+    for (const char* c = out; *c; c++) if ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')) return out;
+    out[0] = 0;
+    return nullptr;
+}
+
+struct Place { int col, row; unsigned dest; uint8_t nameId; int dist; };
+
+/// Torus distance in pixels from (px, py) to a 16-pixel cell's centre (the larger axis).
+int WorldDistance(int px, int py, int col, int row)
+{
+    int dx = col * 16 + 8 - px, dy = row * 16 + 8 - py;
+    dx = ((dx % 1536) + 1536) % 1536; if (dx > 768) dx = 1536 - dx;
+    dy = ((dy % 1024) + 1024) % 1024; if (dy > 512) dy = 1024 - dy;
+    return dx + dy;
+}
+
+/// The active entrances, one per destination (a door can span several cells: the nearest),
+/// nearest first. Returns the count.
+int ReadPlaces(int px, int py, Place* out, int cap)
+{
+    int count = Ct8(kEntryCount), n = 0;
+    if (count > kMaxEntries) count = kMaxEntries;
+    for (int i = 0; i < count; i++) {
+        uint32_t r = kEntryRecs + (uint32_t) (i * kEntryRecord);
+        uint8_t b0 = Ct8(r);
+        if (!(b0 & 0x80)) continue;
+        Place p{ b0 & 0x7F, Ct8(r + 1) & 0x3F, Ct16(r + 3) & 0x1FFu, Ct8(r + 2), 0 };
+        p.dist = WorldDistance(px, py, p.col, p.row);
+        int k = 0;
+        while (k < n && out[k].dest != p.dest) k++;
+        if (k < n) { if (p.dist < out[k].dist) out[k] = p; continue; }
+        if (n < cap) out[n++] = p;
+    }
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && out[j].dist < out[j - 1].dist; j--) { Place t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }
+    return n;
+}
+
+/// A walking route on the world map from cell (cx, cy) to the entrance cell (col, row) in
+/// 16-pixel cells, over the mover's own walkability, cardinal only (no diagonals on foot,
+/// LIVE in the decomp's capture), fewest turns among the shortest. Same returns as FindRoute.
+int FindWorldRoute(int cx, int cy, int col, int row, Leg* legs, int maxLegs)
+{
+    static const int kDx[4] = { 0, 0, -1, 1 }, kDy[4] = { -1, 1, 0, 0 };
+    constexpr int kH = 5;
+    static_assert(kWorldCols * kWorldRows * kH <= kStates, "the route arrays hold the world map");
+    // The goal: the positions inside the entrance's cell where the game takes A (both top
+    // nibbles' bit 2); if none read so, any walkable position in the cell.
+    bool anyBit = false;
+    for (int y = row * 2; y < row * 2 + 2; y++)
+        for (int x = col * 2; x < col * 2 + 2; x++) if (WorldEntryBit(x, y)) anyBit = true;
+    auto isGoal = [&](int x, int y) { return (x >> 1) == col && (y >> 1) == row && (!anyBit || WorldEntryBit(x, y)); };
+    cx = WrapCol(cx); cy = WrapRow(cy);
+    if (isGoal(cx, cy)) return 0;
+    for (int i = 0; i < kWorldCols * kWorldRows * kH; i++) { s_cost[i] = 0xFFFFFFFFu; s_prev[i] = -1; }
+    int n = 0;
+    auto push = [&](uint32_t c, int32_t s) {
+        if (n >= kHeapCap) return false;
+        int i = n++;
+        while (i > 0 && s_heap[(i - 1) / 2].cost > c) { s_heap[i] = s_heap[(i - 1) / 2]; i = (i - 1) / 2; }
+        s_heap[i] = HeapItem{ c, s };
+        return true;
+    };
+    auto pop = [&]() {
+        HeapItem top = s_heap[0], last = s_heap[--n];
+        int i = 0;
+        for (;;) {
+            int c = 2 * i + 1;
+            if (c >= n) break;
+            if (c + 1 < n && s_heap[c + 1].cost < s_heap[c].cost) c++;
+            if (s_heap[c].cost >= last.cost) break;
+            s_heap[i] = s_heap[c]; i = c;
+        }
+        if (n > 0) s_heap[i] = last;
+        return top;
+    };
+    int start = (cy * kWorldCols + cx) * kH + 4;
+    s_cost[start] = 0;
+    push(0, start);
+    int goal = -1;
+    while (n > 0) {
+        HeapItem it = pop();
+        if (it.cost != s_cost[it.state]) continue;
+        int s = it.state, h = s % kH, cell = s / kH, x = cell % kWorldCols, y = cell / kWorldCols;
+        if (isGoal(x, y)) { goal = s; break; }
+        for (int d = 0; d < 4; d++) {
+            int nx = WrapCol(x + kDx[d]), ny = WrapRow(y + kDy[d]);
+            if (!WorldFree(nx, ny)) continue;
+            uint32_t c = it.cost + 256 + ((h != 4 && h != d) ? 1 : 0);
+            int ns = (ny * kWorldCols + nx) * kH + d;
+            if (c >= s_cost[ns]) continue;
+            s_cost[ns] = c; s_prev[ns] = s;
+            if (!push(c, ns)) return -2;
+        }
+    }
+    if (goal < 0) return -1;
+    int k = 0, steps = 0;
+    static int dirs[kWorldCols * kWorldRows];
+    for (int s = goal; s_prev[s] >= 0 && steps < kWorldCols * kWorldRows; s = s_prev[s]) dirs[steps++] = s % kH;
+    for (int i = steps - 1; i >= 0; i--) {
+        if (k > 0 && legs[k - 1].dir == dirs[i]) { legs[k - 1].tiles++; continue; }
+        if (k >= maxLegs) return -2;
+        legs[k++] = Leg{ dirs[i], 1 };
+    }
+    return k;
+}
+
+/// The entrance record the walker stands on (the game's own latch $1B32), or -1.
+int LatchedEntry(void)
+{
+    unsigned off = Ct16(kEntryLatch);
+    int count = Ct8(kEntryCount);
+    if (off == 0xFFFF || off % kEntryRecord || (int) (off / kEntryRecord) >= count) return -1;
+    return (int) (off / kEntryRecord);
 }
 
 /// The place line: "Crono's Kitchen." / "World map: Present, 1000 A.D." / nullptr.
@@ -804,36 +974,86 @@ bool s_cueStep = false, s_cueBump = false;
 
 void ResetFeet(void) { s_feetLead = -1; s_feetAcc = 0; s_pushFrames = 0; }
 
-void TrackFeet(void)
+// The world map walks in 8-pixel steps (its positions are pixels): one footstep a step, the
+// unit its routes count in; more than two steps in a frame is a jump.
+constexpr int kWorldStep = 8, kWorldJump = 16;
+constexpr int kWorldBumpAfter = 4;    // the walker's start-up holds still a frame or two
+
+/// One frame of walking at (x, y) for the walker `key`: a footstep per `unit` walked (the
+/// larger axis), a bump while `pushing` without moving. `wrapX`/`wrapY`: a torus's size, 0 none.
+void Feet(int key, unsigned loc, int x, int y, int unit, int jump, int bumpAfter, bool pushing, int wrapX, int wrapY)
 {
-    unsigned loc = Location();
-    uint8_t lead = Ct8(kLeadOffset);
-    // Only the player's own walking: in a room, the game not in control, no box, no naming.
-    if (Attract() || !IsField(loc) || s_naming || !Ct8(kExplore) || Ct8(kBoxState) != 0 ||
-        lead >= 0x80 || (lead & 1)) { ResetFeet(); return; }
-    int x = Ct16(kObjX + lead), y = Ct16(kObjY + lead);
-    if (s_feetLead != lead || s_feetLoc != loc) {   // a new room or a new lead: start afresh
-        s_feetLead = lead; s_feetLoc = loc; s_feetX = x; s_feetY = y; s_feetAcc = 0; s_pushFrames = 0;
+    if (s_feetLead != key || s_feetLoc != loc) {   // a new room or a new lead: start afresh
+        s_feetLead = key; s_feetLoc = loc; s_feetX = x; s_feetY = y; s_feetAcc = 0; s_pushFrames = 0;
         return;
     }
     int dx = x - s_feetX, dy = y - s_feetY;
     s_feetX = x; s_feetY = y;
     if (dx < 0) dx = -dx;
     if (dy < 0) dy = -dy;
+    if (wrapX && dx > wrapX / 2) dx = wrapX - dx;   // across the world map's seam
+    if (wrapY && dy > wrapY / 2) dy = wrapY - dy;
     int moved = dx > dy ? dx : dy;
-    if (moved > kJump) { s_feetAcc = 0; s_pushFrames = 0; return; }   // a jump: discard the fraction
+    if (moved > jump) { s_feetAcc = 0; s_pushFrames = 0; return; }   // a jump: discard the fraction
     if (moved > 0) {
         s_pushFrames = 0;
         s_feetAcc += moved;
-        if (s_feetAcc >= kStepUnit) { s_feetAcc -= kStepUnit; s_cueStep = true; }
+        if (s_feetAcc >= unit) { s_feetAcc -= unit; s_cueStep = true; }
         return;
     }
-    if ((Ct8(kIntentX) || Ct8(kIntentY)) && !Ct8(kAppliedX) && !Ct8(kAppliedY)) {
+    if (pushing) {
         s_pushFrames++;
-        if (s_pushFrames == kBumpAfter || (s_pushFrames > kBumpAfter && (s_pushFrames - kBumpAfter) % kBumpRepeat == 0))
+        if (s_pushFrames == bumpAfter || (s_pushFrames > bumpAfter && (s_pushFrames - bumpAfter) % kBumpRepeat == 0))
             s_cueBump = true;
     }
     else s_pushFrames = 0;
+}
+
+void TrackFeet(void)
+{
+    unsigned loc = Location();
+    if (!Attract() && IsWorld(loc)) {
+        // The world map: only while the player has control of the walker ($027C = 1).
+        if (Ct8(kWorldControl) != 1) { ResetFeet(); return; }
+        Feet(0x100, loc, Ct16(kWorldX), Ct16(kWorldY), kWorldStep, kWorldJump, kWorldBumpAfter,
+             (Ct16(kWorldPad) & 0x0F00) != 0, 1536, 1024);
+        return;
+    }
+    uint8_t lead = Ct8(kLeadOffset);
+    // Only the player's own walking: in a room, the game not in control, no box, no naming.
+    if (Attract() || !IsField(loc) || s_naming || !Ct8(kExplore) || Ct8(kBoxState) != 0 ||
+        lead >= 0x80 || (lead & 1)) { ResetFeet(); return; }
+    Feet(lead, loc, Ct16(kObjX + lead), Ct16(kObjY + lead), kStepUnit, kJump, kBumpAfter,
+         (Ct8(kIntentX) || Ct8(kIntentY)) && !Ct8(kAppliedX) && !Ct8(kAppliedY), 0, 0);
+}
+
+// ---- the world map's entrances, as the walker reaches them ----
+unsigned s_entryDest = 0xFFFF;    // the entrance last announced (its destination)
+
+/// The name the world map gives an entrance: the ROM's list by the record's name id, else the
+/// destination's scene name.
+const char* EntranceName(uint8_t nameId, unsigned dest, char* out, size_t cap)
+{
+    if (PlaceNameById(nameId, out, cap)) return out;
+    if (dest < 512 && kCtSceneNames[dest]) { snprintf(out, cap, "%s", kCtSceneNames[dest]); return out; }
+    return nullptr;
+}
+
+/// Standing on an entrance (the game's latch $1B32): say its name and that A enters. Once
+/// per entrance, so the cells of one door do not repeat it.
+void TrackWorldEntry(void)
+{
+    unsigned loc = Location();
+    int e = (!Attract() && IsWorld(loc) && Ct8(kWorldControl) == 1) ? LatchedEntry() : -1;
+    if (e < 0) { s_entryDest = 0xFFFF; return; }
+    uint32_t r = kEntryRecs + (uint32_t) (e * kEntryRecord);
+    unsigned dest = Ct16(r + 3) & 0x1FFu;
+    if (dest == s_entryDest) return;
+    s_entryDest = dest;
+    char name[96], line[160];
+    if (EntranceName(Ct8(r + 2), dest, name, sizeof name)) snprintf(line, sizeof line, "%s. A enters.", name);
+    else snprintf(line, sizeof line, "An entrance. A enters.");
+    Say(line, "ct-place", Priority::Normal);
 }
 
 void OnFrame(void)
@@ -844,6 +1064,77 @@ void OnFrame(void)
     TrackTextBox();
     TrackChoice();
     TrackFeet();
+    TrackWorldEntry();
+}
+
+// ---- the world map's commands ----
+unsigned s_worldOrder[kMaxEntries];   // Guide's places, nearest first when the cycle began
+int s_worldCount = 0;
+
+/// "12 steps left, 3 up" -- the straight torus offset in walker steps, for when no route reads.
+void WorldOffsetWords(int px, int py, int col, int row, char* out, size_t cap)
+{
+    int dx = col * 16 + 8 - px, dy = row * 16 + 8 - py;
+    dx = ((dx % 1536) + 1536) % 1536; if (dx > 768) dx -= 1536;
+    dy = ((dy % 1024) + 1024) % 1024; if (dy > 512) dy -= 1024;
+    int sx = (dx < 0 ? -dx : dx) / kWorldStep, sy = (dy < 0 ? -dy : dy) / kWorldStep;
+    char h[48] = "", v[48] = "";
+    if (sx) snprintf(h, sizeof h, "%d %s %s", sx, sx == 1 ? "step" : "steps", dx < 0 ? "left" : "right");
+    if (sy) snprintf(v, sizeof v, "%d %s %s", sy, sy == 1 ? "step" : "steps", dy < 0 ? "up" : "down");
+    if (sx && sy) snprintf(out, cap, "%s, %s", h, v);
+    else snprintf(out, cap, "%s", sx ? h : sy ? v : "right here");
+}
+
+/// Where Am I's world addition: " At Crono's house; A enters." or " Nearest: Truce Inn."
+void WorldWhere(char* out, size_t cap)
+{
+    out[0] = 0;
+    char name[96];
+    int e = LatchedEntry();
+    if (e >= 0) {
+        uint32_t r = kEntryRecs + (uint32_t) (e * kEntryRecord);
+        if (EntranceName(Ct8(r + 2), Ct16(r + 3) & 0x1FFu, name, sizeof name)) snprintf(out, cap, " At %s; A enters.", name);
+        return;
+    }
+    Place pl[kMaxEntries];
+    int n = ReadPlaces(Ct16(kWorldX), Ct16(kWorldY), pl, kMaxEntries);
+    if (n > 0 && EntranceName(pl[0].nameId, pl[0].dest, name, sizeof name)) snprintf(out, cap, " Nearest: %s.", name);
+}
+
+/// Guide on the world map: each place in turn, nearest first, with the walking route to it.
+void CmdWorldGuide(void)
+{
+    if (Ct8(kWorldControl) != 1) { Say("The game has control.", "whereami", Priority::High); return; }
+    int px = Ct16(kWorldX), py = Ct16(kWorldY);
+    Place pl[kMaxEntries];
+    int n = ReadPlaces(px, py, pl, kMaxEntries);
+    if (n <= 0) { Say("No places found on this map.", "whereami", Priority::High); return; }
+    if (s_guide < 0 || s_guide + 1 >= s_worldCount) {   // begin (again) from the nearest
+        s_worldCount = n;
+        for (int i = 0; i < n; i++) s_worldOrder[i] = pl[i].dest;
+        s_guide = 0;
+    }
+    else s_guide++;
+    const Place* p = &pl[0];
+    for (int i = 0; i < n; i++) if (pl[i].dest == s_worldOrder[s_guide]) { p = &pl[i]; break; }
+    char name[96], route[200], line[400];
+    if (!EntranceName(p->nameId, p->dest, name, sizeof name)) snprintf(name, sizeof name, "a place");
+    Leg legs[kMaxLegs];
+    int r = FindWorldRoute((px + 4) >> 3, (py + 4) >> 3, p->col, p->row, legs, kMaxLegs);
+    if (r > 0) RouteWords(legs, r, route, sizeof route, true);
+    else if (r == 0) snprintf(route, sizeof route, "right here; A enters");
+    else {
+        char where[128];
+        WorldOffsetWords(px, py, p->col, p->row, where, sizeof where);
+        snprintf(route, sizeof route, "%s, %s", where, r == -2 ? "too far to plan a route"
+                 : "no walking route on the map; the way may go through another place");
+        char what[96];
+        snprintf(what, sizeof what, "no world route at loc=%03X from (%d,%d) to cell (%d,%d)%s", Location(), px, py,
+                 p->col, p->row, r == -2 ? " (search limit)" : "");
+        Log(what);
+    }
+    snprintf(line, sizeof line, "To %s: %s. %d of %d.", name, route, s_guide + 1, s_worldCount);
+    Say(line, "whereami", Priority::High);
 }
 
 // ---- commands ----
@@ -867,6 +1158,11 @@ void CmdWhereAmI(void)
         if (!Ct8(kExplore) && n < sizeof line)
             snprintf(line + n, sizeof line - n, " The game has control.");
     }
+    else if (IsWorld(loc) && n < sizeof line) {
+        char more[160];
+        WorldWhere(more, sizeof more);
+        snprintf(line + n, sizeof line - n, "%s", more);
+    }
     Say(line, "whereami", Priority::High);
 }
 
@@ -878,8 +1174,9 @@ void CmdGuide(void)
         Say(s_naming ? "Naming screen. Start keeps the name shown." : "The title demo is playing.", "whereami", Priority::High);
         return;
     }
+    if (IsWorld(loc)) { CmdWorldGuide(); return; }
     if (!IsField(loc)) {
-        Say(IsWorld(loc) ? "On the world map, places are not listed yet." : "No exits to list here.", "whereami", Priority::High);
+        Say("No exits to list here.", "whereami", Priority::High);
         return;
     }
     Exit ex[kMaxExits];
@@ -1037,6 +1334,8 @@ static bool ct_attach(const Host* host)
     s_cursorSpoken = -1;
     ResetFeet();
     s_feetLoc = 0xFFFF;
+    s_entryDest = 0xFFFF;
+    s_worldCount = 0;
     s_cueStep = s_cueBump = false;
     AdapterSpeechReset();
     return host != nullptr;
@@ -1087,7 +1386,7 @@ const Adapter kChronoTrigger = {
     ct_ready,
     ct_detach,
     ct_cue_snapshot,      // cue_snapshot: footsteps and wall bumps
-    "Reads dialogue, where you are, the room's exits and routes to them, the naming screen, and the party; sounds footsteps and wall bumps",
+    "Reads dialogue, where you are, the exits and places and routes to them, the naming screen, and the party; sounds footsteps and wall bumps",
     "Dialogue: every text box is read page by page as it appears, in the game's own words, with "
     "your characters' chosen names. Press A as usual to turn the page; the next page is read as "
     "it opens. Repeat speech says a page again.\n"
@@ -1107,8 +1406,12 @@ const Adapter kChronoTrigger = {
     "Text boxes say item, technique and enemy names as the game prints them.\n"
     "Sounds: a soft tick for each tile you walk, the same tiles the routes count, and a "
     "dull thud when you push into a wall.\n"
-    "Not yet read: menus, shops, battles, chests, and the world map's own position and "
-    "entrances.\n"
+    "World map: stepping onto a place says its name (\"Truce Inn. A enters.\"). Where Am I adds "
+    "the nearest place. Guide lists the places, nearest first, with the walking route in steps "
+    "(\"To Leene Square: 4 steps left, 6 up, 2 right, then 1 up\"); a place you cannot walk to "
+    "across the map, such as Guardia Castle from Truce, says so: the way goes through another "
+    "place, like Guardia Forest. Footsteps tick once a step there.\n"
+    "Not yet read: menus, shops, battles, chests, and the world map's boat and time machine.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 

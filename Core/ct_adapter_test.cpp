@@ -149,6 +149,11 @@ int main(void)
     exitTable();
     house();
     party();
+    // The dictionary at file 0x1EFA00: 128 u16 pointers, each - 0xFA00 -> [len][tokens].
+    // Entry 0 (token 0x21) = "the", at offset 0x100.
+    w16(0xDEFA00, 0xFA00 + 0x100);
+    ROM[0x1EFA00 + 0x100] = 3; ROM[0x1EFA00 + 0x101] = 0xCD; ROM[0x1EFA00 + 0x102] = 0xC1; ROM[0x1EFA00 + 0x103] = 0xBE;
+    for (int i = 1; i < 128; i++) w16(0xDEFA00 + (uint32_t) i * 2, 0xFA00 + 0x100);
     check(A->attach(&host), "attach");
     check(A->ready(), "ready once attached");
 
@@ -424,9 +429,143 @@ int main(void)
     frames(30);
     check(saidExact("World map: Present, 1000 A.D."), "the world map is announced with its era");
     check(!said("Naming"), "the world map is never taken for the naming screen");
-    clear();
-    A->command(oga::Command::Guide);
-    check(saidExact("On the world map, places are not listed yet."), "Guide on the world map says what is not read");
+    // A world of our own, laid out as the decomp reads the overworld (ow_camera.md, M3-C/D):
+    // the lead at pixels $0D84/$0D88; walkability from the BG2 block grid $7E5800 (96 a row)
+    // and the block props $7E7000 (2 bytes a block, a nibble per 8-pixel cell; bits 0-1 solid,
+    // bit 2 the entrance bit); the entrance records at $7E7E00 (count $1B38); the place names at
+    // $06:F400. (These share RAM with the room's planes: house() puts the room back after.)
+    {
+        memset(&WRAM[0x5800], 0, 0x1800);
+        memset(&WRAM[0x7000], 0, 0x200);
+        memset(&WRAM[0x7E00], 0, 0x400);
+        w8(R + 0x7000 + 1 * 2, 0x33); w8(R + 0x7000 + 1 * 2 + 1, 0x33);   // block 1: solid
+        w8(R + 0x7000 + 2 * 2, 0x44); w8(R + 0x7000 + 2 * 2 + 1, 0x44);   // block 2: an entrance, walkable
+        // The wall's gap is two blocks whose cells are half solid, so the nibble order matters:
+        // block 3 solid in its EVEN cells (high nibble), block 4 in its ODD ones (low). The two
+        // free cells side by side are 59 and 60, so the walker passes only at x = 60.
+        w8(R + 0x7000 + 3 * 2, 0x30); w8(R + 0x7000 + 3 * 2 + 1, 0x30);
+        w8(R + 0x7000 + 4 * 2, 0x03); w8(R + 0x7000 + 4 * 2 + 1, 0x03);
+        for (int c = 0; c < 96; c++) w8(R + 0x5800 + 10 * 96 + c, 1);   // a wall, metatile row 10...
+        w8(R + 0x5800 + 10 * 96 + 29, 3); w8(R + 0x5800 + 10 * 96 + 30, 4);   // ...with its gap at 29-30
+        for (int c = 0; c < 96; c++) w8(R + 0x5800 + 40 * 96 + c, 1);   // and one with none at row 40: the map wraps top to bottom
+        w8(R + 0x5800 + 8 * 96 + 30, 2);    // the Hut's door: metatile (30, 8)
+        w8(R + 0x5800 + 15 * 96 + 40, 2);   // the Inn's: (40, 15)
+        w8(R + 0x5800 + 15 * 96 + 30, 1);   // a rock below the start, so the Inn has one best route
+        auto rec = [](int i, uint8_t col, uint8_t row, uint8_t nameId, uint16_t dest) {
+            uint32_t r = R + 0x7E00 + (uint32_t) i * 7;
+            w8(r, col); w8(r + 1, row); w8(r + 2, nameId); w16(r + 3, dest); w8(r + 5, 1); w8(r + 6, 1);
+        };
+        rec(0, 0x80 | 30, 8, 3, 0x020);     // the Hut
+        rec(1, 0x80 | 31, 9, 3, 0x020);     // the Hut's second cell: the same place, farther
+        rec(2, 0x00 | 31, 14, 4, 0x030);    // inactive: not listed
+        rec(3, 0x80 | 40, 15, 4, 0x00C);    // the Inn
+        w8(R + 0x1B38, 4);
+        w16(R + 0x1B32, 0xFFFF);
+        // The names, encoded as the game's list holds them: u16 pointers into bank 06.
+        w16(0xC6F400 + 3 * 2, 0xF600); w16(0xC6F400 + 4 * 2, 0xF610);
+        auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
+        put(0xC6F600, { 0xA7, 0xCE, 0xCD, 0x00 });        // "Hut"
+        put(0xC6F610, { 0xA8, 0xC7, 0xC7, 0x00 });        // "Inn"
+        w8(R + 0x027C, 1);
+        w16(R + 0x0D84, 480); w16(R + 0x0D88, 240);       // cell (60, 30)
+        frames(1);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(saidExact("World map: Present, 1000 A.D. Nearest: Hut."), "Where Am I on the world map names the nearest place, from the ROM's list");
+        clear();
+        A->command(oga::Command::Guide);
+        A->command(oga::Command::Guide);
+        A->command(oga::Command::Guide);
+        check(NSPOKEN == 3 && !strcmp(SPOKEN[0], "To Hut: 13 steps up, then 1 right. 1 of 2."),
+              "Guide on the world map: the nearest place first, its route in 8-pixel steps through the wall's one gap");
+        check(NSPOKEN == 3 && !strcmp(SPOKEN[1], "To Inn: 21 steps right, then 1 down. 2 of 2."),
+              "...then the next, onto the cell where the game takes A (the entrance bit); one place per destination, none inactive");
+        check(NSPOKEN == 3 && !strcmp(SPOKEN[2], SPOKEN[0]), "...and it wraps to the nearest again");
+        // One cell to the left (x = 59): the walker needs BOTH cells above it free, and cell 58 is
+        // solid, so it cannot go up here; it steps right first.
+        w16(R + 0x0D84, 472);
+        clear();
+        A->command(oga::Command::Guide);
+        A->command(oga::Command::Guide);
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[1], "To Hut: 1 step right, 13 up, then 1 right. 1 of 2."),
+              "a position is walkable only when both cells above it are (C2/39C3)");
+        w16(R + 0x0D84, 480);
+        // Close the gap: no route on the map. The straight offset, said as that.
+        w8(R + 0x5800 + 10 * 96 + 29, 1); w8(R + 0x5800 + 10 * 96 + 30, 1);
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("To Inn: 21 steps right, then 1 down. 2 of 2."), "the Inn is still reachable");
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("To Hut: 1 step right, 13 steps up, no walking route on the map; the way may go through another place. 1 of 2."),
+              "an unreachable place: the straight offset and why there may be no route");
+        check(loggedCount("no world route at loc=1F0 from (480,240)") == 1, "...logged");
+        w8(R + 0x5800 + 10 * 96 + 29, 3); w8(R + 0x5800 + 10 * 96 + 30, 4);
+        // Standing on an entrance: the game's latch $1B32, a byte offset into the records.
+        clear();
+        w16(R + 0x1B32, 0x0000); frames(1);
+        check(saidExact("Hut. A enters."), "stepping onto an entrance says its name and that A enters");
+        w16(R + 0x1B32, 0x0007); frames(2);
+        check(NSPOKEN == 1, "...once: the door's next cell is the same place");
+        A->command(oga::Command::WhereAmI);
+        check(saidExact("World map: Present, 1000 A.D. At Hut; A enters."), "Where Am I says the entrance you stand on");
+        frames(3);
+        check(NSPOKEN == 2, "...and standing there says the place no more");
+        w16(R + 0x1B32, 0xFFFF); frames(1);
+        w16(R + 0x1B32, 0x0015); frames(1);
+        check(saidExact("Inn. A enters."), "another entrance is said when reached");
+        w16(R + 0x1B32, 0x0005); frames(1);
+        check(NSPOKEN == 3, "a latch that is not a record's offset is not read");
+        w16(R + 0x1B32, 0xFFFF); frames(1);
+        // Across the map's seam: a place to the far right is nearer by going left (the torus).
+        {
+            uint32_t r = R + 0x7E00 + 4 * 7;
+            w8(r, 0x80 | 95); w8(r + 1, 15); w8(r + 2, 5); w16(r + 3, 0x040);
+            w8(R + 0x5800 + 15 * 96 + 95, 2);
+            w16(0xC6F400 + 5 * 2, 0xF620);
+            put(0xC6F620, { 0xA5, 0xBA, 0xCB, 0x00 });   // "Far"
+            w8(R + 0x1B38, 5);
+            clear();
+            for (int i = 0; i < 4; i++) A->command(oga::Command::Guide);
+            check(said("To Far: 61 steps left, then 1 down."), "a route may cross the map's seam (the world map is a torus)");
+            w8(R + 0x1B38, 4);
+        }
+        // Footsteps on the world map: one per 8-pixel step.
+        int steps = 0, bumps = 0;
+        auto wpoll = [&]() { oga::CueSnapshot c{}; if (A->cue_snapshot(&c)) { steps += c.footstep; bumps += c.wall_bump; } };
+        auto wwalk = [&](int dx, int dy, int n) {
+            for (int i = 0; i < n; i++) {
+                w16(R + 0x0D84, (uint16_t) (r16(nullptr, R + 0x0D84) + dx));
+                w16(R + 0x0D88, (uint16_t) (r16(nullptr, R + 0x0D88) + dy));
+                frames(1); wpoll();
+            }
+        };
+        wwalk(0, 0, 1); steps = bumps = 0;
+        wwalk(1, 0, 16);
+        check(steps == 2 && bumps == 0, "on the world map a footstep is each 8-pixel step (1 pixel a frame, measured live)");
+        w16(R + 0x00F8, 0x0100);
+        wwalk(0, 0, 3);
+        check(bumps == 0, "the walker's start-up (a few still frames) is not a bump");
+        wwalk(0, 0, 1);
+        check(bumps == 1, "pushing the d-pad ($00F8) without moving bumps on the world map");
+        w16(R + 0x00F8, 0);
+        w8(R + 0x027C, 3);
+        wwalk(1, 0, 16);
+        check(steps == 2, "no footsteps while the game has the walker ($027C not 1: entering a place)");
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("The game has control."), "Guide while the game has the walker says so");
+        w8(R + 0x027C, 1);
+        w16(R + 0x0D84, 1532); frames(1); wpoll();   // a new baseline at the map's right edge
+        w16(R + 0x0D84, 1532); frames(1); wpoll();
+        w16(R + 0x0D84, 4);    frames(1); wpoll();   // 8 pixels on, across the seam (X wraps at 1536)
+        check(steps == 3, "walking across the map's seam is one step, not a jump");
+        memset(&WRAM[0x5800], 0, 0x1800);
+        memset(&WRAM[0x7000], 0, 0x200);
+        memset(&WRAM[0x7E00], 0, 0x400);
+        w8(R + 0x1B38, 0);
+        house();
+    }
     w8(R + 0xD13, 0x01); w8(R + 0x117, 0x00);
 
     // ---- the party and gold ----
@@ -471,9 +610,7 @@ int main(void)
     // Character codes: A-Z A0-B9, a-z BA-D3, 0-9 D4-DD; ! DE, . E8, space EF, ... F1.
     // The dictionary at file 0x1EFA00: 128 u16 pointers, each - 0xFA00 -> [len][tokens].
     // Entry 0 (token 0x21) = "the", at offset 0x100.
-    w16(0xDEFA00, 0xFA00 + 0x100);
-    ROM[0x1EFA00 + 0x100] = 3; ROM[0x1EFA00 + 0x101] = 0xCD; ROM[0x1EFA00 + 0x102] = 0xC1; ROM[0x1EFA00 + 0x103] = 0xBE;
-    for (int i = 1; i < 128; i++) w16(0xDEFA00 + (uint32_t) i * 2, 0xFA00 + 0x100);
+    // (the dictionary is laid out at the start: the reader loads it once, on first use)
     // The scene's string table at CPU $F7:0000 (the opening's table, measured live).
     const uint32_t T = 0xF70000;
     auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };

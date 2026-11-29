@@ -13,7 +13,7 @@ TODO's Chrono Trigger entries).
 |---|---|---|
 | Each text box, page by page, in the game's words; a choice's highlighted answer | as it opens, as each page turns, as the cursor moves | `$0129`/`$012A`/`$012B` + the ROM's strings (see "Text boxes") |
 | The place's name ("Crono's Kitchen.") | on arrival, once the location has held 20 frames and no transfer is pending | `$0100` (9 bits) + the scene table |
-| "World map: Present, 1000 A.D." | arriving on one of the eight world maps (`$1F0`–`$1F7`) | the era the game labels the map with |
+| "World map: Present, 1000 A.D."; "Truce Inn. A enters."; Guide to each place | arriving on a world map (`$1F0`–`$1F7`); stepping onto an entrance; on request | the era; the entrance records and the ROM's place names (see "The world map") |
 | "Naming screen. A types a letter; Start keeps the name shown." | the naming screen opens | `$0D13 = 1D` with `$0117` bit 6, field only |
 | Where Am I: place, exit count, "The game has control." | on request | the above + the ROM's exit table + `$011F` |
 | Guide: "To Crono's Kitchen: 4 tiles left, 3 down, then 3 down-right. 1 of 1." | on request, cycling the exits | the ROM's exit records + a route over the room's collision planes (see "Routes") |
@@ -255,13 +255,60 @@ every half second after, and none elsewhere. The first version took any still fr
 intent for a wall: LIVE, a walk's first frames and its hitches hold the position still for a
 few frames with the applied velocity still set; requiring it to be zero removed both.
 
+## The world map (added 2026-11-28)
+
+The overworld is its own engine (the decomp's `ow_camera.md`, M3-C the mover and M3-D location
+entry, read again here on the owner's cartridge):
+
+| Address | Meaning |
+|---|---|
+| `$0D84` / `$0D88` | the walker's position in pixels (the lead block `$0D70` + `$14`/`$18`); a 1536 x 1024 torus |
+| `$7E5800` | the BG2 block grid, 96 blocks a row |
+| `$7E7000` | per-block props, 2 bytes a block, a nibble per 8-pixel cell (high for an even column): bits 0-1 solid, bit 2 the entrance bit |
+| `$7E7E00` | the entrance records, 7 bytes each (count `$1B38`): column \| `0x80` active, row (16-pixel cells), name id, destination (`& 0x1FF`), its tile |
+| `$1B32` | the record the walker stands on, as a byte offset (LIVE: `001C` at Crono's house, record 4); `FFFF` none |
+| `$027C` | 1 = the player has the walker (3 while a place is being entered) |
+| `$00F8` | the walker's d-pad word: up `0800`, down `0400`, left `0200`, right `0100` (LIVE) |
+| ROM `$06:F400` | the place names: 112 u16 pointers into the bank, the dialogue encoding ("Crono's house", "Truce Inn", "Leene Square") |
+
+On foot the walker moves in 8-pixel steps, cardinal only. A position is walkable by the mover's own
+test (`C2/39D5` + `C2/39C3`): the two cells above it, `(x/8 - 1, y/8 - 1)` and `(x/8, y/8 - 1)`,
+both have props bits 0-1 clear. **Checked live:** walking left from Crono's house stopped at x =
+368 and up there was refused, both where the test said.
+
+What it does:
+
+- **Where Am I** adds the nearest place ("World map: Present, 1000 A.D. Nearest: Crono's house."),
+  or, standing on an entrance, "At Crono's house; A enters."
+- **Arriving on an entrance** (the latch `$1B32`) says its name: "Truce Inn. A enters." Once per
+  place, so a door's several cells do not repeat it.
+- **Guide** cycles the places, nearest first, one per destination, with the walking route in
+  8-pixel steps, the walker's unit: "To Leene Square: 4 steps left, 6 up, 2 right, then 1 up. 5 of
+  32." The goal is the cell where the game takes A (both top nibbles' entrance bit). A place with no
+  route on the map says the straight offset and "no walking route on the map; the way may go
+  through another place": Guardia Castle, Heckran Cave and Melchior's Hut from Truce, which in the
+  game are reached through Guardia Forest and over Zenan Bridge, not across the map.
+- **Footsteps** are one per 8-pixel step there, and a **bump** is the d-pad word held without
+  moving (four frames, past the walker's start-up), then every half second.
+
+**Live (2026-11-28), from outside Crono's house, each walked as spoken and then A:**
+
+| Spoken | Result |
+|---|---|
+| "To Truce Inn: 2 steps down, then 2 left" | "Truce Inn. A enters."; A: Truce Inn (Present) |
+| "To Leene Square: 4 steps left, 6 up, 2 right, then 1 up" | "Leene Square. A enters."; A: Millennial Fair |
+| "To Market: 1 step down, then 10 left" | "Market. A enters."; A: Truce Market (Present) |
+| "To Guardia Forest: 9 steps left, 3 down, 11 left, then 4 up" | "Guardia Forest. A enters."; A: Guardia Forest (Present) |
+
+The three routes' 51 steps sounded 51 footsteps, and no bump; held against the terrain east of the
+house, a bump at the push and every half second.
+
 ## Not yet read (the reader stays silent)
 
 - Menus, shops, battles, chests, save points.
-- The world map's own position and its entrances (the overworld is a separate engine; the field
-  object tables do not move there).
+- The world map's vehicles (the boat, the Epoch: the records at `$7E8300`/`$7E8180`).
 ## Next
 
 1. The route re-spoken leg by leg as it is walked (the prior art's "only the new leg at each
    turn").
-2. The world map: position and the entrances.
+2. Menus and battles.
