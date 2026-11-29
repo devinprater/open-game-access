@@ -247,10 +247,22 @@ again, unchanged; in Algetty, the Commoner Grotto (11 legs, up two ladders and o
 and the Beast's Nest; from the fair's entrance, Leene Square. A centre-point-only first try had
 allowed a route to the Algetty Inn that stopped two tiles up; the probes refuse it.
 
-⚠ Still unreached: Mt. Woe's Summit from the Upper Eastern Face (its chain to the summit starts in
-an eastern area this room does not join), several Algetty rooms (the Inn, the Elder's Grotto, the
-Shop, the Entrance), and Bekkler's Lab from the fair's entrance (the crowd?). Each says "no walkable
-route found" or goes off the route; none has been walked by hand yet.
+- **Doorways between tiles.** Algetty's doors are pairs of half walls (`0x18`) whose open halves meet
+  at the tiles' edge, so a walker centred on either tile hits a closed half. A step up or down is also
+  tried with the walker on the tile's left or right edge; such a step says which way to keep ("2
+  tiles up keeping right"). **LIVE** at the Algetty Inn: holding up under the doorway did not move;
+  a short nudge to the side, or holding up-right, went through.
+- **The plane follows the walker.** The commit (`C0/9C5C`) writes `$0155` from the point it moves to,
+  every frame; the sweep now carries the plane from point to point instead of judging every point by
+  the plane the step started on. LIVE: Algetty's climb at columns 45-46 passes through a top half on
+  plane 3 to the plane-1 floor above.
+
+**Live after both:** in Algetty the Inn, the Elder's Grotto, the Shop, the Commoner Grotto and the
+Beast's Nest, each reached by following the reader's own lines; the house's routes unchanged.
+
+⚠ Still unreached: Mt. Woe's Summit from the Upper Eastern Face; the Algetty Entrance route was
+blocked near its end by a villager who stepped in after Guide planned it; Bekkler's Lab from the fair
+(the crowd).
 
 **Following the route.** Guide speaks the whole route once; as the player walks it, each turn
 says what is left from there ("3 tiles down, then 3 down-right."), the prior art's "only the new
@@ -323,6 +335,12 @@ What it does:
   or, standing on an entrance, "At Crono's house; A enters."
 - **Arriving on an entrance** (the latch `$1B32`) says its name: "Truce Inn. A enters." Once per
   place, so a door's several cells do not repeat it.
+- **The walker's position** is the scanner's copy `$0283`/`$0285` (`C2/3286`): LIVE the lead block
+  `$0D70` + `$14`/`$18` held it on the 1000 A.D. map but read 0 on the 2300 A.D. one. The grid
+  (`$7E5800`, 96 a row) and the props (`$7E7000`) are the same on both (`C2/39E7` sets the pointers).
+- **A door can be several records** with one destination (Keeper's Dome is two; only one can be stood
+  on); Guide routes to any of them. LIVE: "To Keeper's Dome: 1 step up.", then "Keeper's Dome. A
+  enters." and A went in.
 - **Guide** cycles the places, nearest first, one per destination, with the walking route in
   8-pixel steps, the walker's unit: "To Leene Square: 4 steps left, 6 up, 2 right, then 1 up. 5 of
   32." The goal is the cell where the game takes A (both top nibbles' entrance bit). A place with no
@@ -445,11 +463,6 @@ and item descriptions.
 - The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
 ## Next
 
-1. The world map's walkability on the other eras' maps: on the 2300 A.D. map (save #9 slot 1, outside
-   Keeper's Dome) the step up that LIVE latched the dome reads as blocked, so every place there says no
-   route. The block grid's row stride (96) and the 1536 x 1024 torus were measured on the 1000 A.D. map
-   only. The walker's position is now the scanner's copy `$0283`/`$0285` (the lead block `$0D70` read 0
-   on the 2300 A.D. map), and the nearest place is right there.
-2. The Epoch (save #9 slot 1 stands outside Keeper's Dome; slots 2-3 are after it).
-3. Menu: the Equip and Save screens.
-4. The routes still unreached (Mt. Woe's summit, Algetty's upper rooms).
+1. The Epoch (save #9 slot 1 stands outside Keeper's Dome; slots 2-3 are after it).
+2. Menu: the Equip and Save screens.
+3. The routes still unreached (Mt. Woe's summit).

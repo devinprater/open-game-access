@@ -588,6 +588,16 @@ int main(void)
             clear();
             for (int i = 0; i < 4; i++) A->command(oga::Command::Guide);
             check(said("To Far: 61 steps left, then 1 down."), "a route may cross the map's seam (the world map is a torus)");
+            // A door of two records (LIVE: Keeper's Dome): the first record's cell walled, the
+            // second open -- the route goes to the second.
+            uint32_t r5 = R + 0x7E00 + 5 * 7;
+            w8(r5, 0x80 | 41); w8(r5 + 1, 15); w8(r5 + 2, 4); w16(r5 + 3, 0x00C);
+            w8(R + 0x5800 + 15 * 96 + 40, 1); w8(R + 0x5800 + 15 * 96 + 41, 2);
+            w8(R + 0x1B38, 6);
+            clear();
+            for (int i = 0; i < 4; i++) A->command(oga::Command::Guide);
+            check(said("To Inn: 23 steps right, then 1 down."), "a door of several records: the route goes to the one that can be stood on");
+            w8(R + 0x5800 + 15 * 96 + 40, 2); w8(R + 0x5800 + 15 * 96 + 41, 0);
             w8(R + 0x1B38, 4);
         }
         // Footsteps on the world map: one per 8-pixel step.
@@ -826,6 +836,19 @@ int main(void)
         A->command(oga::Command::Guide);
         check(saidExact("To Crono's Room: 1 tile left, then 1 up. 1 of 1."),
               "no diagonal off a stair tile onto the floor: the route turns the corner instead");
+        // A doorway between two tiles (LIVE: Algetty's doors): two half walls (0x18) whose open
+        // halves meet at the tiles' edge -- the left tile open in its right half (walk part plane 1),
+        // the right tile open in its left half (its solid part plane 1). Centred on either, the
+        // walker's probes hit a closed half; on the edge it passes, and the route says which side.
+        for (int y = 42; y <= 50; y++) for (int x = 43; x <= 46; x++) setTile(x, y, 1, 0x81);
+        for (int y = 42; y <= 50; y++) { setTile(44, y, 0, 0x01); setTile(45, y, 0, 0x01); }
+        setTile(44, 46, 0x18, 0x01); setTile(45, 46, 0x18, 0x08);
+        lead(0x02, 44 * 256 + 0x80, 50 * 256 + 0xFF); w8(R + 0x155, 1); frames(1);
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("To Crono's Room: 1 tile right, 3 up, 2 up keeping left, then 3 up. 1 of 1."),
+              "a doorway between tiles: the route goes through it, and the steps there say to keep to the opening's side");
+
         // The arrival point (0x80, 0xBF) picks the part a step lands in, and so the plane: a tile
         // whose walk part is plane 3 (between) and solid part plane 1 is the only way onto the
         // plane-2 floor above it, and only if the step lands in its walk part -- for a half wall
@@ -834,9 +857,13 @@ int main(void)
         for (int y = 48; y <= 50; y++) setTile(45, y, 0, 0x01);
         for (int y = 42; y <= 46; y++) setTile(45, y, 0, 0x02);
         const uint8_t shapes[3] = { 0x18, 0x19, 0x05 };
+        // Heights: the half wall's open (walk) half and the slope's walk part on plane 3 (0x0B);
+        // the top wall's TOP half is its solid part, and the walker leaves through it, so there the
+        // solid part is plane 3 and the walk part plane 1 (0x19) -- the plane follows the walker.
+        const uint8_t heights[3] = { 0x0B, 0x19, 0x0B };
         const char* const what[3] = { "a half wall's open half", "a top wall's open half", "a slope's open part" };
         for (int k = 0; k < 3; k++) {
-            setTile(45, 47, shapes[k], 0x0B);
+            setTile(45, 47, shapes[k], heights[k]);
             lead(0x02, 45 * 256 + 0x80, 50 * 256 + 0xFF); w8(R + 0x155, 1); frames(1);
             clear();
             A->command(oga::Command::Guide);

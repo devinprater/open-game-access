@@ -597,27 +597,66 @@ int PointOpen(int x, int y, int sx, int sy, int plane)
 /// walked; the plane afterwards is the arrival's (0x80, 0xBF). LIVE in Algetty: the route this
 /// sweep gives climbed into the Commoner Grotto, and the one a single centre point allowed stopped
 /// two tiles up.
-int CardinalStep(int x, int y, int dx, int dy, int plane)
+/// A step up or down with the walker at X fraction `ox` of tile x (0x80 centred, 0x00 / 0x100 on
+/// its left / right edge): both probes, 0x70 either side, swept across the tile walked.
+int VerticalSweep(int x, int y, int dy, int plane, int ox)
 {
     for (int s = 0; s < 0x100; s += 0x20) {
-        if (dy) {
-            int yy = dy < 0 ? 0xFF - 0x70 - s : 0xFF + s;      // the probe's Y, from the start tile's top
-            int ty = y + (yy < 0 ? -1 : yy >> 8), sy = yy & 0xFF;
-            if (PointOpen(x, ty, 0x10, sy, plane) < 0 || PointOpen(x, ty, 0xF0, sy, plane) < 0) return -1;
+        int yy = dy < 0 ? 0xFF - 0x70 - s : 0xFF + s;      // the probe's Y, from the start tile's top
+        int ty = y + (yy < 0 ? -1 : yy >> 8), sy = yy & 0xFF;
+        for (int px = ox - 0x70; px <= ox + 0x70; px += 0xE0) {
+            int tx = x + (px < 0 ? -1 : px >> 8);
+            if (PointOpen(tx, ty, px & 0xFF, sy, plane) < 0) return -1;
         }
-        else {
+        // The plane follows the walker as it goes (the commit C0/9C5C writes $0155 from the
+        // point it moves to, every frame): LIVE in Algetty the climb at columns 45-46 passes
+        // through a top half on plane 3 to the plane-1 floor above it.
+        int ax = ox < 0x10 ? 0x10 : ox > 0xF0 ? 0xF0 : ox;
+        int fy = yy + (dy < 0 ? 0x70 : 0);                  // the feet, behind the probe
+        int fty = y + (fy < 0 ? -1 : fy >> 8);
+        int np = PointOpen(x, fty, ax, fy & 0xFF, plane);
+        if (np >= 0) plane = np;
+    }
+    int ax = ox < 0x10 ? 0x10 : ox > 0xF0 ? 0xF0 : ox;
+    return PointOpen(x, y + dy, ax, 0xBF, plane);
+}
+
+int CardinalStep(int x, int y, int dx, int dy, int plane, int* side = nullptr)
+{
+    if (side) *side = 0;
+    // Up or down: centred, or on either edge of the tile. When one probe is blocked the walker's
+    // handlers slide it 0x10 a frame toward the open side (C0/8A6D), so a player holding up slips
+    // into a doorway that sits between two tiles: LIVE, Algetty's doors are pairs of half walls
+    // (0x18) whose open halves meet at the tiles' edge.
+    if (dy) {
+        static const int kOx[3] = { 0x80, 0x00, 0x100 }, kSide[3] = { 0, -1, 1 };
+        for (int k = 0; k < 3; k++) {
+            int r = VerticalSweep(x, y, dy, plane, kOx[k]);
+            // LIVE at the Algetty Inn: holding up under the doorway did not move; a nudge to the
+            // side (or holding up-right) went through. So the step says which side to keep.
+            if (r >= 0) { if (side) *side = kSide[k]; return r; }
+        }
+        return -1;
+    }
+    for (int s = 0; s < 0x100; s += 0x20) {
+        {
             int xx = dx > 0 ? 0x80 + 0x70 + s : 0x80 - 0x70 - s;
             int tx = x + (xx < 0 ? -1 : xx >> 8), sx = xx & 0xFF;
             if (PointOpen(tx, y, sx, 0xBF, plane) < 0) return -1;
+            int fx = dx > 0 ? 0x80 + s : 0x80 - s;          // the walker's centre, behind the probe
+            int np = PointOpen(x + (fx < 0 ? -1 : fx >> 8), y, fx & 0xFF, 0xBF, plane);
+            if (np >= 0) plane = np;
         }
     }
     return PointOpen(x + dx, y + dy, 0x80, 0xBF, plane);
 }
 
-struct Leg { int dir; int tiles; };   // dir: 0 up, 1 down, 2 left, 3 right, 4 up-left, 5 up-right, 6 down-left, 7 down-right
+struct Leg { int dir; int tiles; int side; };   // side: -1 keep left, 1 keep right (a doorway between tiles)
+// (legs:   // dir: 0 up, 1 down, 2 left, 3 right, 4 up-left, 5 up-right, 6 down-left, 7 down-right
 
 uint32_t s_cost[kStates];
 int32_t  s_prev[kStates];
+int8_t   s_side[kStates];
 struct HeapItem { uint32_t cost; int32_t state; };
 HeapItem s_heap[kHeapCap];
 
@@ -669,7 +708,8 @@ int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs, 
             int nx = x + kDx[d], ny = y + kDy[d];
             // A cardinal step as the walker probes it; a diagonal (the stairs) onto a tile whose
             // walk and solid parts are both open (the stairs' live rule).
-            int np = (kDx[d] && kDy[d]) ? StepOnto(nx, ny, p) : CardinalStep(x, y, kDx[d], kDy[d], p);
+            int side = 0;
+            int np = (kDx[d] && kDy[d]) ? StepOnto(nx, ny, p) : CardinalStep(x, y, kDx[d], kDy[d], p, &side);
             if (np < 0 && isGoal(nx, ny) && nx >= 0 && ny >= 0 && nx < kGrid && ny < kGrid) np = p;   // the exit tile itself
             if (np < 0) continue;
             if (avoidPeople && s_people[ny * kGrid + nx]) continue;   // someone standing there
@@ -683,19 +723,19 @@ int FindRoute(int px, int py, int plane, const Exit& e, Leg* legs, int maxLegs, 
             uint32_t c = it.cost + 256 + ((h != kDirs && h != d) ? 1 : 0);
             int ns = index(nx, ny, np, d);
             if (c >= s_cost[ns]) continue;
-            s_cost[ns] = c; s_prev[ns] = s;
+            s_cost[ns] = c; s_prev[ns] = s; s_side[ns] = (int8_t) side;
             if (!push(c, ns)) return -2;
         }
     }
     if (goal < 0) return -1;
-    int dirs[kGrid * kGrid];
+    int dirs[kGrid * kGrid], sides[kGrid * kGrid];
     int steps = 0;
-    for (int s = goal; s_prev[s] >= 0 && steps < kGrid * kGrid; s = s_prev[s]) dirs[steps++] = s % kHeads;
+    for (int s = goal; s_prev[s] >= 0 && steps < kGrid * kGrid; s = s_prev[s]) { sides[steps] = s_side[s]; dirs[steps++] = s % kHeads; }
     int k = 0;
     for (int i = steps - 1; i >= 0; i--) {
-        if (k > 0 && legs[k - 1].dir == dirs[i]) { legs[k - 1].tiles++; continue; }
+        if (k > 0 && legs[k - 1].dir == dirs[i] && legs[k - 1].side == sides[i]) { legs[k - 1].tiles++; continue; }
         if (k >= maxLegs) return -2;
-        legs[k++] = Leg{ dirs[i], 1 };
+        legs[k++] = Leg{ dirs[i], 1, sides[i] };
     }
     return k;
 }
@@ -714,6 +754,7 @@ void RouteWords(const Leg* legs, int n, char* out, size_t cap, bool steps = fals
         const char* sep = i == 0 ? "" : (i == n - 1 ? ", then " : ", ");
         if (i == 0) u += (size_t) snprintf(out + u, cap - u, "%d %s %s", legs[i].tiles, legs[i].tiles == 1 ? one : many, kDir[legs[i].dir]);
         else u += (size_t) snprintf(out + u, cap - u, "%s%d %s", sep, legs[i].tiles, kDir[legs[i].dir]);
+        if (legs[i].side && u < cap) u += (size_t) snprintf(out + u, cap - u, " keeping %s", legs[i].side < 0 ? "left" : "right");
     }
     if (n > say && u < cap) snprintf(out + u, cap - u, ", then %d more legs", n - say);
 }
@@ -809,17 +850,29 @@ int ReadPlaces(int px, int py, Place* out, int cap)
 /// A walking route on the world map from cell (cx, cy) to the entrance cell (col, row) in
 /// 16-pixel cells, over the mover's own walkability, cardinal only (no diagonals on foot,
 /// LIVE in the decomp's capture), fewest turns among the shortest. Same returns as FindRoute.
-int FindWorldRoute(int cx, int cy, int col, int row, Leg* legs, int maxLegs)
+int FindWorldRoute(int cx, int cy, unsigned dest, Leg* legs, int maxLegs)
 {
     static const int kDx[4] = { 0, 0, -1, 1 }, kDy[4] = { -1, 1, 0, 0 };
     constexpr int kH = 5;
     static_assert(kWorldCols * kWorldRows * kH <= kStates, "the route arrays hold the world map");
-    // The goal: the positions inside the entrance's cell where the game takes A (both top
-    // nibbles' bit 2); if none read so, any walkable position in the cell.
+    // The goal: every cell of the place's door (a door can be several records with the same
+    // destination: LIVE, Keeper's Dome is two, and only one of them can be stood on), and in them
+    // the positions where the game takes A (both top nibbles' bit 2); if none read so, any
+    // walkable position in them.
+    int cols[16], rows[16], nc = 0, count = Ct8(kEntryCount);
+    for (int i = 0; i < count && i < kMaxEntries && nc < 16; i++) {
+        uint32_t r = kEntryRecs + (uint32_t) (i * kEntryRecord);
+        if ((Ct8(r) & 0x80) && (Ct16(r + 3) & 0x1FFu) == dest) { cols[nc] = Ct8(r) & 0x7F; rows[nc] = Ct8(r + 1) & 0x3F; nc++; }
+    }
+    auto inDoor = [&](int x, int y) {
+        for (int k = 0; k < nc; k++) if ((x >> 1) == cols[k] && (y >> 1) == rows[k]) return true;
+        return false;
+    };
     bool anyBit = false;
-    for (int y = row * 2; y < row * 2 + 2; y++)
-        for (int x = col * 2; x < col * 2 + 2; x++) if (WorldEntryBit(x, y)) anyBit = true;
-    auto isGoal = [&](int x, int y) { return (x >> 1) == col && (y >> 1) == row && (!anyBit || WorldEntryBit(x, y)); };
+    for (int k = 0; k < nc; k++)
+        for (int y = rows[k] * 2; y < rows[k] * 2 + 2; y++)
+            for (int x = cols[k] * 2; x < cols[k] * 2 + 2; x++) if (WorldEntryBit(x, y)) anyBit = true;
+    auto isGoal = [&](int x, int y) { return inDoor(x, y) && (!anyBit || WorldEntryBit(x, y)); };
     cx = WrapCol(cx); cy = WrapRow(cy);
     if (isGoal(cx, cy)) return 0;
     for (int i = 0; i < kWorldCols * kWorldRows * kH; i++) { s_cost[i] = 0xFFFFFFFFu; s_prev[i] = -1; }
@@ -1711,7 +1764,7 @@ void CmdWorldGuide(void)
     char name[96], route[200], line[400];
     if (!EntranceName(p->nameId, p->dest, name, sizeof name)) snprintf(name, sizeof name, "a place");
     Leg legs[kMaxLegs];
-    int r = FindWorldRoute((px + 4) >> 3, (py + 4) >> 3, p->col, p->row, legs, kMaxLegs);
+    int r = FindWorldRoute((px + 4) >> 3, (py + 4) >> 3, p->dest, legs, kMaxLegs);
     if (r > 0) StartRoute(true, WrapCol((px + 4) >> 3), WrapRow((py + 4) >> 3), legs, r);
     else StopRoute();
     if (r > 0) RouteWords(legs, r, route, sizeof route, true);
