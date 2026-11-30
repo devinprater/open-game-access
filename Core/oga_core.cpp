@@ -732,6 +732,9 @@ static int Ps1ReadAudio(void* s, int16_t* out, int max_frames)
 }
 static bool Ps1SaveState(void* s, const char* path) { return ps1_save_state((Ps1Core*) s, path); }
 static bool Ps1LoadState(void* s, const char* path) { return ps1_load_state((Ps1Core*) s, path); }
+static uint32_t Ps1ReadSaveCard(void* s, uint8_t* buf, uint32_t cap) {
+    return ps1_memory_card((Ps1Core*) s, buf, cap);
+}
 static unsigned long long Ps1Frames(void* s) { return ps1_frames_completed((Ps1Core*) s); }
 static const char* Ps1LastError(void* s)
 {
@@ -764,6 +767,7 @@ static const OgaCoreOps kPs1Ops = {
     NULL,                       /* write: no write path into the PlayStation's RAM yet */
     Ps1SetAnalogRight,          /* the DualShock's right stick */
     Ps1FrameRate,               /* 50 for a PAL disc, about 59.94 for NTSC */
+    Ps1ReadSaveCard,            /* slot-1 memory card copy for save-slot narration */
 };
 
 OgaCore oga_ps1_core(Ps1Core* ps1)

@@ -52,6 +52,7 @@ static const oga::Adapter *g_adapter = nullptr;
 static uint8_t hr8 (void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 1, &v) ? (uint8_t) v : 0; }
 static uint16_t hr16(void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 2, &v) ? (uint16_t) v : 0; }
 static uint32_t hr32(void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 4, &v) ? v : 0; }
+static uint32_t hcard(void*, uint8_t *buf, uint32_t cap) { return g_core ? ps1_memory_card(g_core, buf, cap) : 0; }
 static void hspeak(void*, const char *t, bool) { printf("[%llu] SAY: %s\n", g_frame, t); fflush(stdout); }
 static void hlog(void*, const char *t) { printf("[%llu] LOG: %s\n", g_frame, t); fflush(stdout); }
 
@@ -97,14 +98,15 @@ static void frames(Ps1Core *c, int n)
 
 int main(int argc, char **argv)
 {
-    if (argc < 5) { fprintf(stderr, "usage: %s DISC BIOSDIR OUTDIR SCRIPT\n", argv[0]); return 2; }
+    if (argc < 5) { fprintf(stderr, "usage: %s DISC BIOSDIR OUTDIR SCRIPT [CARD.mcd]\n", argv[0]); return 2; }
     const std::string out = argv[3];
     Ps1Core *c = ps1_create();
     if (!c) return 3;
     g_core = c;
     ps1_set_bios_dir(c, argv[2]);
+    const char *card_path = (argc >= 6 && argv[5][0] != '\0') ? argv[5] : nullptr;
     char code[16] = {0};
-    if (!ps1_load_disc(c, argv[1], nullptr, code)) {
+    if (!ps1_load_disc(c, argv[1], card_path, code)) {
         fprintf(stderr, "load failed: %s\n", ps1_last_error(c));
         return 3;
     }
@@ -159,6 +161,7 @@ int main(int argc, char **argv)
             if (!g_adapter) g_adapter = &oga::kMortalKombatTrilogy;
             static oga::Host H = {};
             H.read8 = hr8; H.read16 = hr16; H.read32 = hr32; H.speak = hspeak; H.log = hlog;
+            H.read_save_card = hcard;
             g_adapter->attach(&H);
             printf("[%llu] ADAPTER: %s (%s) serial=%s\n", g_frame,
                    g_adapter->id ? g_adapter->id : "?",

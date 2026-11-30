@@ -19,6 +19,7 @@ The adapter (`kChronoCross`) reads PS1 main RAM (`0x80000000`..`0x801FFFFF`) str
 - **Fail-Closed Features (`0` in `CcMap`):** `title_menu_cursor` and `vib_cursor` (CPU reg `s4`), `area_id` (`0x80088FBC` changed `792->1011` mid-cutscene), and `battle_elem_lv` (per-actor `+0x16E` used instead) remain `0` and emit a single `UNREAD cc:` diagnostic log on attach rather than guessing unverified addresses.
 - **Phase 4 — Configuration, Shop Quantities & Save Blocks:** The Camp `Configuration` screen names all eight rows and the value each one holds (`Configuration, Sound, Stereo, 1 of 8`; `... Accuracy Selection, Auto, 4 of 8`) by reading the 16-bit toggle word at `0x80071C78` against the live per-row masks at `0x801F246C` (`0x004, 0x008, 0x001, 0x002, 0x100, 0x200, 0x400, 0x800`), with `0x801F420C == 8` proving the settings window is open so the camp-top line stays `Customize, 5 of 6`. Toggling a row re-announces it with the new value. The Element Shop Buy/Sell quantity prompt is read from `0x801DFD34` with its mode in `0x801DFEA4` (`1` Buy, `2` Sell), and the adapter computes the running total from the price table (`quantity 3, 10 gold each, total 30 gold`). Memory card browsing announces `Memory card blocks, Save|Load, block N of 15` from the 8x2 block cursor at `0x801F3C68`; a Blacksmith list whose selected entry is `0`/`-1` now reports `list empty` instead of a phantom slot. Block occupancy and per-save details are read by the game straight from the emulated memory card through BIOS calls, not from main RAM, so the adapter names the block but deliberately claims nothing about its contents.
 - **Phase 5 — Battle Narration & Victory Gains:** Damage lines now name the action instead of only the number. The adapter latches the player's selection from the target cursor (`phase 2/mode 0`), attack level (`phase 3/mode 0`), Element grid (`phase 2/mode 1`, resolved through `CurrentBattleElementAtCursor`) and Element target (`phase 3/mode 1`), then on the hit speaks `Kid attacks Alphabat B, 18 damage, 87 left` or `Kid casts Fireball on Alphabat B, 45 damage, 60 left`. Only the first hit of an action is named; follow-up hits of the same action stay terse (`Alphabat B took 18, 69 left`), and a 20-frame combat quiet window keeps the stale level menu from talking over the result. Enemy turns have no attacker record in main RAM, so an ally hit is reported as `Alphabat C attacks Zappa, 7 damage, 228 left` when exactly one enemy is standing and `An enemy attacks Zappa, ...` otherwise. Healing is announced as `Cure restores 43 to Serge, 243 of 243` instead of being silent. The post-battle summary now compares every base stat and the star level, not just max HP: `Victory summary: gained 207 gold, total 307; Star level 21; Serge max HP +1, STR +1`.
+- **Phase 6 — Shop Follow-through & Save-Block Details:** Element Shop list lines carry the stockpiled count (`Element shop, Buy, Item Tablet, 10 gold, 5 allocated, 2 stockpiled`), a sell with no stock says `no stockpiled copies`, and completed transactions confirm themselves from the gold delta: `Bought Item Tablet, 1, 10 gold, 90 gold left` / `Sold Item Tablet, 1, 2 gold, 82 gold total`. The memory-card block list now reads the card itself through the new optional `Host::read_save_card` verb (PS1 wires it to `ps1_memory_card`, exposed through `OgaCoreOps.read_save_card`) and speaks each save's own header: `Memory card blocks, Load, block 1 of 15, Serge, 10 minutes 53 seconds, 100 gold`; blank blocks say `empty`.
 
 ---
 
@@ -379,3 +380,25 @@ serial=SLUS01041 hle=1 fps=60.00
 ```
 
 The single enemy attack is named (`Alphabat C`) because only one foe was left standing; with two or more alive the same line reads `An enemy attacks Zappa, ...`. The second and third hits of Zappa's attack stay terse because the action is already named.
+
+### Phase 6 Transcript (Shop Stock, Purchase Confirmation, Save-Block Details)
+
+Unedited lines from two runs against Disc 1 with a card file passed to the harness (`ps1-map-harness.sh ... card.mcd`). The card was written by the game itself in an earlier run.
+
+```text
+[4] SAY: Shop
+[6] SAY: Element shop, Buy, Item Tablet, 10 gold, 5 allocated, 0 stockpiled
+[12] SAY: Element shop, Buy quantity, Item Tablet, quantity 1, 10 gold each, total 10 gold
+[65] SAY: Bought Item Tablet, 1, 10 gold, 90 gold left
+[232] SAY: Element shop, Buy quantity, Item Tablet, quantity 1, 10 gold each, total 10 gold
+[309] SAY: Bought Item Tablet, 1, 10 gold, 80 gold left
+```
+
+```text
+[287] SAY: Memory card slot select, slot 1, 1 of 2
+[401] SAY: Memory card blocks, Load, block 1 of 15, Serge, 10 minutes 52 seconds, 100 gold
+[629] SAY: Memory card blocks, Load, block 2 of 15, empty
+[683] SAY: Memory card blocks, Load, block 10 of 15, empty
+```
+
+The card holds 10:52.9; the block-details panel had shown 10:53, one second later, because the panel keeps counting while the card keeps the moment of the save.

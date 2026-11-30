@@ -79,6 +79,10 @@ struct Host {
     /// core provides no feed; a walker must refuse to start without
     /// it, because a walk it cannot be interrupted from is not safe.
     void (*player_pad)(void* ctx, uint32_t* held, uint32_t* pressed);
+    /// Copy the console's save medium (slot-1 memory card for PS1) into buf.
+    /// Returns bytes written, 0 when the host has no card or none is present.
+    /// Optional: nullptr means the adapter must not promise save details.
+    uint32_t (*read_save_card)(void* ctx, uint8_t* buf, uint32_t cap);
 };
 
 /// One accessibility query, mapped to whatever the player's input device sends.

@@ -181,6 +181,15 @@ typedef struct OgaCoreOps {
      * runs at 50); NULL, or a return of 0, leaves the app's console default. */
     void (*set_analog_right)(void* state, float x, float y);
     double (*frame_rate)(void* state);
+
+    /* ---- the save medium, for adapters that narrate save slots ----
+     *
+     * TRAILING member, NULL by default. Copies up to `cap` bytes of the
+     * console's persistent save medium into `buf` (the PlayStation's slot-1
+     * memory card, a raw 128 KiB image) and returns the byte count, or 0 when
+     * the console has no card. Read-only: an adapter must never mutate a
+     * player's card, so there is deliberately no write verb here. */
+    uint32_t (*read_save_card)(void* state, uint8_t* buf, uint32_t cap);
 } OgaCoreOps;
 
 /* A live backend: which ops, and the state they act on. */

@@ -180,3 +180,37 @@ Measured with 2-frame captures across a party attack (`b13_after_hit` → `d000.
 - **Multi-hit latch:** the level menu keeps moving after the confirm (`cur 2 -> 1`, hit% `98/91/84 -> 99/99/97`) while the attack animation plays. A hit therefore names the action only on the first damage of an action; the latch clears when the battle re-enters the target/level menu (phase or mode changes), not on a cursor move inside the same menu.
 - **Enemy turns leave no attacker in main RAM:** across the enemy attack, every ally entity changes only `+0xB8` (HP) and `+0x16C` (`6 -> 3`, a shared pose word); no entity or global word carried the attacker slot. The battle header words `0x800DB034`/`0x800DB03C`/`0x800DB040` change at execution (`0x01000000 -> 0`, `6 -> 3`, `0x16 -> 0x10`) but hold timers/flags, not slot ids. The adapter names the attacker only when exactly one enemy is alive and otherwise says `An enemy`. A status tick is indistinguishable from an enemy hit in these fields and is reported the same way.
 - **Victory gains:** base stats live at `char_records + 0x18..0x1D` (STR, RES, ACC, AGI, MAG, M.RES), max HP at `+0xB8`, and the star counter at `0x80071C76`; comparing the pre-battle snapshot to the post-battle Field is how `Star level 21; Serge max HP +1, STR +1` is produced.
+
+---
+
+## Shop Stock and Purchase Confirmation (Phase 6)
+
+Verified with two live Tablet buys (`sb0..sb4`, gold 100 → 90 → 80) and the stockpiled counter shown on the same screens.
+
+| Field | Address | Size | Verified Behavior |
+| --- | --- | --- | --- |
+| `shop_elem_stock` | `0x801DFFC8` | `u32` | Stockpiled count for the hovered Element: `0` before buying, `1` after one Tablet, `2` after the second. |
+| `shop_elem_qty` | `0x801DFD34` | `u32` | Quantity in the Buy/Sell prompt. |
+| `shop_elem_confirm` | `0x801DFEA4` | `u32` | `1` Buy quantity, `2` Sell quantity, `0` back on the list. |
+| `gold` | `0x800719A8` | `u32` | Purchase confirmation is the gold delta across the frame the prompt closes: −10 for a Tablet buy, +price/4 for a sell. |
+
+- The item, quantity and unit price are latched on the last frame with `shop_elem_confirm == 1|2`, then matched against the gold movement three frames later (the shop debounce), which is what produces `Bought Item Tablet, 1, 10 gold, 90 gold left`.
+- A sell prompt with `shop_elem_stock == 0` shows a notice instead of a number; the adapter says `no stockpiled copies`.
+
+---
+
+## Memory Card Bytes (Phase 6)
+
+The save medium reaches adapters through a new optional Host verb, `Host::read_save_card(ctx, buf, cap)`, implemented by PCSX ReARMed as `ps1_memory_card` and exposed through `OgaCoreOps.read_save_card`; `pokecore` forwards it. The harness takes an optional fifth argument naming a `card.mcd`, so a card written in one run can be read in the next.
+
+| Offset in a block | Size | Meaning |
+| --- | --- | --- |
+| block data | — | `0x2000 + block * 0x2000` (blocks `0..14`) |
+| `+0x00` | 2 | `"SC"` marks the first block of a save; byte `+0x03` is the block count. |
+| `+0x04` | 28 | Shift-JIS title (Chrono Cross). |
+| `+0x28` | 10 | Leader name, CC-encoded (the same glyph table as dialogue), NUL/space padded. |
+| `+0x37` | `u32` | Play time in frames at 60 fps (`39173` = 10:52.9). |
+| `+0x3B` | `u32` | Gold (`100`). |
+
+- Verified against a card the game wrote itself (block 1: `Serge`, 10:52.9, 100G) and against the parsed copy the block-details panel keeps in RAM at `0x801F4510`, which carries the same fields (its playtime advances live while the card holds the moment of the save).
+- Star level and the location/chapter line were not found at fixed offsets with confidence; the adapter therefore speaks name, play time and gold, and says `empty` only for an all-zero block, rather than guessing the rest.

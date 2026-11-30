@@ -101,6 +101,11 @@ void ps1_set_bios_dir(Ps1Core *core, const char *dir);
 bool ps1_load_disc(Ps1Core *core, const char *disc_path, const char *save_path,
                    char code_out[16]);
 
+/* Copy the live slot-1 memory card into buf (up to cap bytes). Returns the
+ * number of bytes written: 0 when no card is present, and never more than the
+ * card's own 128 KiB size. Reads do not disturb the card. */
+uint32_t ps1_memory_card(Ps1Core *core, uint8_t *buf, uint32_t cap);
+
 bool ps1_start(Ps1Core *core);
 void ps1_stop(Ps1Core *core);
 bool ps1_running(Ps1Core *core);

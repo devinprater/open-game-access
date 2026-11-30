@@ -32,6 +32,7 @@ struct SpeechItem {
 
 struct FakeHost {
     std::vector<uint8_t> ram;
+    std::vector<uint8_t> card;
     std::vector<SpeechItem> speech;
     std::vector<std::string> logs;
 
@@ -104,6 +105,15 @@ struct FakeHost {
         if (utf8) h->logs.emplace_back(utf8);
     }
 
+    static uint32_t ReadCard(void* ctx, uint8_t* buf, uint32_t cap) {
+        auto* h = static_cast<FakeHost*>(ctx);
+        if (h->card.empty() || !buf) return 0;
+        uint32_t n = static_cast<uint32_t>(h->card.size());
+        if (n > cap) n = cap;
+        std::memcpy(buf, h->card.data(), n);
+        return n;
+    }
+
     oga::Host MakeHost() {
         oga::Host h = {};
         h.read8 = R8;
@@ -111,6 +121,7 @@ struct FakeHost {
         h.read32 = R32;
         h.speak = Speak;
         h.log = Log;
+        h.read_save_card = ReadCard;
         h.ctx = this;
         return h;
     }
@@ -1646,6 +1657,7 @@ void TestPhase4ConfigShopQuantityAndBlocks() {
     fh.W32(m.shop_elem_depth, 2u);
     fh.W32(m.shop_elem_confirm, 2u);
     fh.W32(m.shop_elem_qty, 2u);
+    fh.W32(m.shop_elem_stock, 5u);
     StepFrames(3);
     check(HasSpeechContaining(fh, "Element shop, Sell quantity, Item Tablet, quantity 2, 2 gold each, total 4 gold"));
 
@@ -1654,6 +1666,45 @@ void TestPhase4ConfigShopQuantityAndBlocks() {
     fh.W32(m.shop_elem_confirm, 0u);
     StepFrames(3);
     check(HasSpeechContaining(fh, "Element shop, Sell, Item Tablet, 2 gold"));
+
+    // Stockpiled count joins the list line; a completed Buy confirms itself
+    fh.ClearOut();
+    fh.W32(m.shop_elem_depth, 1u);
+    fh.W32(m.shop_elem_top, 0u);
+    fh.W32(m.shop_elem_stock, 3u);
+    fh.W32(m.gold, 100u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Buy, Item Tablet, 10 gold, 5 allocated, 3 stockpiled"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_elem_qty, 2u);
+    fh.W32(m.shop_elem_confirm, 1u);
+    StepFrames(3);  // latch the pending purchase
+    fh.ClearOut();
+    fh.W32(m.shop_elem_confirm, 0u);
+    fh.W32(m.gold, 80u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Bought Item Tablet, 2, 10 gold, 80 gold left"));
+
+    // A completed Sell reports the gold received
+    fh.ClearOut();
+    fh.W32(m.shop_elem_depth, 2u);
+    fh.W32(m.shop_elem_confirm, 2u);
+    fh.W32(m.shop_elem_qty, 1u);
+    StepFrames(3);
+    fh.ClearOut();
+    fh.W32(m.shop_elem_confirm, 0u);
+    fh.W32(m.gold, 82u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Sold Item Tablet, 1, 2 gold, 82 gold total"));
+
+    // Selling with nothing stockpiled says so instead of "quantity 0"
+    fh.ClearOut();
+    fh.W32(m.shop_elem_confirm, 2u);
+    fh.W32(m.shop_elem_stock, 0u);
+    fh.W32(m.shop_elem_qty, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Sell quantity, Item Tablet, no stockpiled copies"));
 
     // --- Blacksmith empty filter list ---
     fh.ClearOut();
@@ -1801,6 +1852,52 @@ void TestPhase5BattleNarration() {
     oga::kChronoCross.detach();
 }
 
+void TestSaveBlockDetails() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    // A card the game itself would write: "SC", one block, name at +0x28,
+    // play time in frames at +0x37, gold at +0x3B (measured from a real card).
+    fh.card.assign(0x20000u, 0);
+    const uint32_t off = 0x2000u;
+    fh.card[off + 0u] = 'S';
+    fh.card[off + 1u] = 'C';
+    fh.card[off + 2u] = 0x11u;
+    fh.card[off + 3u] = 1u;
+    const char* nm = "Serge";
+    for (uint32_t i = 0; nm[i] != '\0'; ++i) {
+        fh.card[off + 0x28u + i] = EncodeCcChar(nm[i]);
+    }
+    uint32_t frames = 653u * 60u;  // 10 minutes 53 seconds
+    fh.card[off + 0x37u] = static_cast<uint8_t>(frames & 0xFFu);
+    fh.card[off + 0x38u] = static_cast<uint8_t>((frames >> 8) & 0xFFu);
+    fh.card[off + 0x3Bu] = 100u;
+
+    SetModeWords(fh, 2, 0x8017766Cu, 0x26u, 0x0025u);
+    fh.W32(m.camp_top_cursor, 5u);
+    fh.W32(m.camp_status_state, 0x10u);
+    fh.W32(m.memcard_block, 0u);
+    StepFrames(6);
+    check(HasSpeechContaining(
+        fh, "Memory card blocks, Save, block 1 of 15, Serge, 10 minutes 53 seconds, 100 gold"));
+
+    fh.ClearOut();
+    fh.W32(m.memcard_block, 1u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card blocks, Save, block 2 of 15, empty"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_status_state, 0x20u);  // Load mode
+    fh.W32(m.memcard_block, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card blocks, Load, block 1 of 15, Serge"));
+
+    oga::kChronoCross.detach();
+}
+
 void TestPhase3WorldMap() {
     FakeHost fh;
     SeedArchiveAndParty(fh);
@@ -1906,6 +2003,7 @@ int main() {
     TestPhase3WorldMap();
     TestPhase4ConfigShopQuantityAndBlocks();
     TestPhase5BattleNarration();
+    TestSaveBlockDetails();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

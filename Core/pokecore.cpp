@@ -1033,6 +1033,15 @@ static void HostPlayerPad(void* ctx, uint32_t* held, uint32_t* pressed)
     }
 }
 
+/* The adapter save-medium verb (Host::read_save_card): ask the console's ops
+ * table for its card. NULL on a backend with no save medium. */
+static uint32_t HostReadSaveCard(void* ctx, uint8_t* buf, uint32_t cap)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->backend.ops || !core->backend.ops->read_save_card) return 0;
+    return core->backend.ops->read_save_card(core->backend.state, buf, cap);
+}
+
 // One Host per core, held in the core so its lifetime matches.
 static void BuildHost(PokeCore* core)
 {
@@ -1048,6 +1057,7 @@ static void BuildHost(PokeCore* core)
         (core->backend.ops && core->backend.ops->set_direction)
             ? HostSetDirection : nullptr;
     core->host.player_pad = HostPlayerPad;
+    core->host.read_save_card = HostReadSaveCard;
     core->host.ctx        = core;
 }
 

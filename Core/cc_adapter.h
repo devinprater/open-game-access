@@ -126,6 +126,7 @@ struct CcMap {
     uint32_t config_active;     // u32: 8 while the Configuration screen is open (0x801F420C)
     uint32_t shop_elem_qty;     // u32: quantity shown in the Buy/Sell prompt (0x801DFD34)
     uint32_t shop_elem_confirm; // u32: 0=off, 1=Buy quantity, 2=Sell quantity (0x801DFEA4)
+    uint32_t shop_elem_stock;   // u32: stockpiled count for the hovered Element (0x801DFFC8)
     uint32_t memcard_block;     // u32: card block cursor, 0..15 in an 8x2 grid (0x801F3C68)
 };
 

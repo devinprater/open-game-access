@@ -348,6 +348,17 @@ void Unload(Ps1Core *c)
 
 /* ------------------------------------------------------------------ API */
 
+uint32_t ps1_memory_card(Ps1Core *core, uint8_t *buf, uint32_t cap)
+{
+    if (!core || !core->loaded || !buf || cap == 0u) return 0u;
+    size_t n = 0;
+    uint8_t *card = CardData(&n);
+    if (!card || n == 0u) return 0u;
+    if (n > cap) n = cap;
+    memcpy(buf, card, n);
+    return static_cast<uint32_t>(n);
+}
+
 Ps1Core *ps1_create(void)
 {
     if (gLive) return nullptr;      /* one machine; see the note at the top */

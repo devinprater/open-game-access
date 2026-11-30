@@ -20,5 +20,5 @@ if [ ! -x "$OUT/ps1-map-harness" ] || [ "$ROOT/tools/ps1-map-harness.cpp" -nt "$
   done
   c++ -o "$OUT/ps1-map-harness" "$OUT/harness.o" "$OUT"/adobj/*.o $(ls "$OUT"/obj/*.o | grep -v ps1_core_test) -lpthread -lm -ldl -lEGL -lGL
 fi
-[ $# -eq 4 ] || exit 0
+[ $# -eq 4 ] || [ $# -eq 5 ] || exit 0
 exec "$OUT/ps1-map-harness" "$@"

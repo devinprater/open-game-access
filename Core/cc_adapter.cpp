@@ -126,6 +126,7 @@ constexpr CcMap kShippedMap = {
     /*config_active=*/0x801F420Cu,
     /*shop_elem_qty=*/0x801DFD34u,
     /*shop_elem_confirm=*/0x801DFEA4u,
+    /*shop_elem_stock=*/0x801DFFC8u,
     /*memcard_block=*/0x801F3C68u,
 };
 
@@ -338,6 +339,10 @@ struct AdapterState {
     uint32_t raw_camp_block = 0xFFFFFFFFu;
     uint32_t last_camp_block = 0xFFFFFFFFu;
 
+    // Save-card cache, refilled once per visit to the memory-card block list.
+    std::vector<uint8_t> save_card;
+    bool save_card_loaded = false;
+
     // Shop / Blacksmith tracking
     uint32_t raw_shop_kind = 0xFFFFFFFFu;
     uint32_t raw_shop_top = 0xFFFFFFFFu;
@@ -358,6 +363,15 @@ struct AdapterState {
     uint32_t last_shop_list = 0xFFFFFFFFu;
     uint32_t last_shop_qty = 0xFFFFFFFFu;
     uint32_t last_shop_confirm = 0xFFFFFFFFu;
+    uint32_t last_shop_gold = 0;
+    bool shop_gold_init = false;
+    struct PendingPurchase {
+        bool valid = false;
+        bool buy = false;
+        uint32_t qty = 0;
+        int32_t unit = 0;
+        std::string name;
+    } pending_purchase;
 
     // Battle tracking
     uint8_t last_b_phase = 0xFFu;
@@ -1143,6 +1157,82 @@ std::string FormatEquipStatDelta(const EquipStats& base, const EquipStats& cand)
     return out.empty() ? "no stat change" : out;
 }
 
+// ---- save-block details (Host::read_save_card) ---------------------------------
+// The game's own save block starts with "SC", carries the CC-encoded leader name at
+// +0x28, the play time in frames at +0x37 and gold at +0x3B. Verified against a card
+// the game wrote itself (block 1: Serge, 10:53, 100G), and against the same bytes in
+// the parsed copy the block-details panel uses at 0x801F4510.
+
+std::string DecodeSaveName(const uint8_t* p, uint32_t n) {
+    std::string out;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint8_t b = p[i];
+        if (b == 0x00u) break;
+        if (b == 0x20u) out += ' ';
+        else if (b >= 0x32u && b <= 0x4Bu) out += static_cast<char>('A' + (b - 0x32u));
+        else if (b >= 0x4Cu && b <= 0x65u) out += static_cast<char>('a' + (b - 0x4Cu));
+        else if (b >= 0x28u && b <= 0x31u) out += static_cast<char>('0' + (b - 0x28u));
+        else if (b == 0x23u) out += '-';
+        else if (b == 0x26u) out += '.';
+        else if (b == 0x27u) out += '/';
+        else if (b == 0x73u) out += '\'';
+    }
+    return out;
+}
+
+void LoadSaveCard() {
+    if (g_st.save_card_loaded) return;
+    g_st.save_card_loaded = true;
+    g_st.save_card.clear();
+    if (!g_host || !g_host->read_save_card) return;
+    std::vector<uint8_t> buf(0x20000u, 0);
+    uint32_t n = g_host->read_save_card(g_host->ctx, buf.data(),
+                                        static_cast<uint32_t>(buf.size()));
+    if (n == 0u) return;
+    buf.resize(n);
+    g_st.save_card.swap(buf);
+}
+
+bool ReadSaveBlock(uint32_t block, std::string& out_name, uint32_t& out_frames,
+                   uint32_t& out_gold) {
+    if (block >= 15u) return false;
+    const uint32_t off = 0x2000u + block * 0x2000u;
+    if (g_st.save_card.size() < off + 0x40u) return false;
+    const uint8_t* d = g_st.save_card.data() + off;
+    if (d[0] != 'S' || d[1] != 'C' || d[3] == 0u) return false;
+    out_name = DecodeSaveName(d + 0x28u, 10u);
+    uint32_t frames = 0, gold = 0;
+    std::memcpy(&frames, d + 0x37u, 4);
+    std::memcpy(&gold, d + 0x3Bu, 4);
+    out_frames = (frames < 60u * 60u * 1000u) ? frames : 0u;   // < 1000 hours
+    out_gold = (gold < 100000000u) ? gold : 0u;
+    return true;
+}
+
+bool SaveBlockBlank(uint32_t block) {
+    if (block >= 15u) return false;
+    const uint32_t off = 0x2000u + block * 0x2000u;
+    if (g_st.save_card.size() < off + 0x40u) return false;
+    for (uint32_t i = 0; i < 0x40u; ++i) {
+        if (g_st.save_card[off + i] != 0u) return false;
+    }
+    return true;
+}
+
+std::string FormatPlaytimeFrames(uint32_t frames) {
+    uint32_t total = frames / 60u;
+    uint32_t h = total / 3600u;
+    uint32_t m = (total % 3600u) / 60u;
+    uint32_t s = total % 60u;
+    char buf[64];
+    if (h > 0u) std::snprintf(buf, sizeof(buf), "%u %s %u %s", h, h == 1u ? "hour" : "hours",
+                              m, m == 1u ? "minute" : "minutes");
+    else if (m > 0u) std::snprintf(buf, sizeof(buf), "%u %s %u %s", m, m == 1u ? "minute" : "minutes",
+                                   s, s == 1u ? "second" : "seconds");
+    else std::snprintf(buf, sizeof(buf), "%u %s", s, s == 1u ? "second" : "seconds");
+    return buf;
+}
+
 std::string DescribeCampState(bool include_desc = false) {
     if (g_map.camp_top_cursor == 0) return "Camp menu";
     uint32_t top = R32(g_map.camp_top_cursor);
@@ -1306,9 +1396,27 @@ std::string DescribeCampState(bool include_desc = false) {
             if (blk < 15u) {
                 std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, block %u of 15",
                               mode_lbl, static_cast<unsigned>(blk + 1u));
-            } else {
-                std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, no block", mode_lbl);
+                std::string msg = buf;
+                LoadSaveCard();
+                std::string name;
+                uint32_t frames = 0, gold = 0;
+                if (ReadSaveBlock(blk, name, frames, gold)) {
+                    msg += ", ";
+                    msg += name.empty() ? "save data" : name;
+                    if (frames > 0u) {
+                        msg += ", ";
+                        msg += FormatPlaytimeFrames(frames);
+                    }
+                    if (gold > 0u) {
+                        std::snprintf(buf, sizeof(buf), ", %u gold", static_cast<unsigned>(gold));
+                        msg += buf;
+                    }
+                } else if (SaveBlockBlank(blk)) {
+                    msg += ", empty";
+                }
+                return msg;
             }
+            std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, no block", mode_lbl);
             return buf;
         }
         if (st == 1u) {
@@ -1426,6 +1534,11 @@ std::string DescribeShopState(bool include_desc = false) {
                 uint32_t conf = g_map.shop_elem_confirm ? R32(g_map.shop_elem_confirm) : 0u;
                 if (conf == 1u || conf == 2u) {
                     uint32_t qty = g_map.shop_elem_qty ? R32(g_map.shop_elem_qty) : 0u;
+                    if (conf == 2u && g_map.shop_elem_stock != 0 &&
+                        R32(g_map.shop_elem_stock) == 0u) {
+                        return std::string("Element shop, Sell quantity, ") + ename +
+                               ", no stockpiled copies";
+                    }
                     std::string qmsg = std::string("Element shop, ") +
                                        (conf == 1u ? "Buy" : "Sell") + " quantity, " + ename;
                     std::snprintf(buf, sizeof(buf), ", quantity %u", qty);
@@ -1440,6 +1553,11 @@ std::string DescribeShopState(bool include_desc = false) {
                 if (g_map.shop_elem_alloc_cnt != 0) {
                     uint32_t alloc = R32(g_map.shop_elem_alloc_cnt);
                     std::snprintf(buf, sizeof(buf), ", %u allocated", static_cast<unsigned>(alloc));
+                    msg += buf;
+                }
+                if (g_map.shop_elem_stock != 0) {
+                    uint32_t stock = R32(g_map.shop_elem_stock);
+                    std::snprintf(buf, sizeof(buf), ", %u stockpiled", static_cast<unsigned>(stock));
                     msg += buf;
                 }
                 if (include_desc) {
@@ -1815,6 +1933,26 @@ void HandleShopFrame() {
     uint32_t qty = (kind == 1u && g_map.shop_elem_qty) ? R32(g_map.shop_elem_qty) : 0u;
     uint32_t conf = (kind == 1u && g_map.shop_elem_confirm) ? R32(g_map.shop_elem_confirm) : 0u;
 
+    if (kind == 1u && depth > 0u && (conf == 1u || conf == 2u)) {
+        uint32_t idx = scr + row;
+        if (IsRamAddr(lptr + idx * 2u, 2u)) {
+            int16_t eid = RS16(lptr + idx * 2u);
+            if (eid > 0) {
+                auto& pp = g_st.pending_purchase;
+                pp.valid = true;
+                pp.buy = (conf == 1u);
+                pp.qty = qty;
+                pp.name = DecodeElementName(static_cast<uint16_t>(eid));
+                pp.unit = -1;
+                uint32_t tbl = g_map.shop_elem_table_ptr ? R32(g_map.shop_elem_table_ptr) : 0u;
+                if (IsRamAddr(tbl + static_cast<uint32_t>(eid) * 16u + 10u, 2u)) {
+                    int16_t bp = RS16(tbl + static_cast<uint32_t>(eid) * 16u + 8u);
+                    if (bp >= 0) pp.unit = (conf == 2u) ? (bp / 4) : bp;
+                }
+            }
+        }
+    }
+
     if (kind == g_st.raw_shop_kind && top == g_st.raw_shop_top && depth == g_st.raw_shop_depth &&
         cat == g_st.raw_shop_cat && row == g_st.raw_shop_row && scr == g_st.raw_shop_scr &&
         lptr == g_st.raw_shop_list && qty == g_st.raw_shop_qty && conf == g_st.raw_shop_confirm) {
@@ -1848,7 +1986,31 @@ void HandleShopFrame() {
     g_st.last_shop_qty = qty;
     g_st.last_shop_confirm = conf;
 
-    if (changed) {
+    bool purchase_spoke = false;
+    uint32_t gold = g_map.gold ? R32(g_map.gold) : 0u;
+    uint32_t prev_gold = g_st.last_shop_gold;
+    bool gold_moved = g_st.shop_gold_init && gold != prev_gold;
+    g_st.last_shop_gold = gold;
+    g_st.shop_gold_init = true;
+    if (gold_moved && g_st.pending_purchase.valid) {
+        auto& pp = g_st.pending_purchase;
+        char buf[192];
+        if (pp.buy && gold < prev_gold) {
+            std::snprintf(buf, sizeof(buf), "Bought %s, %u, %d gold, %u gold left",
+                          pp.name.c_str(), pp.qty, pp.unit, gold);
+            Say(buf, "menu", Priority::Normal);
+            purchase_spoke = true;
+        } else if (!pp.buy && gold > prev_gold) {
+            std::snprintf(buf, sizeof(buf), "Sold %s, %u, %u gold, %u gold total",
+                          pp.name.c_str(), pp.qty, gold - prev_gold, gold);
+            Say(buf, "menu", Priority::Normal);
+            purchase_spoke = true;
+        }
+        pp.valid = false;
+    }
+    if (conf == 0u && !gold_moved) g_st.pending_purchase.valid = false;
+
+    if (changed && !purchase_spoke) {
         Say(DescribeShopState().c_str(), "menu", Priority::Normal);
     }
 }
@@ -2232,6 +2394,7 @@ void EmitPostBattleSummary() {
 void ResetPerScreenCaches(CcScreen next) {
     g_st.pending_action.valid = false;
     g_st.pending_action.announced = false;
+    g_st.save_card_loaded = false;
     if (next != CcScreen::NameEntry) {
         g_st.last_name_mode = 0xFFFFFFFFu;
         g_st.last_name_text.clear();
@@ -2285,6 +2448,10 @@ void ResetPerScreenCaches(CcScreen next) {
         g_st.last_shop_row = 0xFFFFFFFFu;
         g_st.last_shop_scr = 0xFFFFFFFFu;
         g_st.last_shop_list = 0xFFFFFFFFu;
+        g_st.last_shop_qty = 0xFFFFFFFFu;
+        g_st.last_shop_confirm = 0xFFFFFFFFu;
+        g_st.shop_gold_init = false;
+        g_st.pending_purchase.valid = false;
     }
     if (next != CcScreen::Field && next != CcScreen::WorldMap) {
         g_st.dlg_choice_active = false;
@@ -2300,7 +2467,6 @@ void ResetPerScreenCaches(CcScreen next) {
         g_st.last_b_phase = 0xFFu;
         g_st.rings_init = false;
         g_st.last_entities = {};
-        g_st.combat_quiet_frames = 0;
     }
 }
 
