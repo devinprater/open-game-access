@@ -1478,6 +1478,8 @@ int poke_cue_health(PokeCore* core, float* foe_hz, float* foe_pan, float* own_hz
     if (s.focus_cue) bits |= 4;
     if (s.dlink_cue) bits |= 8;
     if (s.walk_stop) bits |= 16;   /* auto walk stopped (A Link to the Past) */
+    if (s.footstep) bits |= 32;    /* one tile walked (Chrono Trigger) */
+    if (s.wall_bump) bits |= 64;   /* pushing into a wall (Chrono Trigger) */
     return bits;
 }
 

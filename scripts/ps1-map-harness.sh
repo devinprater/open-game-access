@@ -13,8 +13,8 @@ if [ ! -x "$OUT/ps1-map-harness" ] || [ "$ROOT/tools/ps1-map-harness.cpp" -nt "$
   c++ -std=c++17 -O1 -g -I"$ROOT/Core" -c "$ROOT/tools/ps1-map-harness.cpp" -o "$OUT/harness.o"
   # The reader and the registry it lives in (the Nintendo readers are stood in for in the harness).
   mkdir -p "$OUT/adobj"
-  for f in mku khbbs dbz dbzar dissidia dissidia012 dq9 osk_echo nes n64 genesis ps1 ps2 mkt cc alttp alttp_text alttp_names alttp_rooms alttp_graph alttp_dungeon_graph adapters announce; do
-    case $f in dbz|dbzar|dissidia|dissidia012|dq9|nes|n64|genesis|ps1|ps2|mkt|cc|mku|khbbs|alttp*|adapters|announce|osk_echo) n="${f}";; esac
+  for f in mku khbbs dbz dbzar dissidia dissidia012 dq9 osk_echo nes n64 genesis ps1 ps2 mkt cc ct alttp alttp_text alttp_names alttp_rooms alttp_graph alttp_dungeon_graph adapters announce; do
+    case $f in dbz|dbzar|dissidia|dissidia012|dq9|nes|n64|genesis|ps1|ps2|mkt|cc|ct|mku|khbbs|alttp*|adapters|announce|osk_echo) n="${f}";; esac
     src="$ROOT/Core/${f}_adapter.cpp"; [ -f "$src" ] || src="$ROOT/Core/${f}.cpp"
     c++ -std=c++17 -O1 -w -I"$ROOT/Core" -I"$ROOT/Sources/CPokeCore/include" -c "$src" -o "$OUT/adobj/$f.o"
   done

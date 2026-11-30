@@ -550,14 +550,18 @@ bool snes_read(SnesCore *c, uint32_t addr, int width, uint32_t *out)
     if (!c || !c->emu || !c->running) return false;
     if (width != 1 && width != 2 && width != 4) return false;
 
-    /* Two blocks, both read directly rather than through the CPU bus (which has
-     * side effects on MMIO): work RAM at 0x7E0000, and the cartridge's save RAM
-     * at the LoROM window 0x700000. */
+    /* Three blocks, all read directly rather than through the CPU bus (which
+     * has side effects on MMIO): work RAM at 0x7E0000, the cartridge's save RAM
+     * at the LoROM window 0x700000, and the cartridge ROM by byte offset at
+     * 0xC00000 (snes_core.h: the CPU's own address for a HiROM game). */
     uint32_t base = SNES_RAM_BASE;
     MemoryType type = MemoryType::SnesWorkRam;
     if (addr >= SNES_SRAM_BASE && addr < SNES_SRAM_BASE + SNES_SRAM_SIZE) {
         base = SNES_SRAM_BASE;
         type = MemoryType::SnesSaveRam;
+    } else if (addr >= SNES_ROM_BASE) {
+        base = SNES_ROM_BASE;
+        type = MemoryType::SnesPrgRom;
     }
 
     ConsoleMemoryInfo mem = c->emu->GetMemory(type);

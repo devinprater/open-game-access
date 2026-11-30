@@ -79,6 +79,8 @@ object PspCueSynth {
     private val guardVoice = Voice()
     private val guardBeatVoice = Voice()
     private val walkStopVoice = Voice()
+    private val footstepVoice = Voice()
+    private val wallBumpVoice = Voice()
 
     /** Per-family level, 0 to 1 (beacon, health; meter/tick slots kept for parity). */
     private val levels = floatArrayOf(1f, 1f, 1f, 1f)
@@ -261,6 +263,33 @@ object PspCueSynth {
             gain = 0.4f, curve = 1.2f, partial = 0.25f)
     }
 
+    // ---- footsteps and wall bumps (Chrono Trigger) --------------------------
+    //
+    // The iOS CueSynth's recipes, same numbers. A footstep (poll bit 32) is
+    // one tile walked, the unit the spoken routes count in: a short, soft,
+    // low tick, quick to die away, so a run of them reads as walking and
+    // never as a battle sound. A wall bump (bit 64) is pushing a direction
+    // and not moving: a lower, duller, longer thud, sounded once as the
+    // push starts and again each half second it lasts. Both centred. Not
+    // gated by the battle-cues switch: they are navigation, like the
+    // walk-stop earcon. Both ride the TICK family's level.
+    private const val FOOTSTEP_HZ = 180f
+    private const val FOOTSTEP_SECONDS = 0.030
+    private const val WALL_BUMP_HZ = 98f
+    private const val WALL_BUMP_SECONDS = 0.080
+
+    /** Voice a footstep (bit 32) and a wall bump (bit 64) from the poll's health bits. */
+    fun updateSteps(bits: Int) {
+        if (bits and 32 != 0) {
+            trigger(footstepVoice, FOOTSTEP_HZ, 0f, FOOTSTEP_SECONDS,
+                gain = 0.3f, curve = 2.2f, partial = 0.4f)
+        }
+        if (bits and 64 != 0) {
+            trigger(wallBumpVoice, WALL_BUMP_HZ, 0f, WALL_BUMP_SECONDS,
+                gain = 0.45f, curve = 1.6f, partial = 0.5f)
+        }
+    }
+
     // ---- the guard window: a continuous rising sweep (Attack of the Saiyans) --
     //
     // The third cue shape, the iOS CueSynth's timing family: a window
@@ -322,7 +351,7 @@ object PspCueSynth {
         beaconVoice.gain = 0f
         guardVoice.gain = 0f
         for (v in arrayOf(foeHitVoice, ownHitVoice, focusCueVoice, dlinkCueVoice, guardBeatVoice,
-                walkStopVoice)) {
+                walkStopVoice, footstepVoice, wallBumpVoice)) {
             v.gain = 0f
             v.shotLeft = 0.0
         }
@@ -392,6 +421,7 @@ object PspCueSynth {
             foeHitVoice to FAMILY_HEALTH, ownHitVoice to FAMILY_HEALTH,
             focusCueVoice to FAMILY_BEACON, dlinkCueVoice to FAMILY_BEACON,
             guardBeatVoice to FAMILY_TICK, walkStopVoice to FAMILY_TICK,
+            footstepVoice to FAMILY_TICK, wallBumpVoice to FAMILY_TICK,
         )
         var anyAudible = beaconVoice.gain > 0 || guardVoice.gain > 0
         if (!anyAudible) {

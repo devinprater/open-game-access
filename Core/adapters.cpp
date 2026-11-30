@@ -90,6 +90,12 @@ extern const Adapter kDragonBallZAnotherRoad;
 // image it actually runs. Status: docs/plans/alttp-reader.md.
 extern const Adapter kZeldaLinkToThePast;
 
+// Implemented in ct_adapter.cpp — Chrono Trigger (SNES, USA). Keyed on "crc:2d206bf7",
+// the same content identity the ALttP row uses. Reads places, exits (from the ROM's own
+// exit table, through the SNES core's ROM window), the naming screen and the party.
+// Design: docs/design/chrono-trigger-adapter.md.
+extern const Adapter kChronoTrigger;
+
 extern const Adapter kNintendoEntertainmentSystem;
 
 // ⛔ SAME RULE AS THE NES ROW, AND FOR TWO REASONS RATHER THAN ONE.
@@ -131,6 +137,7 @@ static const Adapter* const kAdapters[] = {
     &kMortalKombatUnchained,
     &kKingdomHeartsBirthBySleep,
     &kZeldaLinkToThePast,
+    &kChronoTrigger,
     &kNintendoEntertainmentSystem,
     &kNintendo64,
     &kPokemonStadium,

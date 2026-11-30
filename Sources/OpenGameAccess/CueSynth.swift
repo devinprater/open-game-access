@@ -248,6 +248,8 @@ final class CueSynth {
     private let dlinkCueVoice = CueVoice()
     private let guardBeatVoice = CueVoice()
     private let walkStopVoice = CueVoice()
+    private let footstepVoice = CueVoice()
+    private let wallBumpVoice = CueVoice()
 
     /// The recipes, from the design doc. Durations are the audible shape: a
     /// 35 ms bright tick for the foe, a 55 ms duller thud for the player, and
@@ -340,6 +342,34 @@ final class CueSynth {
                 gain: 0.4, curve: 1.2, partial: 0.25)
     }
 
+    // ---- Footsteps and wall bumps (Chrono Trigger) ----
+    //
+    // A footstep (poke_cue_health() bit 32) is one tile walked, the unit
+    // the spoken routes count in, so a leg of "4 tiles" is four steps: a
+    // short, soft, low tick that dies away fast, so a run of them reads as
+    // walking and never as a battle sound. A wall bump (bit 64) is pushing
+    // a direction and not moving: lower, duller and longer, once as the push
+    // starts and again each half second it lasts. Both centred. NOT gated by
+    // the battle-cues switch: they are navigation, like the walk-stop
+    // earcon; gated by audio being on. Both ride Family.tick's level.
+    private static let footstepHz: Float = 180
+    private static let footstepSeconds: Double = 0.030
+    private static let wallBumpHz: Float = 98
+    private static let wallBumpSeconds: Double = 0.080
+
+    /// Voice a footstep (bit 32) and a wall bump (bit 64).
+    func updateSteps(bits: Int32, enabled: Bool) {
+        guard enabled else { return }
+        if bits & 32 != 0 {
+            trigger(footstepVoice, hz: Self.footstepHz, pan: 0, seconds: Self.footstepSeconds,
+                    gain: 0.3, curve: 2.2, partial: 0.4)
+        }
+        if bits & 64 != 0 {
+            trigger(wallBumpVoice, hz: Self.wallBumpHz, pan: 0, seconds: Self.wallBumpSeconds,
+                    gain: 0.45, curve: 1.6, partial: 0.5)
+        }
+    }
+
     // ---- The guard window: a continuous rising sweep (Attack of the Saiyans) ----
     //
     // The third cue shape (docs/design/cue-synth.md's timing family, and
@@ -420,7 +450,7 @@ final class CueSynth {
     func silenceAll() {
         for v in voices { v.gain = 0 }
         for v in [foeHitVoice, ownHitVoice, focusCueVoice, dlinkCueVoice, guardBeatVoice,
-                  walkStopVoice] {
+                  walkStopVoice, footstepVoice, wallBumpVoice] {
             v.gain = 0
             v.shotLeft = 0
         }
@@ -487,6 +517,7 @@ final class CueSynth {
             (foeHitVoice, .health), (ownHitVoice, .health),
             (focusCueVoice, .beacon), (dlinkCueVoice, .beacon),
             (guardBeatVoice, .tick), (walkStopVoice, .tick),
+            (footstepVoice, .tick), (wallBumpVoice, .tick),
         ]
         var anyAudible = false
         for v in voices where v.gain > 0 { anyAudible = true }

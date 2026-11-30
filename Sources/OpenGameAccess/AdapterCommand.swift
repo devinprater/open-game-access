@@ -341,6 +341,13 @@ enum AdapterCommand: Int32, CaseIterable {
             // tasks.
             return [.whereAmI, .status, .guide, .objective, .dumpState]
 
+        case "ct":
+            // Chrono Trigger (SNES). Places and the naming screen speak
+            // automatically; Where Am I reads the place and its exits, Guide
+            // walks the exits with where they lead, Status and the ally steps
+            // read the party.
+            return [.whereAmI, .guide, .status, .nextAlly, .prevAlly, .dumpState]
+
         case "dissidia":
             // Dissidia PSP: location, menu-row navigation, Customize tracking,
             // name-entry tracking, and debug dump are real. menuState is

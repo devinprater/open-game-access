@@ -633,6 +633,9 @@ final class GameSession: ObservableObject {
         // not the battle-cues switch: it only exists once the player has
         // turned auto walk on, so audio being on is its only gate.
         CueSynth.shared.updateWalkStop(bits: healthBits, enabled: audioEnabled)
+        // Footsteps and wall bumps (bits 32, 64): navigation too, so the
+        // same gate as the walk-stop earcon.
+        CueSynth.shared.updateSteps(bits: healthBits, enabled: audioEnabled)
 
         // The Active Guard window (Attack of the Saiyans): a CONTINUOUS
         // cue, not an event — poke_cue_guard answers from the same

@@ -235,7 +235,7 @@ compile() {
   # A Link to the Past. The same omission class as MKU above: adapters.o names
   # oga::kZeldaLinkToThePast, so the host set must carry the adapter and its
   # decoder and name table or every harness dies at the LINK.
-  printf '%s|cxx|alttp_adapter\n' "$ROOT/Core/alttp_adapter.cpp"
+  printf '%s|cxx|alttp_adapter\n' "$ROOT/Core/alttp_adapter.cpp" "$ROOT/Core/ct_adapter.cpp"
   printf '%s|cxx|alttp_text\n'    "$ROOT/Core/alttp_text.cpp"
   printf '%s|cxx|alttp_names\n'   "$ROOT/Core/alttp_names.cpp"
   printf '%s|cxx|alttp_rooms\n'   "$ROOT/Core/alttp_rooms.cpp"

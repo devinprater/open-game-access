@@ -524,6 +524,9 @@ object MesenGameSession {
         // The auto-walk stop earcon (bit 16): outside the battle-cues
         // switch, because it only exists once auto walk is turned on.
         PspCueSynth.updateWalkStop(poll.healthBits)
+        // Footsteps and wall bumps (bits 32, 64): navigation, outside the
+        // battle-cues switch, like the walk-stop earcon.
+        PspCueSynth.updateSteps(poll.healthBits)
         PspCueSynth.updateGuard(
             poll.guardActive, poll.guardFrac, poll.guardBeat, on,
         )
