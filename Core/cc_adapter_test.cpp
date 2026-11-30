@@ -656,6 +656,7 @@ void TestBattleAndCues() {
     const auto& m = oga::CcCurrentMap();
 
     SetModeWords(fh, 1, 0x8016C0ACu, 0x01u, 0x0C77u);
+    fh.W16(m.room_id, 23u);   // Fort Dragonia, Second Story Teleporter Room
     fh.W8(m.battle_phase, 1u);
     fh.W8(m.battle_cmd_mode, 0u);
     fh.W8(m.battle_cursor, 0u);
@@ -694,7 +695,7 @@ void TestBattleAndCues() {
     fh.W16(m.battle_field_rings + 4u, 4u);
 
     StepFrames(4);
-    check(HasSpeechContaining(fh, "Battle"));
+    check(HasSpeechContaining(fh, "Battle at Fort Dragonia"));
     check(HasSpeechContaining(fh, "Serge, Attack, 1 of 4"));
 
     // Move Top Command cursor: Element, Defend, Run Away

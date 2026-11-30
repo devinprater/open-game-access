@@ -758,6 +758,15 @@ const char* KnownRoomName(uint16_t room) {
     return nullptr;
 }
 
+// The part of a room name before the first comma is its area:
+// "Fort Dragonia, Second Story Teleporter Room" -> "Fort Dragonia".
+std::string RoomAreaName(uint16_t room) {
+    const char* n = KnownRoomName(room);
+    if (!n) return std::string();
+    const char* comma = std::strchr(n, ',');
+    return comma ? std::string(n, static_cast<size_t>(comma - n)) : std::string(n);
+}
+
 const char* HeadingName(uint16_t facing_angle) {
     uint32_t oct = (static_cast<uint32_t>((facing_angle + 0x0100u) & 0x0FFFu)) >> 9u;
     return kHeadingNames[oct & 7u];
@@ -2704,7 +2713,21 @@ void OnFrame() {
         }
         g_st.screen = raw;
         ResetPerScreenCaches(raw);
-        Say(ScreenName(raw), "screen", Priority::Normal);
+        if (raw == CcScreen::Battle) {
+            // The room word survives into battle, so name the fight's area:
+            // "Battle at Fort Dragonia" rather than a bare "Battle".
+            uint16_t battle_room = g_map.room_id ? R16(g_map.room_id) : 0u;
+            std::string area = battle_room ? RoomAreaName(battle_room) : std::string();
+            if (!area.empty()) {
+                char line[128];
+                std::snprintf(line, sizeof(line), "Battle at %s", area.c_str());
+                Say(line, "screen", Priority::Normal);
+            } else {
+                Say(ScreenName(raw), "screen", Priority::Normal);
+            }
+        } else {
+            Say(ScreenName(raw), "screen", Priority::Normal);
+        }
         if (raw == CcScreen::Field && (prev == CcScreen::Battle || prev == CcScreen::Victory)) {
             EmitPostBattleSummary();
         }
