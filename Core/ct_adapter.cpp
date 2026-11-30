@@ -56,11 +56,12 @@
  *   - THE MENU: opening, the ribbon, the screen opened, the Item screen's cursor ($0A00, $0067,
  *     $0411, $0054). LIVE: in Gato's exhibit.
  *   - THE EPOCH: Guide's targets in the Keeper's Dome Hanger (its two touch spots, then the
- *     Epoch with how to board it), and "In the Epoch." on the world map ($7F01F5 bit 1 with
- *     $027C not 1). LIVE: boarded by Guide's routes and flown off to the 2300 A.D. map.
+ *     Epoch with how to board it), and the time gauge ($027C = 8): the era under the cursor
+ *     ($1BB7, through the gauge's own map list at C2:6C97). LIVE: boarded by Guide's routes,
+ *     and warped from 2300 A.D. to 1000 A.D. by the gauge.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): shops, chests, the Epoch's flight, a
- * battle's tech list entries and results, and the menu screens past Items.
+ * WHAT IT DOES NOT READ YET (and stays silent about): shops, chests, the winged Epoch's
+ * flight, a battle's tech list entries and results, and the menu screens past Items.
  */
 #include "adapter.h"
 
@@ -954,20 +955,49 @@ const char* FerryLine(void)
     return nullptr;
 }
 
-// The Epoch (the hangar's script, scene 243 object 16): "Take off" writes $7F01F5 = 02 and the
-// world map's reload (C2/261D) then skips free roam, so $027C stays 8 for the ride. LIVE
-// 2026-11-30, on the 2300 A.D. map: $027C 08, $7F01F5 02, and the walker's $0283/$0285 read 0.
-// On foot $027C is 1, whatever $7F01F5 holds.
-constexpr uint32_t kEpochRide = kRam + 0x101F5;
-bool InEpoch(void) { return (Ct8(kEpochRide) & 0x02) != 0 && Ct8(kWorldControl) != 1; }
+// The time gauge (C2/6A34, read 2026-11-30). World state $027C = 8 is the gauge and nothing
+// else: "Take off" in the hangar, or A in an Epoch without wings ($0294 bit 0x20 clear, C2/43E5),
+// opens it, and it waits at C2/6A9C for a choice. The highlighted era is copied to $1BB7 every
+// frame (C2/6B58): an index into the gauge's map list at C2:6C97 (C2:6CA5 once the story copy
+// $1BA6 reaches CC, where 12,000 B.C. is the Last Village). A warps there ($02AF, $027C = 7), the
+// era you are in buzzes, B leaves; L, Right and Up step back, R, Left and Down step on.
+// LIVE: from 2300 A.D. $1BB7 read 01, then 02 and 03 at each Left; A on 03 warped to 1000 A.D.
+constexpr uint32_t kGaugeEra = kRam + 0x1BB7, kStoryCopy = kRam + 0x1BA6;
+constexpr uint32_t kGaugeMaps = 0xC26C97, kGaugeMapsLate = 0xC26CA5;
+constexpr unsigned kEndOfTime = 0x1D9;
+// $1BB7 keeps its last value (a confirm leaves 00) until the gauge copies its own index, which
+// starts on the era you are in (C2/747A). LIVE: the stale 00 read for 26 frames after opening.
+// So the opening line waits for the era you are in, or this many frames if it never shows.
+constexpr int kGaugeSettle = 90;
+bool TimeGauge(void) { return IsWorld(Location()) && Ct8(kWorldControl) == 8; }
+
+/// The map the gauge's index leads to, from its own list; 0xFFFF past the list.
+unsigned GaugeMap(unsigned i)
+{
+    if (i > 6) return 0xFFFF;
+    return Ct16((Ct8(kStoryCopy) >= 0xCC ? kGaugeMapsLate : kGaugeMaps) + i * 2) & 0x1FFu;
+}
+
+/// The highlighted era: "Apocalypse, 1999 A.D." or "The End of Time.", with ", where you are."
+/// for the map the party is on. False when the index or its map does not read.
+bool GaugeEraLine(char* out, size_t cap)
+{
+    unsigned map = GaugeMap(Ct8(kGaugeEra));
+    if (map == 0xFFFF) return false;
+    bool here = map == Location();
+    if (map == kEndOfTime) { snprintf(out, cap, "The End of Time%s", here ? ", where you are." : "."); return true; }
+    if (!IsWorld(map)) return false;
+    const Era& e = kEras[map - kWorldFirst];
+    snprintf(out, cap, "%s, %s%s", e.name, e.year, here ? ", where you are." : "");   // the year ends in "."
+    return true;
+}
 
 bool PlaceLine(unsigned loc, char* out, size_t cap)
 {
     if (IsWorld(loc) && FerryLine()) { snprintf(out, cap, "%s", FerryLine()); return true; }
     if (IsWorld(loc)) {
         const Era& e = kEras[loc - kWorldFirst];
-        snprintf(out, cap, "World map: %s, %s%s", e.name, e.year,   // the year ends in "A.D." / "B.C."
-                 InEpoch() ? " In the Epoch." : "");
+        snprintf(out, cap, "World map: %s, %s", e.name, e.year);   // the year ends in "A.D." / "B.C."
         return true;
     }
     if (loc == kTitle) { snprintf(out, cap, "Title screen."); return true; }
@@ -1218,6 +1248,25 @@ void TrackWorldEntry(void)
     if (EntranceName(Ct8(r + 2), dest, name, sizeof name)) snprintf(line, sizeof line, "%s. A enters.", name);
     else snprintf(line, sizeof line, "An entrance. A enters.");
     Say(line, "ct-place", Priority::Normal);
+}
+
+/// The time gauge: "Time gauge. Future, 2300 A.D., where you are." as it opens, then each era
+/// the cursor lands on, at once.
+bool s_gauge = false;
+int  s_gaugeEra = -1, s_gaugeFrames = 0;
+void TrackTimeGauge(void)
+{
+    if (Attract() || !TimeGauge()) { s_gauge = false; s_gaugeEra = -1; s_gaugeFrames = 0; return; }
+    int i = Ct8(kGaugeEra);
+    if (!s_gauge && GaugeMap((unsigned) i) != Location() && s_gaugeFrames < kGaugeSettle) { s_gaugeFrames++; return; }
+    if (s_gauge && i == s_gaugeEra) return;
+    char era[96], line[160];
+    if (!GaugeEraLine(era, sizeof era)) return;
+    if (s_gauge) snprintf(line, sizeof line, "%s", era);
+    else snprintf(line, sizeof line, "Time gauge. %s", era);
+    Say(line, "ct-gauge", s_gauge ? Priority::High : Priority::Normal);
+    s_gauge = true;
+    s_gaugeEra = i;
 }
 
 // ---- following a route leg by leg (the prior art's "only the new leg at each turn") ----
@@ -1716,6 +1765,7 @@ void OnFrame(void)
     TrackChoice();
     TrackFeet();
     TrackWorldEntry();
+    TrackTimeGauge();
     TrackRoute();
     TrackBattle();
     TrackMenu();
@@ -1743,7 +1793,11 @@ void WorldOffsetWords(int px, int py, int col, int row, char* out, size_t cap)
 void WorldWhere(char* out, size_t cap)
 {
     out[0] = 0;
-    if (InEpoch()) return;   // the walker's position reads 0 in the Epoch: no "Nearest" from it
+    if (TimeGauge()) {   // the walker's position reads 0 here: the era, not a "Nearest"
+        char era[96];
+        if (GaugeEraLine(era, sizeof era)) snprintf(out, cap, " Time gauge: %s", era);
+        return;
+    }
     char name[96];
     int e = LatchedEntry();
     if (e >= 0) {
@@ -1760,7 +1814,7 @@ void WorldWhere(char* out, size_t cap)
 void CmdWorldGuide(void)
 {
     if (FerryLine()) { Say(FerryLine(), "whereami", Priority::High); return; }
-    if (InEpoch()) { Say("In the Epoch. Guide has no routes while flying.", "whereami", Priority::High); return; }
+    if (TimeGauge()) { Say("Time gauge. Left and Right choose an era; A warps there; B leaves.", "whereami", Priority::High); return; }
     if (Ct8(kWorldControl) != 1) { Say("The game has control.", "whereami", Priority::High); return; }
     int px = Ct16(kWorldX), py = Ct16(kWorldY);
     Place pl[kMaxEntries];

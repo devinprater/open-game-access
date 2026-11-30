@@ -649,21 +649,55 @@ int main(void)
         wpoll(); w16(R + 0x0283, 600); frames(1); wpoll(); w16(R + 0x0283, 640); frames(1); wpoll();
         check(steps == 3, "no footsteps on the crossing (the walker is not the player's)");
         w8(R + 0x1BA7, 0); w8(R + 0x027C, 1);
-        // The Epoch: "Take off" writes $7F01F5 = 02 and the world reload leaves $027C at 8 (LIVE
-        // 2026-11-30); the walker's position reads 0 for the ride, so no "Nearest" from it.
-        w8(R + 0x101F5, 0x02); w8(R + 0x027C, 0x08);
+        // The time gauge ($027C = 8): the era under the cursor, $1BB7, through the gauge's own
+        // map list in the ROM (C2:6C97; C2:6CA5 once the story copy $1BA6 reaches CC).
+        {
+            const uint16_t early[7] = { 0x1D9, 0x1F2, 0x1F7, 0x1F0, 0x1F1, 0x1F4, 0x1F3 };
+            const uint16_t late[7]  = { 0x1D9, 0x1F2, 0x1F7, 0x1F0, 0x1F1, 0x1F6, 0x1F3 };
+            for (int k = 0; k < 7; k++) { w16(0xC26C97 + k * 2, early[k]); w16(0xC26CA5 + k * 2, late[k]); }
+        }
+        w8(R + 0x1BA6, 0xAE); w8(R + 0x1BB7, 0x00); w8(R + 0x027C, 0x08);   // 00: left by the last confirm
+        clear();
+        frames(30);
+        check(NSPOKEN == 0, "the gauge's opening waits while $1BB7 still holds a stale era");
+        w8(R + 0x1BB7, 0x03);
+        frames(1);
+        check(saidExact("Time gauge. Present, 1000 A.D., where you are."),
+              "opening the time gauge says so, with the era under the cursor (the map you are on)");
+        clear();
+        w8(R + 0x1BB7, 0x02); frames(1);
+        w8(R + 0x1BB7, 0x00); frames(1);
+        w8(R + 0x1BB7, 0x05); frames(1);
+        check(NSPOKEN == 3 && !strcmp(SPOKEN[0], "Apocalypse, 1999 A.D.") && !strcmp(SPOKEN[1], "The End of Time.")
+              && !strcmp(SPOKEN[2], "Dark Ages, 12,000 B.C."),
+              "each era the cursor lands on is said, from the ROM list");
+        w8(R + 0x1BA6, 0xCC); w8(R + 0x1BB7, 0x04); frames(1); w8(R + 0x1BB7, 0x05);
+        clear();
+        frames(1);
+        check(saidExact("Last Village, 12,000 B.C."), "from story CC the gauge's 12,000 B.C. is the Last Village (C2:6CA5)");
         clear();
         A->command(oga::Command::WhereAmI);
         A->command(oga::Command::Guide);
-        check(NSPOKEN == 2 && !strcmp(SPOKEN[0], "World map: Present, 1000 A.D. In the Epoch.")
-              && !strcmp(SPOKEN[1], "In the Epoch. Guide has no routes while flying."),
-              "in the Epoch, Where Am I and Guide say so, not \"The game has control.\"");
-        w8(R + 0x027C, 0x01);
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[0], "World map: Present, 1000 A.D. Time gauge: Last Village, 12,000 B.C.")
+              && !strcmp(SPOKEN[1], "Time gauge. Left and Right choose an era; A warps there; B leaves."),
+              "in the gauge, Where Am I gives the era under the cursor and Guide the controls");
         clear();
+        w8(R + 0x1BA6, 0xAE); w8(R + 0x1BB7, 0x07); frames(2);   // 7 would read the next list's first entry
+        check(NSPOKEN == 0, "an index past the list says nothing");
+        w8(R + 0x027C, 0x01); w8(R + 0x1BB7, 0x03);
+        clear();
+        frames(1);
         A->command(oga::Command::WhereAmI);
-        check(NSPOKEN == 1 && !strstr(SPOKEN[0], "Epoch") && strstr(SPOKEN[0], "Nearest:"),
-              "on foot ($027C = 1) the Epoch's flag alone does not say riding");
-        w8(R + 0x101F5, 0x00);
+        check(NSPOKEN == 1 && !strstr(SPOKEN[0], "Time gauge") && strstr(SPOKEN[0], "Nearest:"),
+              "with the gauge closed ($027C = 1), the world map's own Where Am I is back");
+        w8(R + 0x1BB7, 0x00); w8(R + 0x027C, 0x08);   // never the era you are in: said after 90 frames
+        clear();
+        frames(89);
+        check(NSPOKEN == 0, "...for up to 90 frames");
+        frames(2);
+        check(saidExact("Time gauge. The End of Time."), "...then the era under the cursor anyway");
+        w8(R + 0x027C, 0x01); frames(1);
+        w8(R + 0x1BA6, 0x00); w8(R + 0x1BB7, 0x00);
         memset(&WRAM[0x5800], 0, 0x1800);
         memset(&WRAM[0x7000], 0, 0x200);
         memset(&WRAM[0x7E00], 0, 0x400);

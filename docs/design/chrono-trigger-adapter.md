@@ -379,9 +379,9 @@ facing up) "It's 10 G to Porre. Hop aboard? Yes. No.", "Yes. 1 of 2.", A; then "
 Porre." and, ~1,800 frames later, "Porre Ticket Office." Walking out of the Truce office now says
 "World map: Present, 1000 A.D." on its own. `$1BA7` read `04` and `$027C` `00` on the crossing.
 
-⚠ **The Epoch is not read in flight.** Boarding it was reached live on 2026-11-30 (see "Boarding
-the Epoch" below), but on the world map it did not move, so its flight records (`$7E8300`/`$7E8180`)
-stay unparsed.
+⚠ **The winged Epoch is not read.** The Epoch without wings only opens the time gauge (see
+"Boarding the Epoch" and "The time gauge" below); no save here has the wings, so its flight and
+the vehicle records (`$7E8300`/`$7E8180`) stay unparsed.
 
 ## Battles (added 2026-11-29)
 
@@ -466,7 +466,7 @@ decomp) keeps the Epoch hidden until two touch spots have fired, in order:
 | 8, 9, 10 | tiles (8, 4) to (8, 6), the top of the hangar | if `$7F00EE` bit 1 is clear: Lucca's line, then sets bit 1 |
 | 11, 12 | tiles (7, 23) and (8, 23), at the doorway (11 calls 12) | if bit 1 is set and bit 7 is clear: sets `$7F00EE` bit 7, shows the Nu (14) and the Epoch (15), plays Belthasar's scene and the naming screen |
 | 15, the Epoch | hidden at row 30; row 18 once `$7F00EE` bit 7 is set; row 13 once `$7F00EC` bit 2 is set | A on it seats the party, raises the story byte `$7F0000` to `AE` and sets `$7F00EC` bit 2 |
-| 16 | not placed; called after boarding | the Nu's "Take off" or "Get off": Take off writes `$7F01F5 = 02` and changes to the 2300 A.D. map (`1F2`); Get off clears `$7F00EC` bit 2 and writes `$0294 = 80` |
+| 16 | not placed; called after boarding | the Nu's "Take off" or "Get off": Take off writes `$7F01F5 = 02` and changes to the 2300 A.D. map (`1F2`), where the time gauge opens; Get off clears `$7F00EC` bit 2 and writes `$0294 = 80` |
 
 Every hangar dump from 2026-11-29 read `$7F00EE = 09` and `$7F00EC = EB`: neither spot had fired,
 so the Epoch stood hidden at row 30, and no place in the room would have boarded it. That night's
@@ -485,10 +485,14 @@ machine's instructions (every page read). From (9, 17) facing left, A boards: "S
 Mumble, mumble? Take off. Get off." and "Take off. 1 of 2."; A again: "World map: Future, 2300
 A.D."
 
-**Not done: flying.** On the map `$027C` stayed `08`, the world map's reload state (`C2/261D`),
-which sets free roam (`1`) only when `$7F01F5` bit 1 is clear; `$0283`/`$0285` read 0, and in 4,000
-frames neither the d-pad, A, Start nor Y moved anything. Whether the flight runs through another
-handler or the replay host stalls there is not known.
+**Why it did not fly (found 2026-11-30).** This Epoch has no wings yet, so it cannot fly: it
+only travels through time. On boarding (`$027E = 2`) the handler at `C2/43DE` tests `$0294` bit
+`0x20`: clear, it sets `$027C = 8` and nothing else (`C2/43E5`), which opens the time gauge; set, it
+plays the take-off and flies (`C2/43FF`). The hangar writes `$0294 = F3` (bit `0x20` set) when
+`$7F00BA` bit 7 is set and `D3` when it is clear, and save #9 slot 1 reads `$7F00BA = 00`. Which
+story event sets that bit is not measured here. The 4,000 frames of nothing were the gauge
+waiting for an era (`C2/6A9C`, until `$027C` changes): the d-pad tried there moved the gauge's
+cursor, not the Epoch, and A on the era you are in only buzzes.
 
 **What the reader says now.** The walk above found three gaps: Guide pointed at neither touch
 spot, it listed only the corridor exit once the Epoch showed, and in the Epoch every answer ended
@@ -498,27 +502,68 @@ spot, it listed only the corridor exit once the Epoch showed, and in the Epoch e
   script reads: "the spot that starts the next scene" (the top spot, then the doorway), then "To
   the Epoch: ..., then face left and press A." Once `$7F00EC` bit 2 is set (boarded), it adds
   nothing: the Epoch's place past that is not measured.
-- On the world map, `$7F01F5` bit 1 with `$027C` other than 1 is the Epoch ride. The place line
-  ends "In the Epoch.", Where Am I gives no "Nearest" (the walker's position reads 0 there), and
-  Guide says "In the Epoch. Guide has no routes while flying."
+- On the world map, `$027C = 8` is the time gauge, read as the next section says. (The first
+  version of this, on 2026-11-30, took `$7F01F5` bit 1 for "riding the Epoch" and said "In the
+  Epoch. Guide has no routes while flying." It was the gauge all along; that wording is gone.)
 
 **Live (2026-11-30), the same save, by Guide's routes alone:** "To the spot that starts the next
 scene: 3 tiles right, 4 up, 3 up keeping right, then 3 more legs. 2 of 2." up the east side to
 (7, 5), and Lucca's scene; then the same target, now the doorway ("3 tiles left, 5 down, 3 down
 keeping left, then 3 more legs"), and Belthasar's scene; after "Hop aboard!", "To the Epoch: 1 tile
-left, then 1 up, then face left and press A. 2 of 2." to (9, 17), where A boarded. Take off: "World
-map: Future, 2300 A.D. In the Epoch."; Where Am I said the same; Guide said "In the Epoch. Guide
-has no routes while flying."
+left, then 1 up, then face left and press A. 2 of 2." to (9, 17), where A boarded, and Take off
+opened the time gauge.
+
+### The time gauge (added 2026-11-30)
+
+The gauge is the C2 world program's state 8 (`C2/261D` calls `C2/6A34`, which waits at
+`C2/6A9C` until `$027C` changes):
+
+| Address | Meaning |
+|---|---|
+| `$027C` | `8` while the gauge is open (on a world map: nothing else uses state 8) |
+| `$1BB7` | the highlighted era, 0-6, copied from the gauge object's `$0022` every frame (`C2/6B58`); a confirm leaves it `00` |
+| ROM `C2:6C97` | the seven maps the indexes lead to: `1D9` (the End of Time), `1F2` 2300 A.D., `1F7` 1999 A.D., `1F0` 1000 A.D., `1F1` 600 A.D., `1F4` 12,000 B.C., `1F3` 65,000,000 B.C. |
+| ROM `C2:6CA5` | the same list once the story copy `$1BA6` reaches `CC`, with `1F6` (the Last Village) for 12,000 B.C. |
+| `$02AF` | the map chosen: A sets it and `$027C = 7` (the warp); the era you are in buzzes instead |
+
+L, Right and Up step to the lower index, R, Left and Down to the higher (`C2/6B62`); B leaves. The
+first warp from Keeper's Dome goes back through the hangar, then the warp scene "Flying Epoch"
+(`1B0`), then the chosen map, where the party lands on foot (`$027C = 1`); A there boards the Epoch
+again and reopens the gauge.
+
+The reader says "Time gauge." and the era under the cursor when the gauge opens ("Time gauge.
+Future, 2300 A.D., where you are."), then each era the cursor lands on, at once ("Apocalypse,
+1999 A.D."). Where Am I adds the era under the cursor ("World map: Present, 1000 A.D. Time gauge:
+Apocalypse, 1999 A.D."), and Guide gives the controls ("Time gauge. Left and Right choose an era;
+A warps there; B leaves."). The era names are the reader's own world-map names, chosen by the
+gauge's own list.
+
+⚠ `$1BB7` keeps its old value until the gauge copies its index. LIVE: after a confirm it read `00`
+(the End of Time) for 26 frames after the next opening, and the first build said "Time gauge.
+The End of Time." The gauge starts on the era you are in (`C2/747A`), so the opening line now
+waits for that era, or 90 frames if it never shows.
+
+**Live (2026-11-30), save #9 slot 1:** Take off: "World map: Future, 2300 A.D.", "Time gauge.
+Future, 2300 A.D., where you are."; Left, Left: "Apocalypse, 1999 A.D.", "Present, 1000 A.D.";
+Guide gave the controls; A: the hangar, "Flying Epoch.", "Marle: Eeeeeek!", "Lucca: Traveling at
+warp speed!", and the landing on "World map: Present, 1000 A.D." There, A reopened it: "Time gauge.
+Present, 1000 A.D., where you are."; Up: "Apocalypse, 1999 A.D."; B back to the map, where Guide
+listed places again. Choosing 1999 A.D. also warped (`$02AF = 01F7`).
+
+Not read yet: the warp scene's own line names the location "Flying Epoch." rather than saying a
+warp is under way; and after the first landing in 1000 A.D. the walker moved one step and bumped,
+with no walking route found to any of the map's 33 places. Neither is understood.
 
 ## Not yet read (the reader stays silent)
 
 - Shops, chests, save points; in battle the tech list's entries and the results; in the menu
   the screens past Items.
-- The Epoch in flight, and the other vehicles (`$7E8300`/`$7E8180`).
+- The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
-1. The Epoch in flight. **Boarded live, 2026-11-30**, and the reader now guides to it and says
-   when you ride it (see "Boarding the Epoch"). Still to do: find out why it does not fly on the
-   world map in the replay host, then read its position and its time gauge.
+1. The Epoch. **Boarded and warped live, 2026-11-30**: Guide leads to it and the time gauge is
+   read (see "Boarding the Epoch" and "The time gauge"). Still to do: why the party could not walk
+   after the first landing in 1000 A.D.; and, with a save that far, the winged Epoch's flight
+   (`$0294` bit `0x20`).
 2. Menu: the Equip and Save screens.
 3. The routes still unreached (Mt. Woe's summit).
