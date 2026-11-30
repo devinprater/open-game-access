@@ -214,3 +214,15 @@ The save medium reaches adapters through a new optional Host verb, `Host::read_s
 
 - Verified against a card the game wrote itself (block 1: `Serge`, 10:52.9, 100G) and against the parsed copy the block-details panel keeps in RAM at `0x801F4510`, which carries the same fields (its playtime advances live while the card holds the moment of the save).
 - Star level and the location/chapter line were not found at fixed offsets with confidence; the adapter therefore speaks name, play time and gold, and says `empty` only for an all-zero block, rather than guessing the rest.
+
+---
+
+## Field Interaction Cue: Not Implemented (measured)
+
+Attempted with the `dlg_marge` state in Serge's House (room 29), where the player had just finished a conversation:
+
+- After closing the dialogue, the player stands at `(265, 0, -71)` (actor 1, `cid 0`); the NPC (actor 5, `cid 72`, the only actor with a non-playable id) stands at `(896, 0, -96)`, about 630 units away.
+- Pressing Cross there reopened no dialogue, and holding Up, Down, Left or Right for ten frames before pressing Cross reopened none either.
+- Walking three screen-lengths toward the NPC (ending 220 units from her) still produced no dialogue on Cross.
+
+So the saved dialogue was a scripted conversation, not a proximity interaction, and no cached "interaction target" word was found in main RAM across five positions. The talk check appears to happen only when the button is pressed, against positions and facing the adapter can read but cannot validate against the game's own range. A distance guess would therefore be an unverified claim, so the adapter does not make one. Interactions are still announced the moment they happen: the dialogue handler speaks the speaker and the line as soon as the window opens.
