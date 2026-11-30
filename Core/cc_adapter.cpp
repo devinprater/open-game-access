@@ -40,6 +40,23 @@ constexpr uint32_t kShopSig0 = 0x9442E9EAu;
 constexpr uint32_t kShopSig1 = 0x24020002u;
 constexpr uint16_t kWorldMapRoomId = 0x00FCu;
 
+// Room names come from the game's own debug map list; the room word at
+// 0x8007E6E8 matches its numbers where measured (Arni 27, Serge's House 29,
+// Serge's Room 31, Arni Dock 37, Fort Dragonia 22-26, world maps 250-253/255).
+struct CcRoomName {
+    uint16_t id;
+    const char* name;
+};
+#include "cc_room_names.inc"
+
+// The world map's room word takes several values: the sea map reports
+// 0x00FA/0x00FB (El Nido, Home/Another) and 0x00FC/0x00FD (El Nido Main
+// Island, Home/Another); the Sea of Eden map reports 0x00FF.
+bool IsWorldMapRoom(uint16_t room) {
+    return room == 0x00FAu || room == 0x00FBu || room == kWorldMapRoomId ||
+           room == 0x00FDu || room == 0x00FFu;
+}
+
 // Verified Disc 1 (SLUS-01041) / Disc 2 (SLUS-01080) map. Register-only/unconfirmed fields stay 0.
 constexpr CcMap kShippedMap = {
     /*mode_byte=*/0x8006B479u,
@@ -735,21 +752,10 @@ std::string ReadNameEntryBuffer() {
 }
 
 const char* KnownRoomName(uint16_t room) {
-    switch (room) {
-        case 0x0016u:
-        case 0x0017u:
-        case 0x0018u:
-        case 0x0019u:
-        case 0x001Au: return "Fort Dragonia";
-        case 0x001Bu: return "Arni Village";
-        case 0x001Du: return "Serge's House";
-        case 0x001Fu: return "Serge's Bedroom";
-        case 0x0025u: return "Arni Pier";
-        case 0x002Du: return "Arni Cafe";
-        case 0x002Fu: return "Arni Hut";
-        case 0x00FCu: return "El Nido World Map";
-        default: return nullptr;
+    for (const CcRoomName& r : kCcRoomNames) {
+        if (r.id == room) return r.name;
     }
+    return nullptr;
 }
 
 const char* HeadingName(uint16_t facing_angle) {
@@ -811,7 +817,7 @@ CcScreen DetectRawScreen() {
             if (has_actors || ov == kOverlayBattle || (ov == 0 && fsid == 0x00EDu)) {
                 if (g_map.world_map_mode != 0) {
                     uint16_t wm_room = R16(g_map.world_map_mode);
-                    if (wm_room == kWorldMapRoomId || wm_room == 0x00FFu) {
+                    if (IsWorldMapRoom(wm_room)) {
                         return CcScreen::WorldMap;
                     }
                 }
@@ -2241,13 +2247,12 @@ void HandleFieldFrame() {
             g_st.last_room = room;
             g_st.last_area = area;
             const char* rname = KnownRoomName(room);
-            char buf[96];
+            char buf[224];
             if (rname && area != 0) {
-                std::snprintf(buf, sizeof(buf), "%s, room %u, area %u",
-                              rname, static_cast<unsigned>(room), static_cast<unsigned>(area));
+                std::snprintf(buf, sizeof(buf), "%s, area %u",
+                              rname, static_cast<unsigned>(area));
             } else if (rname) {
-                std::snprintf(buf, sizeof(buf), "%s, room %u",
-                              rname, static_cast<unsigned>(room));
+                std::snprintf(buf, sizeof(buf), "%s", rname);
             } else if (area != 0) {
                 std::snprintf(buf, sizeof(buf), "Room %u, area %u",
                               static_cast<unsigned>(room), static_cast<unsigned>(area));
@@ -2876,16 +2881,16 @@ void CmdWhereAmI() {
         char buf[192];
         if (has_room && g_map.area_id != 0) {
             if (rname) {
-                std::snprintf(buf, sizeof(buf), "Field, %s, room %u area %u, position %d, %d, %d",
-                              rname, room, area, px, py, pz);
+                std::snprintf(buf, sizeof(buf), "Field, %s, area %u, position %d, %d, %d",
+                              rname, area, px, py, pz);
             } else {
                 std::snprintf(buf, sizeof(buf), "Field, room %u area %u, position %d, %d, %d",
                               room, area, px, py, pz);
             }
         } else if (has_room) {
             if (rname) {
-                std::snprintf(buf, sizeof(buf), "Field, %s, room %u, position %d, %d, %d",
-                              rname, room, px, py, pz);
+                std::snprintf(buf, sizeof(buf), "Field, %s, position %d, %d, %d",
+                              rname, px, py, pz);
             } else {
                 std::snprintf(buf, sizeof(buf), "Field, room %u, position %d, %d, %d",
                               room, px, py, pz);
@@ -3182,7 +3187,7 @@ void CmdObjective() {
         const char* rname = g_map.room_id ? KnownRoomName(room) : nullptr;
         out = (g_st.screen == CcScreen::WorldMap) ? "Sailing the world map" : "Explore Field";
         if (room != 0u && g_st.screen != CcScreen::WorldMap) {
-            if (rname) std::snprintf(buf, sizeof(buf), ", %s, room %u", rname, room);
+            if (rname) std::snprintf(buf, sizeof(buf), ", %s", rname);
             else std::snprintf(buf, sizeof(buf), ", room %u", room);
             out += buf;
         }

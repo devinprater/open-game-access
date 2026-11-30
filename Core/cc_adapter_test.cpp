@@ -1162,13 +1162,13 @@ void TestFieldNearbyScanner() {
     set_cam({4096, 0, 0,  0, 4096, 0,  0, 0, 4096});
 
     StepFrames(4);
-    check(HasSpeechContaining(fh, "Room 34"));
+    check(HasSpeechContaining(fh, "Arni, Chief's Meadow, Another World"));
 
     // Room change 34 -> 42
     fh.ClearOut();
     fh.W16(m.room_id, 42u);
     StepFrames(1);
-    check(HasSpeechContaining(fh, "Room 42"));
+    check(HasSpeechContaining(fh, "Arni, Cafe Fleur Bed, Another World"));
 
     // Command::Guide scans active actors sorted nearest-first & cycles 1 of 2 -> 2 of 2 -> 1 of 2
     fh.ClearOut();
@@ -1237,21 +1237,35 @@ void TestPhase3ScreenDetectionAndRooms() {
     fh.W8(m.actor_count, 10u);
     StepFrames(4);
     check(HasSpeechContaining(fh, "Field"));
-    check(HasSpeechContaining(fh, "Arni Village, room 27"));
+    check(HasSpeechContaining(fh, "Arni, Home World"));
 
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::WhereAmI);
-    check(HasSpeechContaining(fh, "Field, Arni Village, room 27, position -432, 0, 268"));
+    check(HasSpeechContaining(fh, "Field, Arni, Home World, position -432, 0, 268"));
 
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::Objective);
-    check(HasSpeechContaining(fh, "Explore Field, Arni Village, room 27, 100 gold, Star 20 of 20"));
+    check(HasSpeechContaining(fh, "Explore Field, Arni, Home World, 100 gold, Star 20 of 20"));
 
     // Transition to Serge's House (0x001D = 29)
     fh.ClearOut();
     fh.W16(m.room_id, 0x001Du);
     StepFrames(1);
-    check(HasSpeechContaining(fh, "Serge's House, room 29"));
+    check(HasSpeechContaining(fh, "Arni, Serge's House Living Room, Home World"));
+
+    // The game's own name for 45 is Leena's House; the old hand-written table
+    // called it Arni Cafe. The debug list is the source now.
+    fh.ClearOut();
+    fh.W16(m.room_id, 45u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Arni, Leena's House, Home World"));
+
+    // 328 is the one gap in the debug list, so an unnamed room still fails
+    // closed to "Room N" rather than borrowing a neighbour's name.
+    fh.ClearOut();
+    fh.W16(m.room_id, 328u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Room 328"));
 
     // Room-independent Camp detection across Arni (ov=0x8017F81C) & Save/Load (sub=0x27)
     fh.ClearOut();
@@ -2065,8 +2079,10 @@ void TestPhase3WorldMap() {
     oga::kChronoCross.attach(&h);
     const auto& m = oga::CcCurrentMap();
 
+    // Another World's sea map reports 0x00FB and Home's 0x00FC; both are the
+    // world map, not a field room.
     SetModeWords(fh, 0, 0x80172DE8u, 0x01u, 0x0943u);
-    fh.W16(m.world_map_mode, 0x00FCu);
+    fh.W16(m.world_map_mode, 0x00FBu);
     fh.W8(m.actor_count, 10u);
     constexpr uint32_t kAct1 = 0x8010A0D8u + 1u * 0x278u;
     fh.W16(kAct1 + 0x3Eu, static_cast<uint16_t>(int16_t(-1064)));
@@ -2075,6 +2091,12 @@ void TestPhase3WorldMap() {
 
     StepFrames(4);
     check(HasSpeechContaining(fh, "World map"));
+
+    fh.ClearOut();
+    fh.W16(m.world_map_mode, 0x00FCu);
+    StepFrames(4);
+    // WhereAmI below still expects "World map", so Home's 0x00FC is exercised
+    // too; the duplicate-line guard suppresses the repeat announcement.
 
     // Seed floating location table & banner pointer (p0 invalid, end inside string)
     constexpr uint32_t kWmStr = 0x8010A048u;

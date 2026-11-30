@@ -2054,7 +2054,7 @@ else
   echo "     PCSX ReARMed source copied (pinned $(git -C "$PCSX_SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)); image check asserted"
 
   mkdir -p "$PS1_DIR/glue/pcsx" "$PS1_DIR/gen"
-  cp "$ROOT/Core/ps1_core.cpp" "$ROOT/Core/ps1_adapter.cpp" "$ROOT/Core/ps2_adapter.cpp" "$ROOT/Core/mkt_adapter.cpp" "$ROOT/Core/cc_adapter.cpp" "$PS1_DIR/glue/"
+  cp "$ROOT/Core/ps1_core.cpp" "$ROOT/Core/ps1_adapter.cpp" "$ROOT/Core/ps2_adapter.cpp" "$ROOT/Core/mkt_adapter.cpp" "$ROOT/Core/cc_adapter.cpp" "$ROOT/Core/cc_room_names.inc" "$PS1_DIR/glue/"
   cp "$ROOT"/Core/*.h "$PS1_DIR/glue/"
   cp "$ROOT/Core/pcsx/revision.h" "$PS1_DIR/glue/pcsx/revision.h"
   cp "$ROOT/scripts/ps1-prefix-symbols.py" "$PS1_DIR/gen/ps1-prefix-symbols.py"

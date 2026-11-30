@@ -303,3 +303,26 @@ Measured entries (the adapter speaks the text before `" -"`):
 
 - Verified against the panel on a six-save disc-2 card: block 1 `0xBC` → The Arbiter of Time, block 2 `0xC3` → Terra Tower, blocks 3-4 `0xCA` → Chrono Cross, blocks 5-6 `0xD1` → For all the Dreamers; and on the disc-1 Arni card `0x08` → Arni Village at 10:52, 100G.
 - The strings are plain ASCII in RAM, but only while the save/load overlay is resident; nothing in the ordinary field state carries them.
+
+---
+
+## Room Names and World-Map Ids (Phase 10)
+
+The room word at `0x8007E6E8` matches the numbering of the game's own debug map list (Chrono Compendium, *Chrono Cross File Structure*, "Debug Mode Map Digits"). The adapter embeds that list as `Core/cc_room_names.inc`: 544 numbered entries, 511 after dropping the debug-only rows (`Crash`, `Black screen`, `Title screen`, `Game Over screen`, `UNKNOWN`), with ` - ` read as `, ` and `(Home)`/`(Another)` read as `Home World`/`Another World`.
+
+| Measured in play | Room word | Debug-list entry |
+| --- | --- | --- |
+| Arni (Home) | `27` | Arni (Home World) |
+| Serge's House | `29` | Arni - Serge's House Living Room (Home) |
+| Serge's Room | `31` | Arni - Serge's Room (Home) |
+| Arni Dock | `37` | Arni Dock (Home) |
+| Fort Dragonia, five rooms | `22`-`26` | Fort Dragonia - Second Story Elevator Lobby .. Dragon Tear Chamber Station |
+| Home world map | `252` | El Nido Main Island (Home) |
+| Another world map (sea) | `251` | El Nido (Another) |
+| Another sea map, late story | `255` | Sea of Eden (Defense Activated) |
+
+- The page's heading says "Subtract 8 for Equivalent Room #", but the room word matches the listed number in every measured case (Arni 27, Fort Dragonia 22-26, world maps 251/252/255). The subtraction applies to the digit typed into the debug menu, not to the room word.
+- World-map ids are `250`-`253` and `255`: `250`/`251` are El Nido (Home/Another) and `252`/`253` are El Nido Main Island (Home/Another), with `255` the Sea of Eden map. Before this phase the adapter knew only `252` and `255`, so loading a disc-2 Terra Tower save, which starts on Another World's sea map (`251`), was read as a field and spoken as "Room 251".
+- `328` is the one gap in the debug list, so an unnamed room still falls back to "Room N" instead of borrowing a neighbour.
+- Names are spoken without the room number when known: "Arni, Serge's House Living Room, Home World", "Arni Dock, Home World", "Fort Dragonia, Second Story Elevator Lobby". Unnamed rooms keep "Room N".
+- The old hand-written table's guessed names are superseded: room `45` is the game's "Arni - Leena's House (Home)" (it had been called Arni Cafe), and room `47` is "Arni - Kiki's House (Home)" (it had been called Arni Hut).
