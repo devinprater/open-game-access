@@ -120,6 +120,12 @@ constexpr CcMap kShippedMap = {
     /*shop_smith_cursor=*/0x801DFDD8u,
     /*shop_smith_scroll=*/0x801E0350u,
     /*shop_smith_list_ptr=*/0x801E045Cu,
+    /*config_bits=*/0x80071C78u,
+    /*config_row_masks=*/0x801F246Cu,
+    /*config_active=*/0x801F420Cu,
+    /*shop_elem_qty=*/0x801DFD34u,
+    /*shop_elem_confirm=*/0x801DFEA4u,
+    /*memcard_block=*/0x801F3C68u,
 };
 
 CcMap g_map = kShippedMap;
@@ -157,6 +163,34 @@ const char* const kEquipSlotNames[5] = {
     "Accessory 1",
     "Accessory 2",
     "Accessory 3",
+};
+
+// Configuration screen (Camp -> Customize): eight two-value rows. A set bit picks the
+// right-hand value; masks match the per-row toggle words at 0x801F246C.
+const char* const kConfigRows[8] = {
+    "Sound",
+    "Window Frame",
+    "Cursor Position",
+    "Accuracy Selection",
+    "Controller",
+    "Circle button",
+    "Vibration Function",
+    "Left Stick Sensitivity",
+};
+
+const char* const kConfigValues[8][2] = {
+    {"Stereo", "Monaural"},
+    {"Default", "Custom"},
+    {"Default", "Memorized"},
+    {"Manual", "Auto"},
+    {"Default", "Custom"},
+    {"Run", "Walk"},
+    {"Off", "On"},
+    {"Digital", "Analog"},
+};
+
+constexpr uint32_t kConfigMasks[8] = {
+    0x004u, 0x008u, 0x001u, 0x002u, 0x100u, 0x200u, 0x400u, 0x800u,
 };
 
 const char* const kBattleCmdItems[4] = {
@@ -296,6 +330,10 @@ struct AdapterState {
     uint32_t last_camp_list_buf = 0xFFFFFFFFu;
     uint32_t raw_camp_mc_slot = 0xFFFFFFFFu;
     uint32_t last_camp_mc_slot = 0xFFFFFFFFu;
+    uint32_t raw_camp_config = 0xFFFFFFFFu;
+    uint32_t last_camp_config = 0xFFFFFFFFu;
+    uint32_t raw_camp_block = 0xFFFFFFFFu;
+    uint32_t last_camp_block = 0xFFFFFFFFu;
 
     // Shop / Blacksmith tracking
     uint32_t raw_shop_kind = 0xFFFFFFFFu;
@@ -305,6 +343,8 @@ struct AdapterState {
     uint32_t raw_shop_row = 0xFFFFFFFFu;
     uint32_t raw_shop_scr = 0xFFFFFFFFu;
     uint32_t raw_shop_list = 0xFFFFFFFFu;
+    uint32_t raw_shop_qty = 0xFFFFFFFFu;
+    uint32_t raw_shop_confirm = 0xFFFFFFFFu;
     uint32_t shop_streak = 0;
     uint32_t last_shop_kind = 0xFFFFFFFFu;
     uint32_t last_shop_top = 0xFFFFFFFFu;
@@ -313,6 +353,8 @@ struct AdapterState {
     uint32_t last_shop_row = 0xFFFFFFFFu;
     uint32_t last_shop_scr = 0xFFFFFFFFu;
     uint32_t last_shop_list = 0xFFFFFFFFu;
+    uint32_t last_shop_qty = 0xFFFFFFFFu;
+    uint32_t last_shop_confirm = 0xFFFFFFFFu;
 
     // Battle tracking
     uint8_t last_b_phase = 0xFFu;
@@ -1219,7 +1261,38 @@ std::string DescribeCampState(bool include_desc = false) {
         return "Items screen";
     }
 
+    if (top == 4u && sub == 0u && st == 0u && g_map.config_active != 0 &&
+        R32(g_map.config_active) == 8u) {
+        uint32_t row = ic < 8u ? ic : 0u;
+        if (g_map.config_bits == 0) {
+            std::snprintf(buf, sizeof(buf), "Configuration, %s, %u of 8",
+                          kConfigRows[row], static_cast<unsigned>(row + 1u));
+            return buf;
+        }
+        uint32_t bits = R32(g_map.config_bits) & 0xFFFFu;
+        uint32_t mask = kConfigMasks[row];
+        if (g_map.config_row_masks != 0) {
+            uint32_t live = R32(g_map.config_row_masks + row * 4u);
+            if (live != 0u) mask = live;
+        }
+        const char* val = (bits & mask) ? kConfigValues[row][1] : kConfigValues[row][0];
+        std::snprintf(buf, sizeof(buf), "Configuration, %s, %s, %u of 8",
+                      kConfigRows[row], val, static_cast<unsigned>(row + 1u));
+        return buf;
+    }
+
     if (top == 5) {
+        if (st == 0x10u || st == 0x20u) {
+            uint32_t blk = g_map.memcard_block ? R32(g_map.memcard_block) : 0u;
+            const char* mode_lbl = (st == 0x20u) ? "Load" : "Save";
+            if (blk < 15u) {
+                std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, block %u of 15",
+                              mode_lbl, static_cast<unsigned>(blk + 1u));
+            } else {
+                std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, no block", mode_lbl);
+            }
+            return buf;
+        }
         if (st == 1u) {
             if (g_map.camp_memcard_slot != 0) {
                 uint32_t mcs = R32(g_map.camp_memcard_slot);
@@ -1332,6 +1405,20 @@ std::string DescribeShopState(bool include_desc = false) {
                     std::snprintf(buf, sizeof(buf), ", %d gold", price);
                     msg += buf;
                 }
+                uint32_t conf = g_map.shop_elem_confirm ? R32(g_map.shop_elem_confirm) : 0u;
+                if (conf == 1u || conf == 2u) {
+                    uint32_t qty = g_map.shop_elem_qty ? R32(g_map.shop_elem_qty) : 0u;
+                    std::string qmsg = std::string("Element shop, ") +
+                                       (conf == 1u ? "Buy" : "Sell") + " quantity, " + ename;
+                    std::snprintf(buf, sizeof(buf), ", quantity %u", qty);
+                    qmsg += buf;
+                    if (price > 0 && qty > 0u) {
+                        std::snprintf(buf, sizeof(buf), ", %d gold each, total %d gold",
+                                      price, price * static_cast<int>(qty));
+                        qmsg += buf;
+                    }
+                    return qmsg;
+                }
                 if (g_map.shop_elem_alloc_cnt != 0) {
                     uint32_t alloc = R32(g_map.shop_elem_alloc_cnt);
                     std::snprintf(buf, sizeof(buf), ", %u allocated", static_cast<unsigned>(alloc));
@@ -1369,6 +1456,10 @@ std::string DescribeShopState(bool include_desc = false) {
         uint32_t scr = g_map.shop_smith_scroll ? R32(g_map.shop_smith_scroll) : 0u;
         uint32_t idx = scr + row;
         uint32_t lptr = g_map.shop_smith_list_ptr ? R32(g_map.shop_smith_list_ptr) : 0u;
+        if (lptr == 0u) {
+            std::snprintf(buf, sizeof(buf), "Blacksmith, %s, list unavailable", cat_lbl);
+            return buf;
+        }
         if (IsRamAddr(lptr + idx * 2u, 2u)) {
             int16_t eid = RS16(lptr + idx * 2u);
             if (eid > 0) {
@@ -1376,6 +1467,8 @@ std::string DescribeShopState(bool include_desc = false) {
                               cat_lbl, DecodeEquipName(static_cast<uint16_t>(eid)).c_str());
                 return buf;
             }
+            std::snprintf(buf, sizeof(buf), "Blacksmith, %s, list empty", cat_lbl);
+            return buf;
         }
         std::snprintf(buf, sizeof(buf), "Blacksmith, %s, slot %u",
                       cat_lbl, static_cast<unsigned>(idx + 1u));
@@ -1574,8 +1667,14 @@ void HandleCampFrame() {
 
     bool in_grid = (sub == 0x0Du || sub == 0x0Fu);
     bool in_list = (sub == 0x15u || sub == 0x11u || in_grid);
+    bool in_config = (top == 4u && sub == 0u && st == 0u && g_map.config_active != 0 &&
+                       R32(g_map.config_active) == 8u);
+    uint32_t cfg = (in_config && g_map.config_bits != 0) ? (R32(g_map.config_bits) & 0xFFFFu) : 0u;
+    uint32_t blk = ((top == 5u && (st == 0x10u || st == 0x20u)) && g_map.memcard_block != 0)
+                       ? R32(g_map.memcard_block)
+                       : 0u;
     uint32_t eff_sv = (top == 5u) ? sv : 0u;
-    uint32_t eff_ic = in_list ? ic : 0u;
+    uint32_t eff_ic = (in_list || in_config) ? ic : 0u;
     uint32_t eff_cc = (st == 1u && sub == 0u && top != 5u && pcnt > 0u) ? cc : 0u;
     uint32_t eff_eact = ((esub == 1u || top == 1u) && st == 2u && sub == 0u) ? eact : 0u;
     uint32_t eff_esub = (st == 1u || st == 2u) ? esub : 0u;
@@ -1594,7 +1693,8 @@ void HandleCampFrame() {
         eff_esub == g_st.raw_camp_entered && eff_aslot == g_st.raw_camp_active_slot &&
         eff_lscroll == g_st.raw_camp_list_scroll && eff_l2cur == g_st.raw_camp_list2_cur &&
         eff_ecol == g_st.raw_camp_elem_col && eff_lbuf == g_st.raw_camp_list_buf &&
-        eff_mc == g_st.raw_camp_mc_slot) {
+        eff_mc == g_st.raw_camp_mc_slot && cfg == g_st.raw_camp_config &&
+        blk == g_st.raw_camp_block) {
         ++g_st.camp_streak;
     } else {
         g_st.raw_camp_top = top;
@@ -1612,6 +1712,8 @@ void HandleCampFrame() {
         g_st.raw_camp_elem_col = eff_ecol;
         g_st.raw_camp_list_buf = eff_lbuf;
         g_st.raw_camp_mc_slot = eff_mc;
+        g_st.raw_camp_config = cfg;
+        g_st.raw_camp_block = blk;
         g_st.camp_streak = 1;
     }
     uint32_t required_streak = kCampDebounceFrames;
@@ -1632,7 +1734,8 @@ void HandleCampFrame() {
                     eff_esub != g_st.last_camp_entered || eff_aslot != g_st.last_camp_active_slot ||
                     eff_lscroll != g_st.last_camp_list_scroll || eff_l2cur != g_st.last_camp_list2_cur ||
                     eff_ecol != g_st.last_camp_elem_col || eff_lbuf != g_st.last_camp_list_buf ||
-                    eff_mc != g_st.last_camp_mc_slot);
+                    eff_mc != g_st.last_camp_mc_slot || cfg != g_st.last_camp_config ||
+                    blk != g_st.last_camp_block);
 
     g_st.last_camp_top = top;
     g_st.last_camp_sub = sub;
@@ -1649,6 +1752,8 @@ void HandleCampFrame() {
     g_st.last_camp_elem_col = eff_ecol;
     g_st.last_camp_list_buf = eff_lbuf;
     g_st.last_camp_mc_slot = eff_mc;
+    g_st.last_camp_config = cfg;
+    g_st.last_camp_block = blk;
 
     if (changed) {
         if (sub == 0x15u && prev_sub == 0x15u && top == 3 && prev_top == 3) {
@@ -1689,10 +1794,12 @@ void HandleShopFrame() {
     uint32_t lptr = (kind == 1u)
                         ? ((depth > 0u && g_map.shop_elem_list_ptr) ? R32(g_map.shop_elem_list_ptr) : 0u)
                         : ((depth >= 16u && g_map.shop_smith_list_ptr) ? R32(g_map.shop_smith_list_ptr) : 0u);
+    uint32_t qty = (kind == 1u && g_map.shop_elem_qty) ? R32(g_map.shop_elem_qty) : 0u;
+    uint32_t conf = (kind == 1u && g_map.shop_elem_confirm) ? R32(g_map.shop_elem_confirm) : 0u;
 
     if (kind == g_st.raw_shop_kind && top == g_st.raw_shop_top && depth == g_st.raw_shop_depth &&
         cat == g_st.raw_shop_cat && row == g_st.raw_shop_row && scr == g_st.raw_shop_scr &&
-        lptr == g_st.raw_shop_list) {
+        lptr == g_st.raw_shop_list && qty == g_st.raw_shop_qty && conf == g_st.raw_shop_confirm) {
         ++g_st.shop_streak;
     } else {
         g_st.raw_shop_kind = kind;
@@ -1702,6 +1809,8 @@ void HandleShopFrame() {
         g_st.raw_shop_row = row;
         g_st.raw_shop_scr = scr;
         g_st.raw_shop_list = lptr;
+        g_st.raw_shop_qty = qty;
+        g_st.raw_shop_confirm = conf;
         g_st.shop_streak = 1;
     }
     if (g_st.shop_streak < kCampDebounceFrames) return;
@@ -1709,7 +1818,8 @@ void HandleShopFrame() {
     bool changed = (kind != g_st.last_shop_kind || top != g_st.last_shop_top ||
                     depth != g_st.last_shop_depth || cat != g_st.last_shop_cat ||
                     row != g_st.last_shop_row || scr != g_st.last_shop_scr ||
-                    lptr != g_st.last_shop_list);
+                    lptr != g_st.last_shop_list || qty != g_st.last_shop_qty ||
+                    conf != g_st.last_shop_confirm);
     g_st.last_shop_kind = kind;
     g_st.last_shop_top = top;
     g_st.last_shop_depth = depth;
@@ -1717,6 +1827,8 @@ void HandleShopFrame() {
     g_st.last_shop_row = row;
     g_st.last_shop_scr = scr;
     g_st.last_shop_list = lptr;
+    g_st.last_shop_qty = qty;
+    g_st.last_shop_confirm = conf;
 
     if (changed) {
         Say(DescribeShopState().c_str(), "menu", Priority::Normal);

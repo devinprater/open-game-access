@@ -1531,6 +1531,148 @@ void TestPhase3ShopAndBlacksmith() {
     oga::kChronoCross.detach();
 }
 
+void TestPhase4ConfigShopQuantityAndBlocks() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    // --- Configuration screen (Camp -> Customize) ---
+    SetModeWords(fh, 2, 0x8017766Cu, 0x26u, 0x0025u);
+    fh.W32(m.camp_top_cursor, 4u);
+    fh.W32(m.camp_sub_screen, 0u);
+    fh.W32(m.camp_status_state, 0u);
+    fh.W32(m.camp_items_cursor, 0u);
+    fh.W32(m.config_active, 8u);  // Configuration screen window is open
+    fh.W16(m.config_bits, 0x0402u);  // Accuracy=Auto (bit1), Vibration=On (bit10)
+    for (uint32_t i = 0; i < 8u; ++i) {
+        fh.W32(m.config_row_masks + i * 4u,
+               (i == 0u) ? 0x004u : (i == 1u) ? 0x008u : (i == 2u) ? 0x001u :
+               (i == 3u) ? 0x002u : (i == 4u) ? 0x100u : (i == 5u) ? 0x200u :
+               (i == 6u) ? 0x400u : 0x800u);
+    }
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Configuration, Sound, Stereo, 1 of 8"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_items_cursor, 3u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Configuration, Accuracy Selection, Auto, 4 of 8"));
+
+    // Toggling the row clears its bit: Auto -> Manual
+    fh.ClearOut();
+    fh.W16(m.config_bits, 0x0400u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Configuration, Accuracy Selection, Manual, 4 of 8"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_items_cursor, 6u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Configuration, Vibration Function, On, 7 of 8"));
+
+    // Fail-closed: with config_bits == 0, name the row but claim no value
+    oga::CcMap saved = oga::CcCurrentMap();
+    oga::CcMap zmap = saved;
+    zmap.config_bits = 0u;
+    oga::CcSetMap(zmap);
+    fh.ClearOut();
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Configuration, Vibration Function, 7 of 8"));
+    check(!HasSpeechContaining(fh, "Configuration, Vibration Function, On"));
+    oga::CcSetMap(saved);
+
+    // The camp top menu with Customize highlighted (window not open) stays a menu line
+    fh.ClearOut();
+    fh.W32(m.config_active, 0u);
+    fh.W32(m.camp_items_cursor, 0u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Customize, 5 of 6"));
+    check(!HasSpeechContaining(fh, "Configuration, Sound"));
+    fh.W32(m.config_active, 8u);
+
+    // --- Memory card block list (8 x 2 grid, 15 blocks) ---
+    fh.ClearOut();
+    fh.W32(m.camp_top_cursor, 5u);
+    fh.W32(m.camp_status_state, 0x10u);  // Save card list
+    fh.W32(m.memcard_block, 0u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Memory card blocks, Save, block 1 of 15"));
+
+    fh.ClearOut();
+    fh.W32(m.memcard_block, 9u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card blocks, Save, block 10 of 15"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_status_state, 0x20u);  // Load card list
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card blocks, Load, block 10 of 15"));
+
+    fh.ClearOut();
+    fh.W32(m.memcard_block, 15u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Memory card blocks, Load, no block"));
+
+    // --- Element Shop quantity prompt (Buy and Sell) ---
+    fh.ClearOut();
+    SetModeWords(fh, 2, 0x80172DE8u, 0x26u, 0x0025u);
+    fh.W32(m.menu_overlay_sig0, 0x9442E9EAu);
+    fh.W32(m.menu_overlay_sig1, 0x24020002u);
+    fh.W32(m.shop_elem_active, 1u);
+    fh.W32(m.shop_smith_active, 0u);
+    fh.W32(m.shop_elem_top, 0u);
+    fh.W32(m.shop_elem_depth, 1u);
+    fh.W32(m.shop_cursor, 0u);
+    constexpr uint32_t kShopList2 = 0x801A187Cu;
+    constexpr uint32_t kElemTbl2 = 0x801A74A4u;
+    fh.W32(m.shop_elem_list_ptr, kShopList2);
+    fh.W32(m.shop_elem_table_ptr, kElemTbl2);
+    fh.W16(kShopList2 + 0u, 105u);  // Item Tablet
+    fh.W16(kElemTbl2 + 105u * 16u + 8u, 10u);
+    fh.W32(m.shop_elem_alloc_cnt, 5u);
+    fh.W32(m.shop_elem_qty, 1u);
+    fh.W32(m.shop_elem_confirm, 1u);
+    fh.ClearOut();
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Element shop, Buy quantity, Item Tablet, quantity 1, 10 gold each, total 10 gold"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_elem_qty, 3u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Buy quantity, Item Tablet, quantity 3, 10 gold each, total 30 gold"));
+
+    fh.ClearOut();
+    fh.W32(m.shop_elem_depth, 2u);
+    fh.W32(m.shop_elem_confirm, 2u);
+    fh.W32(m.shop_elem_qty, 2u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Sell quantity, Item Tablet, quantity 2, 2 gold each, total 4 gold"));
+
+    // Leaving the quantity prompt returns to the plain list line
+    fh.ClearOut();
+    fh.W32(m.shop_elem_confirm, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Element shop, Sell, Item Tablet, 2 gold"));
+
+    // --- Blacksmith empty filter list ---
+    fh.ClearOut();
+    fh.W32(m.shop_elem_active, 0u);
+    fh.W32(m.shop_smith_active, 1u);
+    fh.W32(m.shop_smith_top, 1u);   // Disassemble
+    fh.W32(m.shop_smith_depth, 0x20u);
+    fh.W32(m.shop_smith_cat, 0u);
+    fh.W32(m.shop_smith_cursor, 0u);
+    fh.W32(m.shop_smith_scroll, 0u);
+    fh.W32(m.shop_smith_list_ptr, 0x801A2800u);
+    fh.W16(0x801A2800u, 0xFFFFu);
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Blacksmith, Weapons, list empty"));
+    check(!HasSpeechContaining(fh, "slot 1"));
+
+    oga::kChronoCross.detach();
+}
+
 void TestPhase3WorldMap() {
     FakeHost fh;
     SeedArchiveAndParty(fh);
@@ -1634,6 +1776,7 @@ int main() {
     TestPhase3CampPickListAndMemCard();
     TestPhase3ShopAndBlacksmith();
     TestPhase3WorldMap();
+    TestPhase4ConfigShopQuantityAndBlocks();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }
