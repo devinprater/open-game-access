@@ -119,6 +119,14 @@ struct CcMap {
     uint32_t shop_smith_cursor;  // u32: Blacksmith item list row cursor (0x801DFDD8)
     uint32_t shop_smith_scroll;  // u32: Blacksmith item list scroll offset (0x801E0350)
     uint32_t shop_smith_list_ptr;// u32 ptr -> s16[] Equip IDs, -1=end (0x801E045C)
+
+    // Phase 4 verified Configuration, Shop quantity, & Memory Card block additions.
+    uint32_t config_bits;       // u16: Configuration toggle bitfield (0x80071C78)
+    uint32_t config_row_masks;  // u32[8]: per-row toggle masks, read live (0x801F246C)
+    uint32_t config_active;     // u32: 8 while the Configuration screen is open (0x801F420C)
+    uint32_t shop_elem_qty;     // u32: quantity shown in the Buy/Sell prompt (0x801DFD34)
+    uint32_t shop_elem_confirm; // u32: 0=off, 1=Buy quantity, 2=Sell quantity (0x801DFEA4)
+    uint32_t memcard_block;     // u32: card block cursor, 0..15 in an 8x2 grid (0x801F3C68)
 };
 
 // Override or inspect the active Chrono Cross map (used by host tests).

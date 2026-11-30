@@ -141,3 +141,24 @@ Verified across `battle1`..`battle7` captures plus MIPS disassembly of stamina/H
 | `battle_field_rings` | `0x80164F40` | `3 x u16` | Outer, Middle, Inner ring color IDs: `0` Green (`[4,3,0]`), `2` Black (`[2,3,4]`), `3` Red (`[3,4,3]`), `4` Yellow, `5` Blue (`[3,4,5]`), `1` White (by 6-color elimination) |
 
 - **Unmapped Global Element Level (`battle_elem_lv = 0`):** Kept `0` because Charge Level and Max Grid Level read directly per-actor from `battle_entities + 0x16E` and `+0x1BC` (`ReadBattleCharge`).
+
+---
+
+## Configuration, Shop Quantities, and the Save Block Grid (Phase 4)
+
+Verified across `cust_top`/`cust_0..5`/`c_r0a..r7b` (all eight rows, one right-press per row), `es_qty0/1`, `es_conf`, `es_sell_qty`, and live Save/Load runs with a card written in-session (`p0..p7`, `ld_blk0..2`), plus MIPS disassembly of the Configuration handler (`0x801E9D40`, `0x801E7E78`) and Shop quantity handler (`0x801D53DC`):
+
+| Field | Address | Size | Verified Behavior |
+| --- | --- | --- | --- |
+| `config_bits` | `0x80071C78` | `u16` | Configuration toggle bitfield. A set bit selects the right-hand value. Default `0x0002` = Accuracy `Auto`; with the screen open the Vibration bit is also initialised (`0x0402`). |
+| `config_row_masks` | `0x801F246C` | `8 x u32` | Per-row toggle masks, read live from the loaded overlay: row 0 Sound `0x004`, 1 Window Frame `0x008`, 2 Cursor Position `0x001`, 3 Accuracy Selection `0x002`, 4 Controller `0x100`, 5 Circle button `0x200`, 6 Vibration Function `0x400`, 7 Left Stick Sensitivity `0x800`. `FUN_801e7e78(row)` XORs `config_bits` with this mask. |
+| `config_active` | `0x801F420C` | `u32` | `8` only while the Configuration window is open (all six row captures); `0` at the camp top menu and in Status/Equip/Shop/Memory Card screens. Used to keep `Customize, 5 of 6` from being read as an open settings row. |
+| `camp_items_cursor` (Configuration row) | `0x801F4130` | `u32` | Row cursor `0..7` inside Configuration (same word as the Items row). |
+| `shop_elem_qty` | `0x801DFD34` | `u32` | Quantity in the Element Shop Buy/Sell prompt (`1`, then `10` after held Up); clamped `1..count` by `0x801D53DC`. |
+| `shop_elem_confirm` | `0x801DFEA4` | `u32` | `0` list/off, `1` Buy quantity, `2` Sell quantity. |
+| `shop_elem_total` | `0x801DFFC8` | `u32` | Post-confirmation gold moved (`10` after buying one 10G Tablet); the on-screen `Price` is recomputed each frame from the price table, so the adapter multiplies unit price by quantity itself. |
+| `memcard_block` | `0x801F3C68` | `u32` | Save/Load block cursor `0..15`, laid out as an 8-column × 2-row grid: Down from block 1 moves to `8` (block 9), Right steps `+1`. Value `15` is the unused sixteenth cell. |
+| Save/Load card-list state | `0x801F4110` | `u32` | `0x10` = Save block grid, `0x20` = Load block grid, `0x11` = save-in-progress/confirm, `0x50` = card status. |
+
+- **Why block contents stay unspoken:** the save icon, leader name, star level, playtime, gold, and chapter line on the block-details panel are read by the game from the emulated memory card through BIOS calls. No copy of those fields exists in main RAM (an occupied-vs-empty diff of `ld_blk0/1/2` found no stable main-RAM word), so the adapter names the block and mode only, and fails closed rather than guessing occupancy.
+- **Blacksmith filtered lists:** an entry of `0xFFFF` (or `0`) means the category has no stockpiled candidates (for example Weapons with all three equipped); the list pointer `0x801E045C` is valid but the buffer is empty, which previously produced a phantom `slot 1`.

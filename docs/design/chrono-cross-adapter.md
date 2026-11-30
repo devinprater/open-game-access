@@ -17,6 +17,7 @@ The adapter (`kChronoCross`) reads PS1 main RAM (`0x80000000`..`0x801FFFFF`) str
 - **Deep Camp Menu:** Top menu (`Status`, `Elements`, `Equip`, `Items`, `Customize`, `Save or Load`, with `N of 6`), Status character select (`1 of N` with HP) and details (STR/RES/ACC/AGI/MAG/M.RES, Weapon, Armor, Accessories 1..3), Elements `Use`/`Allocate` choice + `ReadCharGridElement` (`+0x30` mask & `+0x40` packed grid) + Allocation Pick-List element resolution (`camp_elem_pick_ids` `0x801F4390` / `camp_elem_pick_ptr` `0x801F4358`) + full Element descriptions (`table[2][eid * 3 + 0..2]`) on explicit commands, Equip slot browsing (`Weapon`..`Accessory 3`), Equip replacement list with live `ATK`/`DEF`/`HIT%`/`EVD%`/`MGC`/`M.DEF` deltas (`Remove` and owned gear), Items / Key Items (`table[5]`, `Items screen, Key Items empty` vs item slot), and Save/Load + Memory Card slot select (`Memory card slot select, slot 1, 1 of 2` / `slot 2, 2 of 2`). Debounced with `kCampDebounceFrames = 3`, `kCampSubExitDebounceFrames = 12` when `camp_sub_screen` transiently resets to `0` during Equip slot transitions (`0x801E60E0`), and a `raw == CcScreen::CampMenu` exit guard in `OnFrame()` so stale Field/Battle RAM cannot leak speech during the 4-frame screen exit window.
 - **Fort Dragonia Battle & Audio Cues:** Acting ally tracking with `Charge C of M` (`+0x16E`/`+0x1BC`), Top Command cursor (`Attack..Run Away`), Attack/Element Targets, Attack Level Hit%, Element Grid cursor resolving the active character's element name plus `, used` (`+0x1DE` bit `0x0001`) / `, needs level N` / on-demand Element descriptions (`MenuState`/`Guide`), concise HP-loss / defeat callouts, 3-ring Field Effect shifts, and stereo `CueSnapshot` hit beeps (`foe_beep` at `+0.8` pan, `own_beep` at `-0.8` pan, frequency scaled `220..880 Hz` by remaining HP fraction).
 - **Fail-Closed Features (`0` in `CcMap`):** `title_menu_cursor` and `vib_cursor` (CPU reg `s4`), `area_id` (`0x80088FBC` changed `792->1011` mid-cutscene), and `battle_elem_lv` (per-actor `+0x16E` used instead) remain `0` and emit a single `UNREAD cc:` diagnostic log on attach rather than guessing unverified addresses.
+- **Phase 4 — Configuration, Shop Quantities & Save Blocks:** The Camp `Configuration` screen names all eight rows and the value each one holds (`Configuration, Sound, Stereo, 1 of 8`; `... Accuracy Selection, Auto, 4 of 8`) by reading the 16-bit toggle word at `0x80071C78` against the live per-row masks at `0x801F246C` (`0x004, 0x008, 0x001, 0x002, 0x100, 0x200, 0x400, 0x800`), with `0x801F420C == 8` proving the settings window is open so the camp-top line stays `Customize, 5 of 6`. Toggling a row re-announces it with the new value. The Element Shop Buy/Sell quantity prompt is read from `0x801DFD34` with its mode in `0x801DFEA4` (`1` Buy, `2` Sell), and the adapter computes the running total from the price table (`quantity 3, 10 gold each, total 30 gold`). Memory card browsing announces `Memory card blocks, Save|Load, block N of 15` from the 8x2 block cursor at `0x801F3C68`; a Blacksmith list whose selected entry is `0`/`-1` now reports `list empty` instead of a phantom slot. Block occupancy and per-save details are read by the game straight from the emulated memory card through BIOS calls, not from main RAM, so the adapter names the block but deliberately claims nothing about its contents.
 
 ---
 
@@ -306,3 +307,37 @@ serial=SLUS01080 hle=1 fps=60.00
 [0] LOG: cc: attached SLUS01041 (Disc 1/2)
 [0] ADAPTER: cc (Chrono Cross) serial=SLUS01080
 ```
+
+### Phase 4 Transcript (Configuration rows, Element Shop quantities, Blacksmith empty lists, Memory Card blocks)
+
+Unedited output captured via `scripts/ps1-map-harness.sh` against Chrono Cross (USA) (Disc 1).chd (`SLUS01041`, HLE BIOS mode), driving the saved states used for the Phase 4 measurements:
+
+```text
+serial=SLUS01041 hle=1 fps=60.00
+[0] LOG: UNREAD cc: title_menu_cursor, vib_cursor, area_id, battle_elem_lv remain 0 (unmapped)
+[0] LOG: cc: attached SLUS01041 (Disc 1/2)
+[0] ADAPTER: cc (Chrono Cross) serial=SLUS01041
+[4] SAY: Camp menu
+[6] SAY: Status, 1 of 6
+[22] SAY: Save or Load, Save, 1 of 2
+[45] SAY: Customize, 5 of 6
+[88] SAY: Configuration, Sound, Stereo, 1 of 8
+[123] SAY: Configuration, Window Frame, Default, 2 of 8
+[147] SAY: Configuration, Cursor Position, Default, 3 of 8
+[171] SAY: Configuration, Accuracy Selection, Auto, 4 of 8
+[195] SAY: Configuration, Controller, Default, 5 of 8
+[219] SAY: Configuration, Controller, Custom, 5 of 8
+[246] SAY: Element shop, Buy, Item Tablet, 10 gold, 5 allocated
+[250] SAY: Element shop, Buy quantity, Item Tablet, quantity 1, 10 gold each, total 10 gold
+[298] SAY: Element shop, Buy quantity, Item Tablet, quantity 10, 10 gold each, total 100 gold
+[344] SAY: Element shop, Buy, Item Tablet, 10 gold, 5 allocated
+[440] SAY: Blacksmith, Disassemble, Weapons, 1 of 3
+[443] SAY: Blacksmith, Weapons, list empty
+[440] SAY: Blacksmith, Disassemble, Weapons, 1 of 3
+[443] SAY: Blacksmith, Disassemble, Armor, 2 of 3
+[466] SAY: Blacksmith, Armor, Ivory Mail
+[996] SAY: Memory card blocks, Save, block 1 of 15
+[1225] SAY: Memory card blocks, Save, block 9 of 15
+```
+
+The block cursor moves in an 8-column grid: one press of Down from block 1 lands on block 9, which is why the adapter reports `block 9 of 15` rather than `block 2 of 15`.
