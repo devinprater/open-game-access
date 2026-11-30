@@ -9,7 +9,7 @@
 # Rewrite with:  python3 scripts/test-strength-check.py --update
 Core/alttp_adapter_test.cpp        151
 Core/announce_test.cpp             78
-Core/cc_adapter_test.cpp           247
+Core/cc_adapter_test.cpp           249
 Core/ct_adapter_test.cpp           203
 Core/dbz_adapter_test.cpp          69
 Core/dbzar_adapter_test.cpp        65

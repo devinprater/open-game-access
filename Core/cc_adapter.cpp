@@ -356,6 +356,11 @@ struct AdapterState {
     std::vector<uint8_t> save_card;
     bool save_card_loaded = false;
 
+    // The save panel's chapter list lives in the save/load overlay and moves with
+    // it, so it is found by its first string once per visit to the card screens.
+    uint32_t chapter_bank = 0;
+    bool chapter_bank_searched = false;
+
     // Shop / Blacksmith tracking
     uint32_t raw_shop_kind = 0xFFFFFFFFu;
     uint32_t raw_shop_top = 0xFFFFFFFFu;
@@ -1219,10 +1224,10 @@ void LoadSaveCard() {
 }
 
 bool ReadSaveBlock(uint32_t block, std::string& out_name, uint32_t& out_frames,
-                   uint32_t& out_gold) {
+                   uint32_t& out_gold, uint8_t* out_chapter = nullptr) {
     if (block >= 15u) return false;
     const uint32_t off = 0x2000u + block * 0x2000u;
-    if (g_st.save_card.size() < off + 0x40u) return false;
+    if (g_st.save_card.size() < off + 0x80u) return false;
     const uint8_t* d = g_st.save_card.data() + off;
     if (d[0] != 'S' || d[1] != 'C' || d[3] == 0u) return false;
     out_name = DecodeSaveName(d + 0x28u, 10u);
@@ -1231,6 +1236,7 @@ bool ReadSaveBlock(uint32_t block, std::string& out_name, uint32_t& out_frames,
     std::memcpy(&gold, d + 0x3Bu, 4);
     out_frames = (frames < 60u * 60u * 60u * 1000u) ? frames : 0u;   // < 1000 hours
     out_gold = (gold < 100000000u) ? gold : 0u;
+    if (out_chapter) *out_chapter = d[0x40u];
     return true;
 }
 
@@ -1266,6 +1272,65 @@ bool IsChronoCrossSaveBlock(uint32_t block) {
     return n.compare(7, 5, "01041") == 0 || n.compare(7, 5, "01080") == 0;
 }
 
+// ---- save panel chapter list ---------------------------------------------------
+// The save/load overlay carries the game's own chapter table: entries of
+// [id byte] "Location -\rSubtitle" 00 00 in ascending id order, starting with
+// "An Ancient Fort -". The overlay moves between states (0x80171xxx on the disc 1
+// card screen, 0x80185xxx on disc 2), so the bank is located by its first string
+// rather than by a pinned address.
+uint32_t ChapterBank() {
+    if (g_st.chapter_bank_searched) return g_st.chapter_bank;
+    g_st.chapter_bank_searched = true;
+    g_st.chapter_bank = 0;
+    static const char kFirst[] = "An Ancient Fort -";
+    for (uint32_t a = 0x80100000u; a < 0x80200000u; ++a) {
+        if (R8(a) != static_cast<uint8_t>(kFirst[0])) continue;
+        uint32_t i = 1;
+        while (kFirst[i] != '\0' && R8(a + i) == static_cast<uint8_t>(kFirst[i])) ++i;
+        if (kFirst[i] != '\0') continue;
+        g_st.chapter_bank = a - 1u;   // the entry's id byte precedes its text
+        break;
+    }
+    return g_st.chapter_bank;
+}
+
+// Returns the entry whose id is the greatest at or below want. The byte at save
+// block +0x40 carries the chapter id plus a low flag bit (0xBC is read by the
+// panel as 0xB8, "The Arbiter of Time"), so an exact match is not required.
+bool ReadChapterTitle(uint32_t want, std::string& out_title, std::string& out_subtitle) {
+    uint32_t p = ChapterBank();
+    if (p == 0u) return false;
+    bool have = false;
+    for (uint32_t n = 0; n < 64u; ++n) {
+        if (!IsRamAddr(p, 1)) break;
+        uint8_t id = R8(p);
+        std::string text;
+        uint32_t q = p + 1u;
+        bool ok = false;
+        for (uint32_t k = 0; k < 192u; ++k) {
+            uint8_t b = R8(q);
+            if (b == 0u) { ok = (R8(q + 1u) == 0u); ++q; break; }
+            if (b == '\r') { text += '\n'; ++q; continue; }
+            if (b < 0x20u || b > 0x7Eu) { ok = false; break; }
+            text += static_cast<char>(b);
+            ++q;
+        }
+        if (!ok || text.empty()) break;
+        if (id > want) break;
+        size_t cr = text.find('\n');
+        std::string title = (cr == std::string::npos) ? text : text.substr(0, cr);
+        std::string sub = (cr == std::string::npos) ? std::string() : text.substr(cr + 1u);
+        while (!title.empty() && title.back() == ' ') title.pop_back();
+        if (title.size() >= 2u && title.compare(title.size() - 2u, 2, " -") == 0)
+            title.resize(title.size() - 2u);
+        out_title = title;
+        out_subtitle = sub;
+        have = true;
+        p = q + 1u;   // the string ends in two NULs; the next id follows
+    }
+    return have;
+}
+
 std::string FormatPlaytimeFrames(uint32_t frames) {
     uint32_t total = frames / 60u;
     uint32_t h = total / 3600u;
@@ -1298,7 +1363,13 @@ std::string DescribeCardBlockLine(uint32_t blk, bool load_mode) {
             std::string msg = buf;
             std::string name;
             uint32_t frames = 0, gold = 0;
-            if (ReadSaveBlock(blk, name, frames, gold)) {
+            uint8_t chapter = 0;
+            if (ReadSaveBlock(blk, name, frames, gold, &chapter)) {
+                if (chapter != 0u) {
+                    std::string title, subtitle;
+                    if (ReadChapterTitle(chapter, title, subtitle) && !title.empty())
+                        msg += ", " + title;
+                }
                 if (!name.empty()) msg += ", " + name;
                 if (frames > 0u) msg += ", " + FormatPlaytimeFrames(frames);
                 if (gold > 0u) {
@@ -2513,6 +2584,8 @@ void ResetPerScreenCaches(CcScreen next) {
     g_st.save_card_loaded = false;
     g_st.last_title_menu_cursor = 0xFFFFFFFFu;
     if (next != CcScreen::CardSlot && next != CcScreen::CardBlocks) {
+        g_st.chapter_bank = 0;
+        g_st.chapter_bank_searched = false;
         g_st.raw_title_slot = 0xFFFFFFFFu;
         g_st.last_title_slot = 0xFFFFFFFFu;
         g_st.raw_title_block = 0xFFFFFFFFu;

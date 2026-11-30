@@ -254,3 +254,52 @@ The second attempt used a real villager in Arni Village (`arni_d20`, room 27, ac
 - Facing is part of the rule: every successful test had the target inside a forward cone (dot 0.98-0.99), and the cue therefore requires dot ≥ 0.3.
 - Implementation: actor 1 is the player (`+0x3E`/`+0x46` position, `+0xFA` facing), the existing scanner supplies active actors, and the cue waits for ten still frames before speaking, once per approach. Leaving range or moving re-arms it.
 - Platform note: `AdapterNoteSpoken("")` returns true without clearing the duplicate-line guard; `AdapterSpeechReset()` is the call that clears it. The cue uses the latter so a second approach speaks even when it is the last thing said.
+
+---
+
+## Save Panel Chapter Table (Phase 9)
+
+The block-details panel's bottom two lines ("Terra Tower -" / "Caught in an echo of time...") are a **chapter entry**, not a room name. The save block carries a chapter id at `+0x40`; the save/load overlay holds the table that turns it into text.
+
+| Field | Address / offset | Verified behavior |
+| --- | --- | --- |
+| Save chapter id | block `+0x40` (`u8`) | `0x08` Arni Village, `0xB8` The Arbiter of Time, `0xC3` Terra Tower, `0xCA` Chrono Cross, `0xD1` For all the Dreamers. A second late save reads `0xBC` and the panel still shows the `0xB8` entry, so the byte carries a low flag bit and the lookup is the greatest id at or below it. |
+| Chapter table | `0x80171818` (disc 1 card screen), `0x80185818` (disc 2 card screen) | Entries `[id] "Location -\rSubtitle" 00 00`, in ascending id order, 29 entries, first `"An Ancient Fort -"`. The overlay moves between states, so the adapter finds the bank by that first string rather than a pinned address. |
+| Chapter offset array | `0x801857A4` immediately before the strings in the disc-2 state | 29 `u32` offsets into the string bank, ending at `0x635`; the first string sits at bank `+0x74`. |
+| Save block details | block `+0x28` name, `+0x37` frames, `+0x3B` gold, `+0x40` chapter | Phase 8 fields unchanged; `+0x40` is new. |
+
+Measured entries (the adapter speaks the text before `" -"`):
+
+| Id | Location line | Subtitle |
+| --- | --- | --- |
+| `0x00` | An Ancient Fort | Chasing phantoms in one's dreams... |
+| `0x08` | Arni Village | Where the tides start to turn... |
+| `0x10` | Opassa Beach | A calling from beyond time... |
+| `0x18` | Arni Village | Nothing has changed but everything! |
+| `0x1A` | Cape Howl | A reminder of one's former self... |
+| `0x1C` | Heading North | In search of some answers... |
+| `0x1E` | The Port Town of Termina | The pride of the Acacia Dragoons... |
+| `0x24` | Viper Manor | Where lies the key to the past... |
+| `0x34` | Guldove | Where ripples become waves... |
+| `0x40` | Hermit's Hideaway | Meeting with the 'other' swordsman... |
+| `0x48` | From Pirate Ship to Ghost Ship | A mariner's worst nightmare... |
+| `0x50` | On to Water Dragon Isle | In search of the dragon blue... |
+| `0x5C` | Fort Dragonia | Ancient dragons' dream in ruins... |
+| `0x64` | Temporal Vortex | Where lost souls wander... |
+| `0x6C` | Back from the Darkness | And on with a new journey... |
+| `0x70` | The Lost Portal | Isolation of people from the world... |
+| `0x74` | Termina | Knight or day...? |
+| `0x7C` | Marbule | The village of the demi-humans... |
+| `0x80` | The Masamune | The blood-stained sword of evil... |
+| `0x8C` | The Dead Sea | A place forsaken by the gods... |
+| `0x90` | A Portal Reopened | And the planet began to shake... |
+| `0x9C` | Back to Viper Manor | A captive audience awaits... |
+| `0xA4` | Surprise Attack!!! | Pursuers with heavy-hearts... |
+| `0xAC` | To the Sea of Eden | Through the hidden holes in time... |
+| `0xB8` | The Arbiter of Time | On whom the three Fates smile... |
+| `0xC3` | Terra Tower | Caught in an echo of time... |
+| `0xCA` | Chrono Cross | The point where destinies meet... |
+| `0xD1` | For all the Dreamers | Our planet's dream is not over yet... |
+
+- Verified against the panel on a six-save disc-2 card: block 1 `0xBC` → The Arbiter of Time, block 2 `0xC3` → Terra Tower, blocks 3-4 `0xCA` → Chrono Cross, blocks 5-6 `0xD1` → For all the Dreamers; and on the disc-1 Arni card `0x08` → Arni Village at 10:52, 100G.
+- The strings are plain ASCII in RAM, but only while the save/load overlay is resident; nothing in the ordinary field state carries them.

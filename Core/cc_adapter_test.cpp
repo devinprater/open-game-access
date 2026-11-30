@@ -2143,6 +2143,81 @@ void TestPhase3WorldMap() {
     oga::kChronoCross.detach();
 }
 
+void TestSaveBlockChapterTitle() {
+    // The save panel's own chapter table, measured from the card screen:
+    // entries of [id] "Location -\rSubtitle" 00 00 in ascending id order,
+    // beginning with "An Ancient Fort -". It moves with the overlay
+    // (0x80171818 on disc 1, 0x80185818 on disc 2), so the adapter finds it
+    // by its first string.
+    const uint32_t bank = 0x80180000u;
+    auto seed = [&](FakeHost& fh) {
+        auto entry = [&](uint32_t at, uint8_t id, const char* text) {
+            fh.W8(at, id);
+            uint32_t p = at + 1u;
+            for (const char* s = text; *s != '\0'; ++s) fh.W8(p++, static_cast<uint8_t>(*s));
+            fh.W8(p++, 0u);
+            fh.W8(p, 0u);
+            return p + 1u;
+        };
+        uint32_t p = bank;
+        p = entry(p, 0x00u, "An Ancient Fort -\rChasing phantoms in one's dreams...");
+        p = entry(p, 0xB8u, "The Arbiter of Time -\rOn whom the three Fates smile...");
+        (void) entry(p, 0xC3u, "Terra Tower -\rCaught in an echo of time...");
+    };
+    auto make_card = [](FakeHost& fh, uint8_t chapter) {
+        fh.card.assign(0x20000u, 0);
+        const uint32_t off = 0x2000u;
+        fh.card[off + 0u] = 'S';
+        fh.card[off + 1u] = 'C';
+        fh.card[off + 2u] = 0x11u;
+        fh.card[off + 3u] = 1u;
+        const char* nm = "Serge";
+        for (uint32_t i = 0; nm[i] != '\0'; ++i) fh.card[off + 0x28u + i] = EncodeCcChar(nm[i]);
+        const char* fname = "BASLUSP01080USCHRO00";
+        for (uint32_t i = 0; fname[i] != '\0'; ++i) fh.card[0x80u + 0x0Au + i] = static_cast<uint8_t>(fname[i]);
+        uint32_t frames = (7u * 3600u + 34u * 60u + 24u) * 60u;
+        fh.card[off + 0x37u] = static_cast<uint8_t>(frames & 0xFFu);
+        fh.card[off + 0x38u] = static_cast<uint8_t>((frames >> 8) & 0xFFu);
+        fh.card[off + 0x39u] = static_cast<uint8_t>((frames >> 16) & 0xFFu);
+        fh.card[off + 0x3Au] = static_cast<uint8_t>((frames >> 24) & 0xFFu);
+        uint32_t gold = 258606u;
+        fh.card[off + 0x3Bu] = static_cast<uint8_t>(gold & 0xFFu);
+        fh.card[off + 0x3Cu] = static_cast<uint8_t>((gold >> 8) & 0xFFu);
+        fh.card[off + 0x3Du] = static_cast<uint8_t>((gold >> 16) & 0xFFu);
+        fh.card[off + 0x40u] = chapter;
+    };
+    auto speak_block = [](FakeHost& fh) {
+        auto h = fh.MakeHost();
+        oga::kChronoCross.attach(&h);
+        const auto& m = oga::CcCurrentMap();
+        SetModeWords(fh, 2, 0x8017766Cu, 0x26u, 0x0025u);
+        fh.W32(m.camp_top_cursor, 5u);
+        fh.W32(m.camp_status_state, 0x20u);  // Load mode
+        fh.W32(m.memcard_block, 0u);
+        StepFrames(6);
+        oga::kChronoCross.detach();
+    };
+
+    {
+        FakeHost fh;
+        seed(fh);
+        make_card(fh, 0xC3u);  // Terra Tower
+        speak_block(fh);
+        check(HasSpeechContaining(
+            fh, "Memory card blocks, Load, Chrono Cross block 1 of 1, Terra Tower, Serge, 7 hours 34 minutes, 258606 gold"));
+    }
+    {
+        // 0xBC is the same chapter with a low flag bit set; the panel reads the
+        // entry at or below it, "The Arbiter of Time".
+        FakeHost fh;
+        seed(fh);
+        make_card(fh, 0xBCu);
+        speak_block(fh);
+        check(HasSpeechContaining(
+            fh, "Memory card blocks, Load, Chrono Cross block 1 of 1, The Arbiter of Time, Serge"));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -2164,6 +2239,7 @@ int main() {
     TestPhase4ConfigShopQuantityAndBlocks();
     TestPhase5BattleNarration();
     TestSaveBlockDetails();
+    TestSaveBlockChapterTitle();
     TestFieldInteractionCue();
     TestLateGameScreens();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
