@@ -682,6 +682,11 @@ void TestBattleAndCues() {
     seed_ent(4, false, 105, 105, 0, 86);
     seed_ent(5, false, 95, 95, 0, 86);
 
+    // Action points until each enemy's next turn (measured at +0x16C).
+    fh.W16(m.battle_entities + 3u * 0x438u + 0x16Cu, 5u);
+    fh.W16(m.battle_entities + 4u * 0x438u + 0x16Cu, 2u);
+    fh.W16(m.battle_entities + 5u * 0x438u + 0x16Cu, 9u);
+
     // Kid Lv1 & Lv2 Element grid entries
     uint32_t kid_base = m.battle_entities + 1u * 0x438u + 0xD6u;
     fh.W16(kid_base + 0u * 0x14u + 0u, 105u);  // Tablet
@@ -696,7 +701,11 @@ void TestBattleAndCues() {
 
     StepFrames(4);
     check(HasSpeechContaining(fh, "Battle at Fort Dragonia"));
-    check(HasSpeechContaining(fh, "Serge, Attack, 1 of 4"));
+    check(HasSpeechContaining(fh, "Serge, Attack, 1 of 4, Alphabat B in 2"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::Status);
+    check(HasSpeechContaining(fh, "next enemy Alphabat B in 2"));
 
     // Move Top Command cursor: Element, Defend, Run Away
     fh.ClearOut();
@@ -845,11 +854,11 @@ void TestBattleAndCues() {
 
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::Enemies);
-    check(HasSpeechContaining(fh, "Alphabat B 105 of 105, Alphabat C 95 of 95"));
+    check(HasSpeechContaining(fh, "Alphabat B 105 of 105, in 2, Alphabat C 95 of 95, in 9"));
 
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::NextEnemy);
-    check(HasSpeechContaining(fh, "Alphabat C, 95 of 95 HP, 2 of 2"));
+    check(HasSpeechContaining(fh, "Alphabat C, 95 of 95 HP, in 9, 2 of 2"));
 
     // Transition to Victory
     fh.ClearOut();

@@ -264,6 +264,7 @@ struct BattleEntitySnap {
     bool is_ally = false;
     uint16_t hp = 0;
     uint16_t max_hp = 0;
+    int ap = 0;   // +0x16C: action points until this actor's next turn
     std::string label;
 };
 
@@ -1014,6 +1015,7 @@ void ReadBattleEntities(std::array<BattleEntitySnap, 6>& out) {
         out[i].is_ally = (R8(base + 0x14u) != 0);
         out[i].max_hp = mhp;
         out[i].hp = std::min<uint16_t>(R16(base + 0xB8u), mhp);
+        out[i].ap = RS16(base + 0x16Cu);
         if (out[i].is_ally) {
             uint8_t cid = R8(base + 0x2Du);
             out[i].label = DecodeCharName(cid);
@@ -1035,6 +1037,35 @@ void ReadBattleEntities(std::array<BattleEntitySnap, 6>& out) {
         }
         out[i].label = name;
     }
+}
+
+// The nearest living enemy's remaining action points: +0x16C counts down by the
+// action's cost (1 weak, 2 strong, 3 fierce, 1 per Element) and the enemy acts
+// when it reaches 0, then resets to its own threshold. Measured on the Fort
+// Dragonia battle: enemies read 6 and 3, a weak attack took them to 5 and 2, and
+// the one that crossed 0 acted and reset to 21.
+bool NextEnemyTurn(const std::array<BattleEntitySnap, 6>& ents, int& slot, int& ap) {
+    slot = -1;
+    ap = 0;
+    for (int i = 3; i < 6; ++i) {
+        if (!ents[i].valid || ents[i].is_ally || ents[i].hp == 0) continue;
+        if (slot < 0 || ents[i].ap < ap) {
+            slot = i;
+            ap = ents[i].ap;
+        }
+    }
+    return slot >= 0;
+}
+
+std::string NextEnemyTurnClause(const std::array<BattleEntitySnap, 6>& ents) {
+    int slot = -1, ap = 0;
+    if (!NextEnemyTurn(ents, slot, ap)) return std::string();
+    // A living enemy at or below zero is mid-action; the command menu is the
+    // wrong place to say so. Only a positive countdown is useful here.
+    if (ap <= 0) return std::string();
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "%s in %d", ents[slot].label.c_str(), ap);
+    return buf;
 }
 
 std::string FormatStaminaTenths(int16_t tenths) {
@@ -1823,7 +1854,10 @@ std::string DescribeBattleMenu(bool include_desc = false, bool show_charge = fal
         const char* item = cur < 4 ? kBattleCmdItems[cur] : "Command";
         std::snprintf(buf, sizeof(buf), "%s, %s, %u of 4",
                       actor.c_str(), item, static_cast<unsigned>(cur < 4 ? cur + 1 : 1));
-        return buf;
+        std::string msg = buf;
+        std::string turn = NextEnemyTurnClause(ents);
+        if (!turn.empty()) msg += ", " + turn;
+        return msg;
     }
     if (phase == 2 && mode == 0) {
         std::string target = (tgt < 6 && ents[tgt].valid) ? ents[tgt].label : "Target";
@@ -2995,6 +3029,18 @@ void CmdStatus() {
         }
         std::string rings = FormatFieldRings();
         if (!rings.empty()) out += "; " + rings;
+        int turn_slot = -1, turn_ap = 0;
+        if (NextEnemyTurn(ents, turn_slot, turn_ap)) {
+            char turn[128];
+            if (turn_ap > 0) {
+                std::snprintf(turn, sizeof(turn), "; next enemy %s in %d",
+                              ents[turn_slot].label.c_str(), turn_ap);
+            } else {
+                std::snprintf(turn, sizeof(turn), "; next enemy %s acting now",
+                              ents[turn_slot].label.c_str());
+            }
+            out += turn;
+        }
         Say(out.empty() ? "No party status" : out.c_str(), "query", Priority::High);
         return;
     }
@@ -3121,9 +3167,10 @@ void CmdCycleEnemy(int delta, bool list_all) {
         std::string out;
         for (int k = 0; k < count; ++k) {
             int i = alive[k];
-            char buf[64];
-            std::snprintf(buf, sizeof(buf), "%s %u of %u",
-                          ents[i].label.c_str(), ents[i].hp, ents[i].max_hp);
+            char buf[96];
+            std::snprintf(buf, sizeof(buf), "%s %u of %u, in %d",
+                          ents[i].label.c_str(), ents[i].hp, ents[i].max_hp,
+                          ents[i].ap > 0 ? ents[i].ap : 0);
             if (!out.empty()) out += ", ";
             out += buf;
         }
@@ -3132,9 +3179,10 @@ void CmdCycleEnemy(int delta, bool list_all) {
     }
     g_st.enemy_cursor = (g_st.enemy_cursor + delta + count * 4) % count;
     int idx = alive[g_st.enemy_cursor];
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "%s, %u of %u HP, %d of %d",
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "%s, %u of %u HP, in %d, %d of %d",
                   ents[idx].label.c_str(), ents[idx].hp, ents[idx].max_hp,
+                  ents[idx].ap > 0 ? ents[idx].ap : 0,
                   g_st.enemy_cursor + 1, count);
     Say(buf, "query", Priority::High);
 }

@@ -63,6 +63,7 @@ static int buttonId(const std::string &n)
         {"cross", PS1_BTN_CROSS},   {"x", PS1_BTN_CROSS},      {"circle", PS1_BTN_CIRCLE},
         {"triangle", PS1_BTN_TRIANGLE}, {"square", PS1_BTN_SQUARE}, {"l1", PS1_BTN_L1},
         {"r1", PS1_BTN_R1},         {"l2", PS1_BTN_L2},        {"r2", PS1_BTN_R2},
+        {"l3", PS1_BTN_L3},         {"r3", PS1_BTN_R3},
         {"select", PS1_BTN_SELECT}, {"start", PS1_BTN_START},  {"up", PS1_BTN_UP},
         {"down", PS1_BTN_DOWN},     {"left", PS1_BTN_LEFT},    {"right", PS1_BTN_RIGHT},
     };

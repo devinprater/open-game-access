@@ -328,3 +328,26 @@ The room word at `0x8007E6E8` matches the numbering of the game's own debug map 
 - The old hand-written table's guessed names are superseded: room `45` is the game's "Arni - Leena's House (Home)" (it had been called Arni Cafe), and room `47` is "Arni - Kiki's House (Home)" (it had been called Arni Hut).
 - The field room word survives into battle: the Fort Dragonia battle save `e10_late` reads room `23` (`Fort Dragonia - Second Story Teleporter Room`) while `screen=Battle`, so the battle entry line names the area from the first comma segment: `Battle at Fort Dragonia`.
 - Disc 2 uses the same numbering. Loading the `Chrono Cross` block of a community card (a save made at an ending) resolved to entry `505`, and the adapter spoke `Scene, New Beginnings ending (Pearly Gates)`, matching the list's `505 - SCENE - New Beginnings ending (Pearly Gates)`.
+
+---
+
+## Battle Turn Order (Phase 12)
+
+The battle entity's `+0x16C` (`s16`) is the action points remaining before that actor's next turn. Measured on the Fort Dragonia battle (`e10_late`):
+
+| State | Party value | Alphabat B | Alphabat C |
+| --- | --- | --- | --- |
+| Loaded state | 8 | 6 | 3 |
+| After one weak attack | 7 | 5 | 2 |
+| After C crossed zero | 2 | 3 | acted, reset to 21 |
+
+- A weak attack costs 1 action point, strong 2, fierce 3 and any Element 1 (Battle System Handbook). Every actor's counter drops by the cost; each enemy has its own threshold and resets to it after acting.
+- The party's value is shared and stays equal across allies; enemy values differ, which is why they act at different times.
+- The adapter speaks the nearest living enemy: `Zappa, Attack, 1 of 4, Alphabat C in 3`, `next enemy Alphabat C in 3` in `Status`, and `in N` per foe in `Enemies`.
+
+---
+
+## Still Unmeasured
+
+- **Vibration Function menu.** Not reachable under PCSX ReARMed HLE. Up/Down only wrap New Game and Continue, and holding L3+R3 (the core's analog toggle, now exposed by the harness) did not add the option. The Camp Configuration row reads the same setting and is spoken.
+- **Status ailments.** Twenty-one defended rounds of the Fort Dragonia fight drew only physical attacks; the Alphabats' `Imbecile-2` never fired, so no status bit could be measured. The four `Turn*` elements were checked from their own descriptions and change the target's attribute rather than inflicting an ailment, so they are not a test route.
