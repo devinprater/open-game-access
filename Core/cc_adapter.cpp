@@ -47,6 +47,7 @@ constexpr CcMap kShippedMap = {
     /*sub_mode=*/0x8006CEC0u,
     /*field_screen_id=*/0x800878F8u,
     /*title_sub_screen=*/0x801F4110u,
+    /*title_cursor=*/0x801FFD5Cu,
     /*title_menu_cursor=*/0u,
     /*vib_cursor=*/0u,
     /*name_mode=*/0x801D621Cu,
@@ -97,6 +98,7 @@ constexpr CcMap kShippedMap = {
     /*camp_list_count=*/0x801F4148u,
     /*camp_equip_stat_ptr=*/0x801F4280u,
     /*camp_list_buf_ptr=*/0x801F440Cu,
+    /*camp_key_item_ptr=*/0x801F4444u,
     /*camp_elem_grid_col=*/0x801F3318u,
     /*owned_equip_ids=*/0x800712E0u,
     /*camp_memcard_slot=*/0x801F3CB0u,
@@ -339,6 +341,12 @@ struct AdapterState {
     uint32_t last_camp_list_buf = 0xFFFFFFFFu;
     uint32_t raw_camp_mc_slot = 0xFFFFFFFFu;
     uint32_t last_camp_mc_slot = 0xFFFFFFFFu;
+    uint32_t last_title_menu_cursor = 0xFFFFFFFFu;
+    uint32_t raw_title_slot = 0xFFFFFFFFu;
+    uint32_t last_title_slot = 0xFFFFFFFFu;
+    uint32_t raw_title_block = 0xFFFFFFFFu;
+    uint32_t last_title_block = 0xFFFFFFFFu;
+    uint32_t title_card_streak = 0;
     uint32_t raw_camp_config = 0xFFFFFFFFu;
     uint32_t last_camp_config = 0xFFFFFFFFu;
     uint32_t raw_camp_block = 0xFFFFFFFFu;
@@ -780,7 +788,14 @@ CcScreen DetectRawScreen() {
     }
     if ((mode == 0 || mode == 2) && ov == 0 && sub == 0x27u) {
         uint32_t tsub = g_map.title_sub_screen ? R32(g_map.title_sub_screen) : 0;
-        return tsub == 1u ? CcScreen::VibrationMenu : CcScreen::TitleMenu;
+        uint32_t entered = g_map.camp_entered_sub ? R32(g_map.camp_entered_sub) : 0;
+        if (tsub == 1u) {
+            // 0x801F4110 == 1 is shared by the vibration prompt and the card-slot
+            // chooser; the card path is the one with 0x801F4108 == 1 (measured).
+            return entered == 1u ? CcScreen::CardSlot : CcScreen::VibrationMenu;
+        }
+        if (tsub == 0x20u) return CcScreen::CardBlocks;
+        return CcScreen::TitleMenu;
     }
     if (mode == 0) {
         if (ov == 0 && sub == 0x11u) return CcScreen::Fmv;
@@ -789,8 +804,11 @@ CcScreen DetectRawScreen() {
                                g_map.actor_array_ptr != 0 &&
                                IsRamAddr(R32(g_map.actor_array_ptr), kFieldActorStride * 2u));
             if (has_actors || ov == kOverlayBattle || (ov == 0 && fsid == 0x00EDu)) {
-                if (g_map.world_map_mode != 0 && R16(g_map.world_map_mode) == kWorldMapRoomId) {
-                    return CcScreen::WorldMap;
+                if (g_map.world_map_mode != 0) {
+                    uint16_t wm_room = R16(g_map.world_map_mode);
+                    if (wm_room == kWorldMapRoomId || wm_room == 0x00FFu) {
+                        return CcScreen::WorldMap;
+                    }
                 }
                 return CcScreen::Field;
             }
@@ -813,6 +831,8 @@ const char* ScreenName(CcScreen s) {
         case CcScreen::CampMenu: return "Camp menu";
         case CcScreen::Battle: return "Battle";
         case CcScreen::Victory: return "Victory results";
+        case CcScreen::CardSlot: return "Memory card slot select";
+        case CcScreen::CardBlocks: return "Memory card blocks";
         default: return "Loading";
     }
 }
@@ -1209,7 +1229,7 @@ bool ReadSaveBlock(uint32_t block, std::string& out_name, uint32_t& out_frames,
     uint32_t frames = 0, gold = 0;
     std::memcpy(&frames, d + 0x37u, 4);
     std::memcpy(&gold, d + 0x3Bu, 4);
-    out_frames = (frames < 60u * 60u * 1000u) ? frames : 0u;   // < 1000 hours
+    out_frames = (frames < 60u * 60u * 60u * 1000u) ? frames : 0u;   // < 1000 hours
     out_gold = (gold < 100000000u) ? gold : 0u;
     return true;
 }
@@ -1224,6 +1244,28 @@ bool SaveBlockBlank(uint32_t block) {
     return true;
 }
 
+// The card directory (0x80 + block*0x80) holds the save's filename; Chrono Cross
+// uses BASLUSP01041… (disc 1) and BASLUSP01080… (disc 2). The block-details panel
+// numbers only these as "Block# N", so the adapter does the same.
+std::string CardDirectoryName(uint32_t block) {
+    if (block >= 15u) return std::string();
+    const size_t off = 0x80u + static_cast<size_t>(block) * 0x80u + 0x0Au;
+    if (g_st.save_card.size() < off + 20u) return std::string();
+    std::string s;
+    for (int i = 0; i < 20; ++i) {
+        char c = static_cast<char>(g_st.save_card[off + i]);
+        if (c == '\0') break;
+        if (c >= 32 && c < 127) s += c;
+    }
+    return s;
+}
+
+bool IsChronoCrossSaveBlock(uint32_t block) {
+    std::string n = CardDirectoryName(block);
+    if (n.size() < 12u || n.compare(0, 6, "BASLUS") != 0) return false;
+    return n.compare(7, 5, "01041") == 0 || n.compare(7, 5, "01080") == 0;
+}
+
 std::string FormatPlaytimeFrames(uint32_t frames) {
     uint32_t total = frames / 60u;
     uint32_t h = total / 3600u;
@@ -1235,6 +1277,48 @@ std::string FormatPlaytimeFrames(uint32_t frames) {
     else if (m > 0u) std::snprintf(buf, sizeof(buf), "%u %s %u %s", m, m == 1u ? "minute" : "minutes",
                                    s, s == 1u ? "second" : "seconds");
     else std::snprintf(buf, sizeof(buf), "%u %s", s, s == 1u ? "second" : "seconds");
+    return buf;
+}
+
+std::string DescribeCardBlockLine(uint32_t blk, bool load_mode) {
+    const char* mode_lbl = load_mode ? "Load" : "Save";
+    char buf[320];
+    LoadSaveCard();
+    if (!g_st.save_card.empty() && blk < 15u) {
+        if (IsChronoCrossSaveBlock(blk)) {
+            uint32_t idx = 0, total = 0;
+            for (uint32_t i = 0; i < 15u; ++i) {
+                if (!IsChronoCrossSaveBlock(i)) continue;
+                ++total;
+                if (i == blk) idx = total;
+            }
+            std::snprintf(buf, sizeof(buf),
+                          "Memory card blocks, %s, Chrono Cross block %u of %u",
+                          mode_lbl, static_cast<unsigned>(idx), static_cast<unsigned>(total));
+            std::string msg = buf;
+            std::string name;
+            uint32_t frames = 0, gold = 0;
+            if (ReadSaveBlock(blk, name, frames, gold)) {
+                if (!name.empty()) msg += ", " + name;
+                if (frames > 0u) msg += ", " + FormatPlaytimeFrames(frames);
+                if (gold > 0u) {
+                    std::snprintf(buf, sizeof(buf), ", %u gold", static_cast<unsigned>(gold));
+                    msg += buf;
+                }
+            }
+            return msg;
+        }
+        std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, card slot %u, %s",
+                      mode_lbl, static_cast<unsigned>(blk + 1u),
+                      SaveBlockBlank(blk) ? "empty" : "another game's title");
+        return buf;
+    }
+    if (blk < 15u) {
+        std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, block %u of 15",
+                      mode_lbl, static_cast<unsigned>(blk + 1u));
+        return buf;
+    }
+    std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, no block", mode_lbl);
     return buf;
 }
 
@@ -1358,10 +1442,21 @@ std::string DescribeCampState(bool include_desc = false) {
 
     if (sub == 0x15u) {
         uint32_t list_buf = g_map.camp_list_buf_ptr ? R32(g_map.camp_list_buf_ptr) : 0u;
-        if (g_map.camp_list_buf_ptr != 0 && list_buf == 0u) {
-            return "Items screen, Key Items empty";
-        }
+        uint32_t key_ptr = g_map.camp_key_item_ptr ? R32(g_map.camp_key_item_ptr) : 0u;
+        uint32_t count = g_map.camp_list_count ? R32(g_map.camp_list_count) : 0u;
         uint32_t idx = lscroll + ic;
+        if (key_ptr != 0u && count > 0u && count <= 64u && IsRamAddr(key_ptr + idx * 2u, 2u)) {
+            uint16_t kid = R16(key_ptr + idx * 2u);
+            std::snprintf(buf, sizeof(buf), "Key items, %s, %u of %u",
+                          kid == 0u ? "empty slot" : DecodeKeyItemName(kid).c_str(),
+                          static_cast<unsigned>(idx + 1u), static_cast<unsigned>(count));
+            return buf;
+        }
+        if (list_buf == 0u) {
+            std::snprintf(buf, sizeof(buf), "Items screen, Key Items empty, slot %u",
+                          static_cast<unsigned>(idx + 1u));
+            return buf;
+        }
         if (list_buf != 0u && IsRamAddr(list_buf + idx * 2u, 2)) {
             uint16_t entry = R16(list_buf + idx * 2u);
             if (entry != 0u) {
@@ -1370,6 +1465,9 @@ std::string DescribeCampState(bool include_desc = false) {
                               static_cast<unsigned>(idx + 1u));
                 return buf;
             }
+            std::snprintf(buf, sizeof(buf), "Items screen, empty slot %u",
+                          static_cast<unsigned>(idx + 1u));
+            return buf;
         }
         return "Items screen";
     }
@@ -1397,32 +1495,7 @@ std::string DescribeCampState(bool include_desc = false) {
     if (top == 5) {
         if (st == 0x10u || st == 0x20u) {
             uint32_t blk = g_map.memcard_block ? R32(g_map.memcard_block) : 0u;
-            const char* mode_lbl = (st == 0x20u) ? "Load" : "Save";
-            if (blk < 15u) {
-                std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, block %u of 15",
-                              mode_lbl, static_cast<unsigned>(blk + 1u));
-                std::string msg = buf;
-                LoadSaveCard();
-                std::string name;
-                uint32_t frames = 0, gold = 0;
-                if (ReadSaveBlock(blk, name, frames, gold)) {
-                    msg += ", ";
-                    msg += name.empty() ? "save data" : name;
-                    if (frames > 0u) {
-                        msg += ", ";
-                        msg += FormatPlaytimeFrames(frames);
-                    }
-                    if (gold > 0u) {
-                        std::snprintf(buf, sizeof(buf), ", %u gold", static_cast<unsigned>(gold));
-                        msg += buf;
-                    }
-                } else if (SaveBlockBlank(blk)) {
-                    msg += ", empty";
-                }
-                return msg;
-            }
-            std::snprintf(buf, sizeof(buf), "Memory card blocks, %s, no block", mode_lbl);
-            return buf;
+            return DescribeCardBlockLine(blk, st == 0x20u);
         }
         if (st == 1u) {
             if (g_map.camp_memcard_slot != 0) {
@@ -1897,19 +1970,44 @@ void HandleCampFrame() {
     g_st.last_camp_block = blk;
 
     if (changed) {
-        if (sub == 0x15u && prev_sub == 0x15u && top == 3 && prev_top == 3) {
-            uint32_t list_buf = g_map.camp_list_buf_ptr ? R32(g_map.camp_list_buf_ptr) : 0u;
-            if (list_buf != 0u && IsRamAddr(list_buf + (eff_lscroll + ic) * 2u, 2) &&
-                R16(list_buf + (eff_lscroll + ic) * 2u) != 0u) {
-                Say(DescribeCampState().c_str(), "menu", Priority::Normal);
-            } else {
-                char buf[48];
-                std::snprintf(buf, sizeof(buf), "Item slot %u", static_cast<unsigned>(ic + 1));
-                Say(buf, "menu", Priority::Normal);
-            }
-        } else {
-            Say(DescribeCampState().c_str(), "menu", Priority::Normal);
-        }
+        Say(DescribeCampState().c_str(), "menu", Priority::Normal);
+    }
+}
+
+void HandleTitleMenuFrame() {
+    uint32_t cur = g_map.title_cursor ? R32(g_map.title_cursor) : 0u;
+    if (cur > 1u) cur = 0u;
+    if (cur == g_st.last_title_menu_cursor) return;
+    g_st.last_title_menu_cursor = cur;
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "Title menu, %s, %u of 2", cur == 0u ? "New Game" : "Continue",
+                  static_cast<unsigned>(cur + 1u));
+    Say(buf, "menu", Priority::Normal);
+}
+
+void HandleTitleCardFrame(bool blocks) {
+    uint32_t slot = g_map.camp_memcard_slot ? R32(g_map.camp_memcard_slot) : 0u;
+    uint32_t blk = g_map.memcard_block ? R32(g_map.memcard_block) : 0u;
+    uint32_t raw = blocks ? blk : slot;
+    uint32_t& raw_ref = blocks ? g_st.raw_title_block : g_st.raw_title_slot;
+    uint32_t& last_ref = blocks ? g_st.last_title_block : g_st.last_title_slot;
+    if (raw == raw_ref) {
+        ++g_st.title_card_streak;
+    } else {
+        raw_ref = raw;
+        g_st.title_card_streak = 1;
+    }
+    if (g_st.title_card_streak < kCampDebounceFrames) return;
+    if (raw == last_ref) return;
+    last_ref = raw;
+    if (blocks) {
+        Say(DescribeCardBlockLine(raw, true).c_str(), "menu", Priority::Normal);
+    } else {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "Memory card slot select, slot %u, %u of 2",
+                      static_cast<unsigned>(raw < 2u ? raw + 1u : 1u),
+                      static_cast<unsigned>(raw < 2u ? raw + 1u : 1u));
+        Say(buf, "menu", Priority::Normal);
     }
 }
 
@@ -2413,6 +2511,14 @@ void ResetPerScreenCaches(CcScreen next) {
     g_st.pending_action.valid = false;
     g_st.pending_action.announced = false;
     g_st.save_card_loaded = false;
+    g_st.last_title_menu_cursor = 0xFFFFFFFFu;
+    if (next != CcScreen::CardSlot && next != CcScreen::CardBlocks) {
+        g_st.raw_title_slot = 0xFFFFFFFFu;
+        g_st.last_title_slot = 0xFFFFFFFFu;
+        g_st.raw_title_block = 0xFFFFFFFFu;
+        g_st.last_title_block = 0xFFFFFFFFu;
+        g_st.title_card_streak = 0;
+    }
     if (next != CcScreen::NameEntry) {
         g_st.last_name_mode = 0xFFFFFFFFu;
         g_st.last_name_text.clear();
@@ -2494,7 +2600,7 @@ bool Attach(const Host* host) {
     g_st = AdapterState{};
     g_st.attached = true;
     AdapterSpeechReset();
-    LogLine("UNREAD cc: title_menu_cursor, vib_cursor, area_id, battle_elem_lv remain 0 (unmapped)");
+    LogLine("UNREAD cc: vib_cursor, area_id, battle_elem_lv remain 0 (unmapped)");
     LogLine("cc: attached SLUS01041 (Disc 1/2)");
     return true;
 }
@@ -2533,8 +2639,17 @@ void OnFrame() {
         case CcScreen::Shop:
             if (raw == CcScreen::Shop) HandleShopFrame();
             break;
+        case CcScreen::TitleMenu:
+            if (raw == CcScreen::TitleMenu) HandleTitleMenuFrame();
+            break;
         case CcScreen::CampMenu:
             if (raw == CcScreen::CampMenu) HandleCampFrame();
+            break;
+        case CcScreen::CardSlot:
+            if (raw == CcScreen::CardSlot) HandleTitleCardFrame(false);
+            break;
+        case CcScreen::CardBlocks:
+            if (raw == CcScreen::CardBlocks) HandleTitleCardFrame(true);
             break;
         case CcScreen::WorldMap:
             HandleWorldMapFrame();
@@ -2992,7 +3107,7 @@ void CmdObjective() {
     if (g_st.screen == CcScreen::Field || g_st.screen == CcScreen::WorldMap) {
         uint16_t room = g_map.room_id ? R16(g_map.room_id) : 0u;
         const char* rname = g_map.room_id ? KnownRoomName(room) : nullptr;
-        out = (g_st.screen == CcScreen::WorldMap) ? "Explore World map" : "Explore Field";
+        out = (g_st.screen == CcScreen::WorldMap) ? "Sailing the world map" : "Explore Field";
         if (room != 0u && g_st.screen != CcScreen::WorldMap) {
             if (rname) std::snprintf(buf, sizeof(buf), ", %s, room %u", rname, room);
             else std::snprintf(buf, sizeof(buf), ", room %u", room);

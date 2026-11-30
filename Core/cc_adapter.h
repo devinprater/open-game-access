@@ -20,6 +20,8 @@ enum class CcScreen : uint8_t {
     CampMenu,
     Battle,
     Victory,
+    CardSlot,
+    CardBlocks,
 };
 
 // PS1 main-RAM (0x80000000..0x801FFFFF) addresses for Chrono Cross (SLUS01041 / SLUS01080).
@@ -30,7 +32,8 @@ struct CcMap {
     uint32_t overlay_base;      // u32: 0x8017766C=Camp, 0x8016C0AC=Battle/Victory, 0=other
     uint32_t sub_mode;          // u32: 0x11=FMV, 0x01=TitleStart/Field/Battle, 0x26=Name/Camp, 0x27=Title/Vib/SaveLoad
     uint32_t field_screen_id;   // u32: 0x0943=TitleStart, 0x0025=Menus, 0x00ED=Field/SaveLoad/Victory, 0x09DF=Trans
-    uint32_t title_sub_screen;  // u32: 0=NewGame/Continue, 1=Vibration (only valid on Title submenu)
+    uint32_t title_sub_screen;  // u32: 0=NewGame/Continue, 1=Vibration/Card (only valid on Title)
+    uint32_t title_cursor;      // u32: title cursor 0=New Game, 1=Continue (0x801FFD5C)
     uint32_t title_menu_cursor; // Unmapped (lives in CPU register s4) -> 0
     uint32_t vib_cursor;        // Unmapped (lives in CPU register s4) -> 0
 
@@ -93,6 +96,7 @@ struct CcMap {
     uint32_t camp_list_count;   // u32: Camp filtered list item count (0x801F4148)
     uint32_t camp_equip_stat_ptr;// u32 ptr -> equip stat table stride 0x1C (0x801F4280)
     uint32_t camp_list_buf_ptr; // u32 ptr -> filtered Equip/KeyItem u16 buffer (0x801F440C)
+    uint32_t camp_key_item_ptr; // u32 ptr -> owned Key Item id list (0x801F4444)
     uint32_t camp_elem_grid_col;// u32: Elements grid column cursor 0..7 (0x801F3318)
     uint32_t owned_equip_ids;   // 384 x u16 owned Equipment/Material ID array (0x800712E0)
     uint32_t camp_memcard_slot; // u32: Memory Card slot cursor 0=Slot 1, 1=Slot 2 (0x801F3CB0)

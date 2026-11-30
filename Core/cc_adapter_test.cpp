@@ -281,7 +281,9 @@ void SeedArchiveAndParty(FakeHost& fh) {
     add_entry(tp4, 37, 0x300, str_vec("FrogPrince", 0xB8u));
 
     // Table 5: Key Items
+    add_entry(tp5, 1, 0x240, str_vec("Tele-Porter"));
     add_entry(tp5, 5, 0x200, str_vec("Astral Amulet"));
+    add_entry(tp5, 25, 0x260, str_vec("White Relic"));
 
     // Table 6: Monsters
     add_entry(tp6, 86, 0x200, str_vec("Alphabat"));
@@ -623,7 +625,7 @@ void TestCampMenu() {
     fh.ClearOut();
     fh.W32(m.camp_items_cursor, 1u);
     StepFrames(3);
-    check(HasSpeechContaining(fh, "Item slot 2"));
+    check(HasSpeechContaining(fh, "Key Items empty, slot 2"));
 
     // Save/Load ring & Memory card slot prompt
     fh.ClearOut();
@@ -1871,6 +1873,10 @@ void TestSaveBlockDetails() {
     for (uint32_t i = 0; nm[i] != '\0'; ++i) {
         fh.card[off + 0x28u + i] = EncodeCcChar(nm[i]);
     }
+    const char* fname = "BASLUSP01041USCHRO00";
+    for (uint32_t i = 0; fname[i] != '\0'; ++i) {
+        fh.card[0x80u + 0x0Au + i] = static_cast<uint8_t>(fname[i]);
+    }
     uint32_t frames = 653u * 60u;  // 10 minutes 53 seconds
     fh.card[off + 0x37u] = static_cast<uint8_t>(frames & 0xFFu);
     fh.card[off + 0x38u] = static_cast<uint8_t>((frames >> 8) & 0xFFu);
@@ -1882,18 +1888,18 @@ void TestSaveBlockDetails() {
     fh.W32(m.memcard_block, 0u);
     StepFrames(6);
     check(HasSpeechContaining(
-        fh, "Memory card blocks, Save, block 1 of 15, Serge, 10 minutes 53 seconds, 100 gold"));
+        fh, "Memory card blocks, Save, Chrono Cross block 1 of 1, Serge, 10 minutes 53 seconds, 100 gold"));
 
     fh.ClearOut();
     fh.W32(m.memcard_block, 1u);
     StepFrames(3);
-    check(HasSpeechContaining(fh, "Memory card blocks, Save, block 2 of 15, empty"));
+    check(HasSpeechContaining(fh, "Memory card blocks, Save, card slot 2, empty"));
 
     fh.ClearOut();
     fh.W32(m.camp_status_state, 0x20u);  // Load mode
     fh.W32(m.memcard_block, 0u);
     StepFrames(3);
-    check(HasSpeechContaining(fh, "Memory card blocks, Load, block 1 of 15, Serge"));
+    check(HasSpeechContaining(fh, "Memory card blocks, Load, Chrono Cross block 1 of 1, Serge"));
 
     oga::kChronoCross.detach();
 }
@@ -1947,6 +1953,107 @@ void TestFieldInteractionCue() {
     check(!HasSpeechContaining(fh, "Press Cross here"));
     StepFrames(14);
     check(HasSpeechContaining(fh, "Press Cross here"));
+
+    oga::kChronoCross.detach();
+}
+
+void TestLateGameScreens() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    // Another World's sea map uses room 0x00FF, not Home's 0x00FC
+    SetModeWords(fh, 0, 0, 0x01u, 0x00EDu);
+    fh.W16(m.room_id, 0x00FFu);
+    fh.W8(m.actor_count, 3u);
+    fh.W32(m.actor_array_ptr, 0x8010A0D8u);
+    StepFrames(8);
+    check(HasSpeechContaining(fh, "World map"));
+
+    // Title menu: New Game or Continue
+    fh.ClearOut();
+    SetModeWords(fh, 2, 0, 0x27u, 0x0025u);
+    fh.W32(m.title_sub_screen, 0u);
+    fh.W32(m.camp_entered_sub, 0u);
+    fh.W32(m.title_cursor, 0u);
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Title menu, New Game or Continue"));
+    check(HasSpeechContaining(fh, "Title menu, New Game, 1 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.title_cursor, 1u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Title menu, Continue, 2 of 2"));
+
+    // Continue's card-slot chooser shares title_sub==1 with the vibration prompt;
+    // the card path is the one with 0x801F4108 == 1.
+    fh.ClearOut();
+    fh.W32(m.title_sub_screen, 1u);
+    fh.W32(m.camp_entered_sub, 1u);
+    fh.W32(m.camp_memcard_slot, 0u);
+    StepFrames(8);
+    check(HasSpeechContaining(fh, "Memory card slot select, slot 1, 1 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_memcard_slot, 1u);
+    StepFrames(8);
+    check(HasSpeechContaining(fh, "Memory card slot select, slot 2, 2 of 2"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_entered_sub, 0u);
+    StepFrames(6);
+    check(HasSpeechContaining(fh, "Vibration Function menu"));
+
+    // A card with one Chrono Cross save, read from the title's block list
+    fh.card.assign(0x20000u, 0);
+    const uint32_t off = 0x2000u;
+    fh.card[off + 0u] = 'S';
+    fh.card[off + 1u] = 'C';
+    fh.card[off + 2u] = 0x11u;
+    fh.card[off + 3u] = 1u;
+    const char* nm = "Serge";
+    for (uint32_t i = 0; nm[i] != '\0'; ++i) fh.card[off + 0x28u + i] = EncodeCcChar(nm[i]);
+    const char* fname = "BASLUSP01041USCHRO00";
+    for (uint32_t i = 0; fname[i] != '\0'; ++i) fh.card[0x80u + 0x0Au + i] = static_cast<uint8_t>(fname[i]);
+    fh.card[off + 0x37u] = 0x0Cu;
+    fh.card[off + 0x38u] = 0x99u;
+    fh.card[off + 0x3Bu] = 0x64u;
+
+    fh.ClearOut();
+    fh.W32(m.title_sub_screen, 0x20u);
+    fh.W32(m.camp_entered_sub, 1u);
+    fh.W32(m.memcard_block, 0u);
+    StepFrames(10);
+    check(HasSpeechContaining(fh, "Memory card blocks, Load, Chrono Cross block 1 of 1, Serge, 10 minutes 53 seconds, 100 gold"));
+
+    // Items screen, Key Items tab: the list pointer is separate (0x801F4444)
+    fh.ClearOut();
+    SetModeWords(fh, 2, 0x8017766Cu, 0x26u, 0x0025u);
+    fh.W32(m.camp_top_cursor, 3u);
+    fh.W32(m.camp_sub_screen, 0x15u);
+    fh.W32(m.camp_status_state, 0u);
+    fh.W32(m.camp_items_cursor, 0u);
+    fh.W32(m.camp_list_scroll, 0u);
+    fh.W32(m.camp_list_count, 3u);
+    fh.W32(m.camp_list_buf_ptr, 0u);
+    fh.W32(m.camp_key_item_ptr, 0x801A3000u);
+    fh.W16(0x801A3000u, 1u);   // Tele-Porter
+    fh.W16(0x801A3002u, 25u);  // White Relic
+    fh.W16(0x801A3004u, 0u);   // empty slot
+    StepFrames(8);
+    check(HasSpeechContaining(fh, "Key items, Tele-Porter, 1 of 3"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_items_cursor, 1u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Key items, White Relic, 2 of 3"));
+
+    fh.ClearOut();
+    fh.W32(m.camp_items_cursor, 2u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Key items, empty slot, 3 of 3"));
 
     oga::kChronoCross.detach();
 }
@@ -2058,6 +2165,7 @@ int main() {
     TestPhase5BattleNarration();
     TestSaveBlockDetails();
     TestFieldInteractionCue();
+    TestLateGameScreens();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }

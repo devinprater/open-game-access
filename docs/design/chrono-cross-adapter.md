@@ -16,11 +16,12 @@ The adapter (`kChronoCross`) reads PS1 main RAM (`0x80000000`..`0x801FFFFF`) str
 - **Element Shop & Blacksmith (`Shop`):** Announces `Element shop` Buy/Sell mode, item list entry, buy/sell price, and currently allocated count (`N allocated`), plus full Element descriptions on explicit commands; announces `Blacksmith` top mode (`Forge`, `Disassemble`, `Sell`), equipment category (`Weapons`, `Armor`, `Accessories`), and selected equipment name.
 - **Deep Camp Menu:** Top menu (`Status`, `Elements`, `Equip`, `Items`, `Customize`, `Save or Load`, with `N of 6`), Status character select (`1 of N` with HP) and details (STR/RES/ACC/AGI/MAG/M.RES, Weapon, Armor, Accessories 1..3), Elements `Use`/`Allocate` choice + `ReadCharGridElement` (`+0x30` mask & `+0x40` packed grid) + Allocation Pick-List element resolution (`camp_elem_pick_ids` `0x801F4390` / `camp_elem_pick_ptr` `0x801F4358`) + full Element descriptions (`table[2][eid * 3 + 0..2]`) on explicit commands, Equip slot browsing (`Weapon`..`Accessory 3`), Equip replacement list with live `ATK`/`DEF`/`HIT%`/`EVD%`/`MGC`/`M.DEF` deltas (`Remove` and owned gear), Items / Key Items (`table[5]`, `Items screen, Key Items empty` vs item slot), and Save/Load + Memory Card slot select (`Memory card slot select, slot 1, 1 of 2` / `slot 2, 2 of 2`). Debounced with `kCampDebounceFrames = 3`, `kCampSubExitDebounceFrames = 12` when `camp_sub_screen` transiently resets to `0` during Equip slot transitions (`0x801E60E0`), and a `raw == CcScreen::CampMenu` exit guard in `OnFrame()` so stale Field/Battle RAM cannot leak speech during the 4-frame screen exit window.
 - **Fort Dragonia Battle & Audio Cues:** Acting ally tracking with `Charge C of M` (`+0x16E`/`+0x1BC`), Top Command cursor (`Attack..Run Away`), Attack/Element Targets, Attack Level Hit%, Element Grid cursor resolving the active character's element name plus `, used` (`+0x1DE` bit `0x0001`) / `, needs level N` / on-demand Element descriptions (`MenuState`/`Guide`), concise HP-loss / defeat callouts, 3-ring Field Effect shifts, and stereo `CueSnapshot` hit beeps (`foe_beep` at `+0.8` pan, `own_beep` at `-0.8` pan, frequency scaled `220..880 Hz` by remaining HP fraction).
-- **Fail-Closed Features (`0` in `CcMap`):** `title_menu_cursor` and `vib_cursor` (CPU reg `s4`), `area_id` (`0x80088FBC` changed `792->1011` mid-cutscene), and `battle_elem_lv` (per-actor `+0x16E` used instead) remain `0` and emit a single `UNREAD cc:` diagnostic log on attach rather than guessing unverified addresses.
+- **Fail-Closed Features (`0` in `CcMap`):** `vib_cursor` (CPU reg `s4`), `area_id` (`0x80088FBC` changed `792->1011` mid-cutscene), and `battle_elem_lv` (per-actor `+0x16E` used instead) remain `0` and emit a single `UNREAD cc:` diagnostic log on attach rather than guessing unverified addresses.
 - **Phase 4 — Configuration, Shop Quantities & Save Blocks:** The Camp `Configuration` screen names all eight rows and the value each one holds (`Configuration, Sound, Stereo, 1 of 8`; `... Accuracy Selection, Auto, 4 of 8`) by reading the 16-bit toggle word at `0x80071C78` against the live per-row masks at `0x801F246C` (`0x004, 0x008, 0x001, 0x002, 0x100, 0x200, 0x400, 0x800`), with `0x801F420C == 8` proving the settings window is open so the camp-top line stays `Customize, 5 of 6`. Toggling a row re-announces it with the new value. The Element Shop Buy/Sell quantity prompt is read from `0x801DFD34` with its mode in `0x801DFEA4` (`1` Buy, `2` Sell), and the adapter computes the running total from the price table (`quantity 3, 10 gold each, total 30 gold`). Memory card browsing announces `Memory card blocks, Save|Load, block N of 15` from the 8x2 block cursor at `0x801F3C68`; a Blacksmith list whose selected entry is `0`/`-1` now reports `list empty` instead of a phantom slot. Block occupancy and per-save details are read by the game straight from the emulated memory card through BIOS calls, not from main RAM, so the adapter names the block but deliberately claims nothing about its contents.
 - **Phase 5 — Battle Narration & Victory Gains:** Damage lines now name the action instead of only the number. The adapter latches the player's selection from the target cursor (`phase 2/mode 0`), attack level (`phase 3/mode 0`), Element grid (`phase 2/mode 1`, resolved through `CurrentBattleElementAtCursor`) and Element target (`phase 3/mode 1`), then on the hit speaks `Kid attacks Alphabat B, 18 damage, 87 left` or `Kid casts Fireball on Alphabat B, 45 damage, 60 left`. Only the first hit of an action is named; follow-up hits of the same action stay terse (`Alphabat B took 18, 69 left`), and a 20-frame combat quiet window keeps the stale level menu from talking over the result. Enemy turns have no attacker record in main RAM, so an ally hit is reported as `Alphabat C attacks Zappa, 7 damage, 228 left` when exactly one enemy is standing and `An enemy attacks Zappa, ...` otherwise. Healing is announced as `Cure restores 43 to Serge, 243 of 243` instead of being silent. The post-battle summary now compares every base stat and the star level, not just max HP: `Victory summary: gained 207 gold, total 307; Star level 21; Serge max HP +1, STR +1`.
 - **Phase 6 — Shop Follow-through & Save-Block Details:** Element Shop list lines carry the stockpiled count (`Element shop, Buy, Item Tablet, 10 gold, 5 allocated, 2 stockpiled`), a sell with no stock says `no stockpiled copies`, and completed transactions confirm themselves from the gold delta: `Bought Item Tablet, 1, 10 gold, 90 gold left` / `Sold Item Tablet, 1, 2 gold, 82 gold total`. The memory-card block list now reads the card itself through the new optional `Host::read_save_card` verb (PS1 wires it to `ps1_memory_card`, exposed through `OgaCoreOps.read_save_card`) and speaks each save's own header: `Memory card blocks, Load, block 1 of 15, Serge, 10 minutes 53 seconds, 100 gold`; blank blocks say `empty`.
-- **Field Interaction Cue (Phase 7):** When the player has been still for ten frames and an active actor stands within 120 units inside a forward cone (dot product of facing and direction ≥ 0.3), the adapter says `Press Cross here`, once per approach. The radius is measured, not guessed: an Arni villager answered Cross at 77 and 116 units, and the same villager did not answer at 126, 145 or 176 units. The cue is edge-triggered (re-armed by moving or leaving range) and clears the duplicate-line guard so a second approach still speaks when nothing else was said in between. It fires only while walking stops, so it never chatters mid-step.
+- **Phase 7 — Field Interaction Cue:** When the player has been still for ten frames and an active actor stands within 120 units inside a forward cone (dot product of facing and direction ≥ 0.3), the adapter says `Press Cross here`, once per approach. The radius is measured, not guessed: an Arni villager answered Cross at 77 and 116 units, and the same villager did not answer at 126, 145 or 176 units. The cue is edge-triggered (re-armed by moving or leaving range) and clears the duplicate-line guard so a second approach still speaks when nothing else was said in between. It fires only while walking stops, so it never chatters mid-step.
+- **Phase 8 — Late-Game Shakedown:** Exercised with a disc-2 save from GameFAQs (Serge, Karsh and Fargo at star 36, 157,125 gold, `The Arbiter of Time`). Fixes found and verified: Another World's sea map reports room `0x00FF` and was being read as a field — it now says `World map`; the title's Continue flow now speaks `Title menu, New Game, 1 of 2` / `Title menu, Continue, 2 of 2` from `0x801FFD5C`, then `Memory card slot select, slot 1, 2 of 2` and the block list; card blocks are identified by their directory filename, so other games' saves say `card slot 1, another game's title` and Chrono Cross saves are numbered as the panel numbers them (`Chrono Cross block 1 of 5`); the Block# details now match the panel (`Serge, 37 hours 0 minutes, 157125 gold`) because the play-time guard no longer stops at 16.7 hours; and the Items screen's Key Items tab reads its own list at `0x801F4444` instead of claiming `Key Items empty` (`Key items, Tele-Porter, 1 of 35`). Status details, Elements grids and Equip replacement lists were exercised with the late party and read correctly.
 
 ---
 
@@ -416,3 +417,42 @@ Unedited output from `arni_d20` (Arni Village, room 27). The player starts 77 un
 ```
 
 The first cue comes ten frames after the scene settles; nothing is said during either walk; the second cue comes only after the player stops again in front of the villager, proving the guard clears for a new approach.
+
+### Phase 8 Transcript (Late-Game Save: World Map, Title Card Flow, Key Items)
+
+Unedited lines from the disc-2 GameFAQs save (`cc_late.mcd`, Serge/Karsh/Fargo at star 36).
+
+```text
+[4] SAY: World map
+[4] SAY: World map, facing Northwest, position 683, 2400
+[52] SAY: Camp menu
+[71] SAY: Status, 1 of 6
+[230] SAY: Elements, 2 of 6
+[266] SAY: Equip, 3 of 6
+[302] SAY: Items, 4 of 6
+[374] SAY: Key items, Tele-Porter, 1 of 35
+[444] SAY: Key items, Shark Tooth, 2 of 35
+[1471] SAY: Serge, HP 497 of 497
+[1498] SAY: Serge, STR 51, RES 44, ACC 12, AGI 15, MAG 25, M.RES 19
+[1523] SAY: Weapon, Mastermune
+[1548] SAY: Armor, Stone Mail
+[1573] SAY: Accessory 1, Dragoon Gauntlet
+[1677] SAY: Elements, Allocate grid, Serge, Level 1 slot 1, Revive
+[1699] SAY: Level 1 slot 2, PhotonRay
+[2049] SAY: Equip, Weapon, Mastermune
+[2072] SAY: Mastermune, 2 of 12
+```
+
+Title flow with the same card:
+
+```text
+[4] SAY: Title menu, New Game or Continue
+[4] SAY: Title menu, New Game, 1 of 2
+[12] SAY: Title menu, Continue, 2 of 2
+[3358] SAY: Memory card slot select, slot 1, 1 of 2
+[3475] SAY: Memory card blocks, Load, card slot 1, another game's title
+[3601] SAY: Memory card blocks, Load, Chrono Cross block 1 of 5, Serge, 37 hours 0 minutes, 157125 gold
+[3862] SAY: World map
+```
+
+The fourth card slot is `Chrono Cross block 1 of 5` because the panel numbers only Chrono Cross saves; the first three blocks belong to another game and are announced as such.

@@ -217,6 +217,25 @@ The save medium reaches adapters through a new optional Host verb, `Host::read_s
 
 ---
 
+## Late-Game Shakedown (Phase 8)
+
+Measured with a disc-2 GameFAQs save (`air_luigi`, five Chrono Cross blocks, party Serge/Karsh/Fargo at star 36, 157,125 gold), loaded from `cc_late.mcd` through the title's Continue flow.
+
+| Item | Address | Verified Behavior |
+| --- | --- | --- |
+| Another World map room | `0x8007E6E8` | `0x00FF` on the sea map of Another World (`0x00FC` is Home's). The old `0x00FC`-only test read the map as a field and announced `Field, room 255`. |
+| Title menu cursor | `0x801FFD5C` | `0` = New Game, `1` = Continue; Down wraps `0 -> 1 -> 0`, Up returns to `1`. This is the RAM mirror the title menu handler needed; `vib_cursor` remains register-only. |
+| Card slot vs vibration | `0x801F4110` + `0x801F4108` | `0x801F4110 == 1` is shared by the vibration prompt and the card-slot chooser. The card path has `0x801F4108 == 1`; the vibration prompt has it at `0`. |
+| Title block list | `0x801F4110` | `0x20` on the Load block grid reached from Continue; the grid cursor is the same `0x801F3C68`. Field-screen id changes to `0x00ED` while the details panel is open, so detection must not depend on it. |
+| Card directory filename | `0x80 + block*0x80 + 0x0A` | `BASLUSP01041…` for disc 1 and `BASLUSP01080…` for disc 2. Blocks holding other games carry other names, and the block-details panel numbers only Chrono Cross saves (`Block# 1` for the fourth card slot). |
+| Block details play time | block `+0x37` | `u32` frames; the late save holds `7,992,238` frames = `37:00:03`, confirming the field spans hours (the earlier guard stopped at 16.7 hours). |
+| Key Items list | `0x801F4444` (pointer), count `0x801F4148`, cursor `0x801F4130`, scroll `0x801F4128` | The Items screen's Key Items tab does not use the filtered Equip buffer at `0x801F440C`; the list is a `u16` array of table[5] ids (35 entries on this save), decoded with `DecodeKeyItemName`. |
+
+- The list pointer at `0x801F4444` held `0x8016D020` with ids `1,2,3,4,5,6,8,11,18,20,22,23,25,26,27,…`, which decode to Tele-Porter, Shark Tooth, Astral Amulet, Green Tinkler, Beeba Flute, Einlanzer, Ice Breath, Big Egg, Aroma Pouch, Manor Key, Parlor Key, Prison Key, White Relic, Black Relic, Red Relic, matching the panel exactly.
+- The world map has no destination menu: Cross on open water does nothing, and travel is by sailing into a location. Only the position/heading/banner reads apply.
+
+---
+
 ## Field Interaction Cue (Phase 7)
 
 The first attempt, around the `dlg_marge` conversation in Serge's House, found no cached interaction target and no dialogue on Cross from five positions and four facings; that conversation was scripted, so it proved nothing about range.
