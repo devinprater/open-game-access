@@ -115,6 +115,7 @@ static const OgaCoreOps kGbaOps = {
     NULL,                       /* write: no write path on the Game Boy */
     NULL,                       /* set_analog_right: no right stick on this console */
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_gba_core(GbaCore* gba)
@@ -201,6 +202,7 @@ static const OgaCoreOps kNesOps = {
     NULL,                       /* write: the NES is read-only by contract (mesen_core.h) */
     NULL,                       /* set_analog_right: no right stick on this console */
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_nes_core(NesCore* nes)
@@ -302,6 +304,7 @@ static const OgaCoreOps kPspOps = {
     PspWrite,                   /* write: psp_debug_write, the debug channel's poke */
     NULL,                       /* set_analog_right: no right stick on this console */
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_psp_core(PspCore* psp)
@@ -400,6 +403,7 @@ static const OgaCoreOps kSnesOps = {
     SnesWrite,                  /* write: snes_write, the debug channel's poke */
     NULL,                       /* set_analog_right: no right stick on this console */
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_snes_core(SnesCore* snes)
@@ -519,6 +523,7 @@ static const OgaCoreOps kGenesisOps = {
     NULL,                       /* write: no write path on the Genesis */
     NULL,                       /* set_analog_right: no right stick on this console */
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_genesis_core(GenesisCore* genesis)
@@ -643,6 +648,7 @@ static const OgaCoreOps kN64Ops = {
     NULL,                       /* write: no write path into N64 RDRAM yet */
     NULL,                       /* set_analog_right: no right stick on this console */
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_n64_core(N64Core* n64)
@@ -878,6 +884,7 @@ static const OgaCoreOps kPs2Ops = {
     NULL,                       /* write: no write path into the PlayStation 2's RAM yet */
     Ps2SetAnalogRight,          /* the DualShock 2's right stick */
     Ps2FrameRate,               /* 50 for a PAL disc, about 59.94 for NTSC */
+    NULL,                       /* read_save_card: no save medium on this console */
 };
 
 OgaCore oga_ps2_core(Ps2Core* ps2)

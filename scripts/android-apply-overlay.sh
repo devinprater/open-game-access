@@ -1454,6 +1454,7 @@ for f in pokecore oga_core systems adapters fe_adapter fe_access \
   cp "$ROOT/Core/$f.cpp" "$DS_GLUE/$f.cpp" || { echo "   !! Core/$f.cpp missing" >&2; exit 1; }
 done
 cp "$ROOT"/Core/*.h "$DS_GLUE/"
+cp "$ROOT/Core/ct_scene_names.inc" "$DS_GLUE/" || { echo "   !! Core/ct_scene_names.inc missing" >&2; exit 1; }
 cp "$ROOT/Sources/CPokeCore/include/pokecore.h" "$DS_GLUE/"
 echo "     staged the shared-Core host (18 Core translation units + headers)"
 

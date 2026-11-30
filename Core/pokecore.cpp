@@ -3063,6 +3063,7 @@ static const OgaCoreOps* NdsOpsTable(void)
         NdsWrite,                   /* write: flat RAM domains only, the debug channel's poke */
         NULL,                       /* set_analog_right: no right stick on this console */
         NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
-    };
+        NULL,                       /* read_save_card: no save medium on this console */
+};
     return &kTable;
 }
