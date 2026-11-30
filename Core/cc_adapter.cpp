@@ -292,6 +292,11 @@ struct AdapterState {
     int nearby_cursor = -1;
     int nearby_last_count = 0;
     uint64_t nearby_last_frame = 0;
+    int field_cue_actor = -1;
+    uint32_t field_still_frames = 0;
+    int16_t field_last_px = 0;
+    int16_t field_last_pz = 0;
+    bool field_pos_init = false;
 
     // Post-battle Victory summary tracking
     bool pre_battle_valid = false;
@@ -2057,6 +2062,8 @@ void UpdateFieldDialogueAndChoices() {
     }
 }
 
+void UpdateFieldInteractionCue();
+
 void HandleFieldFrame() {
     if (g_map.room_id != 0) {
         uint16_t room = R16(g_map.room_id);
@@ -2088,6 +2095,17 @@ void HandleFieldFrame() {
             std::snprintf(buf, sizeof(buf), "Area %u", static_cast<unsigned>(area));
             Say(buf, "room", Priority::Low);
         }
+    }
+
+    // Field interaction cue: the game begins to talk at about 120 units when the
+    // player faces the target (measured: 116 units talks, 126 does not), so cue the
+    // nearest active actor inside that radius and in front, once per approach.
+    uint32_t open_w = 0;
+    if (!IsDialogueWindowOpen(open_w)) {
+        UpdateFieldInteractionCue();
+    } else {
+        g_st.field_cue_actor = -1;
+        g_st.field_still_frames = 0;
     }
 
     UpdateFieldDialogueAndChoices();
@@ -2554,6 +2572,55 @@ void CollectNearbyTargets(int16_t px, int16_t pz, std::vector<NearbyTarget>& out
         if (a.dist_sq != b.dist_sq) return a.dist_sq < b.dist_sq;
         return a.actor_idx < b.actor_idx;
     });
+}
+
+// Speak once when a still, forward-facing player comes within talking distance of an
+// active actor. The 120-unit radius is measured (a villager answered Cross at 116 units
+// and did not at 126); the 0.3 dot product keeps the target in a forward cone.
+void UpdateFieldInteractionCue() {
+    if (g_map.actor_array_ptr == 0 || g_map.actor_count == 0) return;
+    uint32_t ab = R32(g_map.actor_array_ptr);
+    uint32_t ap = ab + kFieldActorStride;  // actor 1 is Serge
+    if (!IsRamAddr(ap + 0xFAu, 2u)) return;
+    int16_t px = RS16(ap + 0x3Eu);
+    int16_t pz = RS16(ap + 0x46u);
+    if (!g_st.field_pos_init) {
+        g_st.field_pos_init = true;
+        g_st.field_last_px = px;
+        g_st.field_last_pz = pz;
+    }
+    if (px == g_st.field_last_px && pz == g_st.field_last_pz) {
+        ++g_st.field_still_frames;
+    } else {
+        g_st.field_last_px = px;
+        g_st.field_last_pz = pz;
+        g_st.field_still_frames = 0;
+        g_st.field_cue_actor = -1;
+    }
+    if (g_st.field_still_frames < 10u) return;
+
+    uint16_t ang = R16(ap + 0xFAu);
+    double fx = std::cos(static_cast<double>(ang) * 6.283185307179586 / 4096.0);
+    double fz = std::sin(static_cast<double>(ang) * 6.283185307179586 / 4096.0);
+    std::vector<NearbyTarget> targets;
+    CollectNearbyTargets(px, pz, targets);
+    for (const auto& t : targets) {
+        if (t.dist_sq > 120u * 120u) continue;
+        double len = std::sqrt(static_cast<double>(t.dist_sq));
+        if (len < 1.0) continue;
+        double dot = (static_cast<double>(t.dx) * fx + static_cast<double>(t.dz) * fz) / len;
+        if (dot < 0.3) continue;
+        if (t.actor_idx != g_st.field_cue_actor) {
+            g_st.field_cue_actor = t.actor_idx;
+            // Edge-triggered, once per approach: clear the "same as last line" guard so a
+            // second approach still speaks even if nothing else was said in between.
+            // AdapterSpeechReset clears only that guard.
+            AdapterSpeechReset();
+            Say("Press Cross here", "field", Priority::Normal);
+        }
+        return;
+    }
+    g_st.field_cue_actor = -1;
 }
 
 std::string DescribeDirectionSteps(int32_t dx, int32_t dz, uint32_t dist_sq) {

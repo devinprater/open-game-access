@@ -217,12 +217,21 @@ The save medium reaches adapters through a new optional Host verb, `Host::read_s
 
 ---
 
-## Field Interaction Cue: Not Implemented (measured)
+## Field Interaction Cue (Phase 7)
 
-Attempted with the `dlg_marge` state in Serge's House (room 29), where the player had just finished a conversation:
+The first attempt, around the `dlg_marge` conversation in Serge's House, found no cached interaction target and no dialogue on Cross from five positions and four facings; that conversation was scripted, so it proved nothing about range.
 
-- After closing the dialogue, the player stands at `(265, 0, -71)` (actor 1, `cid 0`); the NPC (actor 5, `cid 72`, the only actor with a non-playable id) stands at `(896, 0, -96)`, about 630 units away.
-- Pressing Cross there reopened no dialogue, and holding Up, Down, Left or Right for ten frames before pressing Cross reopened none either.
-- Walking three screen-lengths toward the NPC (ending 220 units from her) still produced no dialogue on Cross.
+The second attempt used a real villager in Arni Village (`arni_d20`, room 27, actor 5/13 with `cid -1`), with the adapter's own scanner measuring directions:
 
-So the saved dialogue was a scripted conversation, not a proximity interaction, and no cached "interaction target" word was found in main RAM across five positions. The talk check appears to happen only when the button is pressed, against positions and facing the adapter can read but cannot validate against the game's own range. A distance guess would therefore be an unverified claim, so the adapter does not make one. Interactions are still announced the moment they happen: the dialogue handler speaks the speaker and the line as soon as the window opens.
+| Player distance from the villager | Facing dot product | Cross result |
+| --- | --- | --- |
+| 77 | 0.99 | dialogue opened (`! Check out this sawfish!!!`) |
+| 116 | 0.98 | dialogue opened |
+| 126 | 1.00 | no dialogue |
+| 145 | 1.00 | no dialogue |
+| 176 | 1.00 | no dialogue |
+
+- The player walked away facing right, then back facing left, so every test ended facing the villager; the only variable was distance. The boundary is between 116 and 126 units, so the adapter uses a 120-unit radius.
+- Facing is part of the rule: every successful test had the target inside a forward cone (dot 0.98-0.99), and the cue therefore requires dot ≥ 0.3.
+- Implementation: actor 1 is the player (`+0x3E`/`+0x46` position, `+0xFA` facing), the existing scanner supplies active actors, and the cue waits for ten still frames before speaking, once per approach. Leaving range or moving re-arms it.
+- Platform note: `AdapterNoteSpoken("")` returns true without clearing the duplicate-line guard; `AdapterSpeechReset()` is the call that clears it. The cue uses the latter so a second approach speaks even when it is the last thing said.

@@ -1898,6 +1898,59 @@ void TestSaveBlockDetails() {
     oga::kChronoCross.detach();
 }
 
+void TestFieldInteractionCue() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    SetModeWords(fh, 0, 0, 0x01u, 0x00EDu);
+    fh.W16(m.room_id, 27u);
+    fh.W8(m.actor_count, 3u);
+    fh.W32(m.actor_array_ptr, 0x8010A0D8u);
+    auto set_actor = [&](int idx, int16_t x, int16_t z, uint32_t flags, int16_t cid,
+                         uint16_t face) {
+        uint32_t a = 0x8010A0D8u + static_cast<uint32_t>(idx) * 0x278u;
+        fh.W16(a + 0x3Eu, static_cast<uint16_t>(x));
+        fh.W16(a + 0x46u, static_cast<uint16_t>(z));
+        fh.W32(a + 0x38u, flags);
+        fh.W16(a + 0xFEu, static_cast<uint16_t>(cid));
+        fh.W16(a + 0xFAu, face);
+    };
+    set_actor(0, 0, 0, 0x0000400Cu, -1, 0);
+    set_actor(1, 0, 0, 0x0040000Du, 0, 0);      // Serge, facing East
+    set_actor(2, 100, 0, 0x00220104u, -1, 0);   // active NPC, 100 units ahead
+
+    StepFrames(16);
+    check(HasSpeechContaining(fh, "Press Cross here"));
+
+    // The same actor behind the player is not cued
+    fh.ClearOut();
+    set_actor(2, -100, 0, 0x00220104u, -1, 0);
+    StepFrames(12);
+    check(!HasSpeechContaining(fh, "Press Cross here"));
+
+    // Nor is one outside the measured 120-unit talk radius
+    fh.ClearOut();
+    set_actor(2, 200, 0, 0x00220104u, -1, 0);
+    StepFrames(12);
+    check(!HasSpeechContaining(fh, "Press Cross here"));
+
+    // Walking keeps quiet; stopping in front of the NPC cues once
+    fh.ClearOut();
+    set_actor(2, 100, 0, 0x00220104u, -1, 0);
+    for (int i = 1; i <= 20; ++i) {
+        set_actor(1, static_cast<int16_t>(i * 3), 0, 0x0040000Du, 0, 0);
+        oga::kChronoCross.on_frame();
+    }
+    check(!HasSpeechContaining(fh, "Press Cross here"));
+    StepFrames(14);
+    check(HasSpeechContaining(fh, "Press Cross here"));
+
+    oga::kChronoCross.detach();
+}
+
 void TestPhase3WorldMap() {
     FakeHost fh;
     SeedArchiveAndParty(fh);
@@ -2004,6 +2057,7 @@ int main() {
     TestPhase4ConfigShopQuantityAndBlocks();
     TestPhase5BattleNarration();
     TestSaveBlockDetails();
+    TestFieldInteractionCue();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }
