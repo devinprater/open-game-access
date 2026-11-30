@@ -379,9 +379,9 @@ facing up) "It's 10 G to Porre. Hop aboard? Yes. No.", "Yes. 1 of 2.", A; then "
 Porre." and, ~1,800 frames later, "Porre Ticket Office." Walking out of the Truce office now says
 "World map: Present, 1000 A.D." on its own. `$1BA7` read `04` and `$027C` `00` on the crossing.
 
-⚠ **The Epoch is not read.** It is far into the game and no save that far exists here, so nothing
-about it could be measured; the vehicle records at `$7E8300`/`$7E8180` (counts `$1B39`/`$1B3A`)
-stay unparsed until one does.
+⚠ **The Epoch is not read in flight.** Boarding it was reached live on 2026-11-30 (see "Boarding
+the Epoch" below), but on the world map it did not move, so its flight records (`$7E8300`/`$7E8180`)
+stay unparsed.
 
 ## Battles (added 2026-11-29)
 
@@ -456,20 +456,55 @@ option for a frame), so the first read waits that frame.
 ⚠ **Not read in the menu yet:** the Equip, Config, Form and Save screens' contents (their names only),
 and item descriptions.
 
+## Boarding the Epoch (added 2026-11-30)
+
+The Keeper's Dome Hanger (location `0F3`, scene 243, read with `tools/ct.py script 243` in the
+decomp) keeps the Epoch hidden until two touch spots have fired, in order:
+
+| Script object | Where | What it does |
+|---|---|---|
+| 8, 9, 10 | tiles (8, 4) to (8, 6), the top of the hangar | if `$7F00EE` bit 1 is clear: Lucca's line, then sets bit 1 |
+| 11, 12 | tiles (7, 23) and (8, 23), at the doorway (11 calls 12) | if bit 1 is set and bit 7 is clear: sets `$7F00EE` bit 7, shows the Nu (14) and the Epoch (15), plays Belthasar's scene and the naming screen |
+| 15, the Epoch | hidden at row 30; row 18 once `$7F00EE` bit 7 is set; row 13 once `$7F00EC` bit 2 is set | A on it seats the party, raises the story byte `$7F0000` to `AE` and sets `$7F00EC` bit 2 |
+| 16 | not placed; called after boarding | the Nu's "Take off" or "Get off": Take off writes `$7F01F5 = 02` and changes to the 2300 A.D. map (`1F2`); Get off clears `$7F00EC` bit 2 and writes `$0294 = 80` |
+
+Every hangar dump from 2026-11-29 read `$7F00EE = 09` and `$7F00EC = EB`: neither spot had fired,
+so the Epoch stood hidden at row 30, and no place in the room would have boarded it. That night's
+"A" presses were also Right: the replay host's `S` masks are in libretro order (A is `0x100`, Right
+`0x80`).
+
+**Live (2026-11-30), from the hangar on Fantasyanime's SNES save #9, slot 1:** left 3, up 12, right 3
+along the west side to (7, 5): "Lucca: This must be the invention Belthasar spoke of.", then
+"Marle: Wow...this is amazing..." and "How do you tell the front from the back?". Back down the
+west side and into the doorway: "STRANGE CREATURE: Scared you, didn't I?", every page of
+Belthasar's explanation to "Then use the L&R Buttons to select an era.", "BELTHASAR: Oh, yeah!
+Before you go, why don't you...", "BELTHASAR: ...name my time machine!", then "Naming screen. A
+types a letter; Start keeps the name shown." Start kept "Epoch"; "BELTHASAR: Hop aboard!". The
+Epoch then stood at (8, 17). From (9, 18) facing left, A reaches the Nu, who reads the time
+machine's instructions (every page read). From (9, 17) facing left, A boards: "STRANGE CREATURE:
+Mumble, mumble? Take off. Get off." and "Take off. 1 of 2."; A again: "World map: Future, 2300
+A.D."
+
+**Not done: flying.** On the map `$027C` stayed `08`, the world map's reload state (`C2/261D`),
+which sets free roam (`1`) only when `$7F01F5` bit 1 is clear; `$0283`/`$0285` read 0, and in 4,000
+frames neither the d-pad, A, Start nor Y moved anything. Whether the flight runs through another
+handler or the replay host stalls there is not known.
+
+**Reader gaps found on the way:** Guide points at neither touch spot, so a player has no way to
+find them; once the Epoch shows, Guide lists only the corridor exit, not the Epoch; and in the
+Epoch every answer ends "The game has control.", because the reader takes only `$027C = 1` as the
+player's control.
+
 ## Not yet read (the reader stays silent)
 
 - Shops, chests, save points; in battle the tech list's entries and the results; in the menu
   the screens past Items.
-- The Epoch and the other vehicles (`$7E8300`/`$7E8180`): no save that far to measure them on.
+- The Epoch in flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
-1. The Epoch. **Reached live, 2026-11-29**, from save #9 slot 1 by the reader's own routes: the 2300
-   A.D. world map ("To Keeper's Dome: 1 step up."), into the dome, up to the sealed door ("The pendant
-   shimmers...!", and the corridor's route appeared: "2 tiles up keeping right"), along the corridor
-   through Belthasar's whole recording (every line read, "To those who opened the door..." to "My
-   'Wings of Time'..."), the second Pendant door, and into the Keeper's Dome Hanger. **Not done:**
-   boarding it. A at the Epoch's front and both sides did nothing; the hangar holds no visible Epoch
-   object (two inactive ones at (7,23)/(8,23)), so the boarding is a script touch point still to find,
-   and the Epoch on the world map (the vehicle records `$7E8300`/`$7E8180`, `$0294`/`$029E`) waits on it.
+1. The Epoch. **Boarded live, 2026-11-30** (see "Boarding the Epoch"). Still to do: say "In the
+   Epoch." instead of "The game has control." while riding it; name the Epoch in Guide once it
+   shows; point Guide at the hangar's two touch spots; and find out why it does not fly on the
+   world map.
 2. Menu: the Equip and Save screens.
 3. The routes still unreached (Mt. Woe's summit).
