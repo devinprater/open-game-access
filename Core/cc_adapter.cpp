@@ -28,6 +28,7 @@ constexpr uint32_t kDebounceFrames = 4;
 constexpr uint32_t kCampDebounceFrames = 3;
 constexpr uint32_t kCampSubExitDebounceFrames = 12;
 constexpr uint32_t kHitCueHoldFrames = 6;
+constexpr uint32_t kCombatQuietFrames = 20;
 constexpr uint32_t kCharRecordStride = 0xCCu;
 constexpr uint32_t kFieldActorStride = 0x278u;
 constexpr uint32_t kBattleEntityStride = 0x438u;
@@ -296,6 +297,8 @@ struct AdapterState {
     uint32_t pre_battle_gold = 0;
     std::array<uint8_t, 3> pre_battle_cids = {0xFFu, 0xFFu, 0xFFu};
     std::array<uint16_t, 3> pre_battle_max_hp = {0, 0, 0};
+    std::array<std::array<uint8_t, 6>, 3> pre_battle_stats = {};
+    uint16_t pre_battle_star = 0;
     std::string last_victory_summary;
 
     // Camp tracking (raw values require kCampDebounceFrames consecutive identical samples)
@@ -367,11 +370,26 @@ struct AdapterState {
     bool rings_init = false;
     std::array<BattleEntitySnap, 6> last_entities;
 
+    // Phase 5: the command the player has selected but not yet seen resolve.
+    struct PendingAction {
+        bool valid = false;
+        bool announced = false;
+        uint8_t actor = 0xFFu;   // party slot 0..2
+        uint8_t target = 0xFFu;  // entity slot 0..5
+        uint8_t kind = 0u;       // 0 attack, 1 element
+        uint8_t level = 0u;      // attack level 1..3
+        uint16_t elem = 0u;
+        std::string elem_name;
+        uint8_t last_phase = 0xFFu;
+        uint8_t last_mode = 0xFFu;
+    } pending_action;
+
     // Cue snapshot hit pulses
     uint32_t foe_beep_frames = 0;
     float foe_beep_hz = 440.0f;
     uint32_t own_beep_frames = 0;
     float own_beep_hz = 220.0f;
+    uint32_t combat_quiet_frames = 0;
 };
 
 AdapterState g_st;
@@ -1930,24 +1948,134 @@ void HandleWorldMapFrame() {
     UpdateFieldDialogueAndChoices();
 }
 
+// Remember the player's final selection so the damage line can name who acted and with what.
+// Phase 2 mode 0 = target choice, phase 3 mode 0 = attack level, phase 2 mode 1 = element
+// grid, phase 3 mode 1 = element target.
+void UpdatePendingAction(uint8_t phase, uint8_t mode, uint8_t cur, uint8_t act, uint8_t tgt,
+                         uint8_t col) {
+    auto& p = g_st.pending_action;
+    bool new_entry = (phase != p.last_phase || mode != p.last_mode);
+    p.last_phase = phase;
+    p.last_mode = mode;
+    auto reselect = [&](uint8_t kind, uint8_t level, uint16_t elem, const std::string& name,
+                        uint8_t target) {
+        bool differs = !p.valid || p.actor != act || p.target != target || p.kind != kind ||
+                       p.level != level || (elem != 0u && p.elem != elem);
+        p.valid = true;
+        p.actor = act;
+        p.target = target;
+        p.kind = kind;
+        p.level = level;
+        if (differs) {
+            if (elem != 0u) {
+                p.elem = elem;
+                p.elem_name = name;
+            }
+            // A cursor move inside the open menu must not re-arm an action that is already
+            // resolving; only entering the menu again starts a new one.
+            if (new_entry) p.announced = false;
+        }
+    };
+    if (phase == 2u && mode == 0u) {
+        reselect(0u, 0u, 0u, std::string(), tgt);
+    } else if (phase == 3u && mode == 0u) {
+        if (cur < 3u) {
+            reselect(0u, static_cast<uint8_t>(cur + 1u), 0u, std::string(), tgt);
+        } else {
+            reselect(1u, 0u, 0u, std::string(), tgt);  // "Element" entry; id kept from the grid
+        }
+    } else if (phase == 2u && mode == 1u) {
+        uint16_t eid = 0;
+        bool used = false;
+        std::string name = CurrentBattleElementAtCursor(act, col, cur, &eid, &used);
+        if (eid != 0u) reselect(1u, 0u, eid, name, p.target);
+    } else if (phase == 3u && mode == 1u) {
+        reselect(1u, 0u, 0u, std::string(), tgt);
+    }
+}
+
+// Name the attacker only when exactly one enemy is standing; otherwise say "An enemy".
+std::string SoleLivingFoe(const std::array<BattleEntitySnap, 6>& ents) {
+    std::string only;
+    int count = 0;
+    for (int i = 3; i < 6; ++i) {
+        if (!ents[i].valid || ents[i].hp == 0u) continue;
+        ++count;
+        only = ents[i].label;
+    }
+    return count == 1 ? only : std::string();
+}
+
 void HandleBattleFrame() {
     // Track HP deltas & CueSnapshot hit pulses across entities 0..5.
     std::array<BattleEntitySnap, 6> ents;
     ReadBattleEntities(ents);
+
+    uint8_t phase = g_map.battle_phase ? R8(g_map.battle_phase) : 0;
+    uint8_t mode = g_map.battle_cmd_mode ? R8(g_map.battle_cmd_mode) : 0;
+    uint8_t cur = g_map.battle_cursor ? R8(g_map.battle_cursor) : 0;
+    uint8_t act = g_map.battle_active_slot ? R8(g_map.battle_active_slot) : 0;
+    uint8_t tgt = g_map.battle_target_slot ? R8(g_map.battle_target_slot) : 0;
+    uint8_t col = g_map.battle_elem_lv_col ? R8(g_map.battle_elem_lv_col) : 0;
+
+    UpdatePendingAction(phase, mode, cur, act, tgt, col);
+    auto& pend = g_st.pending_action;
+    if (g_st.combat_quiet_frames > 0) --g_st.combat_quiet_frames;
+
     for (int i = 0; i < 6; ++i) {
         if (!ents[i].valid || !g_st.last_entities[i].valid) continue;
-        if (ents[i].hp < g_st.last_entities[i].hp &&
-            ents[i].max_hp == g_st.last_entities[i].max_hp &&
-            ents[i].label == g_st.last_entities[i].label) {
+        if (ents[i].max_hp != g_st.last_entities[i].max_hp ||
+            ents[i].label != g_st.last_entities[i].label) {
+            continue;
+        }
+        if (ents[i].hp < g_st.last_entities[i].hp) {
             uint16_t dmg = static_cast<uint16_t>(g_st.last_entities[i].hp - ents[i].hp);
-            char buf[96];
-            if (ents[i].hp == 0) {
-                std::snprintf(buf, sizeof(buf), "%s defeated", ents[i].label.c_str());
-            } else {
-                std::snprintf(buf, sizeof(buf), "%s took %u, %u left",
-                              ents[i].label.c_str(), dmg, ents[i].hp);
+            std::string line;
+            if (pend.valid && !pend.announced && pend.target == i && pend.actor < 3u &&
+                (pend.kind == 0u || (pend.kind == 1u && !pend.elem_name.empty()))) {
+                std::string actor = ents[pend.actor].valid ? ents[pend.actor].label : "Party member";
+                char head[192];
+                if (pend.kind == 0u) {
+                    std::snprintf(head, sizeof(head), "%s attacks %s",
+                                  actor.c_str(), ents[i].label.c_str());
+                } else {
+                    std::snprintf(head, sizeof(head), "%s casts %s on %s",
+                                  actor.c_str(), pend.elem_name.c_str(), ents[i].label.c_str());
+                }
+                line = head;
+                pend.announced = true;
+            } else if (ents[i].is_ally) {
+                std::string foe = SoleLivingFoe(ents);
+                char head[128];
+                if (!foe.empty()) {
+                    std::snprintf(head, sizeof(head), "%s attacks %s", foe.c_str(),
+                                  ents[i].label.c_str());
+                } else {
+                    std::snprintf(head, sizeof(head), "An enemy attacks %s",
+                                  ents[i].label.c_str());
+                }
+                line = head;
             }
-            Say(buf, "combat", Priority::Normal);
+            char tail[96];
+            if (!line.empty()) {
+                if (ents[i].hp == 0) {
+                    line += ", defeated";
+                } else {
+                    std::snprintf(tail, sizeof(tail), ", %u damage, %u left", dmg, ents[i].hp);
+                    line += tail;
+                }
+            } else {
+                char buf[96];
+                if (ents[i].hp == 0) {
+                    std::snprintf(buf, sizeof(buf), "%s defeated", ents[i].label.c_str());
+                } else {
+                    std::snprintf(buf, sizeof(buf), "%s took %u, %u left",
+                                  ents[i].label.c_str(), dmg, ents[i].hp);
+                }
+                line = buf;
+            }
+            Say(line.c_str(), "combat", Priority::Normal);
+            g_st.combat_quiet_frames = kCombatQuietFrames;
             if (ents[i].is_ally) {
                 g_st.own_beep_frames = kHitCueHoldFrames;
                 g_st.own_beep_hz = PitchForHp(ents[i].hp, ents[i].max_hp);
@@ -1955,6 +2083,21 @@ void HandleBattleFrame() {
                 g_st.foe_beep_frames = kHitCueHoldFrames;
                 g_st.foe_beep_hz = PitchForHp(ents[i].hp, ents[i].max_hp);
             }
+        } else if (ents[i].hp > g_st.last_entities[i].hp && ents[i].is_ally) {
+            uint16_t gain = static_cast<uint16_t>(ents[i].hp - g_st.last_entities[i].hp);
+            char buf[192];
+            if (pend.valid && !pend.announced && pend.target == i && pend.kind == 1u &&
+                !pend.elem_name.empty()) {
+                std::snprintf(buf, sizeof(buf), "%s restores %u to %s, %u of %u",
+                              pend.elem_name.c_str(), gain, ents[i].label.c_str(),
+                              ents[i].hp, ents[i].max_hp);
+                pend.announced = true;
+            } else {
+                std::snprintf(buf, sizeof(buf), "%s recovers %u, %u of %u",
+                              ents[i].label.c_str(), gain, ents[i].hp, ents[i].max_hp);
+            }
+            Say(buf, "combat", Priority::Normal);
+            g_st.combat_quiet_frames = kCombatQuietFrames;
         }
     }
     g_st.last_entities = ents;
@@ -1978,13 +2121,6 @@ void HandleBattleFrame() {
     }
 
     // Track battle menus and cursors.
-    uint8_t phase = g_map.battle_phase ? R8(g_map.battle_phase) : 0;
-    uint8_t mode = g_map.battle_cmd_mode ? R8(g_map.battle_cmd_mode) : 0;
-    uint8_t cur = g_map.battle_cursor ? R8(g_map.battle_cursor) : 0;
-    uint8_t act = g_map.battle_active_slot ? R8(g_map.battle_active_slot) : 0;
-    uint8_t tgt = g_map.battle_target_slot ? R8(g_map.battle_target_slot) : 0;
-    uint8_t col = g_map.battle_elem_lv_col ? R8(g_map.battle_elem_lv_col) : 0;
-
     if (phase == 2 && mode == 1 && (col >= 8u || cur < 5u)) {
         return;
     }
@@ -2010,7 +2146,7 @@ void HandleBattleFrame() {
     g_st.last_b_tgt = tgt;
     g_st.last_b_elem_col = col;
 
-    if (menu_changed) {
+    if (menu_changed && g_st.combat_quiet_frames == 0) {
         Say(DescribeBattleMenu(false, entering_elem).c_str(), "menu", Priority::Normal);
     }
 }
@@ -2020,6 +2156,8 @@ void SnapshotPreBattle() {
     g_st.pre_battle_gold = g_map.gold ? R32(g_map.gold) : 0u;
     g_st.pre_battle_cids = {0xFFu, 0xFFu, 0xFFu};
     g_st.pre_battle_max_hp = {0, 0, 0};
+    g_st.pre_battle_stats = {};
+    g_st.pre_battle_star = g_map.star_level ? R16(g_map.star_level) : 0u;
     if (g_map.party_slots == 0 || g_map.char_records == 0) return;
     for (int i = 0; i < 3; ++i) {
         uint32_t cid = R32(g_map.party_slots + static_cast<uint32_t>(i) * 4u);
@@ -2028,12 +2166,16 @@ void SnapshotPreBattle() {
         if (!IsRamAddr(rec + 0xBAu, 2)) continue;
         g_st.pre_battle_cids[i] = static_cast<uint8_t>(cid);
         g_st.pre_battle_max_hp[i] = R16(rec + 0xB8u);
+        for (int k = 0; k < 6; ++k) {
+            g_st.pre_battle_stats[i][k] = R8(rec + 0x18u + static_cast<uint32_t>(k));
+        }
     }
 }
 
 void EmitPostBattleSummary() {
     if (!g_st.pre_battle_valid) return;
     g_st.pre_battle_valid = false;
+    static const char* const kStatNames[6] = {"STR", "RES", "ACC", "AGI", "MAG", "M.RES"};
     std::string parts;
     char buf[128];
     if (g_map.gold != 0) {
@@ -2044,19 +2186,40 @@ void EmitPostBattleSummary() {
             parts = buf;
         }
     }
+    if (g_map.star_level != 0 && g_st.pre_battle_star != 0u) {
+        uint16_t cur_star = R16(g_map.star_level);
+        if (cur_star > g_st.pre_battle_star) {
+            std::snprintf(buf, sizeof(buf), "Star level %u", cur_star);
+            if (!parts.empty()) parts += "; ";
+            parts += buf;
+        }
+    }
     if (g_map.char_records != 0) {
         for (int i = 0; i < 3; ++i) {
             uint8_t cid = g_st.pre_battle_cids[i];
             if (cid >= 45u) continue;
             uint32_t rec = g_map.char_records + static_cast<uint32_t>(cid) * kCharRecordStride;
             if (!IsRamAddr(rec + 0xBAu, 2)) continue;
+            std::string gains;
             uint16_t cur_mhp = R16(rec + 0xB8u);
             if (cur_mhp > g_st.pre_battle_max_hp[i]) {
-                std::snprintf(buf, sizeof(buf), "%s max HP +%u",
-                              DecodeCharName(cid).c_str(),
+                std::snprintf(buf, sizeof(buf), "max HP +%u",
                               static_cast<unsigned>(cur_mhp - g_st.pre_battle_max_hp[i]));
+                gains = buf;
+            }
+            for (int k = 0; k < 6; ++k) {
+                uint8_t cur_stat = R8(rec + 0x18u + static_cast<uint32_t>(k));
+                uint8_t old_stat = g_st.pre_battle_stats[i][k];
+                if (cur_stat > old_stat) {
+                    std::snprintf(buf, sizeof(buf), "%s +%u", kStatNames[k],
+                                  static_cast<unsigned>(cur_stat - old_stat));
+                    if (!gains.empty()) gains += ", ";
+                    gains += buf;
+                }
+            }
+            if (!gains.empty()) {
                 if (!parts.empty()) parts += "; ";
-                parts += buf;
+                parts += DecodeCharName(cid) + " " + gains;
             }
         }
     }
@@ -2067,6 +2230,8 @@ void EmitPostBattleSummary() {
 }
 
 void ResetPerScreenCaches(CcScreen next) {
+    g_st.pending_action.valid = false;
+    g_st.pending_action.announced = false;
     if (next != CcScreen::NameEntry) {
         g_st.last_name_mode = 0xFFFFFFFFu;
         g_st.last_name_text.clear();

@@ -162,3 +162,21 @@ Verified across `cust_top`/`cust_0..5`/`c_r0a..r7b` (all eight rows, one right-p
 
 - **Why block contents stay unspoken:** the save icon, leader name, star level, playtime, gold, and chapter line on the block-details panel are read by the game from the emulated memory card through BIOS calls. No copy of those fields exists in main RAM (an occupied-vs-empty diff of `ld_blk0/1/2` found no stable main-RAM word), so the adapter names the block and mode only, and fails closed rather than guessing occupancy.
 - **Blacksmith filtered lists:** an entry of `0xFFFF` (or `0`) means the category has no stockpiled candidates (for example Weapons with all three equipped); the list pointer `0x801E045C` is valid but the buffer is empty, which previously produced a phantom `slot 1`.
+
+---
+
+## Battle Narration (Phase 5)
+
+Measured with 2-frame captures across a party attack (`b13_after_hit` → `d000..d047`) and an enemy attack (`t13` → `z000..z030`, Zappa 235 → 228), plus the full-battle run used in the design transcript.
+
+| Selection read | Address | Size | Verified Behavior |
+| --- | --- | --- | --- |
+| `battle_active_slot` (actor) | `0x800DB021` | `u8` | Party slot `0..2` whose menu is open. |
+| `battle_target_slot` | `0x800DB01A` | `u8` | Phase 2/mode 0 picks the attack target; phase 3/mode 1 picks the Element target (`0..5`). |
+| `battle_cursor` (level / grid row) | `0x800DB026` | `u8` | Phase 3/mode 0: `0..2` = Lv1..Lv3, `3` = Element entry. Phase 2/mode 1: `5 + row`. |
+| Element id under cursor | `battle_entities + 0xD6 + col*0x14 + row*2` | `u16` | Resolved with `CurrentBattleElementAtCursor`; `0x4000` = empty slot. |
+| `battle_elem_lv_col` | `0x800DAF86` | `u8` | Element grid column `0..7`. |
+
+- **Multi-hit latch:** the level menu keeps moving after the confirm (`cur 2 -> 1`, hit% `98/91/84 -> 99/99/97`) while the attack animation plays. A hit therefore names the action only on the first damage of an action; the latch clears when the battle re-enters the target/level menu (phase or mode changes), not on a cursor move inside the same menu.
+- **Enemy turns leave no attacker in main RAM:** across the enemy attack, every ally entity changes only `+0xB8` (HP) and `+0x16C` (`6 -> 3`, a shared pose word); no entity or global word carried the attacker slot. The battle header words `0x800DB034`/`0x800DB03C`/`0x800DB040` change at execution (`0x01000000 -> 0`, `6 -> 3`, `0x16 -> 0x10`) but hold timers/flags, not slot ids. The adapter names the attacker only when exactly one enemy is alive and otherwise says `An enemy`. A status tick is indistinguishable from an enemy hit in these fields and is reported the same way.
+- **Victory gains:** base stats live at `char_records + 0x18..0x1D` (STR, RES, ACC, AGI, MAG, M.RES), max HP at `+0xB8`, and the star counter at `0x80071C76`; comparing the pre-battle snapshot to the post-battle Field is how `Star level 21; Serge max HP +1, STR +1` is produced.

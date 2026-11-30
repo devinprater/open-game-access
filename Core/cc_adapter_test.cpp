@@ -798,7 +798,7 @@ void TestBattleAndCues() {
     fh.W16(m.battle_entities + 1u * 0x438u + 0xB8u, 205u);
     fh.W16(m.battle_entities + 1u * 0x438u + 0x19Eu, static_cast<uint16_t>(int16_t(-20)));
     StepFrames(1);
-    check(HasSpeechContaining(fh, "Kid took 9, 205 left"));
+    check(HasSpeechContaining(fh, "An enemy attacks Kid, 9 damage, 205 left"));
     check(oga::kChronoCross.cue_snapshot(&cs));
     check(cs.own_beep);
     check(cs.own_beep_pan < -0.7f);
@@ -1673,6 +1673,134 @@ void TestPhase4ConfigShopQuantityAndBlocks() {
     oga::kChronoCross.detach();
 }
 
+void TestPhase5BattleNarration() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    SetModeWords(fh, 1, 0x8016C0ACu, 0x01u, 0x0C77u);
+    fh.W8(m.battle_phase, 1u);
+    fh.W8(m.battle_cmd_mode, 0u);
+    fh.W8(m.battle_cursor, 0u);
+    fh.W8(m.battle_active_slot, 1u);  // Kid
+
+    auto seed_ent = [&](int slot, bool ally, uint16_t mhp, uint16_t hp, int16_t sta, uint16_t id) {
+        uint32_t b = m.battle_entities + static_cast<uint32_t>(slot) * 0x438u;
+        fh.W8(b + 0x14u, ally ? 1u : 0u);
+        fh.W16(b + 0x16u, mhp);
+        fh.W16(b + 0xB8u, hp);
+        fh.W16(b + 0x19Eu, static_cast<uint16_t>(sta));
+        if (ally) {
+            fh.W8(b + 0x2Du, static_cast<uint8_t>(id));
+        } else {
+            fh.W16(b + 0xA0u, id);
+        }
+    };
+    seed_ent(0, true, 243, 243, 70, 0);
+    seed_ent(1, true, 214, 214, 70, 1);
+    seed_ent(2, true, 235, 235, 70, 14);
+    seed_ent(3, false, 95, 95, 0, 86);
+    seed_ent(4, false, 105, 105, 0, 86);
+    seed_ent(5, false, 95, 95, 0, 86);
+
+    uint32_t kid_base = m.battle_entities + 1u * 0x438u + 0xD6u;
+    fh.W16(kid_base + 0u * 0x14u + 0u, 105u);  // Lv1 row 1: Tablet
+    fh.W16(kid_base + 0u * 0x14u + 2u, 7u);    // Lv1 row 2: Fireball
+    fh.W16(kid_base + 1u * 0x14u + 0u, 85u);   // Lv2 row 1: Cure
+
+    StepFrames(4);
+
+    // Target select then attack level 1: the hit names the attacker, target and level
+    fh.ClearOut();
+    fh.W8(m.battle_phase, 2u);
+    fh.W8(m.battle_cmd_mode, 0u);
+    fh.W8(m.battle_target_slot, 3u);
+    StepFrames(1);
+    fh.W8(m.battle_phase, 3u);
+    fh.W8(m.battle_cursor, 0u);
+    StepFrames(1);
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 3u * 0x438u + 0xB8u, 48u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Kid attacks Alphabat A, 47 damage, 48 left"));
+
+    // The second hit of the same action stays a terse delta
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 3u * 0x438u + 0xB8u, 38u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Alphabat A took 10, 38 left"));
+    check(!HasSpeechContaining(fh, "Kid attacks Alphabat A, 10 damage"));
+
+    // Element grid -> target -> damage names the spell
+    fh.ClearOut();
+    fh.W8(m.battle_phase, 2u);
+    fh.W8(m.battle_cmd_mode, 1u);
+    fh.W8(m.battle_elem_lv_col, 0u);
+    fh.W8(m.battle_cursor, 6u);  // Fireball
+    StepFrames(1);
+    fh.W8(m.battle_phase, 3u);
+    fh.W8(m.battle_target_slot, 4u);
+    StepFrames(1);
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 4u * 0x438u + 0xB8u, 60u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Kid casts Fireball on Alphabat B, 45 damage, 60 left"));
+
+    // Cure on an ally reads as a restore, not damage
+    fh.ClearOut();
+    fh.W8(m.battle_phase, 3u);
+    fh.W8(m.battle_cmd_mode, 0u);
+    fh.W8(m.battle_phase, 2u);
+    fh.W16(m.battle_entities + 0u * 0x438u + 0xB8u, 200u);
+    StepFrames(1);
+    fh.ClearOut();
+    fh.W8(m.battle_phase, 2u);
+    fh.W8(m.battle_cmd_mode, 1u);
+    fh.W8(m.battle_elem_lv_col, 1u);
+    fh.W8(m.battle_cursor, 5u);  // Cure
+    StepFrames(1);
+    fh.W8(m.battle_phase, 3u);
+    fh.W8(m.battle_target_slot, 0u);
+    StepFrames(1);
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 0u * 0x438u + 0xB8u, 243u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Cure restores 43 to Serge, 243 of 243"));
+
+    // With one enemy left the enemy turn names it; with two it stays "An enemy"
+    SetModeWords(fh, 0, 0, 0x01u, 0x00EDu);
+    StepFrames(4);
+    SetModeWords(fh, 1, 0x8016C0ACu, 0x01u, 0x0C77u);
+    StepFrames(4);
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 3u * 0x438u + 0xB8u, 0u);
+    fh.W16(m.battle_entities + 4u * 0x438u + 0xB8u, 0u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Alphabat A defeated"));
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 1u * 0x438u + 0xB8u, 205u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Alphabat C attacks Kid, 9 damage, 205 left"));
+
+    // Victory reports every stat that moved, plus the star level
+    fh.ClearOut();
+    fh.W8(m.battle_phase, 12u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Victory results"));
+    fh.ClearOut();
+    fh.W32(m.gold, 307u);
+    fh.W16(m.char_records + 0xB8u, 244u);
+    fh.W8(m.char_records + 0x18u, 27u);
+    fh.W16(m.star_level, 21u);
+    SetModeWords(fh, 0, 0x8016C0ACu, 0x01u, 0x0943u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Victory summary: gained 207 gold, total 307; Star level 21; Serge max HP +1, STR +1"));
+
+    oga::kChronoCross.detach();
+}
+
 void TestPhase3WorldMap() {
     FakeHost fh;
     SeedArchiveAndParty(fh);
@@ -1777,6 +1905,7 @@ int main() {
     TestPhase3ShopAndBlacksmith();
     TestPhase3WorldMap();
     TestPhase4ConfigShopQuantityAndBlocks();
+    TestPhase5BattleNarration();
     std::printf("cc_adapter_test: %d checks, %d failed\n", g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;
 }
