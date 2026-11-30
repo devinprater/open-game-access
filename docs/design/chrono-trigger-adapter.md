@@ -490,10 +490,25 @@ which sets free roam (`1`) only when `$7F01F5` bit 1 is clear; `$0283`/`$0285` r
 frames neither the d-pad, A, Start nor Y moved anything. Whether the flight runs through another
 handler or the replay host stalls there is not known.
 
-**Reader gaps found on the way:** Guide points at neither touch spot, so a player has no way to
-find them; once the Epoch shows, Guide lists only the corridor exit, not the Epoch; and in the
-Epoch every answer ends "The game has control.", because the reader takes only `$027C = 1` as the
-player's control.
+**What the reader says now.** The walk above found three gaps: Guide pointed at neither touch
+spot, it listed only the corridor exit once the Epoch showed, and in the Epoch every answer ended
+"The game has control." (the reader took only `$027C = 1` as the player's control). Now:
+
+- In the hangar, Guide adds the next target after the room's exits, chosen by the flags the
+  script reads: "the spot that starts the next scene" (the top spot, then the doorway), then "To
+  the Epoch: ..., then face left and press A." Once `$7F00EC` bit 2 is set (boarded), it adds
+  nothing: the Epoch's place past that is not measured.
+- On the world map, `$7F01F5` bit 1 with `$027C` other than 1 is the Epoch ride. The place line
+  ends "In the Epoch.", Where Am I gives no "Nearest" (the walker's position reads 0 there), and
+  Guide says "In the Epoch. Guide has no routes while flying."
+
+**Live (2026-11-30), the same save, by Guide's routes alone:** "To the spot that starts the next
+scene: 3 tiles right, 4 up, 3 up keeping right, then 3 more legs. 2 of 2." up the east side to
+(7, 5), and Lucca's scene; then the same target, now the doorway ("3 tiles left, 5 down, 3 down
+keeping left, then 3 more legs"), and Belthasar's scene; after "Hop aboard!", "To the Epoch: 1 tile
+left, then 1 up, then face left and press A. 2 of 2." to (9, 17), where A boarded. Take off: "World
+map: Future, 2300 A.D. In the Epoch."; Where Am I said the same; Guide said "In the Epoch. Guide
+has no routes while flying."
 
 ## Not yet read (the reader stays silent)
 
@@ -502,9 +517,8 @@ player's control.
 - The Epoch in flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
-1. The Epoch. **Boarded live, 2026-11-30** (see "Boarding the Epoch"). Still to do: say "In the
-   Epoch." instead of "The game has control." while riding it; name the Epoch in Guide once it
-   shows; point Guide at the hangar's two touch spots; and find out why it does not fly on the
-   world map.
+1. The Epoch in flight. **Boarded live, 2026-11-30**, and the reader now guides to it and says
+   when you ride it (see "Boarding the Epoch"). Still to do: find out why it does not fly on the
+   world map in the replay host, then read its position and its time gauge.
 2. Menu: the Equip and Save screens.
 3. The routes still unreached (Mt. Woe's summit).

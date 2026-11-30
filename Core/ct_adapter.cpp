@@ -55,9 +55,12 @@
  *     $5E2D/$5FAD, $95D5/$95DC/$95DB, $A62D, $1580). LIVE: the Gato fight, start to finish.
  *   - THE MENU: opening, the ribbon, the screen opened, the Item screen's cursor ($0A00, $0067,
  *     $0411, $0054). LIVE: in Gato's exhibit.
+ *   - THE EPOCH: Guide's targets in the Keeper's Dome Hanger (its two touch spots, then the
+ *     Epoch with how to board it), and "In the Epoch." on the world map ($7F01F5 bit 1 with
+ *     $027C not 1). LIVE: boarded by Guide's routes and flown off to the 2300 A.D. map.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): shops, chests, the Epoch, a battle's tech
- * list entries and results, and the menu screens past Items.
+ * WHAT IT DOES NOT READ YET (and stays silent about): shops, chests, the Epoch's flight, a
+ * battle's tech list entries and results, and the menu screens past Items.
  */
 #include "adapter.h"
 
@@ -951,12 +954,20 @@ const char* FerryLine(void)
     return nullptr;
 }
 
+// The Epoch (the hangar's script, scene 243 object 16): "Take off" writes $7F01F5 = 02 and the
+// world map's reload (C2/261D) then skips free roam, so $027C stays 8 for the ride. LIVE
+// 2026-11-30, on the 2300 A.D. map: $027C 08, $7F01F5 02, and the walker's $0283/$0285 read 0.
+// On foot $027C is 1, whatever $7F01F5 holds.
+constexpr uint32_t kEpochRide = kRam + 0x101F5;
+bool InEpoch(void) { return (Ct8(kEpochRide) & 0x02) != 0 && Ct8(kWorldControl) != 1; }
+
 bool PlaceLine(unsigned loc, char* out, size_t cap)
 {
     if (IsWorld(loc) && FerryLine()) { snprintf(out, cap, "%s", FerryLine()); return true; }
     if (IsWorld(loc)) {
         const Era& e = kEras[loc - kWorldFirst];
-        snprintf(out, cap, "World map: %s, %s", e.name, e.year);   // the year ends in "A.D." / "B.C."
+        snprintf(out, cap, "World map: %s, %s%s", e.name, e.year,   // the year ends in "A.D." / "B.C."
+                 InEpoch() ? " In the Epoch." : "");
         return true;
     }
     if (loc == kTitle) { snprintf(out, cap, "Title screen."); return true; }
@@ -1732,6 +1743,7 @@ void WorldOffsetWords(int px, int py, int col, int row, char* out, size_t cap)
 void WorldWhere(char* out, size_t cap)
 {
     out[0] = 0;
+    if (InEpoch()) return;   // the walker's position reads 0 in the Epoch: no "Nearest" from it
     char name[96];
     int e = LatchedEntry();
     if (e >= 0) {
@@ -1748,6 +1760,7 @@ void WorldWhere(char* out, size_t cap)
 void CmdWorldGuide(void)
 {
     if (FerryLine()) { Say(FerryLine(), "whereami", Priority::High); return; }
+    if (InEpoch()) { Say("In the Epoch. Guide has no routes while flying.", "whereami", Priority::High); return; }
     if (Ct8(kWorldControl) != 1) { Say("The game has control.", "whereami", Priority::High); return; }
     int px = Ct16(kWorldX), py = Ct16(kWorldY);
     Place pl[kMaxEntries];
@@ -1822,6 +1835,25 @@ void CmdWhereAmI(void)
     Say(line, "whereami", Priority::High);
 }
 
+// The Keeper's Dome Hanger hides the Epoch until two touch spots fire, in order (scene 243,
+// docs/design/chrono-trigger-adapter.md "Boarding the Epoch"): objects 8-10 at (8, 4)-(8, 6) set
+// $7F00EE bit 1; objects 11-12 at (7, 23)-(8, 23), once bit 1 is set, set bit 7 and bring out
+// the Epoch. A on its right side, from (9, 17) facing left, boards it (LIVE 2026-11-30). Nothing
+// on screen marks the spots, so Guide adds the next one after the room's exits.
+constexpr unsigned kHangar = 0x0F3;
+constexpr uint32_t kHangarFlags = kRam + 0x100EE, kEpochDocked = kRam + 0x100EC;
+constexpr unsigned kSpotScene = 0x1000, kSpotEpoch = 0x1001;   // Exit::dest for a spot, not a place
+int AddHangarSpot(unsigned loc, Exit* ex, int count, int cap)
+{
+    if (loc != kHangar || count < 0 || count >= cap) return count;
+    if (Ct8(kEpochDocked) & 0x04) return count;   // the party has boarded it: not measured past here
+    uint8_t f = Ct8(kHangarFlags);
+    if (!(f & 0x02)) ex[count++] = Exit{ 8, 4, 3, true, kSpotScene };
+    else if (!(f & 0x80)) ex[count++] = Exit{ 7, 23, 2, false, kSpotScene };
+    else ex[count++] = Exit{ 9, 17, 1, false, kSpotEpoch };
+    return count;
+}
+
 /// Guide: each exit in turn, with where it leads and the walking route to it.
 void CmdGuide(void)
 {
@@ -1837,7 +1869,7 @@ void CmdGuide(void)
         return;
     }
     Exit ex[kMaxExits];
-    int count = ReadExits(loc, ex, kMaxExits);
+    int count = AddHangarSpot(loc, ex, ReadExits(loc, ex, kMaxExits), kMaxExits);
     if (count <= 0) {
         if (count < 0) {
             char what[64];
@@ -1850,7 +1882,8 @@ void CmdGuide(void)
     s_guide = (s_guide + 1) % count;
     const Exit& e = ex[s_guide];
     char dest[160], where[128], line[400];
-    const char* name = PlaceName(e.dest, dest, sizeof dest);
+    const char* name = e.dest == kSpotScene ? "the spot that starts the next scene"
+                     : e.dest == kSpotEpoch ? "the Epoch" : PlaceName(e.dest, dest, sizeof dest);
     int px, py;
     char route[200];
     if (LeadTile(&px, &py)) {
@@ -1885,6 +1918,10 @@ void CmdGuide(void)
         }
     }
     else { snprintf(route, sizeof route, "position unknown"); StopRoute(); }
+    if (e.dest == kSpotEpoch) {
+        size_t u = strlen(route);
+        snprintf(route + u, sizeof route - u, ", then face left and press A");
+    }
     if (name) snprintf(line, sizeof line, "To %s: %s. %d of %d.", name, route, s_guide + 1, count);
     else snprintf(line, sizeof line, "Exit: %s. %d of %d.", route, s_guide + 1, count);
     Say(line, "whereami", Priority::High);

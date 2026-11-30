@@ -649,6 +649,21 @@ int main(void)
         wpoll(); w16(R + 0x0283, 600); frames(1); wpoll(); w16(R + 0x0283, 640); frames(1); wpoll();
         check(steps == 3, "no footsteps on the crossing (the walker is not the player's)");
         w8(R + 0x1BA7, 0); w8(R + 0x027C, 1);
+        // The Epoch: "Take off" writes $7F01F5 = 02 and the world reload leaves $027C at 8 (LIVE
+        // 2026-11-30); the walker's position reads 0 for the ride, so no "Nearest" from it.
+        w8(R + 0x101F5, 0x02); w8(R + 0x027C, 0x08);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        A->command(oga::Command::Guide);
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[0], "World map: Present, 1000 A.D. In the Epoch.")
+              && !strcmp(SPOKEN[1], "In the Epoch. Guide has no routes while flying."),
+              "in the Epoch, Where Am I and Guide say so, not \"The game has control.\"");
+        w8(R + 0x027C, 0x01);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(NSPOKEN == 1 && !strstr(SPOKEN[0], "Epoch") && strstr(SPOKEN[0], "Nearest:"),
+              "on foot ($027C = 1) the Epoch's flag alone does not say riding");
+        w8(R + 0x101F5, 0x00);
         memset(&WRAM[0x5800], 0, 0x1800);
         memset(&WRAM[0x7000], 0, 0x200);
         memset(&WRAM[0x7E00], 0, 0x400);
@@ -1100,6 +1115,40 @@ int main(void)
     check(NSPOKEN == 0, "boxes during the attract demo are not read");
     close();
     w8(R + 0x10057, 0x00);
+
+    // ---- the Keeper's Dome Hanger: the touch spots that bring out the Epoch (scene 243) ----
+    // A layout of our own: floor cols 3-12 rows 3-24 round a solid block, cols 6-10 rows 6-13.
+    {
+        for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) setTile(x, y, 1, 0x81);
+        for (int y = 3; y <= 24; y++) for (int x = 3; x <= 12; x++)
+            if (!(x >= 6 && x <= 10 && y >= 6 && y <= 13)) setTile(x, y, 0, 0x01);
+        w8(R + 0x117, 0); loc(0x0F3); lead(0x02, 0x0480, 0x11FF); w8(R + 0x11F, 1);   // (4, 17)
+        w8(R + 0x100EE, 0x09); w8(R + 0x100EC, 0xEB);   // both read live before either spot fired
+        frames(30);
+        clear();
+        A->command(oga::Command::Guide);
+        check(NSPOKEN == 1 && strstr(SPOKEN[0], "To the spot that starts the next scene: ") == SPOKEN[0]
+              && strstr(SPOKEN[0], "up") && strstr(SPOKEN[0], ". 1 of 1.") && !strstr(SPOKEN[0], "no walkable"),
+              "Guide in the hangar walks to the top spot first ($7F00EE bit 1 clear)");
+        w8(R + 0x100EE, 0x0B);
+        clear();
+        A->command(oga::Command::Guide);
+        check(NSPOKEN == 1 && strstr(SPOKEN[0], "To the spot that starts the next scene: ") == SPOKEN[0]
+              && strstr(SPOKEN[0], "down") && !strstr(SPOKEN[0], "no walkable"),
+              "...then the doorway spot (bit 1 set, bit 7 clear)");
+        w8(R + 0x100EE, 0x8B); lead(0x02, 0x0A80, 0x12FF);   // (10, 18), where the scene left Crono
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("To the Epoch: 1 tile up, then 1 left, then face left and press A. 1 of 1."),
+              "...then the Epoch, with how to board it (bit 7 set)");
+        w8(R + 0x100EC, 0xEF);
+        clear();
+        A->command(oga::Command::Guide);
+        check(saidExact("No exits found here."), "once boarded ($7F00EC bit 2), no spot is offered");
+        w8(R + 0x100EE, 0); w8(R + 0x100EC, 0);
+        loc(0x002);
+        house();
+    }
 
     // ---- dump and menu state go to the log ----
     exitTable();   // restore the table the case above broke
