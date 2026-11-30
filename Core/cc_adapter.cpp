@@ -2300,6 +2300,7 @@ void ResetPerScreenCaches(CcScreen next) {
         g_st.last_b_phase = 0xFFu;
         g_st.rings_init = false;
         g_st.last_entities = {};
+        g_st.combat_quiet_frames = 0;
     }
 }
 
