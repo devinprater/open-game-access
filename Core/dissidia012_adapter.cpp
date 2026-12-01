@@ -1,8 +1,9 @@
 /*
  * dissidia012_adapter.cpp — Dissidia 012 Final Fantasy (PSP, ULUS10566) adapter, first cut.
  *
- * STATUS: the title/setup/main menus, the field position query and the gateway
- * board reader (session 11) speak. Battle is not wired yet.
+ * STATUS: the title/setup/main menus, the field position query, the gateway
+ * board reader (session 11) and the battle HUD reader (addendum 58: health beeps and
+ * milestones, BREAK, battle Where Am I) speak.
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -22,6 +23,7 @@
  */
 #include "adapter.h"
 #include <stdarg.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -1367,6 +1369,209 @@ static bool BoardFrame(void)
     return false;
 }
 
+// ---- Battle HUD reader (addendum 58; RUNTIME-CONFIRMED on the disc, tutorial fights 1 and 2, 2026-12-01) ----
+// The HUD's number widgets hold the values the player sees. One container object owns them; its
+// type word 0x089DF4B8 (an address inside OVL_BATTLE_APP) occurs exactly ONCE in all of RAM
+// during a fight, and the widget type word 0x089E05F0 exactly three times (the three widgets
+// below). Offsets from the container's type word C (C = 0x0969D680 in the tutorial boots;
+// sessions 17-68 saw the same block at 0x096D5A38, 0x096BBF98, 0x096D6938 and others, so C is
+// a HEAP address and is found by a scan, never assumed):
+//   C+0x08 own Bravery (target)   C+0x0C own Bravery (as drawn, counts toward the target)
+//   C+0x10 foe HP
+//   C+0x54 widget type            C+0x5C foe Bravery   C+0x64 own HP   C+0x9C widget index 1
+//   C+0xA8 widget type            C+0xB0 stage Bravery pool          C+0xF0 widget index 2
+// Measured: foe HP 338 -> 255 -> 122 -> 27 -> 0 across HP attacks, own/foe Bravery tracked every
+// BRV exchange, and a BREAK on the foe read foe Bravery 0 + pool 133 -> 0 + own Bravery +133 in
+// the same poll. Between fights (results, tutorial pop-ups) the widgets are re-initialised to
+// HP 0 on both sides, so "both HPs above 0" is the live-fight test. Max HP has no widget: the
+// milestones use the HP each side had when the fight went live (a foe always starts full).
+static const uint32_t HUD_CLASS = 0x089DF4B8u;
+static const uint32_t HUD_WIDGET_CLASS = 0x089E05F0u;
+static const uint32_t HUD_SCAN_LO = 0x09000000u, HUD_SCAN_HI = 0x0A000000u;
+static const uint32_t HUD_SCAN_START = 0x09600000u;     // every measured C sits in 0x0969..0x096D
+static const uint32_t HUD_SCAN_WORDS_PER_FRAME = 0x8000u;
+// OVL_BATTLE_APP resident: words 1 and 2 of the talk-event manager init (0x08ABE9F0), read live.
+static const Fp kBattleOvlFp = { 0x08ABE9F0u, 0xAFB3002Cu, 0x00809825u };
+
+struct BattleHud { int ownHP, ownBRV, foeHP, foeBRV, pool; };
+static uint32_t g_hud = 0;                    // cached container type-word address (0 = none)
+static uint32_t g_hudScan = HUD_SCAN_START;   // next scan address
+
+static bool BattleOverlay(void)
+{
+    return u32(kBattleOvlFp.addr + 4) == kBattleOvlFp.w1 && u32(kBattleOvlFp.addr + 8) == kBattleOvlFp.w2;
+}
+static bool HudValid(uint32_t c)
+{
+    return c && u32(c) == HUD_CLASS && u32(c + 0x54) == HUD_WIDGET_CLASS && u32(c + 0xA8) == HUD_WIDGET_CLASS
+        && u32(c + 0x9C) == 1u && u32(c + 0xF0) == 2u;
+}
+// Find the container: a bounded slice of the heap per frame, wrapping, so a full sweep costs no
+// single frame more than HUD_SCAN_WORDS_PER_FRAME reads. Returns the cached address when valid.
+static uint32_t HudFind(void)
+{
+    if (HudValid(g_hud)) return g_hud;
+    g_hud = 0;
+    if (!BattleOverlay()) return 0;
+    for (uint32_t i = 0; i < HUD_SCAN_WORDS_PER_FRAME; i++) {
+        uint32_t a = g_hudScan;
+        g_hudScan += 4;
+        if (g_hudScan >= HUD_SCAN_HI) g_hudScan = HUD_SCAN_LO;
+        if (u32(a) == HUD_CLASS && HudValid(a)) { g_hud = a; return a; }
+    }
+    return 0;
+}
+static bool HudRead(BattleHud* b)
+{
+    uint32_t c = HudFind();
+    if (!c) return false;
+    b->ownBRV = (int) u32(c + 0x08);
+    b->foeHP = (int) u32(c + 0x10);
+    b->foeBRV = (int) u32(c + 0x5C);
+    b->ownHP = (int) u32(c + 0x64);
+    b->pool = (int) u32(c + 0xB0);
+    const int kMax = 999999;
+    if (b->ownBRV < 0 || b->ownBRV > kMax || b->foeBRV < 0 || b->foeBRV > kMax) return false;
+    if (b->ownHP < 0 || b->ownHP > kMax || b->foeHP < 0 || b->foeHP > kMax) return false;
+    if (b->pool < 0 || b->pool > kMax) return false;
+    return true;
+}
+// A fight is live while both sides have HP; results screens and pop-ups read 0 on both.
+static bool BattleLive(BattleHud* b) { return HudRead(b) && b->ownHP > 0 && b->foeHP > 0; }
+
+static void SayBattle(const char* s, oga::Priority pri) { SayGrouped(s, "battle", pri); }
+
+// Sound-first health, the same family as the original Dissidia, MK Unchained and BBS: a hit that
+// lowers a side's HP raises a one-shot beep whose pitch carries the new fraction (foe RIGHT,
+// player LEFT), and speech keeps only the 75 / 50 / 25 / nearly-gone crossings, latched per side
+// and re-armed by healing 5 points above a milestone. A killing blow raises nothing: VICTORY and
+// the defeat screen are the game's own moment.
+struct D12HealthTrack {
+    int max = 0, prev = -1;        // prev = last settled HP
+    int seen = -1, still = 0;      // value read last frame, frames it has held
+    bool m75 = false, m50 = false, m25 = false, m10 = false;
+};
+static D12HealthTrack g_ownTrack, g_foeTrack;
+static bool g_pendFoeBeep = false, g_pendOwnBeep = false;
+static float g_pendFoeHz = 0.0f, g_pendOwnHz = 0.0f;
+static bool g_battleLive = false;
+static int g_lastPool = -1;
+// The HUD number can step down over a few frames inside one hit (measured: 338 -> 157 spoke
+// both 75 and 50 four frames apart when read raw), so a change is acted on only once the value
+// has held for this many frames: one beep and at most one milestone per hit.
+static const int HEALTH_SETTLE_FRAMES = 8;
+
+static float D12Pitch(float lo, float hi, int cur, int max)
+{
+    float frac = max > 0 ? (float) cur / (float) max : 0.0f;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    return lo * powf(hi / lo, frac);
+}
+
+static void HealthPrime(D12HealthTrack& t, int hp)
+{
+    t = D12HealthTrack{};
+    t.max = hp; t.prev = hp; t.seen = hp;
+}
+
+static void HealthWatch(D12HealthTrack& t, int raw, bool foe)
+{
+    if (t.prev < 0) { HealthPrime(t, raw); return; }
+    if (raw != t.seen) { t.seen = raw; t.still = 0; return; }
+    if (t.still < HEALTH_SETTLE_FRAMES) { t.still++; if (t.still < HEALTH_SETTLE_FRAMES) return; }
+    int cur = t.seen;
+    if (cur == t.prev) return;
+    if (cur > t.max) t.max = cur;
+    int pct = t.max > 0 ? (cur * 100) / t.max : 0;
+    if (cur < t.prev && cur > 0) {
+        if (foe) { g_pendFoeBeep = true; g_pendFoeHz = D12Pitch(300.0f, 1200.0f, cur, t.max); }
+        else     { g_pendOwnBeep = true; g_pendOwnHz = D12Pitch(200.0f, 800.0f, cur, t.max); }
+        int crossed = 0;   // latch every crossing; speak only the lowest
+        if (pct <= 75) { if (!t.m75) crossed = 75; t.m75 = true; }
+        if (pct <= 50) { if (!t.m50) crossed = 50; t.m50 = true; }
+        if (pct <= 25) { if (!t.m25) crossed = 25; t.m25 = true; }
+        if (pct <= 10) { if (!t.m10) crossed = 10; t.m10 = true; }
+        if (crossed) {
+            char line[64];
+            if (crossed == 10) snprintf(line, sizeof line, foe ? "Foe nearly gone." : "Your health nearly gone.");
+            else snprintf(line, sizeof line, foe ? "Foe health %d percent." : "Your health %d percent.", crossed);
+            SayBattle(line, foe ? oga::Priority::Low : oga::Priority::Normal);
+        }
+    } else if (cur > t.prev) {
+        if (pct >= 80) t.m75 = false;
+        if (pct >= 55) t.m50 = false;
+        if (pct >= 30) t.m25 = false;
+        if (pct >= 15) t.m10 = false;
+    }
+    t.prev = cur;
+}
+
+static void BattleReset(void)
+{
+    g_ownTrack = D12HealthTrack{}; g_foeTrack = D12HealthTrack{};
+    g_pendFoeBeep = g_pendOwnBeep = false; g_pendFoeHz = g_pendOwnHz = 0.0f;
+    g_battleLive = false; g_lastPool = -1;
+}
+
+// Returns true while a fight is live (the menu and field watches stay out of it).
+static bool BattleFrame(void)
+{
+    BattleHud b;
+    if (!BattleLive(&b)) {
+        if (g_battleLive) BattleReset();
+        return false;
+    }
+    if (!g_battleLive) {
+        // A new fight (or the first sight of one): prime silently, so a fight joined late
+        // speaks no milestone it did not see crossed.
+        BattleReset();
+        g_battleLive = true;
+        HealthPrime(g_ownTrack, b.ownHP);
+        HealthPrime(g_foeTrack, b.foeHP);
+        g_lastPool = b.pool;
+        return true;
+    }
+    HealthWatch(g_foeTrack, b.foeHP, true);
+    HealthWatch(g_ownTrack, b.ownHP, false);
+    // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
+    // The game's BREAK sound is the same both ways, so the speech says WHO was broken.
+    if (g_lastPool > 0 && b.pool == 0) {
+        if (b.foeBRV == 0 && b.ownBRV > 0) SayBattle("Foe broken.", oga::Priority::Normal);
+        else if (b.ownBRV == 0 && b.foeBRV > 0) SayBattle("You're broken.", oga::Priority::Normal);
+    }
+    g_lastPool = b.pool;
+    return true;
+}
+
+static bool SayBattleStatus(void)
+{
+    BattleHud b;
+    if (!BattleLive(&b)) return false;
+    char line[160];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.",
+             b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool);
+    SayBattle(line, oga::Priority::High);
+    return true;
+}
+
+static bool CueSnapshotFill(oga::CueSnapshot* out)
+{
+    if (!out) return false;
+    *out = oga::CueSnapshot{};
+    if (!g_host || !g_battleLive) return false;
+    out->battle = true;
+    out->foe_beep = g_pendFoeBeep;
+    out->foe_beep_hz = g_pendFoeHz;
+    out->foe_beep_pan = g_pendFoeBeep ? 0.8f : 0.0f;
+    out->own_beep = g_pendOwnBeep;
+    out->own_beep_hz = g_pendOwnHz;
+    out->own_beep_pan = g_pendOwnBeep ? -0.8f : 0.0f;
+    g_pendFoeBeep = g_pendOwnBeep = false;
+    g_pendFoeHz = g_pendOwnHz = 0.0f;
+    return true;
+}
+
 static int g_lastTitle = -1;
 static int g_lastSetupId = -1, g_lastSetupIdx = -1;
 static int g_lastCfg = -1;
@@ -1383,6 +1588,7 @@ static void SayTitle(int i, oga::Priority pri)
 static void OnFrame(void)
 {
     if (BoardFrame()) return;         // gateway board mode owns its frames
+    if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
     int t = TitleIndex();
     if (t != g_lastTitle) {
@@ -1419,6 +1625,7 @@ static void Command(oga::Command cmd)
             BoardArrival(bdef, bg, bl, sizeof bl);
             if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
         }
+        if (SayBattleStatus()) return;
         int t = TitleIndex();
         if (t >= 0) { SayTitle(t, oga::Priority::High); return; }
         int si = -1;
@@ -1435,7 +1642,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_lastTitle = -1; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
 
 } // namespace dissidia012
 
@@ -1449,14 +1656,18 @@ const Adapter kDissidia012 = {
     dissidia012::Command,
     dissidia012::Ready,
     dissidia012::Detach,
-    nullptr,
-    "Menus, field position, and gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes)",
+    dissidia012::CueSnapshotFill,
+    "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
+    "and battle (health beeps and milestones, BREAK, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move; Where Am I reads the field position, or the current disc and "
     "its neighbours on a gateway board. On the board, disc changes, Engage prompts, "
     "the Scan cursor and KP/Gil changes are announced; hop sounds are the game's own "
     "and stay unspoken. Boards the reader cannot identify are announced generically "
-    "by disc position only.",
+    "by disc position only. In battle, each hit plays a beep whose pitch follows the "
+    "health left (foe on the right, you on the left), health crossing 75, 50 and 25 "
+    "percent and nearly gone is spoken, a BREAK says who was broken, and Where Am I "
+    "reads both sides' HP and Bravery and the stage Bravery.",
 };
 
 } // namespace oga
