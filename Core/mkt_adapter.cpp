@@ -618,6 +618,9 @@ const MktFighterLore* Lore(int id)
 const char* const kPressTokens[8] = { "HP", "LP", "BL", "HK", "LK", "RN", "U", "D" };
 constexpr int kQueueMax = 20;              // entries a record holds (the two sit 0x54 apart)
 constexpr int kPressMax = 2 * kQueueMax;
+/// Presses older than this (frames before the newest) are not part of the move just done.
+/// The longest input in the lore holds a button 500 frames (Rayden's Explosive Uppercut).
+constexpr uint16_t kPressMaxAge = 900;
 
 struct Press { uint16_t t, code; };
 
@@ -644,11 +647,24 @@ int TokenRank(const char* t)
 int RecentPresses(int foeSide, const char** out, int cap)
 {
     Press p[kPressMax];
-    int n = ReadQueue(g_map->p1_button_queue_addr, p, 0);
-    n = ReadQueue(g_map->p1_dir_queue_addr, p, n);
-    // Sort by (frame, code): a merge of two time-ordered records, small enough to insert.
+    int nb = ReadQueue(g_map->p1_button_queue_addr, p, 0);
+    int n = ReadQueue(g_map->p1_dir_queue_addr, p, nb);
+    if (n == 0) return 0;
+    // The frame stamps are halfwords and wrap from 65535 to 0, so order by age, not by value.
+    // Each record is written in time order, so its last entry is its newest; the newer of the
+    // two last entries (compared across the wrap) is "now".
+    uint16_t now = p[n - 1].t;
+    if (nb > 0 && (n == nb || (int16_t) (uint16_t) (p[nb - 1].t - now) > 0)) now = p[nb - 1].t;
+    // Drop what is too old to belong to the move just done (and anything stamped after "now",
+    // which a sane record never holds), then sort oldest first; same frame by code.
+    int m = 0;
+    for (int i = 0; i < n; i++)
+        if ((uint16_t) (now - p[i].t) <= kPressMaxAge) p[m++] = p[i];
+    n = m;
     for (int i = 1; i < n; i++)
-        for (int j = i; j > 0 && (p[j - 1].t > p[j].t || (p[j - 1].t == p[j].t && p[j - 1].code > p[j].code)); j--) {
+        for (int j = i; j > 0; j--) {
+            uint16_t aj = (uint16_t) (now - p[j].t), ap = (uint16_t) (now - p[j - 1].t);
+            if (ap > aj || (ap == aj && p[j - 1].code <= p[j].code)) break;
             Press x = p[j]; p[j] = p[j - 1]; p[j - 1] = x;
         }
     int k = 0;

@@ -581,6 +581,25 @@ int main()
     CHECK(said("Fatality: Hell Hand."), "toward and away follow which side the foe is on");
 
     w8(M->finish_kind_addr, 0); frames(1);
+    setX(kObjA, 100); setX(kObjB, 200);                // Sonya back on the right
+    {   // Toasty! across the frame counter's wrap: 65530, 65534, then 2, 6, 10
+        const P b[] = {{65530, BL}, {10, HK}}, d[] = {{65534, DN}, {2, DN}, {6, UP}};
+        setQueues(b, 2, d, 3);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality: Toasty!"), "presses on both sides of the frame counter's wrap stay in order");
+
+    w8(M->finish_kind_addr, 0); frames(1);
+    {   // Toasty!'s first presses long ago, then only the last one now: not a Toasty!
+        const P b[] = {{100, BL}, {5000, HK}}, d[] = {{110, DN}, {120, DN}, {130, UP}};
+        setQueues(b, 2, d, 3);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality.") && !said("Toasty"), "presses from long ago are not read as part of the move");
+
+    w8(M->finish_kind_addr, 0); frames(1);
     {   // only the last press in common: not enough to pick
         const P b[] = {{16, HK}}, d[] = {{10, DN}};
         setQueues(b, 1, d, 1);
