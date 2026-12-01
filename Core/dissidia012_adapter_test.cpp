@@ -57,6 +57,13 @@ int main(){
   ram[0x096aecdc]=0xFF11; a->on_frame(); CHECK(said.back()=="PPSSPP1","typed character (full-width folded) reads the name");
   ram[0x096aecdc]=0; a->on_frame(); CHECK(said.back()=="PPSSPP","deleted character reads the name");
   a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name PPSSPP. Start to finish.","keyboard query");
+  // The keyboard's own Latin symbols read back as themselves (UTF-8), not as question marks.
+  ram[0x096aecdc]=0x00A3; a->on_frame(); CHECK(said.back()=="PPSSPP\xC2\xA3","pound sign kept");
+  ram[0x096aecdc]=0x20AC; a->on_frame(); CHECK(said.back()=="PPSSPP\xE2\x82\xAC","euro sign kept, distinct from pound");
+  ram[0x096aecdc]=0x0001; a->on_frame(); CHECK(said.back()=="PPSSPP?","control character shown as a question mark");
+  { for(int i=0;i<16;i++) ram[0x096aecd0+2*i]=0x20AC; ram[0x096aecd0+32]=0; a->on_frame();
+    std::string e; for(int i=0;i<16;i++) e+="\xE2\x82\xAC"; CHECK(said.back()==e,"sixteen three-byte characters fit");
+    for(int i=6;i<17;i++) ram[0x096aecd0+2*i]=0; for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=(uint8_t)"PPSSPP"[i]; a->on_frame(); }
   for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=0; a->on_frame(); CHECK(said.back()=="Name empty.","empty name");
   k=said.size(); ram[0x096aec18]=2; a->on_frame(); CHECK(said.size()==k,"unknown substate silent");
   a->command(oga::Command::WhereAmI); CHECK(said.back()!="Create New Data","unknown substate never reads Data Config");
@@ -486,4 +493,27 @@ int main(){
     CHECK(qsaid.size()==3,"queue: nothing else");
     h.announce_q=nullptr; oga::announce_destroy(Q); }
   ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2);
+  // Through the real queue: a setup screen opening while another menu line is speaking, then
+  // a quick cursor move, must still deliver the question (the row line keeps it while the
+  // arrival line is queued), and later moves speak the row alone.
+  { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+    oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+    h.announce_q=Q; h.now_ms=0;
+    auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+    ram[0x096ae20c]=9; ram[0x096aec1c]=2; ram[0x096aea6c]=8; ram[0x096aea78]=1; ram[0x096aea70]=0;
+    qsaid.clear(); qrun(1); CHECK(!qsaid.empty() && qsaid.back()=="Create New Data","queue: menu line speaking");
+    ram[0x096aec1c]=10; ram[0x096aea78]=2; qrun(1);
+    ram[0x096aea70]=1; qrun(1);
+    qrun(100);
+    auto heardq=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+    CHECK(heardq("What sort of gamer are you? Average"),"queue: question survives a quick move");
+    ram[0x096aea70]=2; qrun(100); CHECK(qsaid.back()=="Hardcore","queue: later move speaks the row alone");
+    // Same for the Prologus question.
+    ram[0x096aec1c]=2; ram[0x096aea78]=1; ram[0x096aea70]=1; qrun(1); qsaid.clear(); ram[0x096aea70]=0; qrun(1);
+    ram[0x096aea40]=9; ram[0x096aea44]=1; ram[0x096aea4c]=1; ram[0x096aec1c]=26; qrun(1);
+    ram[0x096aea44]=0; qrun(1); qrun(150);
+    CHECK(heardq("DISSIDIA Duodecim Prologus FINAL FANTASY save data can also be transferred. Transfer this data as well? Yes"),"queue: transfer question survives a quick move");
+    ram[0x096aea44]=1; qrun(100); CHECK(qsaid.back()=="No","queue: transfer later move row alone");
+    ram[0x096aea40]=0; ram[0x096aea44]=0; ram[0x096aea4c]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0; ram[0x096aea70]=0;
+    h.announce_q=nullptr; oga::announce_destroy(Q); }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }

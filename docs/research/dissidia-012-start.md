@@ -15108,5 +15108,19 @@ English. Set language for subtitles.", then French, German, French,
 English, Spanish, English as Right/Left moved; the Prologus question
 with "No" on arrival, "Yes", "No" as it moved, and on Where Am I.
 
-Tests: scripts/dissidia012-adapter-test.sh = 197 passed, 0 failed
-(166 after addendum 59; +31 checks).
+J. REVIEW FIXES (host-tested; the game copy was already deleted).
+Names with the keyboard's own Latin symbols (euro, yen, section,
+pound) read back as question marks, because the name reader kept
+ASCII only; it now converts the UTF-16 name to UTF-8, still folding
+full-width forms to ASCII. And a screen's question rode only on its
+arrival line in the shared "menu" announce group: a cursor move
+before that line left the queue replaced it with the row alone, so
+the question was never heard. Row lines on the setup pickers, the
+confirm screen, Subtitle Language and the Prologus question now keep
+the question while the arrival line is still queued
+(announce_pending_count > 0), then go back to the row alone. A
+real-queue test fails without that change (2 checks) and passes
+with it.
+
+Tests: scripts/dissidia012-adapter-test.sh = 206 passed, 0 failed
+(166 after addendum 59; +40 checks).

@@ -122,17 +122,28 @@ static int NameStep(void)
     return NAME_NONE;
 }
 
-// The typed name, printable ASCII (full-width forms folded to ASCII); "" if none.
+// The typed name as UTF-8; "" if none. Full-width forms fold to ASCII (the game's English
+// Full-width mode); everything else is kept as typed, so the keyboard's own Latin symbols
+// (the bottom row has the euro, yen, section and pound signs) read back as themselves.
+static const size_t NAME_TEXT_MAX = 16 * 3 + 1;   // 16 UTF-16 units, at most 3 UTF-8 bytes each
 static void NameText(char* out, size_t cap)
 {
     size_t n = 0;
     uint32_t buf = u32(NAME_BUF);
-    for (int i = 0; i < 16 && n + 1 < cap; i++) {
-        uint16_t ch = g_host->read16(g_host->ctx, buf + 2u * (uint32_t) i);
+    for (int i = 0; i < 16; i++) {
+        uint32_t ch = g_host->read16(g_host->ctx, buf + 2u * (uint32_t) i);
         if (ch == 0) break;
-        if (ch >= 0xFF01 && ch <= 0xFF5E) ch = (uint16_t) (ch - 0xFF01 + 0x21);
+        if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
         else if (ch == 0x3000) ch = ' ';
-        out[n++] = (ch >= 0x20 && ch < 0x7F) ? (char) ch : '?';
+        else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) ch = '?';  // control or lone surrogate
+        char enc[3];
+        size_t len;
+        if (ch < 0x80) { enc[0] = (char) ch; len = 1; }
+        else if (ch < 0x800) { enc[0] = (char) (0xC0 | (ch >> 6)); enc[1] = (char) (0x80 | (ch & 0x3F)); len = 2; }
+        else { enc[0] = (char) (0xE0 | (ch >> 12)); enc[1] = (char) (0x80 | ((ch >> 6) & 0x3F)); enc[2] = (char) (0x80 | (ch & 0x3F)); len = 3; }
+        if (n + len + 1 > cap) break;
+        memcpy(out + n, enc, len);
+        n += len;
     }
     out[n] = 0;
 }
@@ -158,6 +169,18 @@ static void SayGrouped(const char* s, const char* group, oga::Priority pri)
 
 static void SayLine(const char* s, oga::Priority pri) { SayGrouped(s, "menu", pri); }
 static void SayBoard(const char* s, oga::Priority pri) { SayGrouped(s, "board", pri); }
+
+// A screen's question rides on its arrival line in the shared "menu" group. A cursor move
+// before that line leaves the queue would replace it with the row alone and the question
+// would never be heard, so until the queue is empty again row lines keep the question.
+// (announce_pending_count counts only lines not yet handed to speech.)
+static bool g_promptQueued = false;
+static bool KeepPrompt(void)
+{
+    if (g_promptQueued && g_host->announce_q && oga::announce_pending_count(g_host->announce_q) > 0) return true;
+    g_promptQueued = false;
+    return false;
+}
 
 // ---- Setup screens after the nickname (RUNTIME-CONFIRMED headless, one boot, labels by screenshot) ----
 // All share the cursor at 0x096AEA70 (max index at +8). Screen id u32 at 0x096AEC1C:
@@ -1697,7 +1720,7 @@ static bool CueSnapshotFill(oga::CueSnapshot* out)
 
 static int g_lastTitle = -1;
 static int g_lastName = 0;
-static char g_lastNameText[20] = "";
+static char g_lastNameText[NAME_TEXT_MAX] = "";
 static int g_lastSetupId = -1, g_lastSetupIdx = -1;
 static int g_lastCfg = -1;
 
@@ -1726,12 +1749,12 @@ static void OnFrame(void)
         if (name == NAME_MSG) SayLine(kNickMsg, oga::Priority::Normal);
         if (name == NAME_KBD) {
             NameText(g_lastNameText, sizeof g_lastNameText);
-            char line[64];
+            char line[NAME_TEXT_MAX + 32];
             snprintf(line, sizeof line, "Player Name Entry. Name %s.", g_lastNameText[0] ? g_lastNameText : "empty");
             SayLine(line, oga::Priority::Normal);
         }
     } else if (name == NAME_KBD) {
-        char now[20];
+        char now[NAME_TEXT_MAX];
         NameText(now, sizeof now);
         if (strcmp(now, g_lastNameText) != 0) {
             strcpy(g_lastNameText, now);
@@ -1744,7 +1767,11 @@ static void OnFrame(void)
     if (sid != g_lastSetupId || si != g_lastSetupIdx) {
         int prevId = g_lastSetupId;
         g_lastSetupId = sid; g_lastSetupIdx = si;
-        if (sc) SaySetup(sc, si, sid != prevId, oga::Priority::Normal);
+        if (sc) {
+            bool withPrompt = sid != prevId || KeepPrompt();
+            SaySetup(sc, si, withPrompt, oga::Priority::Normal);
+            g_promptQueued = withPrompt;
+        }
     }
     // The settings block fills a few frames after id 25 appears (4 on the disc), so the
     // arrival line waits for the value, up to LANG_WAIT_FRAMES, before giving the heading alone.
@@ -1753,19 +1780,24 @@ static void OnFrame(void)
         int prev = g_lastLang;
         g_lastLang = li;
         if (prev == -2 && li != -2) g_langWait = 0;
-        if (li >= 0 && g_langWait >= 0) { SayLang(li, oga::Priority::Normal); g_langWait = -1; }
+        if (li >= 0 && (g_langWait >= 0 || KeepPrompt())) { SayLang(li, oga::Priority::Normal); g_langWait = -1; g_promptQueued = true; }
         else if (li >= 0) SayLine(kLangs[li], oga::Priority::Normal);
         if (li == -2) g_langWait = -1;
     }
     if (li == -1 && g_langWait >= 0 && ++g_langWait >= LANG_WAIT_FRAMES) {
         SayLang(-1, oga::Priority::Normal);
         g_langWait = -1;
+        g_promptQueued = true;
     }
     int xi = XferIndex();
     if (xi != g_lastXfer) {
         int prev = g_lastXfer;
         g_lastXfer = xi;
-        if (xi >= 0) SayXfer(xi, prev < 0, oga::Priority::Normal);
+        if (xi >= 0) {
+            bool withPrompt = prev < 0 || KeepPrompt();
+            SayXfer(xi, withPrompt, oga::Priority::Normal);
+            g_promptQueued = withPrompt;
+        }
     }
     int m = sc ? -1 : MainIndex();
     if (m != g_lastMain) {
@@ -1803,7 +1835,7 @@ static void Command(oga::Command cmd)
         int ns = NameStep();
         if (ns == NAME_MSG) { SayLine(kNickMsg, oga::Priority::High); return; }
         if (ns == NAME_KBD) {
-            char nm[20], line[96];
+            char nm[NAME_TEXT_MAX], line[NAME_TEXT_MAX + 48];
             NameText(nm, sizeof nm);
             snprintf(line, sizeof line, "Player Name Entry. Name %s. Start to finish.", nm[0] ? nm : "empty");
             SayLine(line, oga::Priority::High);
@@ -1820,7 +1852,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; BoardReset(); g_boardWasLive = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; }
 
 } // namespace dissidia012
 
