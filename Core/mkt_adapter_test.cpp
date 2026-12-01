@@ -113,7 +113,8 @@ int main()
     CHECK(M->screen_a_addr && M->screen_b_addr && M->main_cursor_addr && M->options_cursor_addr &&
           M->konfigure_cursor_addr && M->select_cursor_addr && M->select_table_addr &&
           M->fight_addr && M->p1_health_addr && M->p2_health_addr && M->p1_wins_addr &&
-          M->p2_wins_addr && M->p1_obj_ptr_addr && M->p2_obj_ptr_addr && M->pause_addr,
+          M->p2_wins_addr && M->p1_obj_ptr_addr && M->p2_obj_ptr_addr && M->pause_addr &&
+          M->ladder_cursor_addr && M->continue_count_addr,
           "the shipped map has every measured address");
     CHECK(M->health_full == 166, "a full bar reads 166 (0xA6)");
     CHECK(M->gap_far > M->gap_near, "the arena gap runs near to far");
@@ -182,15 +183,43 @@ int main()
     w8(M->konfigure_cursor_addr, 11); frames(1);
     CHECK(said("Exit"), "the last row is Exit");
 
-    // The same screen id on the "choose your destiny" ladder (no trip through the hub) is silent.
+    // ---- choose your destiny: the Konfigure id pair, reached from character select ----------------
     clear();
     setScreen(oga::kMktScreenOther); frames(20);
     setScreen(oga::kMktScreenSelect); frames(20);
     clear();
+    w8(M->p2_id_addr, 26);                              // a stale foe id, as measured before the climb
+    w32(M->ladder_cursor_addr, 0);
     setScreen(oga::kMktScreenKonfigure); w8(M->konfigure_cursor_addr, 1);
     frames(30);
+    CHECK(said("Choose your destiny. Novice."), "the ladder after character select says its title and the tower");
+    CHECK(saidCount("Novice") == 1, "the first tower is said once, not again on the next frame");
+    CHECK(!said("Game Konfigure") && !said("Blood"), "and does not read Konfigure rows");
+    clear();
     w8(M->konfigure_cursor_addr, 2); frames(5);
-    CHECK(NSPOKEN == 0, "the ladder's look-alike of the Konfigure id does not read Konfigure rows");
+    CHECK(NSPOKEN == 0, "the Konfigure row byte means nothing on the ladder");
+    w32(M->ladder_cursor_addr, 1); frames(1);
+    CHECK(said("Warrior."), "tower 2 is Warrior");
+    clear();
+    w32(M->ladder_cursor_addr, 2); frames(1);
+    CHECK(said("Master."), "tower 3 is Master");
+    clear();
+    w32(M->ladder_cursor_addr, 3); frames(1);
+    CHECK(said("Champion."), "tower 4 is Champion");
+    clear();
+    A->command(oga::Command::WhereAmI);
+    CHECK(said("Choose your destiny. Champion."), "Where Am I on the ladder says the tower");
+    clear();
+    w32(M->ladder_cursor_addr, 16); frames(5);          // a tower is picked: the climb's own values
+    CHECK(NSPOKEN == 0, "the climb's values are not towers");
+    w32(M->ladder_cursor_addr, 2); frames(2);
+    CHECK(NSPOKEN == 0, "once climbing, the word is not read as a tower again");
+    w8(M->p2_id_addr, 20); frames(1);
+    CHECK(said("Next opponent: Ermac."), "the foe's id changing during the climb names the first opponent");
+    clear();
+    frames(5);
+    CHECK(NSPOKEN == 0, "the opponent is said once");
+    w32(M->ladder_cursor_addr, 0);
 
     // ---- character select -------------------------------------------------------------------------
     // The slot -> fighter table lives in RAM; plant the first four entries measured on the disc.
@@ -216,6 +245,15 @@ int main()
     w8(M->select_cursor_addr, 0); frames(1);
     w8(M->select_cursor_addr, 3); frames(1);
     CHECK(said("Fighter 22"), "an id that is not known is spoken as a number, not guessed");
+    clear();
+    w16(M->select_table_addr + 2u * 3, 36); w8(M->select_cursor_addr, 0); frames(1);
+    w8(M->select_cursor_addr, 3); frames(1);
+    CHECK(said("Kano"), "id 36 (a ladder fighter, seen on the health bar) is Kano");
+    clear();
+    w16(M->select_table_addr + 2u * 3, 33); w8(M->select_cursor_addr, 0); frames(1);
+    w8(M->select_cursor_addr, 3); frames(1);
+    CHECK(said("Fighter 33"), "an unseen ladder id is a number");
+    w16(M->select_table_addr + 2u * 3, 1);
     clear();
     w8(M->select_cursor_addr, 200); frames(2);
     CHECK(NSPOKEN == 0, "a slot out of range says nothing");
@@ -390,20 +428,97 @@ int main()
     clear();
     frames(3);
     CHECK(A->cue_snapshot(&cs) && !cs.locked, "a null object pointer is not a position");
+    w32(M->p1_obj_ptr_addr, kObjB);
+
+    // In a fight the id pair can read as a menu's (the second fight of a climb showed 2/2, the
+    // main menu's pair); the fight flag wins and no menu speaks.
+    clear();
+    w8(M->screen_a_addr, 2); w8(M->screen_b_addr, 2); w8(M->main_cursor_addr, 0);
+    frames(40);
+    CHECK(!said("Main menu"), "the main menu's id pair in a fight does not speak the menu");
+
+    // ---- between fights: the ladder, with the fight flag still up -----------------------------------
+    clear();
+    w32(M->p1_wins_addr, 2); frames(1);                 // you take the match
+    CHECK(said("You win the match."), "winning the second round wins the match");
+    w16(M->p2_health_addr, 0); frames(1);
+    w32(M->p1_wins_addr, 0); w32(M->p2_wins_addr, 0); frames(1);   // the game clears the wins
+    clear();
+    w8(M->p2_id_addr, 17); frames(1);                   // the ladder shows the next foe
+    CHECK(said("Next opponent: Mileena."), "the ladder between fights names the next opponent");
+    clear();
+    frames(10);
+    CHECK(NSPOKEN == 0, "once");
+    A->command(oga::Command::WhereAmI);
+    CHECK(said("Next opponent: Mileena.") && !said("health"), "Where Am I on the ladder names the next foe, not the old bars");
+    clear();
+    w16(M->p1_health_addr, M->health_full); w16(M->p2_health_addr, M->health_full); frames(1);
+    CHECK(said("Round 1. Johnny Cage versus Mileena."), "the next fight starts with round 1 and both names");
+    CHECK(!said("Next opponent"), "and the round line does not repeat the ladder line");
+
+    // A round won on time leaves both bars up; the next round is still announced, and after a
+    // match won on time the next fight is too, so Where Am I leaves the ladder line behind.
+    clear();
+    w16(M->p2_health_addr, 40); frames(1);
+    w32(M->p1_wins_addr, 1); frames(1);
+    CHECK(said("You win the round. 1 to 0."), "a round won on time is said");
+    clear();
+    w16(M->p2_health_addr, M->health_full); frames(1);
+    CHECK(said("Round 2. Johnny Cage versus Mileena."), "the refill after a round won on time announces the next round");
+    clear();
+    w16(M->p2_health_addr, 50); frames(1);
+    w32(M->p1_wins_addr, 2); frames(1);
+    CHECK(said("You win the match."), "a match won on time is said");
+    w32(M->p1_wins_addr, 0); w32(M->p2_wins_addr, 0); frames(1);
+    clear();
+    w8(M->p2_id_addr, 1); frames(1);
+    CHECK(said("Next opponent: Sonya."), "the next foe after a match won on time is said");
+    clear();
+    w16(M->p2_health_addr, M->health_full); frames(1);
+    CHECK(said("Round 1. Johnny Cage versus Sonya."), "and the next fight still starts with its round line");
+    clear();
+    A->command(oga::Command::WhereAmI);
+    CHECK(said("health") && !said("Next opponent"), "Where Am I in that fight reads the fight, not the ladder");
 
     // ---- continue screen ------------------------------------------------------------------------------
-    w8(M->fight_addr, 0);
-    setScreen(oga::kMktScreenContinue); frames(2);   // the fight screen settled first
+    // The fight's own id pair varies by arena (7/3 measured), so the fight flag, not the pair,
+    // says a fight came first.
     clear();
-    setScreen(oga::kMktScreenFight); w8(M->fight_addr, M->fight_value); frames(20);
+    w8(M->screen_a_addr, 7); w8(M->screen_b_addr, 3); w8(M->fight_addr, M->fight_value); frames(20);
     clear();
     w8(M->fight_addr, 0);
+    w32(M->continue_count_addr, 9);
     setScreen(oga::kMktScreenContinue); frames(20);
-    CHECK(said("Continue? Press start."), "the continue screen after a fight is said");
+    CHECK(said("Continue? Press start. 9."), "the continue screen after a fight is said, with the countdown");
+    clear();
+    frames(10);
+    CHECK(NSPOKEN == 0, "a countdown that did not move says nothing");
+    w32(M->continue_count_addr, 8); frames(1);
+    CHECK(said("8."), "the countdown is said as it drops");
+    clear();
+    w32(M->continue_count_addr, 42); frames(2);
+    CHECK(NSPOKEN == 0, "a value above 9 is not a countdown");
+    w32(M->continue_count_addr, 7); frames(1);
+    clear();
+    A->command(oga::Command::WhereAmI);
+    CHECK(said("Continue? Press start. 7 seconds."), "Where Am I on the continue screen says the time left");
     clear();
     setScreen(oga::kMktScreenOther); frames(20);
     setScreen(oga::kMktScreenContinue); frames(20);
     CHECK(NSPOKEN == 0, "all-zero frames that do not follow a fight are not a continue screen");
+    w32(M->continue_count_addr, 3); frames(1);
+    CHECK(NSPOKEN == 0, "and their word is not read as a countdown");
+
+    // The screen can settle before the game writes the first digit (measured: about 140 frames).
+    w8(M->screen_a_addr, 7); w8(M->screen_b_addr, 3); w8(M->fight_addr, M->fight_value); frames(20);
+    w8(M->fight_addr, 0);
+    w32(M->continue_count_addr, 42);
+    clear();
+    setScreen(oga::kMktScreenContinue); frames(20);
+    CHECK(said("Continue? Press start.") && !said("42"), "a continue screen with no digit yet says only its line");
+    clear();
+    w32(M->continue_count_addr, 9); frames(1);
+    CHECK(said("9."), "and the first digit is said when it appears");
 
     // ---- the commands that have nothing to cycle -------------------------------------------------------
     clear();

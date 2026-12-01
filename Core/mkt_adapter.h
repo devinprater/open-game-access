@@ -24,7 +24,8 @@ enum MktScreen {
     kMktScreenOther = 0,
     kMktScreenMain,       // the four-box main menu
     kMktScreenOptions,    // the options hub: five icons
-    kMktScreenKonfigure,  // Game Konfigure, the list of settings
+    kMktScreenKonfigure,  // Game Konfigure, the list of settings (and, with the same id pair,
+                          // the "choose your destiny" ladder when it follows character select)
     kMktScreenSelect,     // character select
     kMktScreenFight,      // a round (and its pause menu, and the gap between rounds)
     kMktScreenContinue,   // "Press start to continue"
@@ -87,6 +88,15 @@ struct MktMap {
     /// second (Quit, Yes); anything else = that level is not open. 0 = unmapped.
     uint32_t pause_menu_addr;
     uint32_t pause_confirm_addr;
+
+    // ---- the ladder and the continue screen ---------------------------------------------
+    /// A word the game reuses screen by screen (measured: the same address serves both).
+    /// On "choose your destiny" (the Konfigure id pair, reached from character select) it is
+    /// the tower under the cursor: 0 Novice, 1 Warrior, 2 Master, 3 Champion; once a tower is
+    /// picked and the climb starts it holds larger values (16, 42), which are not towers.
+    uint32_t ladder_cursor_addr;
+    /// On the continue screen after a lost match: the countdown the screen shows, 9 down to 0.
+    uint32_t continue_count_addr;
 };
 
 /// The values of the screen id pair for each screen, as measured. Shared with the test.

@@ -81,6 +81,8 @@ const MktMap kShippedMap = {
     /* pause_value          */ 1,
     /* pause_menu_addr      */ 0x801FFFCC,   // stack slot; 8 states, cleared on resume
     /* pause_confirm_addr   */ 0x801FFFC8,   // stack slot; 3 states
+    /* ladder_cursor_addr   */ 0x80033634,   // 6 states: 0..3, stops at Champion; 16, 42 in the climb
+    /* continue_count_addr  */ 0x80033634,   // the same word: 12 states, 9..5 against the screen
 };
 const MktMap* g_map = &kShippedMap;
 
@@ -117,22 +119,27 @@ const char* const kKonfigureRows[] = {
     "Shang Tsung's morphs", "Versus screen", "Buy in screen", "Select screen", "Match recycle", "Exit",
 };
 const char* const kDifficulty[] = { "Very easy", "Easy", "Medium", "Hard", "Very hard" };
+// The four towers of "choose your destiny", left to right, as their labels read on screen.
+const char* const kTowers[] = { "Novice", "Warrior", "Master", "Champion" };
 
 #define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
 
 /// Fighter id -> name. Ids 0-20, 21, 23, 26, 28, 29 and 31 were each read off the on-screen
 /// health bar during a fight. 24, 25, 27, 30 and 32 follow the game's own "<NAME> WINS" string
 /// table (which runs two entries behind the ids from 23 up), and 22 is not known: it is spoken
-/// as a number rather than guessed.
+/// as a number rather than guessed. Ids above 32 are the ladder's own fighters (the WINS table
+/// has no entry for them): 35 showed RAYDEN and 36 KANO on the health bar as the first foe of a
+/// Warrior tower; 33, 34 and anything higher have not been seen.
 const char* FighterName(int id, char* buf, size_t cap)
 {
-    static const char* const kNames[33] = {
+    static const char* const kNames[37] = {
         "Kano", "Sonya", "Jax", "Nightwolf", "Sub-Zero", "Stryker", "Sindel", "Sektor", "Cyrax",
         "Kung Lao", "Kabal", "Sheeva", "Shang Tsung", "Liu Kang", "Smoke", "Kitana", "Jade",
         "Mileena", "Scorpion", "Reptile", "Ermac", "Sub-Zero", nullptr, "Noob Saibot", "Motaro",
         "Shao Kahn", "Rain", "Chameleon", "Rayden", "Baraka", "Kintaro", "Johnny Cage", "Goro",
+        nullptr, nullptr, "Rayden", "Kano",
     };
-    if (id >= 0 && id < 33 && kNames[id]) return kNames[id];
+    if (id >= 0 && id < 37 && kNames[id]) return kNames[id];
     snprintf(buf, cap, "Fighter %d", id);
     return buf;
 }
@@ -222,6 +229,12 @@ int g_candidateFrames = 0;
 int g_menuCursor = -1;                 // the cursor last said on the settled screen
 int g_difficulty = -1;
 bool g_konfigureReal = false;          // Game Konfigure was entered from the options hub
+bool g_destiny = false;                // the same id pair entered from character select: the ladder
+bool g_climbing = false;               // a tower was picked: the ladder cursor no longer means a tower
+int  g_opponent = -1;                  // the foe's id last seen on the ladder or in a fight
+int  g_countdown = -1;                 // the continue countdown last said
+bool g_betweenFights = false;          // the fight flag is up, but the ladder shows the next foe
+bool g_fightAnnounced = false;         // the round has been named (the round section below)
 
 /// What the cursor says on screen `s`, or nullptr when it cannot say.
 const char* MenuWords(int s, char* buf, size_t cap, int* cursor_out)
@@ -236,7 +249,13 @@ const char* MenuWords(int s, char* buf, size_t cap, int* cursor_out)
             if (g_map->options_cursor_addr) { c = u8(g_map->options_cursor_addr); if (c < COUNT(kOptionsItems)) w = kOptionsItems[c]; }
             break;
         case kMktScreenKonfigure:
-            if (g_map->konfigure_cursor_addr && g_konfigureReal) {
+            if (g_destiny) {
+                // The ladder: only 0..3 is a tower; the climb's own values are not read.
+                if (g_map->ladder_cursor_addr) {
+                    uint32_t v = u32(g_map->ladder_cursor_addr);
+                    if (v < (uint32_t) COUNT(kTowers)) { c = (int) v; w = kTowers[c]; }
+                }
+            } else if (g_map->konfigure_cursor_addr && g_konfigureReal) {
                 c = u8(g_map->konfigure_cursor_addr);
                 if (c < COUNT(kKonfigureRows)) {
                     w = kKonfigureRows[c];
@@ -268,15 +287,66 @@ const char* ScreenTitle(int s)
     switch (s) {
         case kMktScreenMain:      return "Main menu";
         case kMktScreenOptions:   return "Options";
-        case kMktScreenKonfigure: return "Game Konfigure";
+        case kMktScreenKonfigure: return g_destiny ? "Choose your destiny" : "Game Konfigure";
         case kMktScreenSelect:    return "Choose your fighter";
         default: return nullptr;
     }
 }
 
+/// "Next opponent: Mileena." when the foe's id changes on the ladder: after a tower is picked
+/// (before the first fight) or between two fights of the same climb (the fight flag stays up
+/// through that ladder, measured). The round line then names both fighters again when it starts.
+void TrackOpponent(void)
+{
+    if (!g_map->p2_id_addr) return;
+    int id = u8(g_map->p2_id_addr);
+    if (g_opponent < 0) { g_opponent = id; return; }    // first sight primes silently
+    if (id == g_opponent) return;
+    g_opponent = id;
+    if (InFight()) g_betweenFights = true;
+    char nb[24], line[64];
+    snprintf(line, sizeof(line), "Next opponent: %s.", FighterName(id, nb, sizeof(nb)));
+    AdapterNoteSpoken("");
+    Say(line, "round", Priority::Normal);
+}
+
+/// The continue screen's countdown, said as it drops, so the time left to press Start is heard.
+void TrackCountdown(void)
+{
+    if (!g_map->continue_count_addr) return;
+    uint32_t v = u32(g_map->continue_count_addr);
+    if (v > 9) return;                                  // not a countdown digit
+    if ((int) v == g_countdown) return;
+    // The screen can settle a moment before the game writes its first digit; then the first
+    // digit is said here (the screen's line said only "Continue? Press start.").
+    g_countdown = (int) v;
+    char line[16];
+    snprintf(line, sizeof(line), "%u.", v);
+    AdapterNoteSpoken("");
+    Say(line, "screen", Priority::Normal);
+}
+
 void TrackScreen(void)
 {
+    // In a fight the screen id pair is not a screen: it takes other values arena by arena
+    // (measured 29/29, 7/3, and 2/2, which is the main menu's own pair, in the second fight of a
+    // climb). The fight flag decides: while it is up the settled screen is the fight, and no
+    // menu speaks.
+    if (InFight()) {
+        if (g_screen != kMktScreenFight) {
+            g_prevScreen = g_screen;
+            g_screen = kMktScreenFight;
+            g_menuCursor = -1; g_difficulty = -1;
+            g_konfigureReal = g_destiny = g_climbing = false;
+            g_countdown = -1;
+        }
+        g_candidate = kMktScreenFight;
+        g_candidateFrames = kScreenHoldFrames;
+        if (g_fightAnnounced) TrackOpponent();       // between fights: the ladder names the next foe
+        return;
+    }
     int now = ScreenNow();
+    if (now == kMktScreenFight) now = kMktScreenOther;   // the id pair alone never means a fight
     if (now != g_candidate) { g_candidate = now; g_candidateFrames = 0; }
     else if (g_candidateFrames < kScreenHoldFrames + 1) g_candidateFrames++;
 
@@ -285,12 +355,24 @@ void TrackScreen(void)
         g_screen = g_candidate;
         g_menuCursor = -1;
         g_difficulty = -1;
-        // The "choose your destiny" ladder shows the Konfigure id too; only a trip through the
-        // options hub is the real settings list.
+        g_countdown = -1;
+        // The "choose your destiny" ladder shows the Konfigure id too: a trip through the options
+        // hub is the settings list, a trip through character select is the ladder.
         g_konfigureReal = (g_screen == kMktScreenKonfigure && g_prevScreen == kMktScreenOptions);
-        if (g_screen == kMktScreenContinue && g_prevScreen == kMktScreenFight)
-            Say("Continue? Press start.", "screen", Priority::Normal);
-        if (const char* title = (g_screen == kMktScreenKonfigure && !g_konfigureReal) ? nullptr : ScreenTitle(g_screen)) {
+        g_destiny = (g_screen == kMktScreenKonfigure && g_prevScreen == kMktScreenSelect);
+        g_climbing = false;
+        if (g_destiny) g_opponent = g_map->p2_id_addr ? u8(g_map->p2_id_addr) : -1;
+        if (g_screen == kMktScreenContinue && g_prevScreen == kMktScreenFight) {
+            char line[64] = "Continue? Press start.";
+            if (g_map->continue_count_addr) {
+                uint32_t v = u32(g_map->continue_count_addr);
+                if (v <= 9) { snprintf(line, sizeof(line), "Continue? Press start. %u.", v); g_countdown = (int) v; }
+            }
+            AdapterNoteSpoken("");
+            Say(line, "screen", Priority::Normal);
+        }
+        bool silentKonfigure = g_screen == kMktScreenKonfigure && !g_konfigureReal && !g_destiny;
+        if (const char* title = silentKonfigure ? nullptr : ScreenTitle(g_screen)) {
             char buf[64]; int c;
             const char* w = MenuWords(g_screen, buf, sizeof(buf), &c);
             char line[128];
@@ -299,16 +381,25 @@ void TrackScreen(void)
             AdapterNoteSpoken("");
             Say(line, "menu", Priority::Normal);
             g_menuCursor = c;
-            if (g_screen == kMktScreenKonfigure && g_map->difficulty_addr) g_difficulty = u8(g_map->difficulty_addr);
+            if (g_screen == kMktScreenKonfigure && !g_destiny && g_map->difficulty_addr) g_difficulty = u8(g_map->difficulty_addr);
         }
         return;
     }
     if (g_candidate != g_screen) return;
 
+    if (g_screen == kMktScreenContinue && g_prevScreen == kMktScreenFight) { TrackCountdown(); return; }
+    if (g_destiny) {
+        // Once the climb starts the word leaves 0..3 and never comes back for this ladder; the
+        // foe's id changing during the climb is the first opponent.
+        if (!g_climbing && g_map->ladder_cursor_addr && u32(g_map->ladder_cursor_addr) >= (uint32_t) COUNT(kTowers))
+            g_climbing = true;
+        if (g_climbing) { TrackOpponent(); return; }
+    }
+
     char buf[64]; int c;
     const char* w = MenuWords(g_screen, buf, sizeof(buf), &c);
     if (!w) return;
-    int diff = (g_screen == kMktScreenKonfigure && g_map->difficulty_addr) ? (int) u8(g_map->difficulty_addr) : -1;
+    int diff = (g_screen == kMktScreenKonfigure && !g_destiny && g_map->difficulty_addr) ? (int) u8(g_map->difficulty_addr) : -1;
     if (c != g_menuCursor || (c == 0 && diff != g_difficulty)) {
         char line[96];
         snprintf(line, sizeof(line), "%s.", w);
@@ -405,7 +496,6 @@ void TrackSideSwitch(void)
 constexpr int kRoundsToWin = 2;            // best of three
 constexpr int kFightHoldFrames = 20;       // the fight flag must hold this long before the line
 int g_fightFrames = 0;
-bool g_fightAnnounced = false;
 bool g_winsPrimed = false;
 int  g_p1Wins = 0, g_p2Wins = 0;
 bool g_koSeen = false;                     // a bar hit empty: the next refill is a new round
@@ -426,7 +516,8 @@ void NamesLine(char* out, size_t cap)
 void AnnounceRound(void)
 {
     char names[96] = "", line[160];
-    if (HasIds()) NamesLine(names, sizeof(names));
+    if (HasIds()) { NamesLine(names, sizeof(names)); g_opponent = u8(g_map->p2_id_addr); }
+    g_betweenFights = false;
     int round = HasWins() ? g_p1Wins + g_p2Wins + 1 : 0;
     if (round > 0 && names[0]) snprintf(line, sizeof(line), "Round %d. %s.", round, names);
     else if (round > 0)        snprintf(line, sizeof(line), "Round %d.", round);
@@ -459,6 +550,9 @@ void TrackRound(void)
                 else snprintf(line, sizeof(line), "Foe wins the round. %d to %d.", w1, w2);
                 Say(line, "round", Priority::High);
             }
+            // A round can end on time with both bars up; the wins moving is the round's end
+            // either way, so the next refill (or the next fight's) is announced as after a KO.
+            if (w1 > g_p1Wins || w2 > g_p2Wins) g_koSeen = true;
             g_p1Wins = w1; g_p2Wins = w2;
         }
     }
@@ -557,7 +651,7 @@ void ResetFight(void)
     g_own = HealthTrack{};
     g_foe = HealthTrack{};
     g_side = 0; g_sideCandidate = 0; g_sideFrames = 0;
-    g_fightFrames = 0; g_fightAnnounced = false;
+    g_fightFrames = 0; g_fightAnnounced = false; g_betweenFights = false;
     g_winsPrimed = false; g_p1Wins = g_p2Wins = 0; g_koSeen = false;
     g_lastTime = -1; g_t30 = g_t10 = g_t5 = false;
 }
@@ -570,6 +664,7 @@ void ResetAll(void)
     g_wasPaused = false; g_pauseLevel = 0; g_pauseRow = -1;
     g_screen = g_prevScreen = g_candidate = kMktScreenOther;
     g_candidateFrames = 0; g_menuCursor = -1; g_difficulty = -1; g_konfigureReal = false;
+    g_destiny = g_climbing = false; g_opponent = -1; g_countdown = -1; g_betweenFights = false;
 }
 
 void OnFrame(void)
@@ -649,6 +744,12 @@ const char* GapWords(int32_t gap)
 bool FightLine(char* out, size_t cap)
 {
     if (!InFight()) return false;
+    if (g_betweenFights && g_opponent >= 0) {
+        // The ladder between two fights: the bars still hold the last fight's values.
+        char nb[24];
+        snprintf(out, cap, "Next opponent: %s.", FighterName(g_opponent, nb, sizeof(nb)));
+        return true;
+    }
     char hp[96] = "", pos[64] = "", rd[24] = "";
     float own, foe;
     if (HasWins()) {
@@ -675,10 +776,18 @@ bool FightLine(char* out, size_t cap)
 bool MenuLine(char* out, size_t cap)
 {
     int s = ScreenNow();
+    if (s == kMktScreenContinue && g_screen == kMktScreenContinue && g_prevScreen == kMktScreenFight) {
+        uint32_t v = g_map->continue_count_addr ? u32(g_map->continue_count_addr) : 99;
+        if (v <= 9) snprintf(out, cap, "Continue? Press start. %u seconds.", v);
+        else snprintf(out, cap, "Continue? Press start.");
+        return true;
+    }
     const char* title = ScreenTitle(s);
     if (!title) return false;
-    // The settled screen decides Konfigure: its rows are only trusted after the options hub.
-    if (s == kMktScreenKonfigure && g_screen != kMktScreenKonfigure) return false;
+    // The settled screen decides Konfigure: its rows are only trusted after the options hub,
+    // and the same id pair after character select is the ladder.
+    if (s == kMktScreenKonfigure && (g_screen != kMktScreenKonfigure || (!g_konfigureReal && !g_destiny))) return false;
+
     char buf[64]; int c;
     const char* w = MenuWords(s, buf, sizeof(buf), &c);
     if (w) snprintf(out, cap, "%s. %s.", title, w);
@@ -858,10 +967,12 @@ const Adapter kMortalKombatTrilogy = {
     mkt_ready,
     mkt_detach,
     CueSnapshotFn,
-    "Reads the menus, character select, the pause, and the fight: health beeps, closeness, rounds",
+    "Reads the menus, character select, the ladder, the pause, and the fight: health beeps, closeness, rounds",
     "Menus: the main menu's four boxes, the options icons, the rows of Game Konfigure with the "
-    "difficulty, and the fighter under the cursor on character select, each said as the "
-    "highlight moves.\n"
+    "difficulty, the fighter under the cursor on character select, and the tower under the "
+    "cursor on Choose your destiny (Novice, Warrior, Master, Champion), each said as the "
+    "highlight moves. On the ladder, the next opponent; after a lost match, the continue "
+    "countdown as it drops.\n"
     "Fights: the round and who is fighting; a beep on every hit with its pitch showing the "
     "health left (the foe on the right, you on the left) and the percent spoken at 75, 50, 25 "
     "and nearly gone; a closeness sound whose pace shows how far apart the fighters are; a "

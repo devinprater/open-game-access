@@ -32,7 +32,7 @@ address was checked in.
 
 | Field | Address | Value | Confirmed |
 | --- | --- | --- | --- |
-| screen id, byte A | `0x800283BC` | main menu 2, options hub 1, Game Konfigure 11, character select 33, fight 29, continue 0 | 30+ states, six screens |
+| screen id, byte A | `0x800283BC` | main menu 2, options hub 1, Game Konfigure 11 (and Choose your destiny), character select 33, continue 0. In a fight it is **not** a screen: 29, 7, 1 and 2 were all seen (see below) | 30+ states, six screens |
 | screen id, byte B | `0x80028408` | 2, 4, 11, 5, 29, 0 (same order) | same states |
 | main menu cursor | `0x80032662` | 0 Mortal Kombat, 1 2 on 2, 2 8 Player, 3 Options | 7 states; stays on 3 after you leave through Options, so it is only read on screen 2 |
 | options hub cursor | `0x80033638` | 0 Game, 1 Kontrol, 3 Sound and Music, 4 Exit (the "?" icon is skipped when moving, so 2 was never seen) | 9 states. `0x800334C6` and `0x800334CA` held the same values |
@@ -40,7 +40,7 @@ address was checked in.
 | difficulty | `0x800324A4` | 0 very easy, 1 easy, 2 medium, 3 hard, 4 very hard | followed the setting in 5 states; the reader was run through easy, very easy and the wrap to very hard (left from very easy) |
 | character select slot | `0x80033ACE` | 0 to 29 seen | 30+ states |
 | slot to fighter table | `0x800FA8D6` | 32 halfwords: 23, 29, 8, 1, 28, 26, 0, 18, 4, 22, 19, 2, 7, 13, 16, 11, 9, 14, 3, 6, 20, 21, 5, 10, 32, 25, 24, 30, 31, 15, 12, 17 | found by searching RAM for the slot to fighter pairs measured below; 14 slots |
-| fight flag | `0x80032478` | 1 in every fight image (inc. between rounds and paused), 0 on every menu, select, ladder, loading and continue image | 113 fight images |
+| fight flag | `0x80032478` | 1 in every fight image (inc. between rounds and paused) **and on the ladder between two fights of a climb**; 0 on every menu, select, the ladder before the first fight, loading and continue image | 113 fight images, plus a whole climb (2026-12-01) |
 | P1 / P2 fighter id | `0x80032198` / `0x80032310` | 0 Kano, 1 Sonya, 2 Jax, 3 Nightwolf, 4 Sub-Zero, 5 Stryker, 6 Sindel, 7 Sektor, 8 Cyrax, 9 Kung Lao, 10 Kabal, 11 Sheeva, 12 Shang Tsung, 13 Liu Kang, 14 Smoke, 15 Kitana, 16 Jade, 17 Mileena, 18 Scorpion, 19 Reptile, 20 Ermac, 21 Sub-Zero (a second one), 23 Noob Saibot, 26 Rain, 28 Rayden, 29 Baraka, 31 Johnny Cage | each id read off the on-screen health bar name in a fight (17 fighters). Not seen: 22, 24, 25, 27, 30, 32 |
 | P1 / P2 health | `0x8003219E` / `0x80032316` | halfword, full = 166 (`0xA6`), 0 = empty | hits, KOs and the refill, two fights, two characters. Matches the published GameShark codes for the v1.0 pressing |
 | round timer | `0x80031EB4` (tens), `0x80031EB6` (ones) | halfwords, each 0 to 9 | found by dumping RAM every frame for 75 frames and keeping addresses that change by one exactly at the screen's ticks (33 frames apart): the ones digit went 8, 7, 6. Then the tens digit sat just before it. Matched the on-screen timer in 17 images (96, 84, 72, 60 in round 1; 85 in round 2) |
@@ -51,10 +51,15 @@ address was checked in.
 | x position | object + `0x12` | signed halfword, whole units (the high half of a 16.16 fixed-point word at +0x10) | followed the fighter in 113 images against screenshots. Larger x is further right |
 | arena gap | | near 20, far 250 | smallest gap seen 13, median 130, largest 247 |
 | pause flag | `0x800327A4` | 1 while paused | 12 states, 0 in 30+ others |
+| ladder cursor | `0x80033634` | word. On Choose your destiny: 0 Novice, 1 Warrior, 2 Master, 3 Champion (right stops at Champion, no wrap). Once a tower is picked the same word holds 16, then 42, during the climb | 6 states against the screen, the only match; the climb values in a frame trace (2026-12-01) |
+| continue countdown | `0x80033634` | the same word on the continue screen: the digit the screen shows, 9 down to 0, about 96 frames a step. It is written about 50 frames after the screen's id pair settles | 12 states against the screen (9, 9, 9, 8, 8, 7, 7, 6, 6, 6, 5, 5), the only match; then a full count to 0 with the reader attached |
 
 ### Fighter names
 
-Ids 0 to 20, 21, 23, 26, 28, 29 and 31 were each read off a health bar. The game's own
+Ids 0 to 20, 21, 23, 26, 28, 29 and 31 were each read off a health bar. So were two ids above the
+table, as the first foe of a Warrior tower (2026-12-01): **35 RAYDEN** and **36 KANO** (the classic
+Kano, in white). The WINS table below has no entry past 32, so 33, 34 and anything higher are
+spoken as numbers until seen. The game's own
 "`<NAME> WINS`" string table (`0x80013A68`) runs two entries behind the ids from 23 up (Noob Saibot
 is its entry 21 but id 23), which gives the unseen ones: 24 Motaro, 25 Shao Kahn, 27 Chameleon,
 30 Kintaro, 32 Goro. Those five are **inferred, not seen**. Id 22 is unknown and is spoken as
@@ -69,6 +74,32 @@ is its entry 21 but id 23), which gives the unseen ones: 24 Motaro, 25 Shao Kahn
 | main menu words (MORTAL, KOMBAT, 2 ON 2, 8 PLAYER, OPTIONS) | `0x800F846A` |
 | Game Konfigure labels and the value words (ON, OFF, ENABLED, ANYONE - LOAD ...) | `0x800F8C39` |
 | pause menu words: PAUSED, CONTINUE, QUIT, QUIT GAME?, YES, NO | `0x8001037B` |
+| round phase (byte) | `0x800324AA`: 0 fighting, 1 the round is over (winner's pose, and the whole ladder between fights), 3 the "FINISH HIM" window (about 250 frames), 2 after a finishing blow landed. Seen through a won and a lost match in frame traces (2026-12-01). The game's own announcer already says "Finish him", so the reader does not use it yet |
+
+## A whole climb (2026-12-01)
+
+Played headless from the title through character select, Choose your destiny, the climb, a won
+match (the foe's health patched to 0 with the harness's `poke`), the ladder, a lost match and the
+continue countdown to 0, with the reader attached. What that showed:
+
+- **The screen id pair is not a screen in a fight.** It read 29/29 in the first measuring run's
+  arena, 7/3 in The Bank, 1/27 on the ladder between fights, and **2/2 in the second fight** of
+  the climb, which is the main menu's pair: the shipped reader said "Main menu. Mortal Kombat."
+  in the middle of that fight. Fixed: while the fight flag is up the settled screen is the fight
+  and no menu speaks.
+- **The continue screen was only said after an arena whose pair happened to be 29/29**, because
+  "came from a fight" was read from the pair. Fixed: the fight flag says a fight came first.
+- **The ladder before the first fight** is the Konfigure pair (11/11) reached from character
+  select; the reader now reads it as Choose your destiny. The foe's id (`0x80032310`) holds a
+  stale value there and changes to the first opponent during the climb animation, before the
+  LOADING card, so that change is "Next opponent".
+- **Between two fights** the fight flag stays up, the round wins clear to 0, the phase byte reads
+  1, and the foe's id changes to the next opponent while the ladder is shown; the bars refill at
+  the next fight's start.
+- **Character select:** the picking button is Circle in this harness's pad map (Cross did not
+  pick). The "KOMBAT ZONE: THE BANK" line under the grid names the next arena; its index was not
+  found (the arena-string table index, 3 for The Bank and 20 for The Portal, matched no stable
+  address).
 
 ## What the reader speaks
 
@@ -78,12 +109,16 @@ is its entry 21 but id 23), which gives the unseen ones: 24 Motaro, 25 Shao Kahn
   when it changes. Rows are only read after arriving from the options hub, because the "choose your
   destiny" ladder shows the same screen id.
 - **Character select.** "Choose your fighter. Noob Saibot." and then each fighter as the cursor moves.
+- **Choose your destiny.** "Choose your destiny. Novice." and then each tower as the cursor moves
+  (Warrior, Master, Champion). Once a tower is picked, "Next opponent: Kano." as the climb lands.
+- **The ladder between fights.** "Next opponent: Sonya.", then "Round 1. Baraka versus Sonya." when
+  the fight starts. Where Am I on that ladder says the next opponent, not the last fight's bars.
 - **Fight.** "Round 1. Sub-Zero versus Sindel." at the start; a pitch-mapped beep on every hit (foe on
   the right, you on the left, MKU's pitch range), with "Your health 75 percent" and the other
   milestones at 75, 50, 25 and nearly gone; the closeness beacon (MKU's fight-proximity cue,
   silent while paused); "Foe on your left." when the foe crosses over; "Foe wins the round. 0 to 1.",
   "You win the round. 1 to 1.", "Jade wins the match."; "Round 2." after the refill; "Paused." and
-  "Resumed."; the timer at 30, 10 and 5 seconds; the pause menu ("Pause menu. Continue.", "Quit.", "Quit game? No.", "Quit game? Yes."); "Continue? Press start." after a lost match.
+  "Resumed."; the timer at 30, 10 and 5 seconds; the pause menu ("Pause menu. Continue.", "Quit.", "Quit game? No.", "Quit game? Yes."); "Continue? Press start." after a lost match, then the countdown as it drops ("9.", "8." ... "0."), and Where Am I there says the seconds left.
 - **Where Am I / Status / Menu state.** The screen and cursor, or in a fight the round, both
   health bars, where the foe is, and the time left. Dump writes the map state and a text scan to the reading log.
 
@@ -106,8 +141,11 @@ is its entry 21 but id 23), which gives the unseen ones: 24 Motaro, 25 Shao Kahn
   slot) in every one-player select image, and writing a slot number there in a saved state
   showed no second cursor, so it is unconfirmed. The P2 fighter id, health, wins, and object are confirmed
   as the foe in a one-player fight.
-- **Fatality, "Finish him", flawless and draw lines.** The strings exist (see tables); the events
-  were not mapped.
+- **Fatality, flawless and draw lines.** The strings exist (see tables). The "Finish him" window is
+  the phase byte's 3 (above); a fatality itself was not performed in the harness, so its value is
+  not known. The announcer voices all of these itself.
+- **Ids 33, 34 and above 36**, and whether 35 is a second Rayden or the same one under another id.
+- **The arena** (Kombat Zone) index.
 - **A second pressing.** The published v1.1 GameShark codes put P1 health at `0x80032146` and
   fighter ids at `0x800282E2`/`0x8002832E`. This disc is the v1.0 layout (health matched v1.0's
   `0x8003219E`). A v1.1 disc would read wrong values; the fight flag and health gate would likely
@@ -130,4 +168,7 @@ not for copying.
   frame, keep the addresses that change on the screen's own tick) is the one to try on a menu
   image once a second pad is possible.
 - Arena name on character select / the ladder (the table above).
-- Round timer, winning streaks and the continue countdown, once mapped.
+- Winning streaks (the "WINS: 01" counter at the top left of a fight).
+- The whole tower's list of opponents. No list of fighter ids in tower order was found in RAM
+  (searched bytes, halfwords and words, strides 1 to 16, forwards and backwards, for the
+  measured first two, Ermac then Mileena); the icons may be drawn from another table.
