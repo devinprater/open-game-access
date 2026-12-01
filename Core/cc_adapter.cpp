@@ -3454,6 +3454,18 @@ void CmdObjective() {
         uint16_t room = g_map.room_id ? R16(g_map.room_id) : 0u;
         const char* rname = g_map.room_id ? KnownRoomName(room) : nullptr;
         out = (g_st.screen == CcScreen::WorldMap) ? "Sailing the world map" : "Explore Field";
+        if (g_st.screen == CcScreen::WorldMap) {
+            int known = 0;
+            uint16_t cur_world = g_map.world_map_mode ? R16(g_map.world_map_mode) : 0u;
+            for (const auto& d : g_st.wm_destinations) {
+                if (d.world == cur_world) ++known;
+            }
+            if (known > 0) {
+                std::snprintf(buf, sizeof(buf), ", %d destination%s known",
+                              known, known == 1 ? "" : "s");
+                out += buf;
+            }
+        }
         if (room != 0u && g_st.screen != CcScreen::WorldMap) {
             if (rname) std::snprintf(buf, sizeof(buf), ", %s", rname);
             else std::snprintf(buf, sizeof(buf), ", room %u", room);
@@ -3526,9 +3538,11 @@ void CmdMenuState() {
                 }
                 const WmDestination* best = nullptr;
                 int64_t best_d = 0;
+                int known = 0;
                 uint16_t cur_world = g_map.world_map_mode ? R16(g_map.world_map_mode) : 0u;
                 for (const auto& d : g_st.wm_destinations) {
                     if (d.world != cur_world) continue;
+                    ++known;
                     int32_t dx = static_cast<int32_t>(d.x) - px;
                     int32_t dz = static_cast<int32_t>(d.z) - pz;
                     int64_t dsq = static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dz) * dz;
@@ -3542,7 +3556,8 @@ void CmdMenuState() {
                     int32_t dz = static_cast<int32_t>(best->z) - pz;
                     int distance = static_cast<int>(std::sqrt(static_cast<double>(best_d)));
                     char buf[160];
-                    std::snprintf(buf, sizeof(buf), "Nearest known destination %s, %d units %s",
+                    std::snprintf(buf, sizeof(buf), "World map, %d destination%s known, nearest %s, %d units %s",
+                                  known, known == 1 ? "" : "s",
                                   best->name.c_str(), distance, Compass8(dx, dz));
                     Say(buf, "query", Priority::High);
                 }
