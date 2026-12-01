@@ -2053,7 +2053,10 @@ void HandleCampFrame() {
     bool in_list = (sub == 0x15u || sub == 0x11u || in_grid);
     bool in_config = (top == 4u && sub == 0u && st == 0u && g_map.config_active != 0 &&
                        R32(g_map.config_active) == 8u);
-    uint32_t cfg = (in_config && g_map.config_bits != 0) ? (R32(g_map.config_bits) & 0xFFFFu) : 0u;
+    // Bit 16 marks the Configuration window itself as open, so opening or closing it
+    // is a change even when every setting sits on its first value (toggle word 0).
+    uint32_t cfg = in_config ? (0x10000u | (g_map.config_bits != 0 ? (R32(g_map.config_bits) & 0xFFFFu) : 0u))
+                             : 0u;
     uint32_t blk = ((top == 5u && (st == 0x10u || st == 0x20u)) && g_map.memcard_block != 0)
                        ? R32(g_map.memcard_block)
                        : 0u;

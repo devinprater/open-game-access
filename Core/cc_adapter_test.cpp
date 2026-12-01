@@ -1637,6 +1637,20 @@ void TestPhase4ConfigShopQuantityAndBlocks() {
     StepFrames(4);
     check(HasSpeechContaining(fh, "Customize, 5 of 6"));
     check(!HasSpeechContaining(fh, "Configuration, Sound"));
+
+    // With every row on its first value the toggle word reads 0; opening and
+    // closing the window must still be spoken.
+    fh.W16(m.config_bits, 0x0000u);
+    StepFrames(4);
+    fh.ClearOut();
+    fh.W32(m.config_active, 8u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Configuration, Sound, Stereo, 1 of 8"));
+    fh.ClearOut();
+    fh.W32(m.config_active, 0u);
+    StepFrames(4);
+    check(HasSpeechContaining(fh, "Customize, 5 of 6"));
+    fh.W16(m.config_bits, 0x0400u);
     fh.W32(m.config_active, 8u);
 
     // --- Memory card block list (8 x 2 grid, 15 blocks) ---
