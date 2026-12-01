@@ -90,12 +90,20 @@ static int TitleIndex(void)
 static const uint32_t CFG_CURSOR = 0x096AEA70u;
 static const uint32_t SETUP_ID = 0x096AEC1Cu;
 static const char* kCfgEntries[2] = { "Create New Data", "Transfer save data" };
+// Screen ids measured on a fresh boot (2026-12-01): Data Config reads 2, the Player Name Entry
+// keyboard reads 8. The Data Config cursor words (tag 8, cursor 0, max 1) stay set on the
+// keyboard, so without the id check Where Am I there said "Create New Data".
+static const uint32_t SETUP_ID_NAME = 8u;
+static bool NameEntryNow(void)
+{
+    return g_host && TitleIndex() < 0 && u32(SETUP_ID) == SETUP_ID_NAME && u32(CFG_CURSOR - 4) == 8u;
+}
 
 static int ConfigIndex(void)
 {
     if (!g_host || TitleIndex() >= 0) return -1;
     if (u32(CFG_CURSOR - 4) != 8u || u32(CFG_CURSOR + 8) != 1u) return -1;
-    { uint32_t id = u32(SETUP_ID); if (id >= 10 && id <= 18) return -1; }
+    { uint32_t id = u32(SETUP_ID); if (id == SETUP_ID_NAME || (id >= 10 && id <= 18)) return -1; }
     uint32_t i = u32(CFG_CURSOR);
     return i <= 1 ? (int) i : -1;
 }
@@ -116,29 +124,45 @@ static void SayBoard(const char* s, oga::Priority pri) { SayGrouped(s, "board", 
 // 10 Play Plan (max 2), 12 Bonus Day (6), 14 Battle Mode (1), 16 Story Mode (2), 18 confirm (1).
 // Cursor sequences measured: Plan 0,1,2,1,0; Bonus 0,1,2,1,0; Battle 0,1,0,1,0; Story 0,1,2,1,0.
 // Confirm screen (id 18): same cursor, driven by Left/Right.
-struct SetupScreen { uint32_t id, maxIdx; int n; const char* rows[7]; };
+// The tag word at cursor-4 is 8 on screens 10..16 but 9 on the confirm screen (re-measured
+// on the disc 2026-12-01: tag 9, cursor 1 then 0 then 1 across Left/Right, max 1, id 18,
+// screenshot "Proceed with these settings?" YES / NO). Requiring 8 there kept it silent.
+// prompt: the screen's question, spoken before the row on arrival and on Where Am I
+// (nullptr for the pickers, whose rows say enough).
+struct SetupScreen { uint32_t id, tag, maxIdx; int n; const char* rows[7]; const char* prompt; };
 static const SetupScreen kSetup[5] = {
-    { 10, 2, 3, { "Casual", "Average", "Hardcore" } },
-    { 12, 6, 7, { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" } },
-    { 14, 1, 2, { "Action-style", "RPG Mode" } },
-    { 16, 2, 3, { "Standard", "Strong", "Moderate" } },
+    { 10, 8, 2, 3, { "Casual", "Average", "Hardcore" } },
+    { 12, 8, 6, 7, { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" } },
+    { 14, 8, 1, 2, { "Action-style", "RPG Mode" } },
+    { 16, 8, 2, 3, { "Standard", "Strong", "Moderate" } },
     // Confirm "Proceed with these settings?": moves with Left/Right (Up/Down do nothing). 0 YES, 1 NO.
-    { 18, 1, 2, { "Yes", "No" } },
+    { 18, 9, 1, 2, { "Yes", "No" }, "Proceed with these settings?" },
 };
 
 static const SetupScreen* SetupNow(int* idx)
 {
     if (!g_host || TitleIndex() >= 0) return nullptr;
-    if (u32(CFG_CURSOR - 4) != 8u) return nullptr;
+    uint32_t tag = u32(CFG_CURSOR - 4);
     uint32_t id = u32(SETUP_ID);
     for (const SetupScreen& sc : kSetup) {
-        if (sc.id != id || u32(CFG_CURSOR + 8) != sc.maxIdx) continue;
+        if (sc.id != id || sc.tag != tag || u32(CFG_CURSOR + 8) != sc.maxIdx) continue;
         uint32_t i = u32(CFG_CURSOR);
         if (i >= (uint32_t) sc.n) return nullptr;
         *idx = (int) i;
         return &sc;
     }
     return nullptr;
+}
+
+static void SaySetup(const SetupScreen* sc, int idx, bool withPrompt, oga::Priority pri)
+{
+    if (withPrompt && sc->prompt) {
+        char line[96];
+        snprintf(line, sizeof line, "%s %s", sc->prompt, sc->rows[idx]);
+        SayLine(line, pri);
+    } else {
+        SayLine(sc->rows[idx], pri);
+    }
 }
 
 // ---- Main menu (RUNTIME-CONFIRMED headless from a savestate, ONE boot; labels by screenshot) ----
@@ -1583,6 +1607,7 @@ static bool CueSnapshotFill(oga::CueSnapshot* out)
 }
 
 static int g_lastTitle = -1;
+static bool g_lastName = false;
 static int g_lastSetupId = -1, g_lastSetupIdx = -1;
 static int g_lastCfg = -1;
 
@@ -1605,12 +1630,18 @@ static void OnFrame(void)
         g_lastTitle = t;
         if (t >= 0) SayTitle(t, oga::Priority::Normal);
     }
+    bool name = NameEntryNow();
+    if (name != g_lastName) {
+        g_lastName = name;
+        if (name) SayLine("Player Name Entry", oga::Priority::Normal);
+    }
     int si = -1;
     const SetupScreen* sc = SetupNow(&si);
     int sid = sc ? (int) sc->id : -1;
     if (sid != g_lastSetupId || si != g_lastSetupIdx) {
+        int prevId = g_lastSetupId;
         g_lastSetupId = sid; g_lastSetupIdx = si;
-        if (sc) SayLine(sc->rows[si], oga::Priority::Normal);
+        if (sc) SaySetup(sc, si, sid != prevId, oga::Priority::Normal);
     }
     int m = sc ? -1 : MainIndex();
     if (m != g_lastMain) {
@@ -1640,7 +1671,8 @@ static void Command(oga::Command cmd)
         if (t >= 0) { SayTitle(t, oga::Priority::High); return; }
         int si = -1;
         const SetupScreen* sc = SetupNow(&si);
-        if (sc) { SayLine(sc->rows[si], oga::Priority::High); return; }
+        if (sc) { SaySetup(sc, si, true, oga::Priority::High); return; }
+        if (NameEntryNow()) { SayLine("Player Name Entry", oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
         int m = MainIndex();
         if (m >= 0) { if (MainShowing(m)) SayLine(kMainEntries[m], oga::Priority::High); return; }
@@ -1652,7 +1684,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = false; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
 
 } // namespace dissidia012
 
