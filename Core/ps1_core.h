@@ -153,6 +153,11 @@ bool ps1_using_hle_bios(Ps1Core *core);
  * hardware registers has side effects on the real machine. */
 bool ps1_read(Ps1Core *core, uint32_t addr, int width, uint32_t *out);
 
+/* Write to main RAM or the scratchpad for harness cheats and test pokes.
+ * Same addressing rules as ps1_read (segment bits stripped, RAM mirrored);
+ * anything outside the map returns false rather than touching hardware. */
+bool ps1_write(Ps1Core *core, uint32_t addr, int width, uint32_t value);
+
 #ifdef __cplusplus
 }
 #endif

@@ -433,6 +433,12 @@ void TestNameEntry() {
     StepFrames(1);
     check(HasSpeechContaining(fh, "A, row 1 column 1, name Serge"));
 
+    fh.ClearOut();
+    fh.W32(m.name_grid_row, 6u);  // digit row is the last one before the side menu
+    fh.W32(m.name_grid_col, 0u);
+    StepFrames(1);
+    check(HasSpeechContaining(fh, "Down again for Confirm"));
+
     // Move across grid including lowercase, digit, and blank cell (row 2 col 6)
     fh.ClearOut();
     fh.W32(m.name_grid_row, 2u);

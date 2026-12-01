@@ -665,3 +665,26 @@ bool ps1_read(Ps1Core *core, uint32_t addr, int width, uint32_t *out)
     *out = v;
     return true;
 }
+
+bool ps1_write(Ps1Core *core, uint32_t addr, int width, uint32_t value)
+{
+    if (!core || !core->loaded) return false;
+    if (width != 1 && width != 2 && width != 4) return false;
+
+    uint32_t phys = addr & 0x1FFFFFFFu;
+    uint8_t *base = nullptr;
+    uint32_t off = 0;
+    if (phys + (uint32_t) width <= 0x00800000u) {
+        base = (uint8_t *) oga_ps1_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+        off = phys & (PS1_RAM_SIZE - 1);
+        if (off + (uint32_t) width > PS1_RAM_SIZE) return false;   /* straddles a mirror */
+    } else if (phys >= PS1_SCRATCH_BASE && phys + (uint32_t) width <= PS1_SCRATCH_BASE + PS1_SCRATCH_SIZE) {
+        base = const_cast<uint8_t *>(core->scratch);
+        off = phys - PS1_SCRATCH_BASE;
+    }
+    if (!base) return false;
+
+    /* Little-endian, byte by byte, matching ps1_read's view. */
+    for (int i = 0; i < width; i++) base[off + (uint32_t) i] = (uint8_t) (value >> (8 * i));
+    return true;
+}

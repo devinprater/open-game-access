@@ -153,6 +153,11 @@ int main(int argc, char **argv)
                 for (int i = 0; i < w * h; i++) fwrite(px + i * 4, 1, 3, f);
                 fclose(f);
             }
+        } else if (C == "poke" && n >= 3) {
+            uint32_t addr = (uint32_t) strtoul(a, nullptr, 16);
+            uint32_t val = (uint32_t) strtoul(b, nullptr, 16);
+            int width = n >= 4 ? atoi(d) : 2;
+            if (!ps1_write(c, addr, width, val)) fprintf(stderr, "poke failed at %s\n", a);
         } else if (C == "save" && n >= 2) {
             ps1_save_state(c, (out + "/" + a + ".state").c_str());
         } else if (C == "load" && n >= 2) {

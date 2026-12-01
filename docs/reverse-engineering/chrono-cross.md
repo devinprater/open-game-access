@@ -373,6 +373,15 @@ The battle entity's `+0x16C` (`s16`) is the action points remaining before that 
 
 ---
 
+## Opening Screens and Harness Pokes
+
+- The title menu has two cursor positions, New Game (`0`) and Continue (`1`), read at `0x801FFD5C`. Up/Down wrap between them; there is no third title item. The `Vibration Function` screen the adapter detects as `VibrationMenu` is reached elsewhere and still has no mapped cursor.
+- Name Entry: the letter grid's last row is the digits (row 7). Moving down again from that row reaches the Change name / Confirm / Default menu. The reader now appends `Down again for Confirm` when the grid cursor is on row 7, so the way out of the letters is spoken instead of only shown.
+- The PCSX harness gained `poke ADDR VALUE [WIDTH]` (width 1, 2 or 4, default 2). It writes main RAM or scratchpad through the same address rules as `ps1_read`, so cheats and test pokes can be applied while the adapter is running: `poke 8006B456 0101 2` sets the debug flag.
+- The debug map-select (R1 with `0x8006B456` set) opens under RetroArch + Beetle PSX HW but did not open in the PCSX harness on the same saves; the flag reads back as set, so the difference is in the harness's R1 path or core handler, not the poke.
+
+---
+
 ## Still Unmeasured
 
 - **Vibration Function menu.** Not reachable under PCSX ReARMed HLE. Up/Down only wrap New Game and Continue, and holding L3+R3 (the core's analog toggle, now exposed by the harness) did not add the option. The Camp Configuration row reads the same setting and is spoken.

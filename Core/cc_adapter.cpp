@@ -1880,7 +1880,9 @@ std::string DescribeNameEntryState() {
         std::snprintf(buf, sizeof(buf), "%s, row %u column %u, name %s",
                       cell.c_str(), static_cast<unsigned>(row + 1), static_cast<unsigned>(col + 1),
                       cur_name.c_str());
-        return buf;
+        std::string msg = buf;
+        if (row == 6u) msg += ", Down again for Confirm";
+        return msg;
     }
     return std::string("Name Entry, ") + cur_name;
 }
@@ -2020,13 +2022,9 @@ void HandleNameEntryFrame() {
             g_st.last_grid_row = row;
             if (row < 7 && col < 10) {
                 char ch = kNameGrid[row][col];
-                char buf[16];
-                if (ch != 0) {
-                    std::snprintf(buf, sizeof(buf), "%c", ch);
-                } else {
-                    std::snprintf(buf, sizeof(buf), "blank");
-                }
-                Say(buf, "menu", Priority::Normal);
+                std::string msg = ch != 0 ? std::string(1, ch) : std::string("blank");
+                if (row == 6u) msg += ", Down again for Confirm";
+                Say(msg.c_str(), "menu", Priority::Normal);
             }
         }
     }
