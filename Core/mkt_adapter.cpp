@@ -808,7 +808,9 @@ void TrackFinisher(void)
         snprintf(line, sizeof(line), "Finishing move.");
     }
     AdapterNoteSpoken("");
-    Say(line, "finish", Priority::Normal);
+    // High: the byte's change is seen once, so the line must not expire behind a Where Am I
+    // answer or be cut off by the match result that follows (another group's High waits).
+    Say(line, "finish", Priority::High);
 }
 
 // ---- the pause --------------------------------------------------------------------------
