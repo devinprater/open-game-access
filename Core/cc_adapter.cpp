@@ -420,6 +420,12 @@ struct AdapterState {
     bool rings_init = false;
     std::array<BattleEntitySnap, 6> last_entities;
 
+    // Battle turn tracking: an enemy whose action-point count reaches zero is
+    // the one acting, so its name can be attached to the next ally hit.
+    std::array<int, 6> last_enemy_ap = {-1, -1, -1, -1, -1, -1};
+    int acting_enemy = -1;
+    uint32_t acting_enemy_frames = 0;
+
     // Phase 5: the command the player has selected but not yet seen resolve.
     struct PendingAction {
         bool valid = false;
@@ -2419,6 +2425,26 @@ void HandleBattleFrame() {
     auto& pend = g_st.pending_action;
     if (g_st.combat_quiet_frames > 0) --g_st.combat_quiet_frames;
 
+    // Latch the enemy whose action points just reached zero, or reset from
+    // zero at the start of its next countdown. Both edges name the actor for
+    // the animation that follows, which is how an ally hit gets its attacker
+    // even when several foes are standing.
+    for (int i = 3; i < 6; ++i) {
+        if (!ents[i].valid || ents[i].is_ally) {
+            g_st.last_enemy_ap[i] = -1;
+            continue;
+        }
+        int prev = g_st.last_enemy_ap[i];
+        int now = ents[i].ap;
+        if (prev >= 0 && ((prev > 0 && now <= 0) || (prev <= 0 && now > 0))) {
+            g_st.acting_enemy = i;
+            g_st.acting_enemy_frames = 420;
+        }
+        g_st.last_enemy_ap[i] = now;
+    }
+    if (g_st.acting_enemy_frames > 0) --g_st.acting_enemy_frames;
+    else g_st.acting_enemy = -1;
+
     for (int i = 0; i < 6; ++i) {
         if (!ents[i].valid || !g_st.last_entities[i].valid) continue;
         if (ents[i].max_hp != g_st.last_entities[i].max_hp ||
@@ -2443,6 +2469,10 @@ void HandleBattleFrame() {
                 pend.announced = true;
             } else if (ents[i].is_ally) {
                 std::string foe = SoleLivingFoe(ents);
+                if (foe.empty() && g_st.acting_enemy >= 3 && ents[g_st.acting_enemy].valid &&
+                    ents[g_st.acting_enemy].hp > 0) {
+                    foe = ents[g_st.acting_enemy].label;
+                }
                 char head[128];
                 if (!foe.empty()) {
                     std::snprintf(head, sizeof(head), "%s attacks %s", foe.c_str(),
@@ -2631,6 +2661,11 @@ void ResetPerScreenCaches(CcScreen next) {
     g_st.pending_action.announced = false;
     g_st.save_card_loaded = false;
     g_st.last_title_menu_cursor = 0xFFFFFFFFu;
+    if (next != CcScreen::Battle) {
+        g_st.last_enemy_ap = {-1, -1, -1, -1, -1, -1};
+        g_st.acting_enemy = -1;
+        g_st.acting_enemy_frames = 0;
+    }
     if (next != CcScreen::CardSlot && next != CcScreen::CardBlocks) {
         g_st.chapter_bank = 0;
         g_st.chapter_bank_searched = false;

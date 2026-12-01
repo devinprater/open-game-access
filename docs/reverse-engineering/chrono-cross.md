@@ -344,6 +344,7 @@ The battle entity's `+0x16C` (`s16`) is the action points remaining before that 
 - A weak attack costs 1 action point, strong 2, fierce 3 and any Element 1 (Battle System Handbook). Every actor's counter drops by the cost; each enemy has its own threshold and resets to it after acting.
 - The party's value is shared and stays equal across allies; enemy values differ, which is why they act at different times.
 - The adapter speaks the nearest living enemy: `Zappa, Attack, 1 of 4, Alphabat C in 3`, `next enemy Alphabat C in 3` in `Status`, and `in N` per foe in `Enemies`.
+- The same edge names an enemy attacker: latching the enemy whose count reaches zero (or resets from zero) for 420 frames turned `An enemy attacks Serge` into `Alphabat C attacks Serge` in a two-enemy battle. A 180-frame latch missed the hit at frame 831 because that animation ran longer; the live run caught it, and 420 covers it.
 
 ---
 

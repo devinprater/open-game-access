@@ -2250,6 +2250,45 @@ void TestSaveBlockChapterTitle() {
     }
 }
 
+void TestEnemyAttackerAttribution() {
+    FakeHost fh;
+    SeedArchiveAndParty(fh);
+    auto h = fh.MakeHost();
+    oga::kChronoCross.attach(&h);
+    const auto& m = oga::CcCurrentMap();
+
+    SetModeWords(fh, 1, 0x8016C0ACu, 0x01u, 0x0C77u);
+    fh.W16(m.room_id, 23u);
+    fh.W8(m.battle_phase, 1u);
+    auto ent = [&](int slot, bool ally, uint16_t mhp, uint16_t hp, uint8_t cid,
+                   uint16_t mid, int16_t ap) {
+        uint32_t b = m.battle_entities + static_cast<uint32_t>(slot) * 0x438u;
+        fh.W8(b + 0x14u, ally ? 1u : 0u);
+        fh.W16(b + 0x16u, mhp);
+        fh.W16(b + 0xB8u, hp);
+        if (ally) fh.W8(b + 0x2Du, cid);
+        else fh.W16(b + 0xA0u, mid);
+        fh.W16(b + 0x16Cu, static_cast<uint16_t>(ap));
+    };
+    ent(0, true, 243, 243, 0, 0, 7);
+    ent(1, true, 214, 214, 1, 0, 7);
+    ent(2, true, 235, 235, 14, 0, 7);
+    ent(3, false, 95, 95, 0, 86, 4);
+    ent(4, false, 105, 105, 0, 86, 6);
+    ent(5, false, 95, 95, 0, 86, 9);
+
+    StepFrames(4);
+    // Alphabat A's countdown reaches zero and its attack lands on Serge while
+    // two other Alphabats still stand. The AP edge names the attacker.
+    fh.ClearOut();
+    fh.W16(m.battle_entities + 3u * 0x438u + 0x16Cu, 0u);
+    fh.W16(m.battle_entities + 0xB8u, 236u);
+    StepFrames(2);
+    check(HasSpeechContaining(fh, "Alphabat A attacks Serge, 7 damage, 236 left"));
+
+    oga::kChronoCross.detach();
+}
+
 }  // namespace
 
 int main() {
@@ -2259,6 +2298,7 @@ int main() {
     TestDialogueAndDecoder();
     TestCampMenu();
     TestBattleAndCues();
+    TestEnemyAttackerAttribution();
     TestDeepCamp();
     TestPhase2BattleAndVictory();
     TestFieldNearbyScanner();
