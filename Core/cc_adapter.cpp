@@ -265,8 +265,50 @@ struct BattleEntitySnap {
     uint16_t hp = 0;
     uint16_t max_hp = 0;
     int ap = 0;   // +0x16C: action points until this actor's next turn
+    uint64_t status = 0;  // +0xB0: 64-bit battle status mask (also mirrored at +0x1B0)
     std::string label;
 };
+
+// Battle status bits, measured by casting each buff on a party member and
+// reading the mask: +0xB0 sets exactly one bit per buff. The mirror at +0x1B0
+// carries the same bits.
+constexpr uint64_t kStHiRes = 1ull << 32;        // Defense up
+constexpr uint64_t kStGenius = 1ull << 34;       // Magic up
+constexpr uint64_t kStStrengthen = 1ull << 38;   // Attack up
+constexpr uint64_t kStNimble = 1ull << 41;       // Evade up
+constexpr uint64_t kStNinetyNine = 1ull << 44;   // Hit 99
+constexpr uint64_t kStPhysNegate = 1ull << 47;   // Physical attacks nullified
+constexpr uint64_t kStMagNegate = 1ull << 48;    // Magic nullified
+constexpr uint64_t kStVigora = 1ull << 49;       // Stamina held
+
+struct StatusBitName {
+    uint64_t bit;
+    const char* name;
+};
+constexpr StatusBitName kStatusNames[] = {
+    {kStHiRes, "Defense up"},
+    {kStGenius, "Magic up"},
+    {kStStrengthen, "Attack up"},
+    {kStNimble, "Evade up"},
+    {kStNinetyNine, "Hit 99"},
+    {kStPhysNegate, "Physical attacks nullified"},
+    {kStMagNegate, "Magic nullified"},
+    {kStVigora, "Stamina held"},
+    {1ull << 39, "Hit down"},          // BatEye
+    {1ull << 40, "Defense down"},      // LoRes
+    {1ull << 42, "Magic down"},        // Imbecile
+    {1ull << 43, "M. Defense down"},   // WeakMinded
+};
+
+std::string StatusNameList(uint64_t mask) {
+    std::string out;
+    for (const auto& s : kStatusNames) {
+        if ((mask & s.bit) == 0) continue;
+        if (!out.empty()) out += ", ";
+        out += s.name;
+    }
+    return out;
+}
 
 struct NearbyTarget {
     int actor_idx = -1;
@@ -1022,6 +1064,8 @@ void ReadBattleEntities(std::array<BattleEntitySnap, 6>& out) {
         out[i].max_hp = mhp;
         out[i].hp = std::min<uint16_t>(R16(base + 0xB8u), mhp);
         out[i].ap = RS16(base + 0x16Cu);
+        out[i].status = static_cast<uint64_t>(R32(base + 0xB0u)) |
+                        (static_cast<uint64_t>(R32(base + 0xB4u)) << 32);
         if (out[i].is_ally) {
             uint8_t cid = R8(base + 0x2Du);
             out[i].label = DecodeCharName(cid);
@@ -2527,6 +2571,19 @@ void HandleBattleFrame() {
             g_st.combat_quiet_frames = kCombatQuietFrames;
         }
     }
+
+    // Announce a status the moment it lands. The buff elements each set one
+    // measured bit; ailment bits that have no sample stay silent.
+    for (int i = 0; i < 6; ++i) {
+        if (!ents[i].valid || !g_st.last_entities[i].valid) continue;
+        uint64_t added = ents[i].status & ~g_st.last_entities[i].status;
+        if (added == 0) continue;
+        std::string names = StatusNameList(added);
+        if (names.empty()) continue;
+        char line[224];
+        std::snprintf(line, sizeof(line), "%s: %s", ents[i].label.c_str(), names.c_str());
+        Say(line, "combat", Priority::Normal);
+    }
     g_st.last_entities = ents;
 
     // Track Field Effect 3-ring shifts.
@@ -3049,7 +3106,7 @@ void CmdStatus() {
             uint32_t base = g_map.battle_entities + static_cast<uint32_t>(i) * kBattleEntityStride;
             int16_t sta = RS16(base + 0x19Eu);
             int chg_raw = -1, maxg_raw = 0;
-            char buf[128];
+            char buf[224];
             if (ReadBattleCharge(static_cast<uint8_t>(i), chg_raw, maxg_raw)) {
                 std::snprintf(buf, sizeof(buf), "%s %u of %u, Sta %s, Charge %d of %d",
                               ents[i].label.c_str(), ents[i].hp, ents[i].max_hp,
@@ -3059,8 +3116,11 @@ void CmdStatus() {
                               ents[i].label.c_str(), ents[i].hp, ents[i].max_hp,
                               FormatStaminaTenths(sta).c_str());
             }
+            std::string line = buf;
+            std::string sts = StatusNameList(ents[i].status);
+            if (!sts.empty()) line += ", " + sts;
             if (!out.empty()) out += "; ";
-            out += buf;
+            out += line;
         }
         std::string rings = FormatFieldRings();
         if (!rings.empty()) out += "; " + rings;

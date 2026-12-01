@@ -348,7 +348,32 @@ The battle entity's `+0x16C` (`s16`) is the action points remaining before that 
 
 ---
 
+## Battle Status Mask (Phase 14)
+
+`+0xB0` is an 8-byte (64-bit) status mask, and the same bits are mirrored at `+0x1B0`. Each status sets exactly one bit, measured by patching the active character's battle grid to one Element at a time and casting it on a target:
+
+| Bit | Element cast | Effect read by the adapter |
+| --- | --- | --- |
+| 32 | HiRes | Defense up |
+| 34 | Genius | Magic up |
+| 38 | Strengthen | Attack up |
+| 39 | BatEye | Hit down |
+| 40 | LoRes | Defense down |
+| 41 | Nimble | Evade up |
+| 42 | Imbecile | Magic down |
+| 43 | WeakMinded | M. Defense down |
+| 44 | Ninety-Nine | Hit 99 |
+| 47 | PhysNegate | Physical attacks nullified |
+| 48 | MagNegate | Magic nullified |
+| 49 | Vigora | Stamina held |
+
+- Every cast set one bit and nothing else in the mask; the mirror at `+0x1B0` carried the identical bit.
+- The adapter announces a newly set bit (`Serge: Hit 99`) and lists active statuses in the battle `Status` line.
+- Poison, Flu, Burns, Sprain, Afraid, Asleep, Confused, Cursed, Darkness, Dizzy, Fatigued and Frozen have no sample yet; their bits are not guessed.
+
+---
+
 ## Still Unmeasured
 
 - **Vibration Function menu.** Not reachable under PCSX ReARMed HLE. Up/Down only wrap New Game and Continue, and holding L3+R3 (the core's analog toggle, now exposed by the harness) did not add the option. The Camp Configuration row reads the same setting and is spoken.
-- **Status ailments.** Twenty-one defended rounds of the Fort Dragonia fight drew only physical attacks; the Alphabats' `Imbecile-2` never fired, so no status bit could be measured. The four `Turn*` elements were checked from their own descriptions and change the target's attribute rather than inflicting an ailment, so they are not a test route.
+- **Status ailments.** The mask at `+0xB0` is found and twelve buff/debuff bits are mapped to Elements, but the permanent ailments (Poison, Flu, Burns, Sprain) and the temporary ones (Afraid, Asleep, Confused, Cursed, Darkness, Dizzy, Fatigued, Frozen) have no sample. The Alphabats' `Imbecile-2` never fired across twenty-one defended rounds, and no save in the two scanned cards sits in Hydra Marshes poison water, so those bits stay unspoken.

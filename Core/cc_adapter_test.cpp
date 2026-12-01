@@ -707,6 +707,17 @@ void TestBattleAndCues() {
     oga::kChronoCross.command(oga::Command::Status);
     check(HasSpeechContaining(fh, "next enemy Alphabat B in 2"));
 
+    // A buff sets one measured bit in the 64-bit status mask at +0xB0:
+    // Ninety-Nine is bit 44 (byte +0xB5, 0x10).
+    fh.ClearOut();
+    fh.W8(m.battle_entities + 0xB5u, 0x10u);
+    StepFrames(2);
+    check(HasSpeechContaining(fh, "Serge: Hit 99"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::Status);
+    check(HasSpeechContaining(fh, "Serge 243 of 243, Sta 7.0, Hit 99"));
+
     // Move Top Command cursor: Element, Defend, Run Away
     fh.ClearOut();
     fh.W8(m.battle_cursor, 1u);
