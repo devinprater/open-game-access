@@ -1,5 +1,6 @@
 // Host test for the 012 adapter: synthetic RAM from the measured layout.
 #include "adapter.h"
+#include "announce.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -18,7 +19,8 @@ static std::map<uint32_t,uint32_t> ram; static std::vector<std::string> said; st
 #define CHECK(c,m) do{n++; if(!(c)){fails++; printf("FAIL: %s\n",m);}}while(0)
 static uint32_t r32(void*,uint32_t a){auto i=ram.find(a);return i==ram.end()?0:i->second;}
 static uint16_t r16(void*,uint32_t a){return r32(0,a)&0xffff;} static uint8_t r8(void*,uint32_t a){return r32(0,a)&0xff;}
-static void spk(void*,const char*s,bool){said.push_back(s);} static void lg(void*,const char*){}
+static void spk(void*,const char*s,bool){said.push_back(s);}
+static std::vector<std::string> qsaid; static void qspk(void*,const char*s,bool,uint32_t){qsaid.push_back(s);} static void lg(void*,const char*){}
 static void setfp(){ ram[0x08871e28]=1007028381u; ram[0x08871e2c]=3301742380u; ram[0x088a9dec]=2946826240u; ram[0x088a9df0]=16797733u; ram[0x088d75f4]=2947547136u; ram[0x088d75f8]=2947612676u; }
 int main(){
   oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;
@@ -358,4 +360,63 @@ int main(){
   ram[0x095cd570+0x40*33]=0xC0C00000u; ram[0x095cd570+0x40*33+8]=0x00000000u;
   ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82a30u+8u*23u; ram[0x095cd410]=0x08b82a30u+8u*23u; ram[0x095cd41c]=0xFFFFFFFFu;
   ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 23. Left: disc 22, empty. Right: disc 24, empty. Up: disc 13, empty. Down: disc 33, empty.","hidden darkness stays generic");
+  // Addendum 58: battle HUD reader. The container sits in the heap (found by its class word,
+  // a bounded slice per frame); offsets as measured on the tutorial fights.
+  ram[0x08b83714+0x68]=2; a->on_frame();   // off the board
+  const uint32_t C=0x0969D680u;
+  auto hud=[&](int oh,int ob,int fh,int fb,int pool){ ram[C]=0x089DF4B8u; ram[C+0x54]=0x089E05F0u; ram[C+0xA8]=0x089E05F0u;
+    ram[C+0x9C]=1; ram[C+0xF0]=2; ram[C+0x08]=ob; ram[C+0x10]=fh; ram[C+0x5C]=fb; ram[C+0x64]=oh; ram[C+0xB0]=pool; };
+  auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+  auto snap=[&](){ oga::CueSnapshot cs; cs.battle=true; cs.foe_beep=true; a->cue_snapshot(&cs); return cs; };
+  hud(1000,73,338,117,133);
+  k=said.size(); run(40); CHECK(said.size()==k,"no battle overlay: silent");
+  CHECK(!snap().battle,"no overlay: snapshot not in battle");
+  ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u;   // OVL_BATTLE_APP resident
+  run(40); CHECK(said.size()==k,"fight joined: primed silently");
+  CHECK(snap().battle,"snapshot in battle");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Your HP 1000, Bravery 73. Foe HP 338, Bravery 117. Stage Bravery 133.","battle where");
+  k=said.size(); ram[C+0x10]=255; run(3); CHECK(said.size()==k,"hit not spoken while settling");
+  run(10); CHECK(said.size()==k+1 && said.back()=="Foe health 75 percent.","foe 75");
+  { oga::CueSnapshot cs=snap(); CHECK(cs.foe_beep && !cs.own_beep && cs.foe_beep_pan>0.7f && cs.foe_beep_hz>300.0f && cs.foe_beep_hz<1200.0f,"foe beep right, mid pitch");
+    CHECK(!snap().foe_beep,"beep is one-shot"); }
+  k=said.size(); ram[C+0x10]=200; run(1); ram[C+0x10]=157; run(12);
+  CHECK(said.size()==k+1 && said.back()=="Foe health 50 percent.","stepped drain: one line");
+  k=said.size(); ram[C+0x10]=27; run(12); CHECK(said.size()==k+1 && said.back()=="Foe nearly gone.","foe nearly gone skips 25");
+  k=said.size(); ram[C+0x64]=400; run(12); CHECK(said.size()==k+1 && said.back()=="Your health 50 percent.","own 50 (skips 75)");
+  { oga::CueSnapshot cs=snap(); CHECK(cs.own_beep && cs.own_beep_pan<-0.7f && cs.own_beep_hz>200.0f && cs.own_beep_hz<800.0f,"own beep left"); }
+  k=said.size(); ram[C+0x64]=450; run(12); ram[C+0x64]=420; run(12); CHECK(said.size()==k,"small heal does not re-arm");
+  CHECK(snap().own_beep,"own hit still beeps");
+  ram[C+0x64]=600; run(12); ram[C+0x64]=450; run(12); CHECK(said.size()==k+1 && said.back()=="Your health 50 percent.","heal to 60 re-arms 50");
+  k=said.size(); ram[C+0x5C]=0; ram[C+0xB0]=0; ram[C+0x08]=206; run(1); CHECK(said.size()==k+1 && said.back()=="Foe broken.","foe broken");
+  ram[C+0xB0]=133; ram[C+0x5C]=40; run(2);
+  k=said.size(); ram[C+0x08]=0; ram[C+0xB0]=0; ram[C+0x5C]=173; run(1); CHECK(said.size()==k+1 && said.back()=="You're broken.","you're broken");
+  k=said.size(); ram[C+0x10]=0; run(12); CHECK(said.size()==k,"killing blow silent");
+  CHECK(!snap().battle,"fight over: snapshot out of battle");
+  ram[C+0x64]=0; run(5);
+  hud(1000,0,500,0,100); run(12); CHECK(said.size()==k,"next fight primes silently");
+  ram[C+0xF0]=3; run(12); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP",0)!=0,"bad widget index: not a fight");
+  ram[C+0xF0]=2;
+  // Overlay unloads while the container's heap words survive: the cached HUD must not keep the
+  // finished fight live (no battle Where Am I, no battle snapshot).
+  hud(1000,0,500,0,100); run(140); CHECK(snap().battle,"live again before unload (re-found within one sweep)");
+  ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; run(2);
+  CHECK(!snap().battle,"overlay gone: cached HUD dropped");
+  a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP",0)!=0,"overlay gone: no battle where");
+  // Through the real announce queue: a BREAK and both sides' milestones landing together must
+  // all be heard (one shared group let one replace or suppress another, never retried).
+  { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+    oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+    h.announce_q=Q; h.now_ms=0;
+    auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+    ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u;
+    hud(1000,100,500,50,133); qrun(140); qsaid.clear();
+    ram[C+0x5C]=0; ram[C+0xB0]=0; ram[C+0x08]=233; ram[C+0x10]=200; ram[C+0x64]=400;
+    qrun(400);
+    auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+    CHECK(heard("Foe broken."),"queue: break heard");
+    CHECK(heard("Your health 50 percent."),"queue: own milestone heard");
+    CHECK(heard("Foe health 50 percent."),"queue: foe milestone heard");
+    CHECK(qsaid.size()==3,"queue: nothing else");
+    h.announce_q=nullptr; oga::announce_destroy(Q); }
+  ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2);
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }

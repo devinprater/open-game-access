@@ -14903,3 +14903,81 @@ A=30 / gate03_07 A=33, unproven); the westward field route is
 terrain-walled; the Witch remains a structural counter to
 rot4z. Nothing in this session changes that plan except Tifa's
 level: she is one level (and 60 HP) stronger for Ultimecia.
+
+### Addendum 58 - BATTLE HUD READER: HP, BRAVERY, BREAK (2026-12-01)
+
+A. WHAT WAS MISSING. Battle was the one mode with no speech: a blind
+player heard the game's hit sounds but never how much health either
+side had, whether a BREAK landed on them or on the foe, or what the
+Bravery numbers were. This session wires the battle HUD into the
+adapter.
+
+B. HOW THE NUMBERS WERE FOUND. Headless PPSSPP (pinned f293b10) on
+the disc, tutorial fights 1 and 2 of a fresh save. RAM dumps were
+taken around each HP attack and each Bravery exchange, and cells
+that tracked the values on screen were followed across dumps. Write
+watches gave nothing under the default core (and only pc=0 hits
+under the classic interpreter), so the dump-diff route was used.
+The first hits were drawing/text buffers (for example the 0x0977C2BC
+cell that echoes Bravery); the live source is the HUD's number
+widgets, owned by one container object:
+
+    type word C       0x089DF4B8  (inside OVL_BATTLE_APP; exactly once in RAM in a fight)
+    C+0x08  own Bravery           C+0x10  foe HP
+    C+0x54  widget type 0x089E05F0          C+0x5C  foe Bravery
+    C+0x64  own HP                C+0x9C  widget index 1
+    C+0xA8  widget type 0x089E05F0          C+0xB0  stage Bravery pool
+    C+0xF0  widget index 2
+
+C was 0x0969D680 in these boots. No static pointer chain to it was
+found, so the adapter scans the heap for the type word, 0x8000 words
+per frame (a full sweep of 0x09000000-0x0A000000 in at most about
+two seconds, starting at 0x09600000 where every sighting sat), and
+caches the hit while the five checks above hold. The scan only runs
+while OVL_BATTLE_APP is resident (words 1 and 2 at 0x08ABE9F0).
+
+C. MEASURED. Fight 1: foe HP 338 -> 255 -> 122 -> 27 -> 0 over four
+HP attacks, then VICTORY; after the fight the widgets read own HP 0
+and foe HP 0 through the results and the tutorial pop-ups, which is
+the live-fight test (both HPs above 0). Fight 2: a foe BREAK read
+foe Bravery 17 -> 0, pool 133 -> 0 and own Bravery 193 -> 326 in the
+same poll, after which the pool refilled to 133. The HUD number can
+step down across a few frames within one hit (a replay read 338 ->
+157 and, raw, spoke both 75 and 50 four frames apart), so the reader
+acts on a change only once it has held for 8 frames.
+
+D. WHAT IT SAYS. Each hit raises one beep whose pitch follows the
+health left (foe on the right, you on the left; same family as the
+original Dissidia). Speech keeps "Foe health 75 / 50 / 25 percent."
+and "Foe nearly gone." (and the "Your health ..." lines), only the
+lowest crossing per hit, re-armed by healing 5 points above a
+milestone. A killing blow is silent (VICTORY is the game's moment).
+"Foe broken." or "You're broken." says who a BREAK landed on. Where
+Am I in a fight reads "Your HP n, Bravery n. Foe HP n, Bravery n.
+Stage Bravery n."
+
+E. HEARD ON THE DISC (driver attached to live RAM): "Foe health 50
+percent.", "Foe health 25 percent.", "Foe broken." and the Where Am I
+line. NOT seen live: the "Your health" lines and "You're broken."
+(the tutorial foe never HP-attacks the player and was never allowed
+to break the player; poking the own-HP widget does not stick, the
+game rewrites it every frame). Those paths mirror the foe side and
+are covered by the host test. Max HP has no widget; the milestones
+use each side's HP when the fight went live.
+
+F. KNOWN GAP FOUND ALONG THE WAY. The setup confirm screen ("Proceed
+with these settings?", screen id 18) is silent on the disc: the
+setup reader expects the menu tag at CFG_CURSOR-4 to be 8, and that
+screen reads 9. The Subtitle Language screen and the tutorial
+dialogue boxes are also silent.
+
+Review follow-ups: the cached container is dropped as soon as the
+battle overlay is gone (its heap words can outlive it), and each kind
+of battle line has its own announcement group (battle-foe, battle-own,
+battle-break, battle-status), because the queue keeps one pending
+line per group and a shared group let one event silently replace or
+suppress another. Both have regression checks that fail on the old
+code (the second through the real announce queue).
+
+Tests: scripts/dissidia012-adapter-test.sh = 156 passed, 0 failed
+(was 127; +29 battle checks).
