@@ -87,6 +87,35 @@ int main(){
   ram[0x096aec1c]=10; ram[0x096aea78]=2; k=said.size(); ram[0x096aea70]=2; a->on_frame(); CHECK(said.size()==k,"picker with tag 9 silent");
   ram[0x096aea6c]=8; a->on_frame(); CHECK(said.back()=="What sort of gamer are you? Hardcore","picker back on tag 8 speaks the question");
   ram[0x096aec1c]=16; ram[0x096aea78]=6; k=said.size(); ram[0x096aea70]=2; a->on_frame(); CHECK(said.size()==k,"id/max mismatch silent");
+  // Subtitle Language (id 25) and the Prologus transfer question (id 26), after confirm Yes.
+  ram[0x096aea6c]=9; ram[0x096aea70]=0; ram[0x096aea78]=1;
+  // The settings block fills a few frames after the id: arrival waits for the value.
+  k=said.size(); ram[0x096aec1c]=25; for(int i=0;i<4;i++) a->on_frame(); CHECK(said.size()==k,"language arrival waits for the value");
+  ram[0x09765630]=0x08abf468u; ram[0x0976564d]=0; a->on_frame();
+  CHECK(said.size()==k+1 && said.back()=="Subtitle Language, English. Set language for subtitles.","language arrival");
+  k=said.size(); a->on_frame(); CHECK(said.size()==k,"language no repeat");
+  ram[0x0976564d]=1; a->on_frame(); CHECK(said.back()=="French","language Right");
+  ram[0x0976564d]=4; a->on_frame(); CHECK(said.back()=="Spanish","language wraps to Spanish");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Subtitle Language, Spanish. Set language for subtitles.","language query");
+  k=said.size(); ram[0x0976564d]=7; a->on_frame(); CHECK(said.size()==k,"language out of range silent");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Subtitle Language. Set language for subtitles.","language unknown value: heading only");
+  ram[0x0976564d]=2; a->on_frame(); CHECK(said.back()=="German","language readable again");
+  k=said.size(); ram[0x09765630]=0; a->on_frame(); CHECK(said.size()==k,"language block missing: silent");
+  ram[0x09765630]=0x08abf468u; a->on_frame();
+  // Arriving with no readable value: the heading alone after the wait.
+  ram[0x096aec1c]=0; a->on_frame(); ram[0x09765630]=0; ram[0x096aec1c]=25; k=said.size();
+  for(int i=0;i<29;i++) a->on_frame(); CHECK(said.size()==k,"no value: still waiting");
+  a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Subtitle Language. Set language for subtitles.","no value: heading after the wait");
+  ram[0x09765630]=0x08abf468u; a->on_frame(); CHECK(said.back()=="German","value appears late: row alone");
+  const std::string xq="DISSIDIA Duodecim Prologus FINAL FANTASY save data can also be transferred. Transfer this data as well?";
+  ram[0x096aea40]=9; ram[0x096aea44]=1; ram[0x096aea4c]=1; ram[0x096aec1c]=26; a->on_frame();
+  CHECK(said.back()==xq+" No","transfer arrival on No");
+  ram[0x096aea44]=0; a->on_frame(); CHECK(said.back()=="Yes","transfer Yes");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()==xq+" Yes","transfer query");
+  k=said.size(); ram[0x096aea40]=8; ram[0x096aea44]=1; a->on_frame(); CHECK(said.size()==k,"transfer wrong tag silent");
+  ram[0x096aea40]=0; ram[0x096aea44]=0; ram[0x096aea4c]=0; ram[0x09765630]=0; ram[0x0976564d]=0;
+  k=said.size(); ram[0x096aec1c]=28; a->on_frame(); CHECK(said.size()==k,"system save dialog (id 28) silent");
+  ram[0x096aea6c]=0; ram[0x096aea78]=0;
   // Main menu
   ram[0x096aec1c]=0; ram[0x096aea70]=0; ram[0x096aea6c]=0; ram[0x096aebe8]=8;
   ram[0x096aebec]=0; ram[0x096aec14]=0; a->on_frame(); CHECK(said.back()=="Story Mode","main row 0");

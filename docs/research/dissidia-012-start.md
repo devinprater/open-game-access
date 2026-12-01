@@ -15063,8 +15063,8 @@ between, "What sort of gamer are you? Casual", "Average", "Which day
 of the week do you play the most? Mon", "Which battle style will you
 use? Action-style", "Select difficulty of opponents in Story Mode.
 Standard", "Strong", "Proceed with these settings? Yes".
-Still silent: the keyboard keys, the Subtitle Language screen, and
-the tutorial dialogue boxes.
+Still silent at that point: the keyboard keys, the Subtitle Language
+screen (now G), and the tutorial dialogue boxes.
 
 F. BACK FROM "No". Answering No on "Proceed with these settings?"
 returns to the nickname message box. There the title pointer stays
@@ -15077,5 +15077,36 @@ substate alone and accepts tag 8 or 9. Heard on the disc after the
 fix: "No", the nickname message, "Player Name Entry. Name PPSSPP.",
 then "What sort of gamer are you? Casual" after Start.
 
-Tests: scripts/dissidia012-adapter-test.sh = 179 passed, 0 failed
-(166 after addendum 59; +13 checks).
+G. SUBTITLE LANGUAGE (id 25). Yes on the confirm screen opens a
+one-row screen, "Subtitle Language" with a Left/Right value and the
+help line "Set language for subtitles." (screenshot). It was silent.
+The value is a byte at 0x0976564D inside a settings block that
+starts with the code address 0x08ABF468 at 0x09765630. Two fresh
+boots (nicknames of 6 and 7 characters, different picker answers)
+put it at the same address. Right from English read 1, 2, 3, 4, 0,
+screenshots French, German, Italian, Spanish, English; Left from
+English read 4. Picking Spanish gave Spanish subtitles in the intro
+movie. No pointer to the block was found, so the reader requires
+id 25 plus that code word and a value of 0-4. The block fills four
+frames after the id appears, so the arrival line waits up to 30
+frames for the value and then gives the heading alone. Lines:
+"Subtitle Language, English. Set language for subtitles." on
+arrival and Where Am I, the language alone as it changes.
+
+H. PROLOGUS TRANSFER (id 26). Cross on Subtitle Language asks
+'"DISSIDIA Duodecim Prologus FINAL FANTASY" save data can also be
+transferred. Transfer this data as well?' with YES / NO, opening on
+NO (screenshot). Its own cursor sits at 0x096AEA44 with tag 9 at -4
+and max 1 at +8: 1 NO, Left 0 YES, Right 1. It now speaks the
+question and the row on arrival and on Where Am I, and the row alone
+as it moves. NO leads to the system save dialog (id 28, "NEW DATA",
+"Save completed"), which the system draws, not the game, and is not
+read; then the intro movie.
+
+I. HEARD ON THE DISC from the confirm screen: "Subtitle Language,
+English. Set language for subtitles.", then French, German, French,
+English, Spanish, English as Right/Left moved; the Prologus question
+with "No" on arrival, "Yes", "No" as it moved, and on Where Am I.
+
+Tests: scripts/dissidia012-adapter-test.sh = 197 passed, 0 failed
+(166 after addendum 59; +31 checks).

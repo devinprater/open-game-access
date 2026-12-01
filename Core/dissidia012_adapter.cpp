@@ -205,6 +205,52 @@ static void SaySetup(const SetupScreen* sc, int idx, bool withPrompt, oga::Prior
     }
 }
 
+// ---- After "Proceed with these settings? Yes" (measured on the disc 2026-12-01, two fresh boots) ----
+// Screen id 25, Subtitle Language: one row whose value Left/Right step through, wrapping.
+// The value is a byte at 0x0976564D in a settings block that opens with the code address
+// 0x08ABF468 at 0x09765630 (same address on both boots, nickname lengths 6 and 7). Right from
+// English read 1, 2, 3, 4, 0 (screenshots: French, German, Italian, Spanish, English); Left
+// from English read 4. The intro movie's subtitles followed the pick (Spanish shown).
+// Without the block's code word the value is not read; the heading still is.
+static const uint32_t SETUP_ID_LANG = 25u, LANG_BLOCK = 0x09765630u, LANG_BYTE = 0x0976564Du;
+static const char* kLangs[5] = { "English", "French", "German", "Italian", "Spanish" };
+static int LangIndex(void)    // -2 not this screen, -1 value unknown, 0..4
+{
+    if (!g_host || TitleIndex() >= 0 || u32(SETUP_ID) != SETUP_ID_LANG) return -2;
+    if (u32(LANG_BLOCK) != 0x08ABF468u) return -1;
+    uint8_t v = g_host->read8(g_host->ctx, LANG_BYTE);
+    return v <= 4 ? (int) v : -1;
+}
+static void SayLang(int li, oga::Priority pri)
+{
+    char line[96];
+    if (li >= 0) snprintf(line, sizeof line, "Subtitle Language, %s. Set language for subtitles.", kLangs[li]);
+    else snprintf(line, sizeof line, "Subtitle Language. Set language for subtitles.");
+    SayLine(line, pri);
+}
+
+// Screen id 26, the Prologus transfer question (screenshot): its own cursor at 0x096AEA44,
+// tag 9 at -4, max 1 at +8; 0 YES, 1 NO, opens on NO, Left/Right move it. No on it led to
+// the system save dialog (id 28), which is not the game's own screen and is not read.
+static const uint32_t SETUP_ID_XFER = 26u, XFER_CURSOR = 0x096AEA44u;
+static const char* const kXferMsg = "DISSIDIA Duodecim Prologus FINAL FANTASY save data can also be "
+                                    "transferred. Transfer this data as well?";
+static int XferIndex(void)
+{
+    if (!g_host || TitleIndex() >= 0 || u32(SETUP_ID) != SETUP_ID_XFER) return -1;
+    if (u32(XFER_CURSOR - 4) != 9u || u32(XFER_CURSOR + 8) != 1u) return -1;
+    uint32_t i = u32(XFER_CURSOR);
+    return i <= 1 ? (int) i : -1;
+}
+static void SayXfer(int xi, bool withPrompt, oga::Priority pri)
+{
+    const char* row = xi == 0 ? "Yes" : "No";
+    if (!withPrompt) { SayLine(row, pri); return; }
+    char line[160];
+    snprintf(line, sizeof line, "%s %s", kXferMsg, row);
+    SayLine(line, pri);
+}
+
 // ---- Main menu (RUNTIME-CONFIRMED headless from a savestate, ONE boot; labels by screenshot) ----
 // Cursor u32 0..6 at 0x096AEBEC, mirrored at 0x096AEC14; tag word 8 at 0x096AEBE8. Seven rows, PP Catalog
 // (greyed out on screen) still takes a cursor step: Down x7 read 0..6 then 0, Up read 6.
@@ -221,6 +267,9 @@ static int MainIndex(void)
     return (int) i;
 }
 static int g_lastMain = -1;
+static int g_lastLang = -2, g_lastXfer = -1;
+static int g_langWait = -1;   // frames waited for the language value on arrival; -1 not waiting
+static const int LANG_WAIT_FRAMES = 30;
 // Only speak a row that is actually available. PP Catalog (row 3) is greyed out on a fresh save and the
 // cursor still lands on it; the flag that enables it is NOT found yet, so it stays silent. Fail quiet.
 static bool MainShowing(int row) { return row != 3; }
@@ -1697,6 +1746,27 @@ static void OnFrame(void)
         g_lastSetupId = sid; g_lastSetupIdx = si;
         if (sc) SaySetup(sc, si, sid != prevId, oga::Priority::Normal);
     }
+    // The settings block fills a few frames after id 25 appears (4 on the disc), so the
+    // arrival line waits for the value, up to LANG_WAIT_FRAMES, before giving the heading alone.
+    int li = LangIndex();
+    if (li != g_lastLang) {
+        int prev = g_lastLang;
+        g_lastLang = li;
+        if (prev == -2 && li != -2) g_langWait = 0;
+        if (li >= 0 && g_langWait >= 0) { SayLang(li, oga::Priority::Normal); g_langWait = -1; }
+        else if (li >= 0) SayLine(kLangs[li], oga::Priority::Normal);
+        if (li == -2) g_langWait = -1;
+    }
+    if (li == -1 && g_langWait >= 0 && ++g_langWait >= LANG_WAIT_FRAMES) {
+        SayLang(-1, oga::Priority::Normal);
+        g_langWait = -1;
+    }
+    int xi = XferIndex();
+    if (xi != g_lastXfer) {
+        int prev = g_lastXfer;
+        g_lastXfer = xi;
+        if (xi >= 0) SayXfer(xi, prev < 0, oga::Priority::Normal);
+    }
     int m = sc ? -1 : MainIndex();
     if (m != g_lastMain) {
         g_lastMain = m;
@@ -1726,6 +1796,10 @@ static void Command(oga::Command cmd)
         int si = -1;
         const SetupScreen* sc = SetupNow(&si);
         if (sc) { SaySetup(sc, si, true, oga::Priority::High); return; }
+        int li = LangIndex();
+        if (li != -2) { SayLang(li, oga::Priority::High); return; }
+        int xi = XferIndex();
+        if (xi >= 0) { SayXfer(xi, true, oga::Priority::High); return; }
         int ns = NameStep();
         if (ns == NAME_MSG) { SayLine(kNickMsg, oga::Priority::High); return; }
         if (ns == NAME_KBD) {
@@ -1746,7 +1820,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; BoardReset(); g_boardWasLive = false; }
 
 } // namespace dissidia012
 
@@ -1764,9 +1838,10 @@ const Adapter kDissidia012 = {
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
     "and battle (health beeps and milestones, BREAK, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
-    "speak as you move, each setup screen reads its question, and the nickname step "
+    "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message and the name as you type it (the keyboard keys themselves are "
-    "not read yet); Where Am I reads the field position, or the current disc and "
+    "not read yet), and the Subtitle Language and Prologus transfer screens read "
+    "their choice; Where Am I reads the field position, or the current disc and "
     "its neighbours on a gateway board. On the board, disc changes, Engage prompts, "
     "the Scan cursor and KP/Gil changes are announced; hop sounds are the game's own "
     "and stay unspoken. Boards the reader cannot identify are announced generically "
