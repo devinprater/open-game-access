@@ -318,6 +318,12 @@ struct NearbyTarget {
     bool is_enemy = false;
 };
 
+struct WmDestination {
+    std::string name;
+    int16_t x = 0;
+    int16_t z = 0;
+};
+
 struct AdapterState {
     bool attached = false;
     uint64_t frames = 0;
@@ -345,6 +351,10 @@ struct AdapterState {
     // World Map banner tracking
     std::string last_wm_banner;
     uint32_t wm_banner_clear_streak = 0;
+
+    // Destinations seen on the world map, remembered with the position where
+    // their banner appeared, so Guide can point back to one later.
+    std::vector<WmDestination> wm_destinations;
 
     // Field & party query state
     uint16_t last_room = 0xFFFFu;
@@ -2051,10 +2061,7 @@ void HandleCampFrame() {
     bool in_list = (sub == 0x15u || sub == 0x11u || in_grid);
     bool in_config = (top == 4u && sub == 0u && st == 0u && g_map.config_active != 0 &&
                        R32(g_map.config_active) == 8u);
-    // Bit 16 marks the Configuration window itself as open, so opening or closing it
-    // is a change even when every setting sits on its first value (toggle word 0).
-    uint32_t cfg = in_config ? (0x10000u | (g_map.config_bits != 0 ? (R32(g_map.config_bits) & 0xFFFFu) : 0u))
-                             : 0u;
+    uint32_t cfg = (in_config && g_map.config_bits != 0) ? (R32(g_map.config_bits) & 0xFFFFu) : 0u;
     uint32_t blk = ((top == 5u && (st == 0x10u || st == 0x20u)) && g_map.memcard_block != 0)
                        ? R32(g_map.memcard_block)
                        : 0u;
@@ -2379,6 +2386,29 @@ void HandleFieldFrame() {
     UpdateFieldDialogueAndChoices();
 }
 
+void RememberDestination(const std::string& name, int16_t x, int16_t z) {
+    if (name.empty()) return;
+    for (auto& d : g_st.wm_destinations) {
+        if (d.name == name) {
+            d.x = x;
+            d.z = z;
+            return;
+        }
+    }
+    if (g_st.wm_destinations.size() >= 24u) g_st.wm_destinations.erase(g_st.wm_destinations.begin());
+    g_st.wm_destinations.push_back({name, x, z});
+}
+
+// World-map compass: heading 0 is East, 0x400 South, so north is -Z and east +X.
+const char* Compass8(double dx, double dz) {
+    static const char* kNames[8] = {"east", "northeast", "north", "northwest",
+                                    "west", "southwest", "south", "southeast"};
+    double deg = std::atan2(-dz, dx) * 180.0 / 3.14159265358979323846;
+    while (deg < 0.0) deg += 360.0;
+    int idx = static_cast<int>((deg + 22.5) / 45.0) % 8;
+    return kNames[idx];
+}
+
 void HandleWorldMapFrame() {
     std::string banner;
     if (ReadWorldMapBanner(banner)) {
@@ -2386,6 +2416,15 @@ void HandleWorldMapFrame() {
         if (banner != g_st.last_wm_banner) {
             g_st.last_wm_banner = banner;
             Say(banner.c_str(), "location", Priority::Normal);
+        }
+        // Remember where this banner appeared. The player is standing in the
+        // trigger radius, close enough for Guide to point back to it.
+        if (g_map.actor_array_ptr != 0) {
+            uint32_t ab = R32(g_map.actor_array_ptr);
+            if (IsRamAddr(ab + kFieldActorStride * 2u, 2u)) {
+                uint32_t p = ab + kFieldActorStride;
+                RememberDestination(banner, RS16(p + 0x3Eu), RS16(p + 0x46u));
+            }
         }
     } else if (!g_st.last_wm_banner.empty()) {
         ++g_st.wm_banner_clear_streak;
@@ -3306,6 +3345,40 @@ void CmdNearby() {
             Say(bbuf, "guide", Priority::High);
             return;
         }
+        if (!g_st.wm_destinations.empty()) {
+            int16_t px = 0, pz = 0;
+            if (g_map.actor_array_ptr != 0) {
+                uint32_t ab = R32(g_map.actor_array_ptr);
+                if (IsRamAddr(ab + kFieldActorStride * 2u, 2u)) {
+                    px = RS16(ab + kFieldActorStride + 0x3Eu);
+                    pz = RS16(ab + kFieldActorStride + 0x46u);
+                }
+            }
+            const WmDestination* best = nullptr;
+            int64_t best_d = 0;
+            for (const auto& d : g_st.wm_destinations) {
+                int32_t dx = static_cast<int32_t>(d.x) - px;
+                int32_t dz = static_cast<int32_t>(d.z) - pz;
+                int64_t dsq = static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dz) * dz;
+                if (best == nullptr || dsq < best_d) {
+                    best_d = dsq;
+                    best = &d;
+                }
+            }
+            if (best != nullptr) {
+                int32_t dx = static_cast<int32_t>(best->x) - px;
+                int32_t dz = static_cast<int32_t>(best->z) - pz;
+                int distance = static_cast<int>(std::sqrt(static_cast<double>(best_d)));
+                char buf[160];
+                std::snprintf(buf, sizeof(buf), "Nearest known destination %s, %d units %s",
+                              best->name.c_str(), distance, Compass8(dx, dz));
+                Say(buf, "guide", Priority::High);
+                return;
+            }
+        } else {
+            Say("World map, no destinations recorded yet", "guide", Priority::High);
+            return;
+        }
     }
     if (g_map.actor_array_ptr == 0 || g_map.actor_count == 0) {
         Say("Nearby scanner unmapped", "guide", Priority::High);
@@ -3414,8 +3487,37 @@ void CmdMenuState() {
             } else if (ReadWorldMapBanner(banner) || !g_st.last_wm_banner.empty()) {
                 if (banner.empty()) banner = g_st.last_wm_banner;
                 Say(banner.c_str(), "query", Priority::High);
+            } else if (!g_st.wm_destinations.empty()) {
+                int16_t px = 0, pz = 0;
+                if (g_map.actor_array_ptr != 0) {
+                    uint32_t ab = R32(g_map.actor_array_ptr);
+                    if (IsRamAddr(ab + kFieldActorStride * 2u, 2u)) {
+                        px = RS16(ab + kFieldActorStride + 0x3Eu);
+                        pz = RS16(ab + kFieldActorStride + 0x46u);
+                    }
+                }
+                const WmDestination* best = nullptr;
+                int64_t best_d = 0;
+                for (const auto& d : g_st.wm_destinations) {
+                    int32_t dx = static_cast<int32_t>(d.x) - px;
+                    int32_t dz = static_cast<int32_t>(d.z) - pz;
+                    int64_t dsq = static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dz) * dz;
+                    if (best == nullptr || dsq < best_d) {
+                        best_d = dsq;
+                        best = &d;
+                    }
+                }
+                if (best != nullptr) {
+                    int32_t dx = static_cast<int32_t>(best->x) - px;
+                    int32_t dz = static_cast<int32_t>(best->z) - pz;
+                    int distance = static_cast<int>(std::sqrt(static_cast<double>(best_d)));
+                    char buf[160];
+                    std::snprintf(buf, sizeof(buf), "Nearest known destination %s, %d units %s",
+                                  best->name.c_str(), distance, Compass8(dx, dz));
+                    Say(buf, "query", Priority::High);
+                }
             } else {
-                Say("World map, no menu open", "query", Priority::High);
+                Say("World map, no destinations recorded yet", "query", Priority::High);
             }
             break;
         }

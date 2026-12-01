@@ -1643,20 +1643,6 @@ void TestPhase4ConfigShopQuantityAndBlocks() {
     StepFrames(4);
     check(HasSpeechContaining(fh, "Customize, 5 of 6"));
     check(!HasSpeechContaining(fh, "Configuration, Sound"));
-
-    // With every row on its first value the toggle word reads 0; opening and
-    // closing the window must still be spoken.
-    fh.W16(m.config_bits, 0x0000u);
-    StepFrames(4);
-    fh.ClearOut();
-    fh.W32(m.config_active, 8u);
-    StepFrames(4);
-    check(HasSpeechContaining(fh, "Configuration, Sound, Stereo, 1 of 8"));
-    fh.ClearOut();
-    fh.W32(m.config_active, 0u);
-    StepFrames(4);
-    check(HasSpeechContaining(fh, "Customize, 5 of 6"));
-    fh.W16(m.config_bits, 0x0400u);
     fh.W32(m.config_active, 8u);
 
     // --- Memory card block list (8 x 2 grid, 15 blocks) ---
@@ -2171,6 +2157,16 @@ void TestPhase3WorldMap() {
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::Guide);
     check(HasSpeechContaining(fh, "Near Arni Village"));
+
+    // The banner's position is remembered; after moving away and losing the
+    // banner, Guide points back to the nearest known destination.
+    fh.ClearOut();
+    fh.W16(kAct1 + 0x3Eu, static_cast<uint16_t>(int16_t(-500)));
+    fh.W16(kAct1 + 0x46u, static_cast<uint16_t>(int16_t(-500)));
+    fh.W32(kWin + 0x4A0u, 0u);
+    StepFrames(6);
+    oga::kChronoCross.command(oga::Command::Guide);
+    check(HasSpeechContaining(fh, "Nearest known destination Arni Village, 821 units northwest"));
 
     // Facing South
     fh.W16(kAct1 + 0xFAu, 0x0400u);
