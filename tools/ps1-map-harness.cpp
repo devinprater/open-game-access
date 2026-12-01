@@ -12,6 +12,8 @@
  *   tap BTN [N [H]]    hold BTN (a+b allowed) for H frames (default 12; a d-pad auto-repeats in a
  *                      list if held longer than about 4), release, then run N frames (default 8)
  *   hold BTN N         hold BTN for N frames, release
+ *   press BTN / release BTN   hold BTN down across the lines that follow (a charge or a
+ *                      "hold LP, F, D, D, F, release LP" input), then let it go; no frames run
  *   dump NAME          write OUTDIR/NAME.ram (2 MiB main RAM)
  *   shot NAME          write OUTDIR/NAME.ppm (the video frame)
  *   save NAME / load NAME   whole-machine state in OUTDIR/NAME.state
@@ -136,6 +138,8 @@ int main(int argc, char **argv)
             frames(c, C == "tap" ? (n >= 4 ? atoi(d) : 12) : (n >= 3 ? atoi(b) : 6));
             for (int id : bs) ps1_set_button(c, id, false);
             if (C == "tap") frames(c, n >= 3 ? atoi(b) : 8);
+        } else if ((C == "press" || C == "release") && n >= 2) {
+            for (int id : parseButtons(a)) ps1_set_button(c, id, C == "press");
         } else if (C == "dump" && n >= 2) {
             std::string p = out + "/" + a + ".ram";
             FILE *f = fopen(p.c_str(), "wb");

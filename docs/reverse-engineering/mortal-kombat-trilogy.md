@@ -41,7 +41,7 @@ address was checked in.
 | character select slot | `0x80033ACE` | 0 to 29 seen | 30+ states |
 | slot to fighter table | `0x800FA8D6` | 32 halfwords: 23, 29, 8, 1, 28, 26, 0, 18, 4, 22, 19, 2, 7, 13, 16, 11, 9, 14, 3, 6, 20, 21, 5, 10, 32, 25, 24, 30, 31, 15, 12, 17 | found by searching RAM for the slot to fighter pairs measured below; 14 slots |
 | fight flag | `0x80032478` | 1 in every fight image (inc. between rounds and paused) **and on the ladder between two fights of a climb**; 0 on every menu, select, the ladder before the first fight, loading and continue image | 113 fight images, plus a whole climb (2026-12-01) |
-| P1 / P2 fighter id | `0x80032198` / `0x80032310` | 0 Kano, 1 Sonya, 2 Jax, 3 Nightwolf, 4 Sub-Zero, 5 Stryker, 6 Sindel, 7 Sektor, 8 Cyrax, 9 Kung Lao, 10 Kabal, 11 Sheeva, 12 Shang Tsung, 13 Liu Kang, 14 Smoke, 15 Kitana, 16 Jade, 17 Mileena, 18 Scorpion, 19 Reptile, 20 Ermac, 21 Sub-Zero (a second one), 23 Noob Saibot, 26 Rain, 28 Rayden, 29 Baraka, 31 Johnny Cage | each id read off the on-screen health bar name in a fight (17 fighters). Not seen: 22, 24, 25, 27, 30, 32 |
+| P1 / P2 fighter id | `0x80032198` / `0x80032310` | 0 Kano, 1 Sonya, 2 Jax, 3 Nightwolf, 4 Sub-Zero, 5 Stryker, 6 Sindel, 7 Sektor, 8 Cyrax, 9 Kung Lao, 10 Kabal, 11 Sheeva, 12 Shang Tsung, 13 Liu Kang, 14 Smoke (the cyborg), 15 Kitana, 16 Jade, 17 Mileena, 18 Scorpion, 19 Reptile, 20 Ermac, 21 Sub-Zero (the classic one), 22 Smoke (the human), 23 Noob Saibot, 26 Rain, 28 Rayden, 29 Baraka, 31 Johnny Cage | each id read off the on-screen health bar name in a fight (17 fighters); 22 by picking his select slot and doing his own finishers. Not seen: 24, 25, 27, 30, 32 |
 | P1 / P2 health | `0x8003219E` / `0x80032316` | halfword, full = 166 (`0xA6`), 0 = empty | hits, KOs and the refill, two fights, two characters. Matches the published GameShark codes for the v1.0 pressing |
 | round timer | `0x80031EB4` (tens), `0x80031EB6` (ones) | halfwords, each 0 to 9 | found by dumping RAM every frame for 75 frames and keeping addresses that change by one exactly at the screen's ticks (33 frames apart): the ones digit went 8, 7, 6. Then the tens digit sat just before it. Matched the on-screen timer in 17 images (96, 84, 72, 60 in round 1; 85 in round 2) |
 | P1 / P2 round wins | `0x800321A4` / `0x8003231C` | word | P2's went 0, 1, 2, 0 over a whole lost match. P1's went 0 to 1 when the foe was knocked out, in a saved state whose foe health was patched to 3 (the reader then said "You win the round. 1 to 0."), and a state with P1 wins patched to 1 gave "You win the match." on the next KO |
@@ -52,6 +52,8 @@ address was checked in.
 | arena gap | | near 20, far 250 | smallest gap seen 13, median 130, largest 247 |
 | pause flag | `0x800327A4` | 1 while paused | 12 states, 0 in 30+ others |
 | ladder cursor | `0x80033634` | word. On Choose your destiny: 0 Novice, 1 Warrior, 2 Master, 3 Champion (right stops at Champion, no wrap). Once a tower is picked the same word holds 16, then 42, during the climb | 6 states against the screen, the only match; the climb values in a frame trace (2026-12-01) |
+| finishing move kind | `0x8003253C` | byte: 0 through a round; 1 fatality, 4 friendship, 5 babality, set on the very frame of the move's last press (other values, such as a brutality, animality or stage fatality, were not seen) | 35 fatalities, 18 friendships and 2 babalities done on the disc in the harness (2026-12-01); 0 through a Finish Him window that ran out with no move |
+| P1 press records | `0x800321AC` (buttons), `0x80032200` (directions) | each a word (KSEG0 pointer just past the last entry) then up to 20 entries of (halfword frame, halfword code): 0 HP, 1 LP, 2 BL, 3 HK, 4 LK, 5 RN, 6 up, 7 down, 8 left, 9 right. A third record at `0x80032254` holds releases | read at all 35 fatalities: merging the two by frame and matching the end against each of the fighter's two fatality inputs picked the right one 35 times out of 35 |
 | continue countdown | `0x80033634` | the same word on the continue screen: the digit the screen shows, 9 down to 0, about 96 frames a step. It is written about 50 frames after the screen's id pair settles | 12 states against the screen (9, 9, 9, 8, 8, 7, 7, 6, 6, 6, 5, 5), the only match; then a full count to 0 with the reader attached |
 
 ### Fighter names
@@ -62,8 +64,11 @@ Kano, in white). The WINS table below has no entry past 32, so 33, 34 and anythi
 spoken as numbers until seen. The game's own
 "`<NAME> WINS`" string table (`0x80013A68`) runs two entries behind the ids from 23 up (Noob Saibot
 is its entry 21 but id 23), which gives the unseen ones: 24 Motaro, 25 Shao Kahn, 27 Chameleon,
-30 Kintaro, 32 Goro. Those five are **inferred, not seen**. Id 22 is unknown and is spoken as
-"Fighter 22". Id 21 shows the name SUB-ZERO on the bar, like id 4.
+30 Kintaro, 32 Goro. Those five are **inferred, not seen**. Id 22 is the human Smoke: his select
+slot gives it, and his Teleport Decap, Explosive Possession and No Smoking Allowed all worked on
+the disc (the cyborg Smoke, 14, has Armageddon, Smoke Bomb and Foghorn). Id 21 shows the name
+SUB-ZERO on the bar, like id 4: it is the classic Sub-Zero, whose Ice Stalagmite and Snowman in a
+Box worked as him.
 
 ### Other tables found in RAM (not used yet)
 
@@ -101,6 +106,33 @@ continue countdown to 0, with the reader attached. What that showed:
   found (the arena-string table index, 3 for The Bank and 20 for The Portal, matched no stable
   address).
 
+## Finishing moves (2026-12-01)
+
+Each fighter's moves were done in the harness from a saved Finish Him state (P1 against Ermac or
+Reptile), with `press` and `release` for held buttons, from several distances; the kind byte
+above says whether a move landed, and a run of screenshots after it showed what happens. The
+moves, their presses and the descriptions are in `Core/mkt_lore.h`. A move that never landed
+keeps its name and gets no description, so the reader never describes what it has not seen.
+
+**Seen on the disc (described):** Sonya (both fatalities), Jax (both), Nightwolf (Spirit Light,
+Raiden Transformation), Sub-Zero unmasked (both), Stryker (both, Crossing Guard), Sindel (both,
+Field Goal), Cyrax (both, The Charleston), Kung Lao (both, Go Fetch), Kabal (Head Inflate), Sheeva
+(Nail Driver), Liu Kang (both, Shadow Puppet), Smoke cyborg (both, Foghorn), Scorpion (both, Skull
+in the Box), Reptile (Snake in the Box), Ermac (Telekinetic Massacre, Magic Trick), classic Sub-Zero
+(Ice Stalagmite, Snowman in a Box), Smoke human (all three), Noob Saibot (all three), Rain (all
+three), Rayden (Kid Thunder), Baraka (all three), Johnny Cage (all three). Babality, from Scorpion
+and from Kano.
+
+**Not landed in the harness (name only):** everything of Kano, Sektor, Shang Tsung, Kitana, Jade and
+Mileena; Reptile's two fatalities; Ermac's Decap Uppercut; classic Sub-Zero's Spine Rip; Rayden's
+two fatalities (both need a long hold); Kabal's Heart Attack and Marshmallow; Sheeva's Skin Rip and
+Spinning Plates; Nightwolf's Lightning Summon; the friendships of Sonya, Jax and the unmasked
+Sub-Zero. Brutalities, animalities and stage fatalities were not tried. The bosses have none.
+
+Harness notes: an up press makes the fighter jump unless Block is held through it; letting go of
+Block and pressing Block with Run on the same frame drops the second press, so a frame or two
+between them is needed.
+
 ## What the reader speaks
 
 - **Main menu.** "Main menu. Mortal Kombat." then each box as the highlight moves.
@@ -109,6 +141,8 @@ continue countdown to 0, with the reader attached. What that showed:
   when it changes. Rows are only read after arriving from the options hub, because the "choose your
   destiny" ladder shows the same screen id.
 - **Character select.** "Choose your fighter. Noob Saibot." and then each fighter as the cursor moves.
+  Where Am I there adds a line on the highlighted fighter: "A ninja in solid black, like a shadow.
+  Throws dark orbs and teleports." (so the two Smokes and two Sub-Zeros can be told apart).
 - **Choose your destiny.** "Choose your destiny. Novice." and then each tower as the cursor moves
   (Warrior, Master, Champion). Once a tower is picked, "Next opponent: Kano." as the climb lands.
 - **The ladder between fights.** "Next opponent: Sonya.", then "Round 1. Baraka versus Sonya." when
@@ -118,13 +152,17 @@ continue countdown to 0, with the reader attached. What that showed:
   milestones at 75, 50, 25 and nearly gone; the closeness beacon (MKU's fight-proximity cue,
   silent while paused); "Foe on your left." when the foe crosses over; "Foe wins the round. 0 to 1.",
   "You win the round. 1 to 1.", "Jade wins the match."; "Round 2." after the refill; "Paused." and
-  "Resumed."; the timer at 30, 10 and 5 seconds; the pause menu ("Pause menu. Continue.", "Quit.", "Quit game? No.", "Quit game? Yes."); "Continue? Press start." after a lost match, then the countdown as it drops ("9.", "8." ... "0."), and Where Am I there says the seconds left.
+  "Resumed."; the timer at 30, 10 and 5 seconds; a finishing move as it lands, "Fatality: Toasty!
+  Scorpion pulls off his mask to show a skull and breathes fire, burning Ermac down to a
+  skeleton.", "Friendship: Go Fetch. ...", "Babality: Ermac turns into a baby." (a fatality is
+  named only when the presses clearly match one of the winner's two, and only for player 1;
+  otherwise just "Fatality."); the pause menu ("Pause menu. Continue.", "Quit.", "Quit game? No.", "Quit game? Yes."); "Continue? Press start." after a lost match, then the countdown as it drops ("9.", "8." ... "0."), and Where Am I there says the seconds left.
 - **Where Am I / Status / Menu state.** The screen and cursor, or in a fight the round, both
   health bars, where the foe is, and the time left. Dump writes the map state and a text scan to the reading log.
 
 ## Not confirmed
 
-- **Ids 24, 25, 27, 30, 32** (names inferred), **id 22** (unknown).
+- **Ids 24, 25, 27, 30, 32** (names inferred).
 - **The pause menu is read from two stack slots**, so it is only as steady as the game's call
   path while paused. It was checked in four runs of the real game (open, move, quit confirm,
   Continue, pause again). Select never closes it; Continue (Cross) does.
@@ -141,9 +179,9 @@ continue countdown to 0, with the reader attached. What that showed:
   slot) in every one-player select image, and writing a slot number there in a saved state
   showed no second cursor, so it is unconfirmed. The P2 fighter id, health, wins, and object are confirmed
   as the foe in a one-player fight.
-- **Fatality, flawless and draw lines.** The strings exist (see tables). The "Finish him" window is
-  the phase byte's 3 (above); a fatality itself was not performed in the harness, so its value is
-  not known. The announcer voices all of these itself.
+- **Flawless and draw lines.** The strings exist (see tables). The announcer voices them itself.
+- **Finishing moves by player 2**, and the kind byte's value for a brutality, animality or stage
+  fatality (said as "Finishing move." until seen). Player 2's press records were not looked for.
 - **Ids 33, 34 and above 36**, and whether 35 is a second Rayden or the same one under another id.
 - **The arena** (Kombat Zone) index.
 - **A second pressing.** The published v1.1 GameShark codes put P1 health at `0x80032146` and
