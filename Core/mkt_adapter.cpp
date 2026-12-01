@@ -550,6 +550,9 @@ void TrackRound(void)
                 else snprintf(line, sizeof(line), "Foe wins the round. %d to %d.", w1, w2);
                 Say(line, "round", Priority::High);
             }
+            // A round can end on time with both bars up; the wins moving is the round's end
+            // either way, so the next refill (or the next fight's) is announced as after a KO.
+            if (w1 > g_p1Wins || w2 > g_p2Wins) g_koSeen = true;
             g_p1Wins = w1; g_p2Wins = w2;
         }
     }

@@ -456,6 +456,30 @@ int main()
     CHECK(said("Round 1. Johnny Cage versus Mileena."), "the next fight starts with round 1 and both names");
     CHECK(!said("Next opponent"), "and the round line does not repeat the ladder line");
 
+    // A round won on time leaves both bars up; the next round is still announced, and after a
+    // match won on time the next fight is too, so Where Am I leaves the ladder line behind.
+    clear();
+    w16(M->p2_health_addr, 40); frames(1);
+    w32(M->p1_wins_addr, 1); frames(1);
+    CHECK(said("You win the round. 1 to 0."), "a round won on time is said");
+    clear();
+    w16(M->p2_health_addr, M->health_full); frames(1);
+    CHECK(said("Round 2. Johnny Cage versus Mileena."), "the refill after a round won on time announces the next round");
+    clear();
+    w16(M->p2_health_addr, 50); frames(1);
+    w32(M->p1_wins_addr, 2); frames(1);
+    CHECK(said("You win the match."), "a match won on time is said");
+    w32(M->p1_wins_addr, 0); w32(M->p2_wins_addr, 0); frames(1);
+    clear();
+    w8(M->p2_id_addr, 1); frames(1);
+    CHECK(said("Next opponent: Sonya."), "the next foe after a match won on time is said");
+    clear();
+    w16(M->p2_health_addr, M->health_full); frames(1);
+    CHECK(said("Round 1. Johnny Cage versus Sonya."), "and the next fight still starts with its round line");
+    clear();
+    A->command(oga::Command::WhereAmI);
+    CHECK(said("health") && !said("Next opponent"), "Where Am I in that fight reads the fight, not the ladder");
+
     // ---- continue screen ------------------------------------------------------------------------------
     // The fight's own id pair varies by arena (7/3 measured), so the fight flag, not the pair,
     // says a fight came first.

@@ -200,12 +200,13 @@ int main(int argc, char **argv)
             uint32_t addr = (uint32_t) strtoul(a, nullptr, 0), w = (uint32_t) atoi(b);
             uint32_t v = (uint32_t) strtoul(d, nullptr, 0);
             uint8_t *ram = (uint8_t *) oga_ps1_retro_get_memory_data(2 /* RETRO_MEMORY_SYSTEM_RAM */);
-            uint32_t off = (addr & 0x1FFFFFFFu) & (PS1_RAM_SIZE - 1);
-            if (!ram || (w != 1 && w != 2 && w != 4) || off + w > PS1_RAM_SIZE) { fprintf(stderr, "bad poke: %s\n", l.c_str()); return 2; }
+            uint32_t phys = addr & 0x1FFFFFFFu, off = phys & (PS1_RAM_SIZE - 1);
+            // main RAM only: 2 MiB mirrored through the first 8 MiB; I/O and the rest are refused
+            if (!ram || (w != 1 && w != 2 && w != 4) || phys >= 0x800000u || off + w > PS1_RAM_SIZE) { fprintf(stderr, "bad poke: %s\n", l.c_str()); return 2; }
             for (uint32_t i = 0; i < w; i++) ram[off + i] = (uint8_t) (v >> (8 * i));
         } else if (C == "peek" && n >= 3) {
             uint32_t v = 0;
-            ps1_read(c, (uint32_t) strtoul(a, nullptr, 0), atoi(b), &v);
+            if (!ps1_read(c, (uint32_t) strtoul(a, nullptr, 0), atoi(b), &v)) { fprintf(stderr, "bad peek: %s\n", l.c_str()); return 2; }
             printf("[%llu] PEEK %s = %u (0x%X)\n", g_frame, a, v, v);
         } else if (C == "say") {
             printf("%s\n", l.c_str() + 4);
