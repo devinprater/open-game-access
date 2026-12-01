@@ -357,6 +357,9 @@ struct AdapterState {
     // Destinations seen on the world map, remembered with the position where
     // their banner appeared, so Guide can point back to one later.
     std::vector<WmDestination> wm_destinations;
+    int wm_cursor = -1;
+    int wm_last_count = 0;
+    uint64_t wm_last_frame = 0;
 
     // Field & party query state
     uint16_t last_room = 0xFFFFu;
@@ -3361,26 +3364,39 @@ void CmdNearby() {
                     pz = RS16(ab + kFieldActorStride + 0x46u);
                 }
             }
-            const WmDestination* best = nullptr;
-            int64_t best_d = 0;
+            struct WmHit {
+                const WmDestination* d;
+                int64_t dsq;
+            };
+            std::vector<WmHit> hits;
             uint16_t cur_world = g_map.world_map_mode ? R16(g_map.world_map_mode) : 0u;
             for (const auto& d : g_st.wm_destinations) {
                 if (d.world != cur_world) continue;
                 int32_t dx = static_cast<int32_t>(d.x) - px;
                 int32_t dz = static_cast<int32_t>(d.z) - pz;
                 int64_t dsq = static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dz) * dz;
-                if (best == nullptr || dsq < best_d) {
-                    best_d = dsq;
-                    best = &d;
-                }
+                hits.push_back({&d, dsq});
             }
-            if (best != nullptr) {
-                int32_t dx = static_cast<int32_t>(best->x) - px;
-                int32_t dz = static_cast<int32_t>(best->z) - pz;
-                int distance = static_cast<int>(std::sqrt(static_cast<double>(best_d)));
+            std::sort(hits.begin(), hits.end(),
+                      [](const WmHit& a, const WmHit& b) { return a.dsq < b.dsq; });
+            if (!hits.empty()) {
+                int count = static_cast<int>(hits.size());
+                if (count != g_st.wm_last_count || g_st.wm_cursor < 0 ||
+                    (g_st.frames - g_st.wm_last_frame) > 300u) {
+                    g_st.wm_cursor = 0;
+                } else {
+                    g_st.wm_cursor = (g_st.wm_cursor + 1) % count;
+                }
+                g_st.wm_last_count = count;
+                g_st.wm_last_frame = g_st.frames;
+                const WmHit& h = hits[g_st.wm_cursor];
+                int32_t dx = static_cast<int32_t>(h.d->x) - px;
+                int32_t dz = static_cast<int32_t>(h.d->z) - pz;
+                int distance = static_cast<int>(std::sqrt(static_cast<double>(h.dsq)));
                 char buf[160];
-                std::snprintf(buf, sizeof(buf), "Nearest known destination %s, %d units %s",
-                              best->name.c_str(), distance, Compass8(dx, dz));
+                std::snprintf(buf, sizeof(buf), "Destination %d of %d, %s, %d units %s",
+                              g_st.wm_cursor + 1, count, h.d->name.c_str(), distance,
+                              Compass8(dx, dz));
                 Say(buf, "guide", Priority::High);
                 return;
             } else {

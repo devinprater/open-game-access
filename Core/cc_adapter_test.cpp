@@ -2167,7 +2167,7 @@ void TestPhase3WorldMap() {
     fh.W32(kWin + 0x4A0u, 0u);
     StepFrames(6);
     oga::kChronoCross.command(oga::Command::Guide);
-    check(HasSpeechContaining(fh, "Nearest known destination Arni Village, 821 units northwest"));
+    check(HasSpeechContaining(fh, "Destination 1 of 1, Arni Village, 821 units northwest"));
 
     // Destinations are kept per world: Another World's map has none recorded yet.
     fh.ClearOut();
