@@ -14971,5 +14971,13 @@ setup reader expects the menu tag at CFG_CURSOR-4 to be 8, and that
 screen reads 9. The Subtitle Language screen and the tutorial
 dialogue boxes are also silent.
 
-Tests: scripts/dissidia012-adapter-test.sh = 149 passed, 0 failed
-(was 127; +22 battle checks).
+Review follow-ups: the cached container is dropped as soon as the
+battle overlay is gone (its heap words can outlive it), and each kind
+of battle line has its own announcement group (battle-foe, battle-own,
+battle-break, battle-status), because the queue keeps one pending
+line per group and a shared group let one event silently replace or
+suppress another. Both have regression checks that fail on the old
+code (the second through the real announce queue).
+
+Tests: scripts/dissidia012-adapter-test.sh = 156 passed, 0 failed
+(was 127; +29 battle checks).

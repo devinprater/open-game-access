@@ -1,5 +1,6 @@
 // Host test for the 012 adapter: synthetic RAM from the measured layout.
 #include "adapter.h"
+#include "announce.h"
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -18,7 +19,8 @@ static std::map<uint32_t,uint32_t> ram; static std::vector<std::string> said; st
 #define CHECK(c,m) do{n++; if(!(c)){fails++; printf("FAIL: %s\n",m);}}while(0)
 static uint32_t r32(void*,uint32_t a){auto i=ram.find(a);return i==ram.end()?0:i->second;}
 static uint16_t r16(void*,uint32_t a){return r32(0,a)&0xffff;} static uint8_t r8(void*,uint32_t a){return r32(0,a)&0xff;}
-static void spk(void*,const char*s,bool){said.push_back(s);} static void lg(void*,const char*){}
+static void spk(void*,const char*s,bool){said.push_back(s);}
+static std::vector<std::string> qsaid; static void qspk(void*,const char*s,bool,uint32_t){qsaid.push_back(s);} static void lg(void*,const char*){}
 static void setfp(){ ram[0x08871e28]=1007028381u; ram[0x08871e2c]=3301742380u; ram[0x088a9dec]=2946826240u; ram[0x088a9df0]=16797733u; ram[0x088d75f4]=2947547136u; ram[0x088d75f8]=2947612676u; }
 int main(){
   oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;
@@ -393,5 +395,28 @@ int main(){
   ram[C+0x64]=0; run(5);
   hud(1000,0,500,0,100); run(12); CHECK(said.size()==k,"next fight primes silently");
   ram[C+0xF0]=3; run(12); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP",0)!=0,"bad widget index: not a fight");
-  ram[C+0xF0]=2; ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2);
+  ram[C+0xF0]=2;
+  // Overlay unloads while the container's heap words survive: the cached HUD must not keep the
+  // finished fight live (no battle Where Am I, no battle snapshot).
+  hud(1000,0,500,0,100); run(140); CHECK(snap().battle,"live again before unload (re-found within one sweep)");
+  ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; run(2);
+  CHECK(!snap().battle,"overlay gone: cached HUD dropped");
+  a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP",0)!=0,"overlay gone: no battle where");
+  // Through the real announce queue: a BREAK and both sides' milestones landing together must
+  // all be heard (one shared group let one replace or suppress another, never retried).
+  { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+    oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+    h.announce_q=Q; h.now_ms=0;
+    auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+    ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u;
+    hud(1000,100,500,50,133); qrun(140); qsaid.clear();
+    ram[C+0x5C]=0; ram[C+0xB0]=0; ram[C+0x08]=233; ram[C+0x10]=200; ram[C+0x64]=400;
+    qrun(400);
+    auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+    CHECK(heard("Foe broken."),"queue: break heard");
+    CHECK(heard("Your health 50 percent."),"queue: own milestone heard");
+    CHECK(heard("Foe health 50 percent."),"queue: foe milestone heard");
+    CHECK(qsaid.size()==3,"queue: nothing else");
+    h.announce_q=nullptr; oga::announce_destroy(Q); }
+  ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2);
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }

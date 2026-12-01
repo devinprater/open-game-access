@@ -1410,9 +1410,11 @@ static bool HudValid(uint32_t c)
 // single frame more than HUD_SCAN_WORDS_PER_FRAME reads. Returns the cached address when valid.
 static uint32_t HudFind(void)
 {
+    // Overlay first, cached or not: when OVL_BATTLE_APP unloads, the container's heap words can
+    // outlive it, and a cache trusted without the overlay would keep a finished fight "live".
+    if (!BattleOverlay()) { g_hud = 0; return 0; }
     if (HudValid(g_hud)) return g_hud;
     g_hud = 0;
-    if (!BattleOverlay()) return 0;
     for (uint32_t i = 0; i < HUD_SCAN_WORDS_PER_FRAME; i++) {
         uint32_t a = g_hudScan;
         g_hudScan += 4;
@@ -1439,7 +1441,15 @@ static bool HudRead(BattleHud* b)
 // A fight is live while both sides have HP; results screens and pop-ups read 0 on both.
 static bool BattleLive(BattleHud* b) { return HudRead(b) && b->ownHP > 0 && b->foeHP > 0; }
 
-static void SayBattle(const char* s, oga::Priority pri) { SayGrouped(s, "battle", pri); }
+// One announcement group per KIND of battle event. The queue keeps one pending line per group,
+// so a shared group would let a player-health line replace a pending BREAK (or the reverse),
+// and the dropped event is never retried: its latch has already moved. Within a group a newer
+// line replacing an older pending one is wanted (the newer milestone is the lower health).
+static const char* const kGroupFoe = "battle-foe";
+static const char* const kGroupOwn = "battle-own";
+static const char* const kGroupBreak = "battle-break";
+static const char* const kGroupStatus = "battle-status";
+static void SayBattle(const char* s, const char* group, oga::Priority pri) { SayGrouped(s, group, pri); }
 
 // Sound-first health, the same family as the original Dissidia, MK Unchained and BBS: a hit that
 // lowers a side's HP raises a one-shot beep whose pitch carries the new fraction (foe RIGHT,
@@ -1496,7 +1506,7 @@ static void HealthWatch(D12HealthTrack& t, int raw, bool foe)
             char line[64];
             if (crossed == 10) snprintf(line, sizeof line, foe ? "Foe nearly gone." : "Your health nearly gone.");
             else snprintf(line, sizeof line, foe ? "Foe health %d percent." : "Your health %d percent.", crossed);
-            SayBattle(line, foe ? oga::Priority::Low : oga::Priority::Normal);
+            SayBattle(line, foe ? kGroupFoe : kGroupOwn, foe ? oga::Priority::Low : oga::Priority::Normal);
         }
     } else if (cur > t.prev) {
         if (pct >= 80) t.m75 = false;
@@ -1537,8 +1547,8 @@ static bool BattleFrame(void)
     // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
     // The game's BREAK sound is the same both ways, so the speech says WHO was broken.
     if (g_lastPool > 0 && b.pool == 0) {
-        if (b.foeBRV == 0 && b.ownBRV > 0) SayBattle("Foe broken.", oga::Priority::Normal);
-        else if (b.ownBRV == 0 && b.foeBRV > 0) SayBattle("You're broken.", oga::Priority::Normal);
+        if (b.foeBRV == 0 && b.ownBRV > 0) SayBattle("Foe broken.", kGroupBreak, oga::Priority::Normal);
+        else if (b.ownBRV == 0 && b.foeBRV > 0) SayBattle("You're broken.", kGroupBreak, oga::Priority::Normal);
     }
     g_lastPool = b.pool;
     return true;
@@ -1551,7 +1561,7 @@ static bool SayBattleStatus(void)
     char line[160];
     snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.",
              b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool);
-    SayBattle(line, oga::Priority::High);
+    SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
 
