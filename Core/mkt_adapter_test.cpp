@@ -35,13 +35,13 @@ const Adapter kGameBoyAdvance         = {"gba", "GBA", "", s_att, s_frm, s_cmd, 
 static uint8_t RAM[0x200000];
 static inline size_t OFF(uint32_t a) { return (size_t) (a & 0x1FFFFF); }
 
-static char SPOKEN[128][192]; static int NSPOKEN = 0;
+static char SPOKEN[128][400]; static int NSPOKEN = 0;
 static char LOGGED[64][256];  static int NLOGGED = 0;
 
 static uint8_t  r8 (void*, uint32_t a) { return RAM[OFF(a)]; }
 static uint16_t r16(void*, uint32_t a) { uint16_t v; memcpy(&v, &RAM[OFF(a)], 2); return v; }
 static uint32_t r32(void*, uint32_t a) { uint32_t v; memcpy(&v, &RAM[OFF(a)], 4); return v; }
-static void spk(void*, const char* s, bool) { if (NSPOKEN < 128) snprintf(SPOKEN[NSPOKEN++], 192, "%s", s); }
+static void spk(void*, const char* s, bool) { if (NSPOKEN < 128) snprintf(SPOKEN[NSPOKEN++], 400, "%s", s); }
 static void lg (void*, const char* s) { if (NLOGGED < 64) snprintf(LOGGED[NLOGGED++], 256, "%s", s); }
 
 static void w8 (uint32_t a, uint8_t v)  { RAM[OFF(a)] = v; }
@@ -91,6 +91,18 @@ static void startFight(int p1id, int p2id, bool swapSlots)
     w32(M->p1_obj_ptr_addr, swapSlots ? kObjB : kObjA);
     w32(M->p2_obj_ptr_addr, swapSlots ? kObjA : kObjB);
 }
+
+// The two press records: a word (the end pointer) then (halfword frame, halfword code) entries.
+static const uint32_t kBtnQ = 0x800321AC, kDirQ = 0x80032200;
+struct P { uint16_t t, code; };
+static void setQueues(const P* btn, int nb, const P* dir, int nd)
+{
+    for (int i = 0; i < nb; i++) { w16(kBtnQ + 4 + 4u * i, btn[i].t); w16(kBtnQ + 6 + 4u * i, btn[i].code); }
+    for (int i = 0; i < nd; i++) { w16(kDirQ + 4 + 4u * i, dir[i].t); w16(kDirQ + 6 + 4u * i, dir[i].code); }
+    w32(kBtnQ, kBtnQ + 4 + 4u * nb);
+    w32(kDirQ, kDirQ + 4 + 4u * nd);
+}
+enum { HP = 0, LP, BL, HK, LK, RN, UP, DN, LEFT, RIGHT };
 
 int main()
 {
@@ -234,6 +246,11 @@ int main()
     clear();
     w8(M->select_cursor_addr, 1); frames(1);
     CHECK(said("Baraka"), "slot 1 is Baraka");
+    CHECK(!said("Tarkatan"), "moving the cursor says only the name");
+    clear();
+    A->command(oga::Command::WhereAmI);
+    CHECK(said("Choose your fighter. Baraka. A Tarkatan with a mouth full of sharp teeth"),
+          "Where Am I on select adds what the highlighted fighter looks like");
     clear();
     w8(M->select_cursor_addr, 2); frames(1);
     CHECK(said("Cyrax"), "slot 2 is Cyrax");
@@ -241,10 +258,14 @@ int main()
     w8(M->select_cursor_addr, 3); frames(1);
     CHECK(said("Sonya"), "slot 3 is Sonya");
     clear();
-    w16(M->select_table_addr + 2u * 3, 22); frames(0);
+    w16(M->select_table_addr + 2u * 3, 33); frames(0);
     w8(M->select_cursor_addr, 0); frames(1);
     w8(M->select_cursor_addr, 3); frames(1);
-    CHECK(said("Fighter 22"), "an id that is not known is spoken as a number, not guessed");
+    CHECK(said("Fighter 33"), "an id that is not known is spoken as a number, not guessed");
+    clear();
+    w16(M->select_table_addr + 2u * 3, 22); w8(M->select_cursor_addr, 0); frames(1);
+    w8(M->select_cursor_addr, 3); frames(1);
+    CHECK(said("Smoke") && !said("Fighter 22"), "22 is the human Smoke");
     clear();
     w16(M->select_table_addr + 2u * 3, 36); w8(M->select_cursor_addr, 0); frames(1);
     w8(M->select_cursor_addr, 3); frames(1);
@@ -519,6 +540,93 @@ int main()
     clear();
     w32(M->continue_count_addr, 9); frames(1);
     CHECK(said("9."), "and the first digit is said when it appears");
+
+    // ---- finishing moves ------------------------------------------------------------------------------
+    CHECK(M->finish_kind_addr == 0x8003253C && M->p1_button_queue_addr == kBtnQ && M->p1_dir_queue_addr == kDirQ,
+          "the shipped map has the finisher byte and both press records");
+    setScreen(oga::kMktScreenOther); w8(M->fight_addr, 0); frames(30);
+    w8(M->finish_kind_addr, 0);
+    startFight(18, 1, false);                          // Scorpion against Sonya
+    setX(kObjA, 100); setX(kObjB, 200);                // Sonya on the right
+    frames(40);
+    w16(M->p2_health_addr, 0); frames(5);              // Finish him
+    {
+        const P b[] = {{10, BL}, {40, HK}}, d[] = {{15, DN}, {20, DN}, {30, UP}};
+        setQueues(b, 2, d, 3);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality: Toasty! Scorpion pulls off his mask") && said("burning Sonya down to a skeleton"),
+          "a fatality is named from the presses, with what happens and the loser's name");
+    clear(); frames(30);
+    CHECK(NSPOKEN == 0, "the byte staying up says nothing more");
+
+    w8(M->finish_kind_addr, 0); frames(1);
+    {   // Hell Hand: F F B LP with the foe on the right (right, right, left)
+        const P b[] = {{16, LP}}, d[] = {{10, RIGHT}, {12, RIGHT}, {14, LEFT}};
+        setQueues(b, 1, d, 3);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality: Hell Hand. A giant flaming hand"), "the second fatality is told from the first");
+
+    w8(M->finish_kind_addr, 0); frames(1);
+    setX(kObjA, 200); setX(kObjB, 100);                // Sonya now on the left: F is left
+    {
+        const P b[] = {{16, LP}}, d[] = {{10, LEFT}, {12, LEFT}, {14, RIGHT}};
+        setQueues(b, 1, d, 3);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality: Hell Hand."), "toward and away follow which side the foe is on");
+
+    w8(M->finish_kind_addr, 0); frames(1);
+    {   // only the last press in common: not enough to pick
+        const P b[] = {{16, HK}}, d[] = {{10, DN}};
+        setQueues(b, 1, d, 1);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality.") && !said("Toasty") && !said("Hell Hand"), "unclear presses name no move");
+
+    w8(M->finish_kind_addr, 0); frames(1);
+    w32(kBtnQ, 0x80100000);                            // an end pointer outside the record
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality.") && !said("Toasty") && !said("Hell Hand"), "a broken record is refused, not read");
+
+    w8(M->finish_kind_addr, 0); frames(1); clear();
+    w8(M->finish_kind_addr, 4); frames(1);
+    CHECK(said("Friendship: Skull in the Box. Scorpion holds out a box"), "a friendship is named and described");
+    w8(M->finish_kind_addr, 0); frames(1); clear();
+    w8(M->finish_kind_addr, 5); frames(1);
+    CHECK(said("Babality: Sonya turns into a baby."), "a babality names the loser");
+    w8(M->finish_kind_addr, 0); frames(1); clear();
+    w8(M->finish_kind_addr, 2); frames(1);
+    CHECK(said("Finishing move."), "a kind not seen on the disc is still said");
+
+    // the foe won: player 2's presses are not read, so the fatality is not named
+    w8(M->finish_kind_addr, 0); w16(M->p2_health_addr, 80); w16(M->p1_health_addr, 0); frames(1);
+    {
+        const P b[] = {{10, BL}, {40, HK}}, d[] = {{15, DN}, {20, DN}, {30, UP}};
+        setQueues(b, 2, d, 3);
+    }
+    clear();
+    w8(M->finish_kind_addr, 1); frames(1);
+    CHECK(said("Fatality.") && !said("Toasty"), "a fatality by player 2 is not matched to player 1's presses");
+    w8(M->finish_kind_addr, 0); frames(1); clear();
+    w8(M->finish_kind_addr, 4); frames(1);
+    CHECK(said("Friendship: Flowers."), "player 2's friendship is named, with no description when none was seen");
+
+    // a fight joined with the byte already up (a state loaded mid-finish) stays quiet
+    w8(M->fight_addr, 0); frames(2);
+    w8(M->finish_kind_addr, 1);
+    clear();
+    startFight(18, 1, false); frames(40);
+    CHECK(!said("Fatality"), "a finisher already under way when the fight is joined is not said");
+    w8(M->finish_kind_addr, 0);
+    w8(M->fight_addr, 0); setScreen(oga::kMktScreenOther); frames(30);
+    memset(&RAM[OFF(kBtnQ)], 0, 0xA8);
 
     // ---- the commands that have nothing to cycle -------------------------------------------------------
     clear();

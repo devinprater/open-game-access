@@ -97,6 +97,18 @@ struct MktMap {
     uint32_t ladder_cursor_addr;
     /// On the continue screen after a lost match: the countdown the screen shows, 9 down to 0.
     uint32_t continue_count_addr;
+
+    // ---- finishing moves ----------------------------------------------------------------
+    /// A byte that is 0 through a round and turns nonzero on the very frame a finishing move
+    /// is done: 1 fatality, 4 friendship, 5 babality (other values not seen). 0 = unmapped.
+    uint32_t finish_kind_addr;
+    /// Player 1's records of recent presses, which the game matches its moves against: one for
+    /// the buttons and one for the directions. Each is a word (the address just past the last
+    /// entry, as a KSEG0 pointer) then up to 20 entries of (halfword frame, halfword code):
+    /// 0 HP, 1 LP, 2 BL, 3 HK, 4 LK, 5 RN, 6 up, 7 down, 8 left, 9 right. They tell a
+    /// fighter's two fatalities apart. 0 = unmapped (the fatality is then named without which).
+    uint32_t p1_button_queue_addr;
+    uint32_t p1_dir_queue_addr;
 };
 
 /// The values of the screen id pair for each screen, as measured. Shared with the test.

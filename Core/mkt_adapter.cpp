@@ -18,7 +18,10 @@
  *         apart the two fighters are, silent while paused;
  *       * side: one short line when the foe ends up on your other side (a jump over), because
  *         in a 2D fighter the side decides which way every move goes;
- *       * the round: who is fighting, round starts, who won each round, and who won the match.
+ *       * the round: who is fighting, round starts, who won each round, and who won the match;
+ *       * finishing moves as they land: the fatality or friendship by name with what happens on
+ *         screen (Core/mkt_lore.h), and babalities;
+ *   - on character select, Where Am I adds what the highlighted fighter looks like.
  *
  * A feature whose map field is 0 is off, so a field that turns out wrong on a pressing of the
  * disc is switched off by clearing it, not by editing logic.
@@ -28,6 +31,7 @@
  */
 #include "adapter.h"
 #include "mkt_adapter.h"
+#include "mkt_lore.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -83,6 +87,9 @@ const MktMap kShippedMap = {
     /* pause_confirm_addr   */ 0x801FFFC8,   // stack slot; 3 states
     /* ladder_cursor_addr   */ 0x80033634,   // 6 states: 0..3, stops at Champion; 16, 42 in the climb
     /* continue_count_addr  */ 0x80033634,   // the same word: 12 states, 9..5 against the screen
+    /* finish_kind_addr     */ 0x8003253C,   // 35 finishers on the disc: 1 fatality, 4 friendship, 5 babality
+    /* p1_button_queue_addr */ 0x800321AC,   // the same 35: the last presses matched the move each time
+    /* p1_dir_queue_addr    */ 0x80032200,
 };
 const MktMap* g_map = &kShippedMap;
 
@@ -126,8 +133,9 @@ const char* const kTowers[] = { "Novice", "Warrior", "Master", "Champion" };
 
 /// Fighter id -> name. Ids 0-20, 21, 23, 26, 28, 29 and 31 were each read off the on-screen
 /// health bar during a fight. 24, 25, 27, 30 and 32 follow the game's own "<NAME> WINS" string
-/// table (which runs two entries behind the ids from 23 up), and 22 is not known: it is spoken
-/// as a number rather than guessed. Ids above 32 are the ladder's own fighters (the WINS table
+/// table (which runs two entries behind the ids from 23 up). 22 is the human Smoke: picked from
+/// his select slot, his own fatalities and friendship worked on the disc (14 is the cyborg).
+/// An id with no name is spoken as a number rather than guessed. Ids above 32 are the ladder's own fighters (the WINS table
 /// has no entry for them): 35 showed RAYDEN and 36 KANO on the health bar as the first foe of a
 /// Warrior tower; 33, 34 and anything higher have not been seen.
 const char* FighterName(int id, char* buf, size_t cap)
@@ -135,7 +143,7 @@ const char* FighterName(int id, char* buf, size_t cap)
     static const char* const kNames[37] = {
         "Kano", "Sonya", "Jax", "Nightwolf", "Sub-Zero", "Stryker", "Sindel", "Sektor", "Cyrax",
         "Kung Lao", "Kabal", "Sheeva", "Shang Tsung", "Liu Kang", "Smoke", "Kitana", "Jade",
-        "Mileena", "Scorpion", "Reptile", "Ermac", "Sub-Zero", nullptr, "Noob Saibot", "Motaro",
+        "Mileena", "Scorpion", "Reptile", "Ermac", "Sub-Zero", "Smoke", "Noob Saibot", "Motaro",
         "Shao Kahn", "Rain", "Chameleon", "Rayden", "Baraka", "Kintaro", "Johnny Cage", "Goro",
         nullptr, nullptr, "Rayden", "Kano",
     };
@@ -597,6 +605,196 @@ void TrackTimer(void)
     g_lastTime = t;
 }
 
+// ---- finishing moves ----------------------------------------------------------------------
+
+const MktFighterLore* Lore(int id)
+{
+    for (const MktFighterLore& l : kMktLore) if (l.id == id) return &l;
+    return nullptr;
+}
+
+/// The game's codes in the press records, as move-list tokens. Left and right (8, 9) become
+/// F or B by which side the foe is on.
+const char* const kPressTokens[8] = { "HP", "LP", "BL", "HK", "LK", "RN", "U", "D" };
+constexpr int kQueueMax = 20;              // entries a record holds (the two sit 0x54 apart)
+constexpr int kPressMax = 2 * kQueueMax;
+
+struct Press { uint16_t t, code; };
+
+/// Read one press record into `out` (appending), refusing an end pointer that is not inside it.
+int ReadQueue(uint32_t base, Press* out, int n)
+{
+    if (!base) return n;
+    uint32_t end = u32(base);
+    if (end < base + 4 || end > base + 4 + 4u * kQueueMax || (end - base) % 4) return n;
+    for (uint32_t a = base + 4; a < end && n < kPressMax; a += 4)
+        out[n++] = Press{u16(a), u16(a + 2)};
+    return n;
+}
+
+/// The order the game writes presses made on the same frame, and the order a move's "A&B"
+/// is spelled in: HP LP BL HK LK RN U D, then the horizontal direction.
+int TokenRank(const char* t)
+{
+    for (int i = 0; i < 8; i++) if (!strcmp(t, kPressTokens[i])) return i;
+    return 8;                              // F or B
+}
+
+/// Player 1's recent presses, oldest first, as tokens. Returns how many.
+int RecentPresses(int foeSide, const char** out, int cap)
+{
+    Press p[kPressMax];
+    int n = ReadQueue(g_map->p1_button_queue_addr, p, 0);
+    n = ReadQueue(g_map->p1_dir_queue_addr, p, n);
+    // Sort by (frame, code): a merge of two time-ordered records, small enough to insert.
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && (p[j - 1].t > p[j].t || (p[j - 1].t == p[j].t && p[j - 1].code > p[j].code)); j--) {
+            Press x = p[j]; p[j] = p[j - 1]; p[j - 1] = x;
+        }
+    int k = 0;
+    for (int i = 0; i < n && k < cap; i++) {
+        uint16_t c = p[i].code;
+        if (c < 8) out[k++] = kPressTokens[c];
+        else if (c == 8 || c == 9) {
+            bool right = c == 9;
+            if (foeSide == 0) continue;                       // no way to tell F from B
+            out[k++] = (right == (foeSide > 0)) ? "F" : "B";
+        }
+    }
+    return k;
+}
+
+/// A move's presses as the tokens the record would hold: releases and pauses dropped, a held
+/// press counted once, "A&B" as both in the game's order. Returns how many.
+int MoveTokens(const char* input, char tok[][4], int cap)
+{
+    int n = 0;
+    const char* s = input;
+    while (*s && n < cap) {
+        while (*s == ' ') s++;
+        if (!*s) break;
+        const char* e = s;
+        while (*e && *e != ' ') e++;
+        if (*s != '-' && *s != 'w') {
+            const char* q = (*s == '+') ? s + 1 : s;
+            // Split on '&', keep the parts in rank order.
+            char parts[4][4]; int np = 0;
+            while (q < e && np < 4) {
+                const char* r = q;
+                while (r < e && *r != '&') r++;
+                int len = (int) (r - q);
+                if (len > 0 && len < 4) { memcpy(parts[np], q, (size_t) len); parts[np][len] = 0; np++; }
+                q = (r < e) ? r + 1 : r;
+            }
+            for (int i = 1; i < np; i++)
+                for (int j = i; j > 0 && TokenRank(parts[j - 1]) > TokenRank(parts[j]); j--) {
+                    char x[4]; memcpy(x, parts[j], 4); memcpy(parts[j], parts[j - 1], 4); memcpy(parts[j - 1], x, 4);
+                }
+            for (int i = 0; i < np && n < cap; i++) memcpy(tok[n++], parts[i], 4);
+        }
+        s = e;
+    }
+    return n;
+}
+
+/// How many of a move's last presses the record ends with.
+int SuffixScore(const char* const* got, int ngot, const char* input)
+{
+    if (!input) return 0;
+    char tok[24][4];
+    int n = MoveTokens(input, tok, 24);
+    int k = 0;
+    while (k < n && k < ngot && !strcmp(got[ngot - 1 - k], tok[n - 1 - k])) k++;
+    return k;
+}
+
+/// Which of the winner's two fatalities was just done: 0 or 1, or -1 when the presses do not
+/// clearly point to one (fewer than two presses in common, or a tie).
+int WhichFatality(const MktFighterLore* l, int foeSide)
+{
+    if (!l || !g_map->p1_button_queue_addr || !g_map->p1_dir_queue_addr) return -1;
+    const char* got[kPressMax];
+    int n = RecentPresses(foeSide, got, kPressMax);
+    int a = SuffixScore(got, n, l->fatality[0].input), b = SuffixScore(got, n, l->fatality[1].input);
+    if (a >= 2 && a > b) return 0;
+    if (b >= 2 && b > a) return 1;
+    return -1;
+}
+
+/// "{foe}" in a description becomes the loser's name.
+void FillFoe(const char* desc, const char* foe, char* out, size_t cap)
+{
+    size_t o = 0;
+    for (const char* s = desc; *s && o + 1 < cap; ) {
+        if (!strncmp(s, "{foe}", 5)) {
+            for (const char* f = foe; *f && o + 1 < cap; f++) out[o++] = *f;
+            s += 5;
+        } else out[o++] = *s++;
+    }
+    out[o] = 0;
+}
+
+/// "Fatality: Toasty!" or "Friendship: Go Fetch." then the description, if one was seen.
+void MoveLine(const char* kind, const MktMove* m, const char* foe, char* out, size_t cap)
+{
+    if (!m || !m->name) { snprintf(out, cap, "%s.", kind); return; }
+    size_t len = strlen(m->name);
+    bool punct = len && (m->name[len - 1] == '!' || m->name[len - 1] == '.' || m->name[len - 1] == '?');
+    char desc[200] = "";
+    if (m->desc) FillFoe(m->desc, foe, desc, sizeof(desc));
+    snprintf(out, cap, "%s: %s%s%s%s", kind, m->name, punct ? "" : ".", desc[0] ? " " : "", desc);
+}
+
+int  g_finishKind = -1;                    // the byte last seen; -1 = not primed this fight
+
+/// Said once, on the frame the kind byte turns nonzero (the frame of the move's last press).
+void TrackFinisher(void)
+{
+    if (!g_map->finish_kind_addr) return;
+    int k = u8(g_map->finish_kind_addr);
+    int was = g_finishKind;
+    g_finishKind = k;
+    if (was != 0 || k == 0) return;        // first sight primes; only 0 -> nonzero speaks
+
+    // Who did it: the loser's bar is empty. Unknown -> the move is named without a fighter.
+    float own = 1.0f, foe = 1.0f;
+    bool p1Won = true, known = false;
+    if (HasHealth() && HealthFrac(g_map->p1_health_addr, &own) && HealthFrac(g_map->p2_health_addr, &foe)) {
+        if (foe <= 0.0f && own > 0.0f) { p1Won = true; known = true; }
+        else if (own <= 0.0f && foe > 0.0f) { p1Won = false; known = true; }
+    }
+    int winId = -1, loseId = -1;
+    if (known && HasIds()) {
+        winId  = u8(p1Won ? g_map->p1_id_addr : g_map->p2_id_addr);
+        loseId = u8(p1Won ? g_map->p2_id_addr : g_map->p1_id_addr);
+    }
+    char nb[24], foeName[24] = "the foe";
+    if (loseId >= 0) snprintf(foeName, sizeof(foeName), "%s", FighterName(loseId, nb, sizeof(nb)));
+    const MktFighterLore* l = winId >= 0 ? Lore(winId) : nullptr;
+
+    char line[300];
+    if (k == 1) {
+        int which = -1;
+        // Only player 1's presses are recorded where we read; player 2's move is named "Fatality."
+        if (l && p1Won) {
+            int32_t gap; int side = 0;
+            if (!FightGap(&gap, &side)) side = 0;
+            which = WhichFatality(l, side);
+        }
+        if (which >= 0) MoveLine("Fatality", &l->fatality[which], foeName, line, sizeof(line));
+        else snprintf(line, sizeof(line), "Fatality.");
+    } else if (k == 4) {
+        MoveLine("Friendship", l ? &l->friendship : nullptr, foeName, line, sizeof(line));
+    } else if (k == 5) {
+        if (loseId >= 0) snprintf(line, sizeof(line), "Babality: %s turns into a baby.", foeName);
+        else snprintf(line, sizeof(line), "Babality.");
+    } else {
+        snprintf(line, sizeof(line), "Finishing move.");
+    }
+    AdapterNoteSpoken("");
+    Say(line, "finish", Priority::Normal);
+}
+
 // ---- the pause --------------------------------------------------------------------------
 
 bool g_wasPaused = false;
@@ -654,6 +852,7 @@ void ResetFight(void)
     g_fightFrames = 0; g_fightAnnounced = false; g_betweenFights = false;
     g_winsPrimed = false; g_p1Wins = g_p2Wins = 0; g_koSeen = false;
     g_lastTime = -1; g_t30 = g_t10 = g_t5 = false;
+    g_finishKind = -1;
 }
 
 void ResetAll(void)
@@ -676,6 +875,7 @@ void OnFrame(void)
     if (Paused()) return;                  // nothing moves under a pause; keep the latches
     TrackRound();
     TrackTimer();
+    TrackFinisher();
     if (HasHealth()) {
         float own, foe;
         bool haveOwn = HealthFrac(g_map->p1_health_addr, &own);
@@ -805,12 +1005,33 @@ void PauseLine(char* out, size_t cap)
     else snprintf(out, cap, "Paused. %s%s.", level == 2 ? "Quit game? " : "", w);
 }
 
+/// On character select, the highlighted fighter's id, or -1.
+int SelectedFighter(void)
+{
+    if (!g_map->select_cursor_addr || !g_map->select_table_addr) return -1;
+    int c = u8(g_map->select_cursor_addr);
+    if (c >= 32) return -1;
+    return u16(g_map->select_table_addr + 2u * (uint32_t) c);
+}
+
 void CmdWhereAmI(void)
 {
-    char line[224];
+    char line[400];
     if (Paused() && InFight()) { PauseLine(line, sizeof(line)); Say(line, "whereami", Priority::High); return; }
     if (FightLine(line, sizeof(line))) { Say(line, "whereami", Priority::High); return; }
-    if (MenuLine(line, sizeof(line))) { Say(line, "whereami", Priority::High); return; }
+    if (MenuLine(line, sizeof(line))) {
+        // On character select, Where Am I also says what the highlighted fighter looks like
+        // and how they fight; moving the cursor still says only the name.
+        if (ScreenNow() == kMktScreenSelect) {
+            const MktFighterLore* l = Lore(SelectedFighter());
+            if (l && l->look) {
+                size_t n = strlen(line);
+                snprintf(line + n, sizeof(line) - n, " %s", l->look);
+            }
+        }
+        Say(line, "whereami", Priority::High);
+        return;
+    }
     if (!AnythingMapped()) { CmdNotMapped(); return; }
     Say(InFight() ? "In a fight." : "Not in a fight or a menu I know.", "whereami", Priority::High);
 }
