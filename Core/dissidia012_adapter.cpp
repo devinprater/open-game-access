@@ -103,15 +103,20 @@ static const uint32_t SETUP_ID_NAME = 8u;
 // title pointer is set (0x096AEECC), the substate reads 4 and 0x096AEC0C points at the
 // name being typed, UTF-16 (the default name "PPSSPP" here; Cross appended a character,
 // Circle deletes). The keyboard's own key cursor was not found, so keys are not read.
+// Answering No on "Proceed with these settings?" comes back to the message box with the
+// title pointer still set and the confirm screen's tag 9 left at cursor-4 (measured on the
+// disc 2026-12-01), so the substate alone tells the two screens apart.
 static const uint32_t NAME_TITLE = 0x096AEC00u, NAME_BUF = 0x096AEC0Cu, NAME_SUB = 0x096AEC18u;
 static const char* const kNickMsg = "Enter a nickname. Other players can see your nickname during "
                                     "wireless play. Avoid entering any sensitive information.";
 enum { NAME_NONE = 0, NAME_MSG = 1, NAME_KBD = 2 };
 static int NameStep(void)
 {
-    if (!g_host || TitleIndex() >= 0 || u32(SETUP_ID) != SETUP_ID_NAME || u32(CFG_CURSOR - 4) != 8u) return NAME_NONE;
+    if (!g_host || TitleIndex() >= 0 || u32(SETUP_ID) != SETUP_ID_NAME) return NAME_NONE;
+    uint32_t tag = u32(CFG_CURSOR - 4);
+    if (tag != 8u && tag != 9u) return NAME_NONE;
     uint32_t sub = u32(NAME_SUB), title = u32(NAME_TITLE);
-    if (sub == 0 && title == 0) return NAME_MSG;
+    if (sub == 0) return NAME_MSG;
     uint32_t buf = u32(NAME_BUF);
     if (sub == 4 && title != 0 && buf >= 0x08800000u && buf < 0x0A000000u) return NAME_KBD;
     return NAME_NONE;

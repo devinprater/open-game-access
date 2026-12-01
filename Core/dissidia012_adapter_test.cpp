@@ -62,6 +62,13 @@ int main(){
   a->command(oga::Command::WhereAmI); CHECK(said.back()!="Create New Data","unknown substate never reads Data Config");
   k=said.size(); ram[0x096aec18]=4; ram[0x096aec0c]=0; a->on_frame(); CHECK(said.size()==k,"bad buffer pointer silent");
   ram[0x096aec0c]=0x096aecd0;
+  // Back from the confirm screen's No: message box again with the title pointer still set and
+  // the confirm tag 9 left behind, then the keyboard.
+  ram[0x096aea6c]=9; ram[0x096aec18]=0; a->on_frame(); CHECK(said.back()==nick,"message box again after No");
+  ram[0x096aec18]=4; for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=(uint8_t)"PPSSPP"[i];
+  a->on_frame(); CHECK(said.back()=="Player Name Entry. Name PPSSPP.","keyboard again after No");
+  k=said.size(); ram[0x096aea6c]=7; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()=="Not on the field.","other tag on id 8 silent");
+  ram[0x096aea6c]=8;
   // Hand-off id 9 (two frames between the keyboard and Play Plan) must not read Data Config.
   k=said.size(); ram[0x096aec1c]=9; a->on_frame(); CHECK(said.size()==k,"hand-off id 9 silent");
   ram[0x096aec1c]=2; a->on_frame(); CHECK(said.back()=="Create New Data","back on Data Config (id 2)");

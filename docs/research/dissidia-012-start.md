@@ -15031,7 +15031,7 @@ can see your nickname during wireless play. Avoid entering any
 sensitive information." Cross again opens the Player Name Entry
 keyboard, also id 8. State words that tell them apart, both measured
 from savestates on each screen:
-  0x096AEC00  title text pointer  0 on the message box, 0x096AEECC on the keyboard
+  0x096AEC00  title text pointer  0 on the first message box, 0x096AEECC on the keyboard
   0x096AEC18  substate            0 on the message box, 4 on the keyboard
   0x096AEC0C  name buffer pointer 0 on the message box, 0x096AECD0 on the keyboard
 The message box now reads its text; the keyboard says "Player Name
@@ -15066,5 +15066,16 @@ Standard", "Strong", "Proceed with these settings? Yes".
 Still silent: the keyboard keys, the Subtitle Language screen, and
 the tutorial dialogue boxes.
 
-Tests: scripts/dissidia012-adapter-test.sh = 176 passed, 0 failed
-(166 after addendum 59; +10 checks).
+F. BACK FROM "No". Answering No on "Proceed with these settings?"
+returns to the nickname message box. There the title pointer stays
+0x096AEECC and the cursor tag still reads the confirm screen's 9, so
+the first cut (title pointer 0, tag 8) kept the message box and the
+keyboard silent on that path and Where Am I said "Not on the field."
+Measured from a savestate on the returned box: id 8, substate 0;
+keyboard after Cross: substate 4. The reader now goes by the
+substate alone and accepts tag 8 or 9. Heard on the disc after the
+fix: "No", the nickname message, "Player Name Entry. Name PPSSPP.",
+then "What sort of gamer are you? Casual" after Start.
+
+Tests: scripts/dissidia012-adapter-test.sh = 179 passed, 0 failed
+(166 after addendum 59; +13 checks).
