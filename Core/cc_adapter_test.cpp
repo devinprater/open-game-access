@@ -1177,6 +1177,7 @@ void TestFieldNearbyScanner() {
     set_actor(2, 50, 50, 0x004000CCu);       // Kid -> party filtered
     set_actor(3, 300, 200, 0x00220108u);     // Active enemy (closer)
     set_actor(4, -500, 0, 0x00200438u);      // Active object (farther)
+    fh.W16(kActors + 4u * 0x278u + 0xFEu, 1u);  // carry Kid's char id, so Guide names her
     set_actor(5, 10, 10, 0x00044248u);       // Prop dummy -> filtered
 
     // Identity camera: +X = right, +Z = up
@@ -1204,7 +1205,7 @@ void TestFieldNearbyScanner() {
 
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::Guide);
-    check(HasSpeechContaining(fh, "2 of 2, object, 5 steps left"));
+    check(HasSpeechContaining(fh, "2 of 2, Kid, 5 steps left"));
 
     fh.ClearOut();
     oga::kChronoCross.command(oga::Command::Guide);
@@ -2167,6 +2168,15 @@ void TestPhase3WorldMap() {
     StepFrames(6);
     oga::kChronoCross.command(oga::Command::Guide);
     check(HasSpeechContaining(fh, "Nearest known destination Arni Village, 821 units northwest"));
+
+    // Destinations are kept per world: Another World's map has none recorded yet.
+    fh.ClearOut();
+    fh.W16(m.world_map_mode, 0x00FBu);
+    StepFrames(6);
+    oga::kChronoCross.command(oga::Command::Guide);
+    check(HasSpeechContaining(fh, "no destinations recorded in this world"));
+    fh.W16(m.world_map_mode, 0x00FCu);
+    StepFrames(4);
 
     // Facing South
     fh.W16(kAct1 + 0xFAu, 0x0400u);
