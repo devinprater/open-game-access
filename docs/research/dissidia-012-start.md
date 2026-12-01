@@ -15011,3 +15011,60 @@ the tutorial dialogue boxes.
 
 Tests: scripts/dissidia012-adapter-test.sh = 166 passed, 0 failed
 (156 after addendum 58; +10 checks).
+
+### Addendum 60 - SETUP QUESTIONS AND THE NICKNAME STEP (2026-12-01)
+
+A. SETUP QUESTIONS. The four pickers after the nickname spoke only
+their rows ("Casual", "Mon", ...), never the question on screen. The
+questions sit in the setup module's own UTF-16 string table
+([u16 byte length][text] entries around 0x096AEE70-0x096B0600 on this
+boot): id 10 "What sort of gamer are you?", id 12 "Which day of the
+week do you play the most?", id 14 "Which battle style will you
+use?", id 16 "Select difficulty of opponents in Story Mode." Each
+screen now speaks its question before the row on arrival and on
+Where Am I, and the row alone as the cursor moves, as the confirm
+screen already did.
+
+B. NICKNAME MESSAGE BOX. Cross on "Create New Data" opens a message
+box under screen id 8 (screenshot): "Enter a nickname. Other players
+can see your nickname during wireless play. Avoid entering any
+sensitive information." Cross again opens the Player Name Entry
+keyboard, also id 8. State words that tell them apart, both measured
+from savestates on each screen:
+  0x096AEC00  title text pointer  0 on the message box, 0x096AEECC on the keyboard
+  0x096AEC18  substate            0 on the message box, 4 on the keyboard
+  0x096AEC0C  name buffer pointer 0 on the message box, 0x096AECD0 on the keyboard
+The message box now reads its text; the keyboard says "Player Name
+Entry. Name PPSSPP." (the default name here) on arrival.
+
+C. TYPED NAME. The name buffer is UTF-16 at u32(0x096AEC0C). Cross
+appends the highlighted key (Right then Cross added "2"), Circle
+deletes the last character. Each change now speaks the whole name;
+full-width forms are folded to ASCII, an empty name says "Name
+empty.", and Where Am I adds the screen's own "Start Finish" legend
+as "Start to finish." The key cursor itself was not found: stable-
+state RAM diffs across Right, Down, Right, Left (word, halfword and
+byte, user RAM 0x08800000-0x0A000000) found no index, row/column pair
+or key-table pointer; the only movers were sprite vertex data. So the
+keys are still not read as the cursor moves.
+
+D. HAND-OFF ID 9. Start on the keyboard passes through screen id 9 for
+two frames before Play Plan (id 10). The Data Config cursor words
+still read tag 8, cursor 0, max 1 there, so the Data Config reader
+said "Create New Data" between the keyboard and Play Plan. Odd ids
+are now excluded from that reader.
+
+E. HEARD ON THE DISC (fresh boot, empty save folder): "Create New
+Data"; the nickname message on arrival and on Where Am I; "Player
+Name Entry. Name PPSSPP." on arrival; "Player Name Entry. Name
+PPSSPP. Start to finish." on Where Am I; "PPSSPP2" after Right,
+Cross; "PPSSPP" after Circle; then, with no "Create New Data" in
+between, "What sort of gamer are you? Casual", "Average", "Which day
+of the week do you play the most? Mon", "Which battle style will you
+use? Action-style", "Select difficulty of opponents in Story Mode.
+Standard", "Strong", "Proceed with these settings? Yes".
+Still silent: the keyboard keys, the Subtitle Language screen, and
+the tutorial dialogue boxes.
+
+Tests: scripts/dissidia012-adapter-test.sh = 176 passed, 0 failed
+(166 after addendum 59; +10 checks).

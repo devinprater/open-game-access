@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 namespace oga {
 namespace dissidia012 {
@@ -94,16 +95,50 @@ static const char* kCfgEntries[2] = { "Create New Data", "Transfer save data" };
 // keyboard reads 8. The Data Config cursor words (tag 8, cursor 0, max 1) stay set on the
 // keyboard, so without the id check Where Am I there said "Create New Data".
 static const uint32_t SETUP_ID_NAME = 8u;
-static bool NameEntryNow(void)
+// The nickname step is two screens under id 8 (both measured on the disc 2026-12-01):
+// first a message box, "Enter a nickname. Other players can see your nickname during
+// wireless play. Avoid entering any sensitive information.", then, after Cross, the
+// Player Name Entry keyboard. Their state words differ: on the message box the title
+// pointer at 0x096AEC00 and the substate at 0x096AEC18 both read 0; on the keyboard the
+// title pointer is set (0x096AEECC), the substate reads 4 and 0x096AEC0C points at the
+// name being typed, UTF-16 (the default name "PPSSPP" here; Cross appended a character,
+// Circle deletes). The keyboard's own key cursor was not found, so keys are not read.
+static const uint32_t NAME_TITLE = 0x096AEC00u, NAME_BUF = 0x096AEC0Cu, NAME_SUB = 0x096AEC18u;
+static const char* const kNickMsg = "Enter a nickname. Other players can see your nickname during "
+                                    "wireless play. Avoid entering any sensitive information.";
+enum { NAME_NONE = 0, NAME_MSG = 1, NAME_KBD = 2 };
+static int NameStep(void)
 {
-    return g_host && TitleIndex() < 0 && u32(SETUP_ID) == SETUP_ID_NAME && u32(CFG_CURSOR - 4) == 8u;
+    if (!g_host || TitleIndex() >= 0 || u32(SETUP_ID) != SETUP_ID_NAME || u32(CFG_CURSOR - 4) != 8u) return NAME_NONE;
+    uint32_t sub = u32(NAME_SUB), title = u32(NAME_TITLE);
+    if (sub == 0 && title == 0) return NAME_MSG;
+    uint32_t buf = u32(NAME_BUF);
+    if (sub == 4 && title != 0 && buf >= 0x08800000u && buf < 0x0A000000u) return NAME_KBD;
+    return NAME_NONE;
+}
+
+// The typed name, printable ASCII (full-width forms folded to ASCII); "" if none.
+static void NameText(char* out, size_t cap)
+{
+    size_t n = 0;
+    uint32_t buf = u32(NAME_BUF);
+    for (int i = 0; i < 16 && n + 1 < cap; i++) {
+        uint16_t ch = g_host->read16(g_host->ctx, buf + 2u * (uint32_t) i);
+        if (ch == 0) break;
+        if (ch >= 0xFF01 && ch <= 0xFF5E) ch = (uint16_t) (ch - 0xFF01 + 0x21);
+        else if (ch == 0x3000) ch = ' ';
+        out[n++] = (ch >= 0x20 && ch < 0x7F) ? (char) ch : '?';
+    }
+    out[n] = 0;
 }
 
 static int ConfigIndex(void)
 {
     if (!g_host || TitleIndex() >= 0) return -1;
     if (u32(CFG_CURSOR - 4) != 8u || u32(CFG_CURSOR + 8) != 1u) return -1;
-    { uint32_t id = u32(SETUP_ID); if (id == SETUP_ID_NAME || (id >= 10 && id <= 18)) return -1; }
+    // Odd ids are hand-offs between screens (id 9 for two frames between the keyboard and
+    // Play Plan, measured 2026-12-01; the lingering cursor words read "Create New Data" there).
+    { uint32_t id = u32(SETUP_ID); if (id == SETUP_ID_NAME || (id & 1u) || (id >= 10 && id <= 18)) return -1; }
     uint32_t i = u32(CFG_CURSOR);
     return i <= 1 ? (int) i : -1;
 }
@@ -127,14 +162,14 @@ static void SayBoard(const char* s, oga::Priority pri) { SayGrouped(s, "board", 
 // The tag word at cursor-4 is 8 on screens 10..16 but 9 on the confirm screen (re-measured
 // on the disc 2026-12-01: tag 9, cursor 1 then 0 then 1 across Left/Right, max 1, id 18,
 // screenshot "Proceed with these settings?" YES / NO). Requiring 8 there kept it silent.
-// prompt: the screen's question, spoken before the row on arrival and on Where Am I
-// (nullptr for the pickers, whose rows say enough).
+// prompt: the screen's question, spoken before the row on arrival and on Where Am I.
 struct SetupScreen { uint32_t id, tag, maxIdx; int n; const char* rows[7]; const char* prompt; };
 static const SetupScreen kSetup[5] = {
-    { 10, 8, 2, 3, { "Casual", "Average", "Hardcore" } },
-    { 12, 8, 6, 7, { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" } },
-    { 14, 8, 1, 2, { "Action-style", "RPG Mode" } },
-    { 16, 8, 2, 3, { "Standard", "Strong", "Moderate" } },
+    // Questions read from the setup module's own string table (UTF-16, 2026-12-01).
+    { 10, 8, 2, 3, { "Casual", "Average", "Hardcore" }, "What sort of gamer are you?" },
+    { 12, 8, 6, 7, { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }, "Which day of the week do you play the most?" },
+    { 14, 8, 1, 2, { "Action-style", "RPG Mode" }, "Which battle style will you use?" },
+    { 16, 8, 2, 3, { "Standard", "Strong", "Moderate" }, "Select difficulty of opponents in Story Mode." },
     // Confirm "Proceed with these settings?": moves with Left/Right (Up/Down do nothing). 0 YES, 1 NO.
     { 18, 9, 1, 2, { "Yes", "No" }, "Proceed with these settings?" },
 };
@@ -1607,7 +1642,8 @@ static bool CueSnapshotFill(oga::CueSnapshot* out)
 }
 
 static int g_lastTitle = -1;
-static bool g_lastName = false;
+static int g_lastName = 0;
+static char g_lastNameText[20] = "";
 static int g_lastSetupId = -1, g_lastSetupIdx = -1;
 static int g_lastCfg = -1;
 
@@ -1630,10 +1666,23 @@ static void OnFrame(void)
         g_lastTitle = t;
         if (t >= 0) SayTitle(t, oga::Priority::Normal);
     }
-    bool name = NameEntryNow();
+    int name = NameStep();
     if (name != g_lastName) {
         g_lastName = name;
-        if (name) SayLine("Player Name Entry", oga::Priority::Normal);
+        if (name == NAME_MSG) SayLine(kNickMsg, oga::Priority::Normal);
+        if (name == NAME_KBD) {
+            NameText(g_lastNameText, sizeof g_lastNameText);
+            char line[64];
+            snprintf(line, sizeof line, "Player Name Entry. Name %s.", g_lastNameText[0] ? g_lastNameText : "empty");
+            SayLine(line, oga::Priority::Normal);
+        }
+    } else if (name == NAME_KBD) {
+        char now[20];
+        NameText(now, sizeof now);
+        if (strcmp(now, g_lastNameText) != 0) {
+            strcpy(g_lastNameText, now);
+            SayLine(now[0] ? now : "Name empty.", oga::Priority::Normal);
+        }
     }
     int si = -1;
     const SetupScreen* sc = SetupNow(&si);
@@ -1672,7 +1721,15 @@ static void Command(oga::Command cmd)
         int si = -1;
         const SetupScreen* sc = SetupNow(&si);
         if (sc) { SaySetup(sc, si, true, oga::Priority::High); return; }
-        if (NameEntryNow()) { SayLine("Player Name Entry", oga::Priority::High); return; }
+        int ns = NameStep();
+        if (ns == NAME_MSG) { SayLine(kNickMsg, oga::Priority::High); return; }
+        if (ns == NAME_KBD) {
+            char nm[20], line[96];
+            NameText(nm, sizeof nm);
+            snprintf(line, sizeof line, "Player Name Entry. Name %s. Start to finish.", nm[0] ? nm : "empty");
+            SayLine(line, oga::Priority::High);
+            return;
+        }
         if (FieldPlayer()) { SayField(true); return; }
         int m = MainIndex();
         if (m >= 0) { if (MainShowing(m)) SayLine(kMainEntries[m], oga::Priority::High); return; }
@@ -1684,7 +1741,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = false; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; BoardReset(); g_boardWasLive = false; }
 
 } // namespace dissidia012
 
@@ -1702,7 +1759,9 @@ const Adapter kDissidia012 = {
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
     "and battle (health beeps and milestones, BREAK, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
-    "speak as you move; Where Am I reads the field position, or the current disc and "
+    "speak as you move, each setup screen reads its question, and the nickname step "
+    "reads its message and the name as you type it (the keyboard keys themselves are "
+    "not read yet); Where Am I reads the field position, or the current disc and "
     "its neighbours on a gateway board. On the board, disc changes, Engage prompts, "
     "the Scan cursor and KP/Gil changes are announced; hop sounds are the game's own "
     "and stay unspoken. Boards the reader cannot identify are announced generically "

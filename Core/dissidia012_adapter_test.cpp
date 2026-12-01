@@ -43,17 +43,34 @@ int main(){
   ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="Transfer save data","config row 1");
   k=said.size(); ram[0x096aea78]=0; ram[0x096aea70]=0; a->on_frame(); CHECK(said.size()==k,"config stale silent");
   ram[0x096aea78]=1; ram[0x096aea70]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Transfer save data","config query");
-  // Player Name Entry keyboard (id 8): the Data Config cursor words linger there.
-  ram[0x096aec1c]=8; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()=="Player Name Entry","name entry arrival");
-  k=said.size(); a->on_frame(); CHECK(said.size()==k,"name entry no repeat");
-  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry","name entry query, not Create New Data");
+  // Nickname step (id 8): the Data Config cursor words linger there. First the message box
+  // (title pointer and substate both 0), then the keyboard (substate 4, title pointer set,
+  // name buffer pointer at 0x096aec0c).
+  const std::string nick="Enter a nickname. Other players can see your nickname during wireless play. Avoid entering any sensitive information.";
+  ram[0x096aec1c]=8; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()==nick,"nickname message box arrival");
+  k=said.size(); a->on_frame(); CHECK(said.size()==k,"message box no repeat");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()==nick,"message box query, not Create New Data");
+  { const char* nm="PPSSPP"; for(int i=0;nm[i];i++) ram[0x096aecd0+2*i]=(uint8_t)nm[i]; }
+  ram[0x096aec00]=0x096aeecc; ram[0x096aec0c]=0x096aecd0; ram[0x096aec18]=4;
+  a->on_frame(); CHECK(said.back()=="Player Name Entry. Name PPSSPP.","keyboard arrival reads the name");
+  k=said.size(); a->on_frame(); CHECK(said.size()==k,"keyboard no repeat");
+  ram[0x096aecdc]=0xFF11; a->on_frame(); CHECK(said.back()=="PPSSPP1","typed character (full-width folded) reads the name");
+  ram[0x096aecdc]=0; a->on_frame(); CHECK(said.back()=="PPSSPP","deleted character reads the name");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name PPSSPP. Start to finish.","keyboard query");
+  for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=0; a->on_frame(); CHECK(said.back()=="Name empty.","empty name");
+  k=said.size(); ram[0x096aec18]=2; a->on_frame(); CHECK(said.size()==k,"unknown substate silent");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()!="Create New Data","unknown substate never reads Data Config");
+  k=said.size(); ram[0x096aec18]=4; ram[0x096aec0c]=0; a->on_frame(); CHECK(said.size()==k,"bad buffer pointer silent");
+  ram[0x096aec0c]=0x096aecd0;
+  // Hand-off id 9 (two frames between the keyboard and Play Plan) must not read Data Config.
+  k=said.size(); ram[0x096aec1c]=9; a->on_frame(); CHECK(said.size()==k,"hand-off id 9 silent");
   ram[0x096aec1c]=2; a->on_frame(); CHECK(said.back()=="Create New Data","back on Data Config (id 2)");
   ram[0x096aec1c]=0;
   // Setup screens
   ram[0x096aeaa0]=0;
-  struct T{uint32_t id,tag,mx;const char*r0;const char*r1;} ts[]={{10,8,2,"Casual","Average"},{12,8,6,"Mon","Tue"},{14,8,1,"Action-style","RPG Mode"},{16,8,2,"Standard","Strong"},{18,9,1,"Yes","No"}};
+  struct T{uint32_t id,tag,mx;const char*r0;const char*r1;const char*q;} ts[]={{10,8,2,"Casual","Average","What sort of gamer are you?"},{12,8,6,"Mon","Tue","Which day of the week do you play the most?"},{14,8,1,"Action-style","RPG Mode","Which battle style will you use?"},{16,8,2,"Standard","Strong","Select difficulty of opponents in Story Mode."},{18,9,1,"Yes","No","Proceed with these settings?"}};
   for (auto&t:ts){ ram[0x096aea6c]=t.tag; ram[0x096aec1c]=t.id; ram[0x096aea78]=t.mx; ram[0x096aea70]=0; a->on_frame();
-    CHECK(said.back()==(t.id==18?std::string("Proceed with these settings? Yes"):std::string(t.r0)),t.r0);
+    CHECK(said.back()==std::string(t.q)+" "+t.r0,t.r0);
     ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()==t.r1,t.r1); }
   // The confirm screen's tag is 9 on the disc; tag 8 there (or 9 on a picker) is a mismatch.
   k=said.size(); ram[0x096aea6c]=8; ram[0x096aea70]=0; a->on_frame(); CHECK(said.size()==k,"confirm with tag 8 silent");
@@ -61,7 +78,7 @@ int main(){
   ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="No","confirm move speaks the row alone");
   a->command(oga::Command::WhereAmI); CHECK(said.back()=="Proceed with these settings? No","confirm query");
   ram[0x096aec1c]=10; ram[0x096aea78]=2; k=said.size(); ram[0x096aea70]=2; a->on_frame(); CHECK(said.size()==k,"picker with tag 9 silent");
-  ram[0x096aea6c]=8; a->on_frame(); CHECK(said.back()=="Hardcore","picker back on tag 8");
+  ram[0x096aea6c]=8; a->on_frame(); CHECK(said.back()=="What sort of gamer are you? Hardcore","picker back on tag 8 speaks the question");
   ram[0x096aec1c]=16; ram[0x096aea78]=6; k=said.size(); ram[0x096aea70]=2; a->on_frame(); CHECK(said.size()==k,"id/max mismatch silent");
   // Main menu
   ram[0x096aec1c]=0; ram[0x096aea70]=0; ram[0x096aea6c]=0; ram[0x096aebe8]=8;
