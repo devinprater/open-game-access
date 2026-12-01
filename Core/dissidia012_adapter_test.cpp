@@ -43,11 +43,25 @@ int main(){
   ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="Transfer save data","config row 1");
   k=said.size(); ram[0x096aea78]=0; ram[0x096aea70]=0; a->on_frame(); CHECK(said.size()==k,"config stale silent");
   ram[0x096aea78]=1; ram[0x096aea70]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Transfer save data","config query");
+  // Player Name Entry keyboard (id 8): the Data Config cursor words linger there.
+  ram[0x096aec1c]=8; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()=="Player Name Entry","name entry arrival");
+  k=said.size(); a->on_frame(); CHECK(said.size()==k,"name entry no repeat");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry","name entry query, not Create New Data");
+  ram[0x096aec1c]=2; a->on_frame(); CHECK(said.back()=="Create New Data","back on Data Config (id 2)");
+  ram[0x096aec1c]=0;
   // Setup screens
   ram[0x096aeaa0]=0;
-  struct T{uint32_t id,mx;const char*r0;const char*r1;} ts[]={{10,2,"Casual","Average"},{12,6,"Mon","Tue"},{14,1,"Action-style","RPG Mode"},{16,2,"Standard","Strong"},{18,1,"Yes","No"}};
-  for (auto&t:ts){ ram[0x096aec1c]=t.id; ram[0x096aea78]=t.mx; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()==t.r0,t.r0);
+  struct T{uint32_t id,tag,mx;const char*r0;const char*r1;} ts[]={{10,8,2,"Casual","Average"},{12,8,6,"Mon","Tue"},{14,8,1,"Action-style","RPG Mode"},{16,8,2,"Standard","Strong"},{18,9,1,"Yes","No"}};
+  for (auto&t:ts){ ram[0x096aea6c]=t.tag; ram[0x096aec1c]=t.id; ram[0x096aea78]=t.mx; ram[0x096aea70]=0; a->on_frame();
+    CHECK(said.back()==(t.id==18?std::string("Proceed with these settings? Yes"):std::string(t.r0)),t.r0);
     ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()==t.r1,t.r1); }
+  // The confirm screen's tag is 9 on the disc; tag 8 there (or 9 on a picker) is a mismatch.
+  k=said.size(); ram[0x096aea6c]=8; ram[0x096aea70]=0; a->on_frame(); CHECK(said.size()==k,"confirm with tag 8 silent");
+  ram[0x096aea6c]=9; a->on_frame(); CHECK(said.back()=="Proceed with these settings? Yes","confirm arrival speaks the question");
+  ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="No","confirm move speaks the row alone");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Proceed with these settings? No","confirm query");
+  ram[0x096aec1c]=10; ram[0x096aea78]=2; k=said.size(); ram[0x096aea70]=2; a->on_frame(); CHECK(said.size()==k,"picker with tag 9 silent");
+  ram[0x096aea6c]=8; a->on_frame(); CHECK(said.back()=="Hardcore","picker back on tag 8");
   ram[0x096aec1c]=16; ram[0x096aea78]=6; k=said.size(); ram[0x096aea70]=2; a->on_frame(); CHECK(said.size()==k,"id/max mismatch silent");
   // Main menu
   ram[0x096aec1c]=0; ram[0x096aea70]=0; ram[0x096aea6c]=0; ram[0x096aebe8]=8;

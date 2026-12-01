@@ -14981,3 +14981,33 @@ code (the second through the real announce queue).
 
 Tests: scripts/dissidia012-adapter-test.sh = 156 passed, 0 failed
 (was 127; +29 battle checks).
+
+### Addendum 59 - SETUP SCREENS: THE CONFIRM SCREEN AND THE NAME KEYBOARD (2026-12-01)
+
+A. CONFIRM SCREEN WAS SILENT. "Proceed with these settings?" (screen
+id 18) shares the setup cursor at 0x096AEA70, but its tag word at
+cursor-4 reads 9, not the 8 every picker screen (ids 10-16) shows.
+The setup reader required 8 for all of them, so the confirm screen
+said nothing on the disc. Re-measured from a savestate on that
+screen: tag 9, cursor 1 (NO) -> Left 0 (YES) -> Right 1, max +8 = 1,
+id 18; screenshot shows YES / NO under the settings summary. Each
+setup screen now carries its own tag. The confirm screen speaks its
+question on arrival and on Where Am I ("Proceed with these settings?
+No"), and the row alone as the cursor moves.
+
+B. NAME KEYBOARD SAID "Create New Data". A fresh boot reads screen id
+2 on Data Config and 8 on the Player Name Entry keyboard, and the
+Data Config cursor words (tag 8, cursor 0, max 1) stay set on the
+keyboard. Attaching there, or Where Am I there, read "Create New
+Data". Id 8 is now excluded from the Data Config reader and speaks
+the screen heading, "Player Name Entry". The keyboard's own key
+cursor is not read yet.
+
+C. HEARD ON THE DISC: "Create New Data" / "Transfer save data" on
+Data Config, "Player Name Entry" on arrival and on Where Am I, and
+"Proceed with these settings? No", "Yes", "No" on the confirm screen.
+Still silent: the Subtitle Language screen, the keyboard keys, and
+the tutorial dialogue boxes.
+
+Tests: scripts/dissidia012-adapter-test.sh = 166 passed, 0 failed
+(156 after addendum 58; +10 checks).
