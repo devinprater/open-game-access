@@ -15011,3 +15011,116 @@ the tutorial dialogue boxes.
 
 Tests: scripts/dissidia012-adapter-test.sh = 166 passed, 0 failed
 (156 after addendum 58; +10 checks).
+
+### Addendum 60 - SETUP QUESTIONS AND THE NICKNAME STEP (2026-12-01)
+
+A. SETUP QUESTIONS. The four pickers after the nickname spoke only
+their rows ("Casual", "Mon", ...), never the question on screen. The
+questions sit in the setup module's own UTF-16 string table
+([u16 byte length][text] entries around 0x096AEE70-0x096B0600 on this
+boot): id 10 "What sort of gamer are you?", id 12 "Which day of the
+week do you play the most?", id 14 "Which battle style will you
+use?", id 16 "Select difficulty of opponents in Story Mode." Each
+screen now speaks its question before the row on arrival and on
+Where Am I, and the row alone as the cursor moves, as the confirm
+screen already did.
+
+B. NICKNAME MESSAGE BOX. Cross on "Create New Data" opens a message
+box under screen id 8 (screenshot): "Enter a nickname. Other players
+can see your nickname during wireless play. Avoid entering any
+sensitive information." Cross again opens the Player Name Entry
+keyboard, also id 8. State words that tell them apart, both measured
+from savestates on each screen:
+  0x096AEC00  title text pointer  0 on the first message box, 0x096AEECC on the keyboard
+  0x096AEC18  substate            0 on the message box, 4 on the keyboard
+  0x096AEC0C  name buffer pointer 0 on the message box, 0x096AECD0 on the keyboard
+The message box now reads its text; the keyboard says "Player Name
+Entry. Name PPSSPP." (the default name here) on arrival.
+
+C. TYPED NAME. The name buffer is UTF-16 at u32(0x096AEC0C). Cross
+appends the highlighted key (Right then Cross added "2"), Circle
+deletes the last character. Each change now speaks the whole name;
+full-width forms are folded to ASCII, an empty name says "Name
+empty.", and Where Am I adds the screen's own "Start Finish" legend
+as "Start to finish." The key cursor itself was not found: stable-
+state RAM diffs across Right, Down, Right, Left (word, halfword and
+byte, user RAM 0x08800000-0x0A000000) found no index, row/column pair
+or key-table pointer; the only movers were sprite vertex data. So the
+keys are still not read as the cursor moves.
+
+D. HAND-OFF ID 9. Start on the keyboard passes through screen id 9 for
+two frames before Play Plan (id 10). The Data Config cursor words
+still read tag 8, cursor 0, max 1 there, so the Data Config reader
+said "Create New Data" between the keyboard and Play Plan. Odd ids
+are now excluded from that reader.
+
+E. HEARD ON THE DISC (fresh boot, empty save folder): "Create New
+Data"; the nickname message on arrival and on Where Am I; "Player
+Name Entry. Name PPSSPP." on arrival; "Player Name Entry. Name
+PPSSPP. Start to finish." on Where Am I; "PPSSPP2" after Right,
+Cross; "PPSSPP" after Circle; then, with no "Create New Data" in
+between, "What sort of gamer are you? Casual", "Average", "Which day
+of the week do you play the most? Mon", "Which battle style will you
+use? Action-style", "Select difficulty of opponents in Story Mode.
+Standard", "Strong", "Proceed with these settings? Yes".
+Still silent at that point: the keyboard keys, the Subtitle Language
+screen (now G), and the tutorial dialogue boxes.
+
+F. BACK FROM "No". Answering No on "Proceed with these settings?"
+returns to the nickname message box. There the title pointer stays
+0x096AEECC and the cursor tag still reads the confirm screen's 9, so
+the first cut (title pointer 0, tag 8) kept the message box and the
+keyboard silent on that path and Where Am I said "Not on the field."
+Measured from a savestate on the returned box: id 8, substate 0;
+keyboard after Cross: substate 4. The reader now goes by the
+substate alone and accepts tag 8 or 9. Heard on the disc after the
+fix: "No", the nickname message, "Player Name Entry. Name PPSSPP.",
+then "What sort of gamer are you? Casual" after Start.
+
+G. SUBTITLE LANGUAGE (id 25). Yes on the confirm screen opens a
+one-row screen, "Subtitle Language" with a Left/Right value and the
+help line "Set language for subtitles." (screenshot). It was silent.
+The value is a byte at 0x0976564D inside a settings block that
+starts with the code address 0x08ABF468 at 0x09765630. Two fresh
+boots (nicknames of 6 and 7 characters, different picker answers)
+put it at the same address. Right from English read 1, 2, 3, 4, 0,
+screenshots French, German, Italian, Spanish, English; Left from
+English read 4. Picking Spanish gave Spanish subtitles in the intro
+movie. No pointer to the block was found, so the reader requires
+id 25 plus that code word and a value of 0-4. The block fills four
+frames after the id appears, so the arrival line waits up to 30
+frames for the value and then gives the heading alone. Lines:
+"Subtitle Language, English. Set language for subtitles." on
+arrival and Where Am I, the language alone as it changes.
+
+H. PROLOGUS TRANSFER (id 26). Cross on Subtitle Language asks
+'"DISSIDIA Duodecim Prologus FINAL FANTASY" save data can also be
+transferred. Transfer this data as well?' with YES / NO, opening on
+NO (screenshot). Its own cursor sits at 0x096AEA44 with tag 9 at -4
+and max 1 at +8: 1 NO, Left 0 YES, Right 1. It now speaks the
+question and the row on arrival and on Where Am I, and the row alone
+as it moves. NO leads to the system save dialog (id 28, "NEW DATA",
+"Save completed"), which the system draws, not the game, and is not
+read; then the intro movie.
+
+I. HEARD ON THE DISC from the confirm screen: "Subtitle Language,
+English. Set language for subtitles.", then French, German, French,
+English, Spanish, English as Right/Left moved; the Prologus question
+with "No" on arrival, "Yes", "No" as it moved, and on Where Am I.
+
+J. REVIEW FIXES (host-tested; the game copy was already deleted).
+Names with the keyboard's own Latin symbols (euro, yen, section,
+pound) read back as question marks, because the name reader kept
+ASCII only; it now converts the UTF-16 name to UTF-8, still folding
+full-width forms to ASCII. And a screen's question rode only on its
+arrival line in the shared "menu" announce group: a cursor move
+before that line left the queue replaced it with the row alone, so
+the question was never heard. Row lines on the setup pickers, the
+confirm screen, Subtitle Language and the Prologus question now keep
+the question while the arrival line is still queued
+(announce_pending_count > 0), then go back to the row alone. A
+real-queue test fails without that change (2 checks) and passes
+with it.
+
+Tests: scripts/dissidia012-adapter-test.sh = 206 passed, 0 failed
+(166 after addendum 59; +40 checks).
