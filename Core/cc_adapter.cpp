@@ -3128,6 +3128,16 @@ void CmdWhereAmI() {
                           HeadingName(fa), px, pz);
         }
         msg = buf;
+        int known = 0;
+        uint16_t wm_world = g_map.world_map_mode ? R16(g_map.world_map_mode) : 0u;
+        for (const auto& d : g_st.wm_destinations) {
+            if (d.world == wm_world) ++known;
+        }
+        if (known > 0) {
+            std::snprintf(buf, sizeof(buf), "%s, %d destination%s known",
+                          msg.c_str(), known, known == 1 ? "" : "s");
+            msg = buf;
+        }
     } else if (g_st.screen == CcScreen::Shop) {
         msg = DescribeShopState(true);
     } else if (g_st.screen == CcScreen::NameEntry) {

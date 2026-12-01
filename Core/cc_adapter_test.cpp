@@ -2177,6 +2177,10 @@ void TestPhase3WorldMap() {
     oga::kChronoCross.command(oga::Command::Objective);
     check(HasSpeechContaining(fh, "Sailing the world map, 1 destination known"));
 
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::WhereAmI);
+    check(HasSpeechContaining(fh, "World map, facing North, position -500, -500, 1 destination known"));
+
     // Destinations are kept per world: Another World's map has none recorded yet.
     fh.ClearOut();
     fh.W16(m.world_map_mode, 0x00FBu);
