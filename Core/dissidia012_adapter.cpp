@@ -3,7 +3,8 @@
  *
  * STATUS: the title/setup/main menus, the field position query, the gateway
  * board reader (session 11) and the battle HUD reader (addendum 58: health beeps and
- * milestones, BREAK, battle Where Am I) and the battle message line (addendum 63) speak.
+ * milestones, BREAK, battle Where Am I), the battle message line (addendum 63) and
+ * Lightning's Paradigm, yours and the foe's (addendum 64) speak.
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -1877,11 +1878,103 @@ static void HealthWatch(D12HealthTrack& t, int raw, bool foe)
     t.prev = cur;
 }
 
+// ---- Lightning's Paradigm (addendum 64) ----
+// L+R (R while holding L) steps Lightning through COM -> RAV -> MED, shown only as a small
+// label under each portrait. A fighter keeps its stance at fighter+0xD5C { table pointer } and
+// fighter+0xD60 (a signed byte, the current entry); the game's own change goes through
+// 0x08B33DDC(fighter, index), which calls the stepper at 0x08ACF2A0 with fighter+0xD5C.
+// The table starts { u8 ?, u8 ?, u8 count, ?, ?, ?, u8 mode, ? } and Lightning's reads count 3,
+// mode 1; the foe in the tutorial fight (an imitation of her) points at the same table.
+// The two fighters come from fixed main-program words, read live on the disc: the fighter list
+// at *(0x089D6A10) + 0x38 (two words, as the game's own lookup at 0x089E95B0 reads them) and the
+// player's fighter at *(0x089D4958) + 0x14 (the game's lookup at 0x08841F84).
+static const uint32_t PDM_FIGHTERS = 0x089D6A10u, PDM_FIGHTERS_OFF = 0x38u;
+static const uint32_t PDM_PLAYER = 0x089D4958u, PDM_PLAYER_OFF = 0x14u;
+static const uint32_t PDM_TABLE = 0xD5Cu, PDM_INDEX = 0xD60u;
+static const char* const kGroupParadigmOwn = "paradigm";
+static const char* const kGroupParadigmFoe = "paradigm-foe";
+static const char* const kParadigms[3] = { "Commando", "Ravager", "Medic" };
+// A side's stance is spoken once it has held PDM_SETTLE_FRAMES: the foe's AI steps through
+// two stances four frames apart to reach the one it wants (Medic -> Commando -> Ravager,
+// measured), and only where it lands matters.
+static const int PDM_SETTLE_FRAMES = 12;
+struct PdmTrack { int said = -2, seen = -2, held = 0; };   // said -2 = not primed this fight
+static PdmTrack g_pdmOwn, g_pdmFoe;
+
+static void SayStance(const char* s, const char* group)
+{
+    if (g_host->announce_q)
+        oga::announce(g_host->announce_q, oga::Announcement{s, oga::Priority::Normal, group, nullptr, oga::kAnnounceOff, 0, -1}, g_host->now_ms);
+    else if (g_host->speak)
+        g_host->speak(g_host->ctx, s, false);
+}
+static bool PdmHeap(uint32_t a) { return a >= 0x08800000u && a < 0x0A000000u && !(a & 3u); }
+// The current Paradigm of one fighter (0 Commando, 1 Ravager, 2 Medic), or -1 when it has none.
+static int PdmOf(uint32_t f)
+{
+    if (!PdmHeap(f)) return -1;
+    uint32_t t = u32(f + PDM_TABLE);
+    if (!PdmHeap(t) || g_host->read8(g_host->ctx, t + 2) != 3 || g_host->read8(g_host->ctx, t + 6) != 1) return -1;
+    int i = (int8_t) g_host->read8(g_host->ctx, f + PDM_INDEX);
+    return i >= 0 && i < 3 ? i : -1;
+}
+// The player's fighter and the other one, both 0 when the battle program is not resident.
+static void PdmFighters(uint32_t* own, uint32_t* foe)
+{
+    *own = *foe = 0;
+    if (!BattleOverlay()) return;
+    uint32_t list = u32(PDM_FIGHTERS), pl = u32(PDM_PLAYER);
+    if (!PdmHeap(list) || !PdmHeap(pl)) return;
+    uint32_t me = u32(pl + PDM_PLAYER_OFF), a = u32(list + PDM_FIGHTERS_OFF), b = u32(list + PDM_FIGHTERS_OFF + 4);
+    if (!PdmHeap(me) || (me != a && me != b)) return;
+    *own = me;
+    *foe = me == a ? b : a;
+}
+static void PdmReset(void) { g_pdmOwn = PdmTrack{}; g_pdmFoe = PdmTrack{}; }
+// One side's frame: true when its settled stance changed and should be spoken.
+static bool PdmStep(PdmTrack& t, int cur)
+{
+    if (cur < 0) { t.seen = cur; t.held = 0; return false; }   // no stance readable this frame
+    if (t.said == -2) { t.said = t.seen = cur; t.held = 0; return false; }   // first sight: prime silently
+    if (cur != t.seen) { t.seen = cur; t.held = 0; }
+    else if (t.held < PDM_SETTLE_FRAMES) t.held++;
+    if (t.held < PDM_SETTLE_FRAMES || cur == t.said) return false;
+    t.said = cur;
+    return true;
+}
+// Called on every live-fight frame: the first read primes silently, a settled change speaks
+// the new stance ("Ravager", "Foe Medic"). Each side has its own group, so rapid L+R presses leave
+// only the latest pending; no expiry, so a stance said behind a long line is still heard.
+static void PdmFrame(void)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    int o = PdmOf(own), f = PdmOf(foe);
+    if (PdmStep(g_pdmOwn, o)) SayStance(kParadigms[o], kGroupParadigmOwn);
+    if (PdmStep(g_pdmFoe, f)) {
+        char line[32];
+        snprintf(line, sizeof line, "Foe %s", kParadigms[f]);
+        SayStance(line, kGroupParadigmFoe);
+    }
+}
+// "Paradigm Commando. Foe Paradigm Ravager." for Where Am I; empty when neither has one.
+static void PdmShown(char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    int o = PdmOf(own), f = PdmOf(foe);
+    size_t n = 0;
+    if (o >= 0) { int w = snprintf(out, cap, "Paradigm %s.", kParadigms[o]); if (w > 0 && (size_t) w < cap) n = (size_t) w; }
+    if (f >= 0) snprintf(out + n, cap - n, "%sFoe Paradigm %s.", n ? " " : "", kParadigms[f]);
+}
+
 static void BattleReset(void)
 {
     g_ownTrack = D12HealthTrack{}; g_foeTrack = D12HealthTrack{};
     g_pendFoeBeep = g_pendOwnBeep = false; g_pendFoeHz = g_pendOwnHz = 0.0f;
     g_battleLive = false; g_lastPool = -1;
+    PdmReset();
 }
 
 // Returns true while a fight is live (the menu and field watches stay out of it).
@@ -1900,8 +1993,10 @@ static bool BattleFrame(void)
         HealthPrime(g_ownTrack, b.ownHP);
         HealthPrime(g_foeTrack, b.foeHP);
         g_lastPool = b.pool;
+        PdmFrame();
         return true;
     }
+    PdmFrame();
     HealthWatch(g_foeTrack, b.foeHP, true);
     HealthWatch(g_ownTrack, b.ownHP, false);
     // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
@@ -2076,9 +2171,11 @@ static bool SayBattleStatus(void)
     if (!BattleLive(&b)) return false;
     char shown[MSG_TEXT_MAX * 2];
     MsgShown(shown, sizeof shown);
-    char line[160 + sizeof shown];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.%s%s",
-             b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool, shown[0] ? " " : "", shown);
+    char pdm[64];
+    PdmShown(pdm, sizeof pdm);
+    char line[160 + sizeof pdm + sizeof shown];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.%s%s%s%s",
+             b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool, pdm[0] ? " " : "", pdm, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
@@ -2398,7 +2495,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, HP and Bravery on Where Am I)",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, Lightning's Paradigm changes, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -2414,7 +2511,9 @@ const Adapter kDissidia012 = {
     "reads both sides' HP and Bravery and the stage Bravery. The message line across "
     "the top of a fight (button prompts such as Cross: Aerial Recovery, the Paradigm "
     "hint, ability and status notices) is read as each line appears, and Where Am I "
-    "repeats the lines still showing.",
+    "repeats the lines still showing. When Lightning changes Paradigm (R while holding "
+    "L), the new one is spoken (Commando, Ravager or Medic), and so is a foe's (Foe "
+    "Ravager); Where Am I includes both.",
 };
 
 } // namespace oga
