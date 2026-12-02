@@ -516,4 +516,93 @@ int main(){
     ram[0x096aea44]=1; qrun(100); CHECK(qsaid.back()=="No","queue: transfer later move row alone");
     ram[0x096aea40]=0; ram[0x096aea44]=0; ram[0x096aea4c]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0; ram[0x096aea70]=0;
     h.announce_q=nullptr; oga::announce_destroy(Q); }
+  // Talk events (the moogle's tutorial after setup): the runner at 0x08b851a0, its script's
+  // track 0 commands, the box handles, the menu rows and the UTF-16 message table.
+  { const uint32_t VM=0x08b851a0, CTX=VM+0x5bc, S=0x096cd110, TR=0x096cd8ac, H=0x099fb540, TBL=0x096f9ac0;
+    std::vector<std::string> before=said; said.clear();
+    ram[CTX]=VM; ram[VM+8]=S; ram[S+0x408]=TR; ram[TR]=40; ram[CTX+0x390]=H; ram[H]=0x36; ram[H+4]=TBL; ram[TBL]=8;
+    uint32_t off=0x40;
+    auto msg=[&](int m,std::vector<uint32_t> u){ ram[TBL+2+2*m]=off; uint32_t a=TBL+2*off; ram[a]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[a+2+2*(uint32_t)i]=u[i]; ram[a+2+2*(uint32_t)u.size()]=0; off+=(uint32_t)u.size()+2; };
+    auto txt=[](const char* t){ std::vector<uint32_t> u; for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    msg(0,txt("Welcome to the world of\nDISSIDIA 012 FINAL FANTASY, kupo!"));
+    msg(1,txt("First things first... Have you ever\nfought DISSIDIA battles, kupo?"));
+    msg(2,txt("I have played before.")); msg(3,txt("This is my first time."));
+    { std::vector<uint32_t> u=txt("Remember: Use "); u.push_back(0x1e); u.push_back(0x2f01); for(uint32_t c: txt(" to steal bravery,\nthen use ")) u.push_back(c);
+      u.push_back(0x1e); u.push_back(0x3001); for(uint32_t c: txt(" to deal damage, kupo!")) u.push_back(c); msg(4,u); }
+    { std::vector<uint32_t> u=txt("Press"); u.push_back(0x1e); u.push_back(0x2a07); for(uint32_t c: txt(" now.")) u.push_back(c); msg(5,u); }
+    auto cmd=[&](int i,uint32_t op,int32_t arg){ ram[TR+4+0x20*i]=op; ram[TR+4+0x20*i+8]=(uint32_t)arg; };
+    const uint32_t IDX=VM+0x14+0x10, SLOT=CTX+0x684, BOX=CTX+0x5fc, ROWS=CTX+0x6e8;
+    cmd(0,0xcd,0); cmd(1,0xcf,0); cmd(2,0x64,0); cmd(3,0xce,0); ram[IDX]=3;
+    ram[SLOT]=0; ram[BOX]=0x08bf1f2c; a->on_frame();
+    CHECK(said.size()==1 && said.back()=="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!","talk: first box read, line break as a space");
+    a->on_frame(); CHECK(said.size()==1,"talk: box no repeat");
+    cmd(4,0xcd,1); cmd(5,0xcf,0); cmd(6,0xce,0); ram[IDX]=6; ram[SLOT]=1; ram[BOX+4]=0x08bf1f84; a->on_frame();
+    CHECK(said.size()==2 && said.back()=="First things first... Have you ever fought DISSIDIA battles, kupo?","talk: next box read");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="First things first... Have you ever fought DISSIDIA battles, kupo?","talk: query repeats the box");
+    // The menu: two 0x46 groups (one per row state) whose 0x47 lines give the rows in order,
+    // then 0x48; each row's state word carries its row number and a highlighted byte.
+    cmd(7,0x46,0); cmd(8,0x47,2); cmd(9,0x47,3); cmd(10,0x47,-2); cmd(11,0x46,1); cmd(12,0x47,2); cmd(13,0x47,3); cmd(14,0x47,-2);
+    cmd(15,0x48,0); cmd(16,0xce,0); ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103;
+    size_t k=said.size(); ram[IDX]=16; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="I have played before.","talk: menu arrival reads the highlighted row");
+    a->on_frame(); CHECK(said.size()==k+1,"talk: menu no repeat");
+    ram[ROWS]=0x00010003; ram[ROWS+0x44]=0x01010103; a->on_frame(); CHECK(said.size()==k+2 && said.back()=="This is my first time.","talk: menu move");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="This is my first time.","talk: query reads the menu row");
+    k=said.size(); ram[ROWS]=0x00010003; ram[ROWS+0x44]=0x00010103; a->on_frame(); CHECK(said.size()==k,"talk: no highlighted row, silent");
+    // Icons: Circle and Square by their codes; an unknown code reads "button".
+    cmd(17,0xcd,4); cmd(18,0xce,0); ram[IDX]=18; ram[SLOT]=0; ram[BOX]=0x08bf20e4; a->on_frame();
+    CHECK(said.back()=="Remember: Use Circle to steal bravery, then use Square to deal damage, kupo!","talk: button icons named");
+    cmd(19,0xcd,5); cmd(20,0xce,0); ram[IDX]=20; ram[SLOT]=1; ram[BOX+4]=0x08bf213c; a->on_frame();
+    CHECK(said.back()=="Press button now.","talk: unknown icon reads button, spaced");
+    // A box whose 0xCD is out of reach, or whose line has no offset, says nothing.
+    k=said.size(); for(int i=21;i<31;i++) cmd(i,0x64,0); ram[IDX]=31; ram[SLOT]=0; ram[BOX]=0x08bf2194; a->on_frame(); CHECK(said.size()==k,"talk: no 0xCD in reach, silent");
+    cmd(31,0xcd,6); cmd(32,0xce,0); ram[IDX]=32; ram[SLOT]=1; ram[BOX+4]=0x08bf21ec; a->on_frame(); CHECK(said.size()==k,"talk: missing line, silent");
+    // The event ends: the script pointer is cleared and nothing more is read.
+    cmd(33,0xcd,0); cmd(34,0xce,0); ram[IDX]=34; ram[VM+8]=0; ram[SLOT]=0; ram[BOX]=0x08bf2244; a->on_frame(); CHECK(said.size()==k,"talk: event over, silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()!="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!","talk: event over, query does not read the box");
+    ram[VM+8]=S; ram[CTX]=0; k=said.size(); ram[BOX]=0x08bf229c; a->on_frame(); CHECK(said.size()==k,"talk: runner not linked, silent");
+    // Through the real queue at production timing (no done reports, default estimates): a
+    // dialogue line waiting behind a long one must still be heard, a box the player skipped
+    // past before it spoke is dropped for the newer one, and an answer chosen while its question
+    // is still queued carries the question.
+    { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false;
+      oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+      h.announce_q=Q; h.now_ms=0;
+      auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+      auto heard=[&](const std::string& t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+      auto count=[&](const std::string& t){ int c=0; for(auto&x:qsaid) if(x==t) c++; return c; };
+      const std::string Q0="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!";
+      const std::string Q1="First things first... Have you ever fought DISSIDIA battles, kupo?";
+      const std::string R0="I have played before.", R1="This is my first time.";
+      const std::string Q4="Remember: Use Circle to steal bravery, then use Square to deal damage, kupo!";
+      ram[CTX]=VM; ram[VM+8]=S; ram[TR]=100; ram[ROWS]=0; ram[ROWS+0x44]=0; qrun(300); qsaid.clear();
+      auto box=[&](int i,int m,uint32_t slot,uint32_t handle){ cmd(i,0xcd,m); cmd(i+1,0xcf,0); cmd(i+2,0xce,0); ram[IDX]=i+2; ram[SLOT]=slot; ram[BOX+4*slot]=handle; };
+      auto menu=[&](int i){ cmd(i,0x46,0); cmd(i+1,0x47,2); cmd(i+2,0x47,3); cmd(i+3,0x47,-2); cmd(i+4,0x46,1); cmd(i+5,0x47,2); cmd(i+6,0x47,3); cmd(i+7,0x47,-2);
+        cmd(i+8,0x48,0); cmd(i+9,0xce,0); ram[IDX]=i+9; };
+      // The answer arrives while the question is speaking and waits past 1.5 s.
+      box(40,1,1,0x08bf3004); qrun(1); CHECK(qsaid.size()==1 && qsaid.back()==Q1,"talk queue: question speaking");
+      menu(43); ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103; qrun(1);
+      qrun(125); CHECK(qsaid.size()==1,"talk queue: answer waits for the question");
+      qrun(300); CHECK(heard(R0),"talk queue: answer heard after a long question");
+      ram[ROWS]=0; ram[ROWS+0x44]=0;
+      // A box skipped before it spoke gives way to the next; the next is still heard.
+      box(60,0,0,0x08bf3060); qrun(1); CHECK(qsaid.back()==Q0,"talk queue: long box speaking");
+      box(63,4,1,0x08bf30b8); qrun(30);
+      box(66,1,0,0x08bf3110); qrun(500);
+      CHECK(!heard(Q4),"talk queue: skipped box dropped");
+      CHECK(qsaid.back()==Q1,"talk queue: newer box heard after a long one");
+      // The question is still queued when its menu appears and the cursor moves: the answer
+      // carries it, and the first answer alone is never read.
+      box(70,0,1,0x08bf3168); qrun(1); CHECK(qsaid.back()==Q0,"talk queue: long box speaking again");
+      size_t k0=qsaid.size();
+      box(73,1,0,0x08bf31c0); qrun(2);
+      menu(76); ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103; qrun(2);
+      ram[ROWS]=0x00010003; ram[ROWS+0x44]=0x01010103; qrun(500);
+      CHECK(qsaid.size()==k0+1 && qsaid.back()==Q1+" "+R1,"talk queue: answer carries the queued question");
+      CHECK(count(R0)==1 && !heard(Q1+" "+R0),"talk queue: replaced answer not read");
+      ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103; qrun(200); CHECK(qsaid.back()==R0,"talk queue: later move reads the answer alone");
+      ram[ROWS]=0; ram[ROWS+0x44]=0;
+      h.announce_q=nullptr; oga::announce_destroy(Q); }
+    for(auto it=ram.begin(); it!=ram.end();){ if((it->first>=VM && it->first<VM+0x1000) || (it->first>=S && it->first<S+0x2000) || (it->first>=TBL && it->first<TBL+0x400) || it->first==H || it->first==H+4) it=ram.erase(it); else ++it; }
+    a->on_frame(); before.insert(before.end(),said.begin(),said.end()); said=before; }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }

@@ -15124,3 +15124,78 @@ with it.
 
 Tests: scripts/dissidia012-adapter-test.sh = 206 passed, 0 failed
 (166 after addendum 59; +40 checks).
+
+### Addendum 61 - THE MOOGLE'S TUTORIAL DIALOGUE (2026-12-02)
+
+After the Prologus question and the save dialog, the intro movie
+plays and the moogle's tutorial starts (talkevent/UP_FIRST): message
+boxes, then a two-row menu ("I have played before." / "This is my
+first time."), then more boxes and the first battle. All of it was
+silent.
+
+A. THE TEXT. The lines are a UTF-16 table in RAM (0x096F9AC0 on
+these boots): u16 header (0x36 = 54), then one u16 word offset per
+line (0 = no line); a line is a u16 byte length and its text, with
+"\n" for the box's line break. The table is per event and per
+language. The drawn box keeps no text: the line is rendered to a
+texture (pattern searches for the line in any encoding found only
+the table), so the line has to come from the script.
+
+B. THE RUNNER. A memory-check trace of the table reads led to the
+lookup (0x0887A800, table + index), its caller (0x0887AEAC, which
+hands the string to the text system at 0x0887D868) and the event
+script handler (0x088E48D0) that takes the index from the current
+command's word 2. The event runner sits at 0x08B851A0 (same address
+on two fresh boots): +0x08 the script file, script + 0x408 thirty
+track pointers, and per track a state block at +0x14 + i * 0x2C
+whose +0x10 s16 is the command index. A track is a u16 count and
+then 0x20-byte commands. The runner's context at +0x5BC points back
+at the runner; it holds two box handles (+0x5FC, +0x600), which one
+is current (+0x684), the message table handle (+0x390 -> count,
+table) and the menu rows (+0x6E8 + k * 0x44: parts, row, shown,
+highlighted). When the event ends the script pointer is cleared.
+
+C. THE COMMANDS. 0xCD shows box N (word 2), 0xCF and 0xCE close and
+wait. A menu is 0x46 groups of 0x47 commands (word 2 = line, -2 =
+none), one group per row state, rows in order of their lines, then
+0x48 shows it. The index sits a few commands past the 0xCD or 0x48
+while the box or menu waits (0x27 after the 0xCD at 0x23; 0x47 after
+the 0x48 at 0x46).
+
+D. THE READER. Each new box swaps the current handle; on that change
+the reader finds the 0xCD at most 8 commands behind a track's index
+and speaks its line, line breaks as spaces, in its own "talk" group.
+A menu (0x48 at most 2 behind) speaks its highlighted row on arrival
+and as it moves. Where Am I reads the menu row, or else the box.
+Boxes and rows share the "talk" group and never expire: a row picked
+while its question is still speaking waits for it (a Normal line's
+1.5 s default dropped it, and the cached row never retried), a box
+skipped before it spoke is replaced by the newer one, and a row
+chosen while its question is still queued carries the question.
+Button icons in a line (0x1E then a code) read as names: 0x2F01
+Circle and 0x3001 Square, from the action-style hint "Use [icon] to
+steal bravery, then use [icon] to deal damage" (Circle is the
+Bravery attack and Square the HP attack on the default controls;
+that hint was not reached on the disc). Unknown codes read
+"button".
+
+E. HEARD ON THE DISC (fresh boot through setup, then the tutorial):
+"Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!", "First
+things first... Have you ever fought DISSIDIA battles, kupo?", "I
+have played before.", "This is my first time." as Down moved, then
+"This is your first time, kupo? Then there's lots for you to
+discover, kupo!" and "You should first try out the world of DDFF
+with this battle, kupo!". From a savestate on the other branch: "I
+have played before." chosen, then "You've played before, kupo? Then
+this is gonna be easy, kupo!" and "Let's get used to the new system
+with this battle, kupo." Where Am I repeated the box and the menu
+row.
+
+F. NOT YET. The battle's opening quote (Lightning: "Some things in
+life you just do.") is a different subtitle, not this runner; the
+moogle's lines after the tutorial battles were not reached; the
+name keyboard's keys are still silent.
+
+Tests: scripts/dissidia012-adapter-test.sh = 232 passed, 0 failed
+(206 after addendum 60; +26 checks, 10 of them through the real
+announce queue at production timing).
