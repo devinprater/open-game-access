@@ -722,6 +722,42 @@ int main(){
     ram[HD+8]=4; off(); run(3); CHECK(said.size()==k,"tutorial: overlay gone is silent");
     on(); ram[0x08B86C64]=0; run(3); CHECK(said.size()==k,"tutorial: no screen is silent");
     ram[0x089D77FC]=0; ram[0x089D77F8]=0; off(); run(2); }
+  // Addendum 68: the fight's end. *(0x08B0CF20) is the end object R: R+0xA4 the result (-1 while
+  // fighting, 0x3F/0x40 won, 0x41 lost), byte R+0xA8 1 when you won; R+0xD4 the voice record
+  // (key at +0x10), R+0x388C+4 the subtitle's text object. Lines from the table at 0x09B6C2B0.
+  { const uint32_t R=0x08C50000u, REC=0x08C58000u, VT=0x09B6C2B0u, D=0x08C60000u;
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    uint32_t next=0x40;
+    auto line=[&](int key,const char* s){ uint32_t a=D+next; ram[D+8+4*(uint32_t)key]=next/4; size_t L=strlen(s); ram[a]=(uint32_t)(2*L+2);
+      for(size_t i=0;i<L;i++) ram[a+4+2*(uint32_t)i]=(uint8_t)s[i]; ram[a+4+2*(uint32_t)L]=0; next+=(uint32_t)((8+2*L+3)/4*4); };
+    ram[VT]=8; ram[VT+4]=D; ram[D]=0x3446464Fu; line(5,"What'd you expect?"); line(6,"How  could\nI lose?");
+    auto res=[&](uint32_t code,int won){ ram[R+0xA4]=code; ram[R+0xA8]=(uint32_t)won; };
+    auto sub=[&](uint32_t obj,int key){ ram[R+0xD4]=REC; ram[REC+0x10]=(uint32_t)(uint16_t)key; ram[R+0x388C+4]=obj; };
+    ram[0x08B0CF20]=R; ram[R]=0x0969C4E0u; res(0xFFFFFFFFu,0); sub(0,5); ram[R+0xD4]=0;
+    on(); k=said.size(); run(5); CHECK(said.size()==k,"fight end: fight running is silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back().find("Victory")==std::string::npos,"fight end: Where Am I during the fight says no result");
+    k=said.size(); res(0x3F,1); run(1); CHECK(said.size()==k+1 && said.back()=="Victory!","fight end: a win says Victory");
+    run(20); CHECK(said.size()==k+1,"fight end: Victory is said once");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Victory!","fight end: Where Am I gives the result before the line");
+    k=said.size(); sub(0x08C70000u,5); run(1); CHECK(said.size()==k+1 && said.back()=="What'd you expect?","fight end: the winner's line is read as its subtitle comes up");
+    run(20); CHECK(said.size()==k+1,"fight end: the line is read once");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Victory! What'd you expect?","fight end: Where Am I gives the result and the line");
+    k=said.size(); ram[R+0x388C+4]=0; run(2); sub(0x08C70000u,6); run(1); CHECK(said.size()==k+1 && said.back()=="How could I lose?","fight end: a new subtitle is read, spaces and line breaks tidied");
+    k=said.size(); res(0xFFFFFFFFu,0); sub(0,5); run(2); res(0x41,0); run(1); CHECK(said.size()==k+1 && said.back()=="Defeat.","fight end: a loss says Defeat");
+    k=said.size(); res(0xFFFFFFFFu,0); run(2); res(0x40,1); run(1); CHECK(said.size()==k+1 && said.back()=="Victory!","fight end: the other win code says Victory");
+    k=said.size(); res(0xFFFFFFFFu,0); run(2); res(0x3F,1); run(1); CHECK(said.size()==k+1 && said.back()=="Victory!","fight end: a second win in a row says Victory again");
+    k=said.size(); res(0xFFFFFFFFu,0); run(2); res(0x3F,0); run(3); CHECK(said.size()==k,"fight end: a win code with the lost flag is silent");
+    res(0x41,1); run(3); CHECK(said.size()==k,"fight end: a loss code with the won flag is silent");
+    res(0x50,1); run(3); CHECK(said.size()==k,"fight end: an unknown code is silent");
+    res(0x3F,1); ram[R]=0; run(3); CHECK(said.size()==k,"fight end: end object gone is silent");
+    ram[R]=0x0969C4E0u; off(); run(3); CHECK(said.size()==k,"fight end: overlay gone is silent");
+    on(); run(1); CHECK(said.size()==k+1 && said.back()=="Victory!","fight end: overlay back, result said");
+    k=said.size(); sub(0x08C71000u,7); run(3); CHECK(said.size()==k,"fight end: a key with no line is silent");
+    sub(0x08C72000u,9); run(3); CHECK(said.size()==k,"fight end: a key past the table is silent");
+    ram[D]=0; sub(0x08C73000u,5); run(3); CHECK(said.size()==k,"fight end: a table without its FOF4 mark is silent");
+    ram[D]=0x3446464Fu; ram[R+0xD4]=0; ram[R+0x388C+4]=0x08C74000u; run(3); CHECK(said.size()==k,"fight end: no voice record is silent");
+    ram[0x08B0CF20]=0; ram[VT]=0; ram[VT+4]=0; off(); run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.
