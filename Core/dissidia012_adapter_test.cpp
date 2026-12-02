@@ -493,6 +493,69 @@ int main(){
     CHECK(qsaid.size()==3,"queue: nothing else");
     h.announce_q=nullptr; oga::announce_destroy(Q); }
   ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2);
+  // Addendum 63: the battle's message line. The manager sits after two overlay code words; its
+  // table's strings are glyph numbers (digits 0x56, capitals 0x60, lower case 0x7A, two-byte
+  // glyphs at 0x80 and above), 1E 00 01 id a button picture, 10 + 5 bytes a colour.
+  { const uint32_t M=0x0969E038u, T=0x096A0000u;
+    std::vector<std::vector<uint8_t>> lines;
+    auto glyphs=[&](std::vector<uint8_t>& v,const char* s){ for(;*s;s++){ uint32_t g; char c=*s;
+        if(c==' '){ v.push_back(0x20); continue; }
+        if(c>='0'&&c<='9') g=0x56+(c-'0'); else if(c>='A'&&c<='Z') g=0x60+(c-'A'); else if(c>='a'&&c<='z') g=0x7A+(c-'a');
+        else if(c=='!') g=0x12D; else if(c==':') g=0x139; else if(c=='+') g=0x134; else if(c=='\'') g=0x131; else if(c=='-') g=0x159; else g=0x200;
+        if(g<0x80) v.push_back((uint8_t)g); else { v.push_back((uint8_t)(0x80|(g&0x7F))); v.push_back((uint8_t)(g>>7)); } } };
+    auto icon=[&](std::vector<uint8_t>& v,uint8_t id){ v.push_back(0x1E); v.push_back(0); v.push_back(1); v.push_back(id); };
+    auto colour=[&](std::vector<uint8_t>& v){ uint8_t c[]={0x10,0x00,0x81,0x81,0x01,0xFF}; v.insert(v.end(),c,c+6); };
+    auto endcol=[&](std::vector<uint8_t>& v){ v.push_back(0x1B); v.push_back(0); };
+    auto start=[&](){ return std::vector<uint8_t>{0x1C,0x00}; };
+    { auto v=start(); glyphs(v,"Near death!"); v.push_back(0); lines.push_back(v); }                       // 0
+    { auto v=start(); glyphs(v,"Press "); icon(v,0x2D); glyphs(v," while holding "); icon(v,0x2C);
+      glyphs(v," to "); colour(v); glyphs(v,"Change Paradigms"); endcol(v); glyphs(v,"!"); v.push_back(0); lines.push_back(v); } // 1
+    { auto v=start(); icon(v,0x31); glyphs(v,": Aerial Recovery"); v.push_back(0); lines.push_back(v); }    // 2
+    { auto v=start(); icon(v,0x2D); glyphs(v,"+"); icon(v,0x30); glyphs(v,": Enter "); colour(v); glyphs(v,"EX Mode"); endcol(v); v.push_back(0); lines.push_back(v); } // 3
+    { auto v=start(); icon(v,0x1F); glyphs(v,"Bravery reduced by 1000!"); v.push_back(0); lines.push_back(v); } // 4
+    { auto v=start(); icon(v,0x1F); glyphs(v,"Foe can't see bravery!"); v.push_back(0); lines.push_back(v); }  // 5
+    { auto v=start(); glyphs(v,"Received "); icon(v,0x21); v.push_back(0x13); v.push_back(0); glyphs(v,"!"); v.push_back(0); lines.push_back(v); } // 6
+    { std::vector<uint8_t> v{0x50,0x5A,0x4F,0x02}; lines.push_back(v); }                                    // 7: not a line
+    { auto v=start(); icon(v,0x01); glyphs(v,"Auto-chase initialized"); v.push_back(0); lines.push_back(v); } // 8
+    const uint32_t count=(uint32_t)lines.size();
+    ram[T]=count; uint32_t off=0x80;  // strings from T+0x100 (offsets count halfwords)
+    for(uint32_t i=0;i<count;i++){ ram[T+2+2*i]=off; uint32_t a=T+2*off; ram[a]=(uint32_t)lines[i].size();
+      for(size_t j=0;j<lines[i].size();j++) ram[a+2+(uint32_t)j]=lines[i][j]; off+=(uint32_t)(lines[i].size()+3)/2+1; }
+    ram[M-0x14]=0x089E2A48u; ram[M-0x0C]=0x089E2210u; ram[M]=count; ram[M+4]=T;
+    auto slot=[&](int i,int line){ uint32_t s=M+0x9C+0x78u*(uint32_t)i; ram[s+0x3C]=M; ram[s+0x08]=line>=0?1u:0u; ram[s+0x48]=(uint32_t)line; };
+    for(int i=0;i<16;i++) slot(i,-1);
+    slot(0,1);
+    k=said.size(); run(40); CHECK(said.size()==k,"battle line: no overlay, silent");
+    ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u;
+    run(40); CHECK(said.size()==k+1 && said.back()=="Press R while holding L to Change Paradigms!","battle line: paradigm hint read (found by scan)");
+    run(20); CHECK(said.size()==k+1,"battle line: a line staying up is not repeated");
+    slot(1,2); run(1); CHECK(said.back()=="Cross: Aerial Recovery","battle line: button prompt");
+    slot(1,-1); run(3); slot(1,2); run(1); CHECK(said.size()==k+3 && said.back()=="Cross: Aerial Recovery","battle line: shown again after its slot freed");
+    slot(2,3); slot(5,4); run(1); CHECK(said.back()=="R + Square: Enter EX Mode Bravery reduced by 1000!","battle line: two at once go as one line; colour and status picture skipped");
+    slot(6,5); run(1); CHECK(said.back()=="Foe can't see bravery!","battle line: apostrophe");
+    slot(7,6); run(1); CHECK(said.back()=="Received!","battle line: filled-in value dropped, no stray space");
+    slot(8,8); run(1); CHECK(said.back()=="Auto-chase initialized","battle line: dash");
+    k=said.size(); slot(9,7); slot(10,count+3); run(2); CHECK(said.size()==k,"battle line: a non-line and an out-of-range number stay silent");
+    { uint32_t s=M+0x9C+0x78u*11u; ram[s+0x3C]=M+4; ram[s+0x08]=1; ram[s+0x48]=0; run(2); CHECK(said.size()==k,"battle line: slot not pointing back at the manager"); }
+    hud(1000,73,338,117,133); run(140);
+    a->command(oga::Command::WhereAmI);
+    CHECK(said.back().rfind("Your HP 1000, Bravery 73. Foe HP 338, Bravery 117. Stage Bravery 133. Press R while holding L to Change Paradigms!",0)==0,"battle where: lines on screen follow the status");
+    for(int i=1;i<16;i++) slot(i,-1);
+    ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; run(2);
+    k=said.size(); ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; run(140);
+    CHECK(said.size()>k && said[k]=="Press R while holding L to Change Paradigms!","battle line: overlay reloaded, the hint is read again");
+    // Through the real queue: the hint and a BREAK landing together are both heard.
+    { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+      oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+      h.announce_q=Q; h.now_ms=0;
+      auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+      hud(1000,100,500,50,133); qrun(10); qsaid.clear();
+      ram[C+0x5C]=0; ram[C+0xB0]=0; ram[C+0x08]=233; slot(3,0); qrun(200);
+      auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+      CHECK(heard("Foe broken.") && heard("Near death!"),"queue: battle line and BREAK both heard");
+      h.announce_q=nullptr; oga::announce_destroy(Q); }
+    for(int i=0;i<16;i++) slot(i,-1);
+    ram[M-0x0C]=0; ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.

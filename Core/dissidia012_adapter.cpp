@@ -3,7 +3,7 @@
  *
  * STATUS: the title/setup/main menus, the field position query, the gateway
  * board reader (session 11) and the battle HUD reader (addendum 58: health beeps and
- * milestones, BREAK, battle Where Am I) speak.
+ * milestones, BREAK, battle Where Am I) and the battle message line (addendum 63) speak.
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -1911,13 +1911,171 @@ static bool BattleFrame(void)
     return true;
 }
 
+// ---- Battle messages (addendum 63) ----
+// The line across the top of a fight ("Press R while holding L to Change Paradigms!",
+// "Cross: Aerial Recovery", "Near death!", ability and status notices) comes from one
+// 207-line table that the battle overlay keeps in the heap. Its strings are glyph numbers, not
+// text: each starts 1C 00, a byte under 0x80 is one glyph, a byte at or above it carries seven
+// bits and the next byte the rest. Measured on the disc: digits 0x56.., capitals 0x60..,
+// lower case 0x7A.., and the punctuation listed in MsgGlyph. 1E 00 01 id is a button picture,
+// 10 + 5 bytes starts a colour, 1B 00 ends it, 13 00 is a value the game fills in.
+// The manager M holds { count, table } and sits right after two battle-overlay code words
+// (M-0x14, M-0x0C), found the way the HUD container is: a slice of the heap per frame.
+// Sixteen 0x78-byte slots follow at M+0x9C. A shown line's slot has +0x08 set, points back at
+// M from +0x3C and holds its line number at +0x48; a freed slot reads +0x08 0, +0x48 -1.
+static const uint32_t MSG_CODE_A = 0x089E2A48u;   // at M - 0x14
+static const uint32_t MSG_CODE_B = 0x089E2210u;   // at M - 0x0C
+static const uint32_t MSG_SLOTS = 0x9Cu, MSG_SLOT_SIZE = 0x78u;
+static const int MSG_SLOT_COUNT = 16, MSG_COUNT_MAX = 4096;
+static const uint32_t MSG_SCAN_WORDS_PER_FRAME = 0x4000u;
+static const size_t MSG_TEXT_MAX = 256;
+static const char* const kGroupMsg = "battle-msg";
+static uint32_t g_msgMgr = 0, g_msgScan = HUD_SCAN_START;
+static int g_msgSeen[MSG_SLOT_COUNT];   // line number + 1 shown in each slot, 0 = none
+
+static bool MsgValid(uint32_t m)
+{
+    if (!m || u32(m - 0x14u) != MSG_CODE_A || u32(m - 0x0Cu) != MSG_CODE_B) return false;
+    uint32_t count = u32(m), tbl = u32(m + 4u);
+    return count > 0 && count <= (uint32_t) MSG_COUNT_MAX && RamPtr(tbl) && g_host->read16(g_host->ctx, tbl) == count;
+}
+static uint32_t MsgFind(void)
+{
+    // Each fight's sweep starts where the manager has always sat (0x0969E038 on the disc).
+    if (!BattleOverlay()) { g_msgMgr = 0; g_msgScan = HUD_SCAN_START; return 0; }
+    if (MsgValid(g_msgMgr)) return g_msgMgr;
+    g_msgMgr = 0;
+    for (uint32_t i = 0; i < MSG_SCAN_WORDS_PER_FRAME; i++) {
+        uint32_t a = g_msgScan;
+        g_msgScan += 4;
+        if (g_msgScan >= HUD_SCAN_HI) g_msgScan = HUD_SCAN_LO;
+        if (u32(a) == MSG_CODE_B && MsgValid(a + 0x0Cu)) { g_msgMgr = a + 0x0Cu; return g_msgMgr; }
+    }
+    return 0;
+}
+// The line number a slot shows, -1 when the slot is empty.
+static int MsgSlotLine(uint32_t m, int slot)
+{
+    uint32_t s = m + MSG_SLOTS + MSG_SLOT_SIZE * (uint32_t) slot;
+    if (u32(s + 0x3Cu) != m || !u32(s + 0x08u)) return -1;
+    int idx = (int32_t) u32(s + 0x48u);
+    return (idx >= 0 && idx < (int) u32(m)) ? idx : -1;
+}
+static char MsgGlyph(uint32_t g)
+{
+    if (g >= 0x56 && g <= 0x5F) return (char) ('0' + (g - 0x56));
+    if (g >= 0x60 && g <= 0x79) return (char) ('A' + (g - 0x60));
+    if (g >= 0x7A && g <= 0x93) return (char) ('a' + (g - 0x7A));
+    // Seen in the table: ! " % ' + , . / : and the dash in "Auto-chase". The run follows ASCII
+    // order with # $ * left out, so & ( ) - fill the gaps between the seen ones.
+    static const char kPunct[] = "!\"%&'()+,-./:";
+    if (g >= 0x12D && g < 0x12D + sizeof kPunct - 1) return kPunct[g - 0x12D];
+    if (g == 0x159) return '-';
+    return 0;
+}
+// Button pictures by id; status and accessory pictures have no word.
+static const char* MsgIcon(uint32_t id)
+{
+    switch (id) {
+    case 0x2C: return "L";
+    case 0x2D: return "R";
+    case 0x2E: return "Triangle";
+    case 0x2F: return "Circle";
+    case 0x30: return "Square";
+    case 0x31: return "Cross";
+    default: return nullptr;
+    }
+}
+static void MsgPut(char* out, size_t* n, size_t cap, char c)
+{
+    if (c == ' ' && (*n == 0 || out[*n - 1] == ' ')) return;
+    if (strchr("!,.:%)", c) && *n && out[*n - 1] == ' ') (*n)--;
+    if (*n + 1 < cap) out[(*n)++] = c;
+}
+static bool MsgText(uint32_t m, int idx, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t tbl = u32(m + 4u);
+    uint32_t a = tbl + 2u * g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) idx);
+    uint32_t len = g_host->read16(g_host->ctx, a);
+    uint32_t p = a + 2u, end = p + len;
+    if (!len || len > 512u || g_host->read8(g_host->ctx, p) != 0x1Cu) return false;
+    p += 2u;
+    size_t n = 0;
+    while (p < end) {
+        uint32_t b = g_host->read8(g_host->ctx, p++);
+        if (b == 0) break;
+        if (b == 0x1E) {
+            const char* w = MsgIcon(g_host->read8(g_host->ctx, p + 2u));
+            p += 3u;
+            if (w) { MsgPut(out, &n, cap, ' '); for (; *w; w++) MsgPut(out, &n, cap, *w); MsgPut(out, &n, cap, ' '); }
+            continue;
+        }
+        if (b == 0x10) { p += 5u; continue; }
+        if (b < 0x20) { p += 1u; continue; }
+        if (b == 0x20) { MsgPut(out, &n, cap, ' '); continue; }
+        uint32_t g = b;
+        if (b >= 0x80) g = (b & 0x7Fu) | ((uint32_t) g_host->read8(g_host->ctx, p++) << 7);
+        char c = MsgGlyph(g);
+        if (c) MsgPut(out, &n, cap, c);
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    return n > 0;
+}
+static void MsgReset(void)
+{
+    g_msgMgr = 0;
+    for (int i = 0; i < MSG_SLOT_COUNT; i++) g_msgSeen[i] = 0;
+}
+// Speaks each line the frame its slot first shows it (several at once go as one line, so
+// none replaces another in the queue). A line already up when the fight is first seen is read
+// too: the Paradigm hint stays on screen and is put up before the fight starts.
+static void MsgFrame(void)
+{
+    uint32_t m = MsgFind();
+    if (!m) { MsgReset(); return; }
+    char line[MSG_TEXT_MAX * 2];
+    size_t n = 0;
+    line[0] = 0;
+    for (int i = 0; i < MSG_SLOT_COUNT; i++) {
+        int idx = MsgSlotLine(m, i);
+        if (idx >= 0 && idx + 1 != g_msgSeen[i]) {
+            char t[MSG_TEXT_MAX];
+            if (MsgText(m, idx, t, sizeof t)) {
+                int w = snprintf(line + n, sizeof line - n, "%s%s", n ? " " : "", t);
+                if (w > 0 && (size_t) w < sizeof line - n) n += (size_t) w;
+            }
+        }
+        g_msgSeen[i] = idx + 1;
+    }
+    if (n) SayGrouped(line, kGroupMsg, oga::Priority::Normal);
+}
+// The lines on screen now, for Where Am I; empty when none.
+static void MsgShown(char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t m = MsgFind();
+    if (!m) return;
+    size_t n = 0;
+    for (int i = 0; i < MSG_SLOT_COUNT; i++) {
+        int idx = MsgSlotLine(m, i);
+        char t[MSG_TEXT_MAX];
+        if (idx < 0 || !MsgText(m, idx, t, sizeof t)) continue;
+        int w = snprintf(out + n, cap - n, "%s%s", n ? " " : "", t);
+        if (w > 0 && (size_t) w < cap - n) n += (size_t) w;
+    }
+}
+
 static bool SayBattleStatus(void)
 {
     BattleHud b;
     if (!BattleLive(&b)) return false;
-    char line[160];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.",
-             b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool);
+    char shown[MSG_TEXT_MAX * 2];
+    MsgShown(shown, sizeof shown);
+    char line[160 + sizeof shown];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.%s%s",
+             b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
@@ -1957,6 +2115,7 @@ static void SayTitle(int i, oga::Priority pri)
 static void OnFrame(void)
 {
     TalkFrame();
+    MsgFrame();                       // battle lines speak whatever else owns the frame
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -2075,7 +2234,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; }
 
 } // namespace dissidia012
 
@@ -2091,7 +2250,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, HP and Bravery on Where Am I)",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message and the name as you type it (the keyboard keys themselves are "
@@ -2104,7 +2263,10 @@ const Adapter kDissidia012 = {
     "by disc position only. In battle, each hit plays a beep whose pitch follows the "
     "health left (foe on the right, you on the left), health crossing 75, 50 and 25 "
     "percent and nearly gone is spoken, a BREAK says who was broken, and Where Am I "
-    "reads both sides' HP and Bravery and the stage Bravery.",
+    "reads both sides' HP and Bravery and the stage Bravery. The message line across "
+    "the top of a fight (button prompts such as Cross: Aerial Recovery, the Paradigm "
+    "hint, ability and status notices) is read as each line appears, and Where Am I "
+    "repeats the lines still showing.",
 };
 
 } // namespace oga
