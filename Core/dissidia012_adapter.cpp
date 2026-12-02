@@ -8,7 +8,8 @@
  * speak, the lock-on beacon and the foe query give the foe's distance (addendum 66), and the
  * tutorial's picture pages are read from words transcribed off the disc (addendum 67), and a
  * fight's end says Victory or Defeat and reads the winner's voiced line (addendum 68), and the
- * voiced line before a fight is read from its subtitle (addendum 69).
+ * voiced line before a fight is read from its subtitle (addendum 69), and the Next prompt after
+ * a fight loads is spoken (addendum 70).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2412,6 +2413,9 @@ static const uint32_t END_SUB = 0x388Cu, VOICE_TABLE = 0x09B6C2B0u, VOICE_MAGIC 
 static const char* const kGroupEnd = "battle-end";
 static int g_endSaid = -1;          // result spoken this fight: -1 none, 1 won, 0 lost
 static uint32_t g_endLine = 0;      // subtitle text object last spoken
+// Armed once the fight is seen running (result -1). Without it the last fight's result, still in
+// memory while the next fight loads, would be said again (heard on the disc before tutorial fight 3).
+static bool g_endArmed = false;
 static bool VoiceLineText(int key, char* out, size_t cap)
 {
     out[0] = 0;
@@ -2464,7 +2468,9 @@ static bool EndLineText(uint32_t r, char* out, size_t cap)
 static void EndFrame(void)
 {
     uint32_t r = EndRoot();
-    if (!r || u32(r + END_CODE) == 0xFFFFFFFFu) { g_endSaid = -1; g_endLine = 0; return; }
+    if (!r) { g_endArmed = false; g_endSaid = -1; g_endLine = 0; return; }
+    if (u32(r + END_CODE) == 0xFFFFFFFFu) { g_endArmed = true; g_endSaid = -1; g_endLine = 0; return; }
+    if (!g_endArmed) return;
     int res = EndResult(r);
     if (res >= 0 && res != g_endSaid) {
         g_endSaid = res;
@@ -2479,14 +2485,14 @@ static void EndFrame(void)
 static bool SayFightEnd(oga::Priority pri)
 {
     uint32_t r = EndRoot();
-    int res = EndResult(r);
+    int res = g_endArmed ? EndResult(r) : -1;
     if (res < 0) return false;
     char line[600], q[512];
     snprintf(line, sizeof line, "%s%s%s", res ? "Victory!" : "Defeat.", EndLineText(r, q, sizeof q) ? " " : "", q);
     SayGrouped(line, kGroupEnd, pri);
     return true;
 }
-static void EndReset(void) { g_endSaid = -1; g_endLine = 0; }
+static void EndReset(void) { g_endSaid = -1; g_endLine = 0; g_endArmed = false; }
 
 // ---- Lines before a fight (addendum 69) ----
 // Before a fight the fighters can speak a voiced line with a subtitle ("Some things in life you
@@ -2571,6 +2577,36 @@ static bool SayPreLine(oga::Priority pri)
     return true;
 }
 static void PreReset(void) { g_preSaidText = 0; g_preLine[0] = 0; }
+
+// ---- The Next prompt after a fight loads (addendum 70) ----
+// When a fight has loaded, the loading screen shows a "NEXT" button and waits for Cross; nothing
+// else is on screen. The running loading screen is *(0x08B86C64) (set by 0x088EBDEC, cleared when
+// it ends; the object itself sits on the stack). Its class is 0x08AFB520 in the battle overlay, and
+// +0x5C is its phase: 1 loading, 3 Next shown and waiting (0x08AF3284), 4 Cross pressed (0x08AF337C).
+static const uint32_t LOAD_SLOT = 0x08B86C64u, LOAD_CLASS = 0x08AFB520u, LOAD_PHASE = 0x5Cu;
+static const uint32_t LOAD_PHASE_NEXT = 3u;
+static const char* const kNextPrompt = "Loaded. Cross to start.";
+static bool g_nextSaid = false;
+static bool NextShown(void)
+{
+    if (!BattleOverlay()) return false;
+    uint32_t o = u32(LOAD_SLOT);
+    return PdmHeap(o) && u32(o) == LOAD_CLASS && u32(o + LOAD_PHASE) == LOAD_PHASE_NEXT;
+}
+static void NextFrame(void)
+{
+    if (!NextShown()) { g_nextSaid = false; return; }
+    if (g_nextSaid) return;
+    g_nextSaid = true;
+    SayGrouped(kNextPrompt, kGroupEnd, oga::Priority::Normal);
+}
+static bool SayNextPrompt(oga::Priority pri)
+{
+    if (!NextShown()) return false;
+    SayGrouped(kNextPrompt, kGroupEnd, pri);
+    return true;
+}
+static void NextReset(void) { g_nextSaid = false; }
 
 static bool SayBattleStatus(void)
 {
@@ -2807,6 +2843,7 @@ static void OnFrame(void)
     TutFrame();
     EndFrame();
     PreFrame();
+    NextFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -2902,6 +2939,7 @@ static void Command(oga::Command cmd)
             BoardArrival(bdef, bg, bl, sizeof bl);
             if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
         }
+        if (SayNextPrompt(oga::Priority::High)) return;
         if (SayTutorial(oga::Priority::High)) return;
         if (SayPreLine(oga::Priority::High)) return;
         if (SayBattleStatus()) return;
@@ -2939,7 +2977,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); }
 
 } // namespace dissidia012
 
@@ -2955,7 +2993,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query, Victory or Defeat and the winner's line, the voiced line before a fight), and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query, Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
