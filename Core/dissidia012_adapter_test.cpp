@@ -758,6 +758,35 @@ int main(){
     ram[D]=0; sub(0x08C73000u,5); run(3); CHECK(said.size()==k,"fight end: a table without its FOF4 mark is silent");
     ram[D]=0x3446464Fu; ram[R+0xD4]=0; ram[R+0x388C+4]=0x08C74000u; run(3); CHECK(said.size()==k,"fight end: no voice record is silent");
     ram[0x08B0CF20]=0; ram[VT]=0; ram[VT+4]=0; off(); run(2); }
+  // Addendum 69: the line before a fight. *(0x08B11E28) is the line object Y: subtitle at Y+0xA0
+  // (+4 text object whose +4 is the length, +0x18 shown), runner *(*(Y+0x90)+0x10) with the
+  // command at +4 (opcode 0xD, word 2 the line), records at Y+0x78+16*i (key at +0x10).
+  { const uint32_t Y=0x08C80000u, M=0x08C81000u, RN=0x08C82000u, CMD=0x08C83000u, R0=0x08C84000u, R1=0x08C85000u, TX=0x08C86000u, VT=0x09B6C2B0u, D=0x08C90000u;
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    uint32_t next=0x40;
+    auto line=[&](int key,const char* s){ uint32_t a=D+next; ram[D+8+4*(uint32_t)key]=next/4; size_t L=strlen(s); ram[a]=(uint32_t)(2*L+2);
+      for(size_t i=0;i<L;i++) ram[a+4+2*(uint32_t)i]=(uint8_t)s[i]; ram[a+4+2*(uint32_t)L]=0; next+=(uint32_t)((8+2*L+3)/4*4); };
+    ram[VT]=8; ram[VT+4]=D; ram[D]=0x3446464Fu; line(2,"Some things in life you just do."); line(3,"Ready when you are."); line(4,"Same size line here.");
+    ram[0x08B11E28]=Y; ram[Y+0x90]=M; ram[M+0x10]=RN; ram[Y+0x78]=R0; ram[Y+0x88]=R1; ram[R0+0x10]=2; ram[R1+0x10]=3;
+    auto show=[&](uint32_t tx,int len,int i){ ram[Y+0xA4]=tx; ram[tx+4]=(uint32_t)len; ram[Y+0xB8]=1; if(i>=0){ ram[RN+4]=CMD; ram[CMD]=0xD; ram[CMD+8]=(uint32_t)i; } else ram[RN+4]=0; };
+    auto hide=[&](){ ram[Y+0xB8]=0; ram[RN+4]=0; };
+    on(); k=said.size(); run(3); CHECK(said.size()==k,"line before a fight: nothing shown is silent");
+    show(TX,32,0); run(1); CHECK(said.size()==k+1 && said.back()=="Some things in life you just do.","line before a fight: the line is read as it appears");
+    ram[RN+4]=0; run(20); CHECK(said.size()==k+1,"line before a fight: read once while it stays");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && said.back()=="Some things in life you just do.","line before a fight: Where Am I repeats it");
+    k=said.size(); hide(); run(2); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()!="Some things in life you just do.","line before a fight: Where Am I moves on once it is gone");
+    k=said.size(); show(TX+0x100,19,1); run(1); CHECK(said.size()==k+1 && said.back()=="Ready when you are.","line before a fight: the other fighter's line");
+    k=said.size(); hide(); run(2); show(TX,32,-1); run(1); CHECK(said.size()==k+1 && said.back()=="Some things in life you just do.","line before a fight: with no command, the one line of that length is taken");
+    k=said.size(); hide(); run(2); ram[R1+0x10]=4; show(TX,20,1); ram[R0+0x10]=4; ram[RN+4]=0; run(3); CHECK(said.size()==k,"line before a fight: two lines of that length and no command is silent");
+    ram[R0+0x10]=2; ram[R1+0x10]=3; hide(); run(2); show(TX,25,0); run(3); CHECK(said.size()==k,"line before a fight: length not matching the command's line is silent");
+    hide(); run(2); show(TX,32,2); run(3); CHECK(said.size()==k,"line before a fight: a third line is silent");
+    hide(); run(2); show(TX,32,0); ram[CMD]=0xB; run(3); CHECK(said.size()==k+1 && said.back()=="Some things in life you just do.","line before a fight: another command falls back to the length");
+    k=said.size(); hide(); run(2); show(TX,32,0); ram[Y+0xB8]=2; run(3); CHECK(said.size()==k,"line before a fight: not shown is silent");
+    ram[Y+0xB8]=1; ram[Y+0xA4]=0; run(3); CHECK(said.size()==k,"line before a fight: no text object is silent");
+    ram[Y+0xA4]=TX; off(); run(3); CHECK(said.size()==k,"line before a fight: overlay gone is silent");
+    on(); ram[0x08B11E28]=0; run(3); CHECK(said.size()==k,"line before a fight: no line object is silent");
+    ram[VT]=0; ram[VT+4]=0; off(); run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.
