@@ -52,17 +52,34 @@ int main(){
   a->command(oga::Command::WhereAmI); CHECK(said.back()==nick,"message box query, not Create New Data");
   { const char* nm="PPSSPP"; for(int i=0;nm[i];i++) ram[0x096aecd0+2*i]=(uint8_t)nm[i]; }
   ram[0x096aec00]=0x096aeecc; ram[0x096aec0c]=0x096aecd0; ram[0x096aec18]=4;
-  a->on_frame(); CHECK(said.back()=="Player Name Entry. Name PPSSPP.","keyboard arrival reads the name");
+  a->on_frame(); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On 1.","keyboard arrival reads the name and the key");
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"keyboard no repeat");
-  ram[0x096aecdc]=0xFF11; a->on_frame(); CHECK(said.back()=="PPSSPP1","typed character (full-width folded) reads the name");
-  ram[0x096aecdc]=0; a->on_frame(); CHECK(said.back()=="PPSSPP","deleted character reads the name");
-  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name PPSSPP. Start to finish.","keyboard query");
+  ram[0x096aecdc]=0xFF11; a->on_frame(); CHECK(said.back()=="1. Name P P S S P P 1.","typed character (full-width folded) reads the key and the name");
+  ram[0x096aecdc]=0; a->on_frame(); CHECK(said.back()=="Deleted 1. Name P P S S P P.","deleted character reads what went");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On 1, row 1, column 1. Start to finish.","keyboard query");
+  // Keys: the host echoes the D-pad and Select; the grid and its wraps are PPSSPP's own.
+  a->command(oga::Command::MenuRight); a->command(oga::Command::MenuRight); CHECK(said.back()=="3","key right");
+  a->command(oga::Command::MenuNext); CHECK(said.back()=="e","key down");
+  a->command(oga::Command::MenuPrev); CHECK(said.back()=="3","key up");
+  a->command(oga::Command::MenuLeft); a->command(oga::Command::MenuLeft); a->command(oga::Command::MenuLeft); CHECK(said.back()=="plus","key left wraps in the row, symbol named");
+  a->command(oga::Command::OskShift); CHECK(said.back()=="Uppercase. plus.","shift names the case and the key");
+  a->command(oga::Command::MenuNext); CHECK(said.back()=="right brace","uppercase grid");
+  a->command(oga::Command::MenuLeft); a->command(oga::Command::MenuLeft); CHECK(said.back()=="cap P","capital key says cap");
+  a->command(oga::Command::OskShift); CHECK(said.back()=="Lowercase. p.","shift back");
+  a->command(oga::Command::MenuPrev); a->command(oga::Command::MenuPrev); CHECK(said.back()=="star","up wraps to the bottom row");
+  // A typed letter pins the cursor even if a press was missed: the reader thought "*" but
+  // the player typed "q", so the next Right is "w".
+  ram[0x096aecdc]='q'; a->on_frame(); CHECK(said.back()=="q. Name P P S S P P q.","typed letter");
+  a->command(oga::Command::MenuRight); CHECK(said.back()=="w","typed letter pins the cursor");
+  ram[0x096aecdc]=0; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On w, row 2, column 2. Start to finish.","query after a pin");
+  // Cross, Circle and Square are spoken from the name itself, so their echoes say nothing.
+  k=said.size(); a->command(oga::Command::OskType); a->command(oga::Command::OskDelete); CHECK(said.size()==k,"edit echoes silent");
   // The keyboard's own Latin symbols read back as themselves (UTF-8), not as question marks.
-  ram[0x096aecdc]=0x00A3; a->on_frame(); CHECK(said.back()=="PPSSPP\xC2\xA3","pound sign kept");
-  ram[0x096aecdc]=0x20AC; a->on_frame(); CHECK(said.back()=="PPSSPP\xE2\x82\xAC","euro sign kept, distinct from pound");
-  ram[0x096aecdc]=0x0001; a->on_frame(); CHECK(said.back()=="PPSSPP?","control character shown as a question mark");
+  ram[0x096aecdc]=0x00A3; a->on_frame(); CHECK(said.back()=="pound. Name P P S S P P pound.","pound sign kept and named");
+  ram[0x096aecdc]=0x20AC; a->on_frame(); CHECK(said.back()=="Name P P S S P P euro.","euro sign kept, distinct from pound");
+  ram[0x096aecdc]=0x0001; a->on_frame(); CHECK(said.back()=="Name P P S S P P question mark.","control character shown as a question mark");
   { for(int i=0;i<16;i++) ram[0x096aecd0+2*i]=0x20AC; ram[0x096aecd0+32]=0; a->on_frame();
-    std::string e; for(int i=0;i<16;i++) e+="\xE2\x82\xAC"; CHECK(said.back()==e,"sixteen three-byte characters fit");
+    std::string e="Name"; for(int i=0;i<16;i++) e+=" euro"; e+="."; CHECK(said.back()==e,"sixteen three-byte characters fit");
     for(int i=6;i<17;i++) ram[0x096aecd0+2*i]=0; for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=(uint8_t)"PPSSPP"[i]; a->on_frame(); }
   for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=0; a->on_frame(); CHECK(said.back()=="Name empty.","empty name");
   k=said.size(); ram[0x096aec18]=2; a->on_frame(); CHECK(said.size()==k,"unknown substate silent");
@@ -73,7 +90,7 @@ int main(){
   // the confirm tag 9 left behind, then the keyboard.
   ram[0x096aea6c]=9; ram[0x096aec18]=0; a->on_frame(); CHECK(said.back()==nick,"message box again after No");
   ram[0x096aec18]=4; for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=(uint8_t)"PPSSPP"[i];
-  a->on_frame(); CHECK(said.back()=="Player Name Entry. Name PPSSPP.","keyboard again after No");
+  a->on_frame(); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On 1.","keyboard again after No, cursor home");
   k=said.size(); ram[0x096aea6c]=7; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()=="Not on the field.","other tag on id 8 silent");
   ram[0x096aea6c]=8;
   // Hand-off id 9 (two frames between the keyboard and Play Plan) must not read Data Config.

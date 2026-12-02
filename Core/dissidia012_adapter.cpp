@@ -22,6 +22,7 @@
  *   talk-event manager init    0x08abe9f0   EX pickup poster 0x08a3abc4
  */
 #include "adapter.h"
+#include "osk_echo.h"
 #include <stdarg.h>
 #include <math.h>
 #include <stdint.h>
@@ -102,7 +103,9 @@ static const uint32_t SETUP_ID_NAME = 8u;
 // pointer at 0x096AEC00 and the substate at 0x096AEC18 both read 0; on the keyboard the
 // title pointer is set (0x096AEECC), the substate reads 4 and 0x096AEC0C points at the
 // name being typed, UTF-16 (the default name "PPSSPP" here; Cross appended a character,
-// Circle deletes). The keyboard's own key cursor was not found, so keys are not read.
+// Circle deletes). The keyboard is the PSP system one, which PPSSPP draws itself: its key
+// cursor lives in the emulator, not in game RAM, so the reader follows it from the D-pad
+// presses the host echoes (the shared OskEcho engine) and checks it against each letter typed.
 // Answering No on "Proceed with these settings?" comes back to the message box with the
 // title pointer still set and the confirm screen's tag 9 left at cursor-4 (measured on the
 // disc 2026-12-01), so the substate alone tells the two screens apart.
@@ -1940,6 +1943,144 @@ static bool CueSnapshotFill(oga::CueSnapshot* out)
 }
 
 static int g_lastTitle = -1;
+// ---- Name keyboard keys (the PSP system keyboard, PPSSPP's own dialog) ----
+// Heard on the disc 2026-12-02: it opens on "1" in the lowercase Latin grid every time;
+// Right, Right, Down, Cross typed "e" (the shared grid and its wrap rules, Core/osk_echo.cpp);
+// the name buffer changes the frame a key is typed or deleted.
+static OskEcho g_kbd;
+
+// Spoken name of one key or typed character. Symbols get words (a voice skips or garbles
+// most of them) and capitals say "cap" so a name's case is never lost.
+static void KbdKeyName(const char* ch, char* out, size_t cap)
+{
+    static const char* const kSym[][2] = {
+        {"-", "dash"}, {"+", "plus"}, {"[", "left bracket"}, {"]", "right bracket"},
+        {";", "semicolon"}, {"@", "at"}, {"~", "tilde"}, {",", "comma"}, {".", "period"},
+        {"/", "slash"}, {"?", "question mark"}, {"\\", "backslash"}, {"=", "equals"},
+        {"<", "less than"}, {">", "greater than"}, {"'", "apostrophe"}, {"&", "and"},
+        {"*", "star"}, {"(", "left paren"}, {")", "right paren"}, {"!", "exclamation"},
+        {"#", "number sign"}, {"$", "dollar"}, {"%", "percent"}, {"^", "caret"},
+        {"_", "underscore"}, {"{", "left brace"}, {"}", "right brace"}, {":", "colon"},
+        {"\"", "quote"}, {"`", "backquote"}, {"|", "bar"}, {" ", "space"},
+        {"\xE2\x82\xAC", "euro"}, {"\xC2\xA5", "yen"}, {"\xC2\xA7", "section"}, {"\xC2\xA3", "pound"},
+    };
+    for (const auto& e : kSym)
+        if (strcmp(ch, e[0]) == 0) { snprintf(out, cap, "%s", e[1]); return; }
+    if (ch[0] >= 'A' && ch[0] <= 'Z' && ch[1] == 0) { snprintf(out, cap, "cap %s", ch); return; }
+    snprintf(out, cap, "%s", ch);
+}
+
+// The name one character at a time, symbols as words: "P P S S P P e".
+static void KbdSpell(const char* name, char* out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (size_t i = 0; name[i] && n + 1 < cap;) {
+        unsigned char c = (unsigned char) name[i];
+        size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
+        char ch[5] = {0}, word[24];
+        memcpy(ch, name + i, len);
+        i += len;
+        if (ch[0] >= 'A' && ch[0] <= 'Z' && !ch[1]) snprintf(word, sizeof word, "%s", ch);
+        else KbdKeyName(ch, word, sizeof word);
+        n += (size_t) snprintf(out + n, cap - n, "%s%s", n ? " " : "", word);
+        if (n >= cap) { out[cap - 1] = 0; break; }
+    }
+}
+
+static void KbdNameLine(const char* name, char* out, size_t cap)
+{
+    if (!name[0]) { snprintf(out, cap, "Name empty."); return; }
+    char sp[NAME_TEXT_MAX * 4];
+    KbdSpell(name, sp, sizeof sp);
+    snprintf(out, cap, "Name %s.", sp);
+}
+
+static void KbdCurrentKey(char* out, size_t cap) { KbdKeyName(OskEcho::keyAt(g_kbd.layout, g_kbd.idx), out, cap); }
+
+// A typed character pins the cursor: if it sits on exactly one key of the grid the reader
+// believes is showing (or, failing that, of the other case), the cursor is on that key.
+// This catches a press the host's echo missed.
+static void KbdPinCursor(const char* ch)
+{
+    OskLayout order[2] = { g_kbd.layout, g_kbd.layout == OskLayout::LatinLower ? OskLayout::LatinUpper : OskLayout::LatinLower };
+    for (OskLayout lay : order) {
+        int hit = -1, hits = 0;
+        for (int i = 0; i < OskEcho::kCount; i++)
+            if (strcmp(OskEcho::keyAt(lay, i), ch) == 0) { hit = i; hits++; }
+        if (hits == 1) { g_kbd.layout = lay; g_kbd.idx = hit; return; }
+        if (hits > 1) return;
+    }
+}
+
+// Last UTF-8 code point of s (copied to out) and where it starts.
+static size_t KbdLastChar(const char* s, char* out)
+{
+    size_t end = strlen(s), start = end ? end - 1 : 0;
+    while (start > 0 && ((unsigned char) s[start] & 0xC0) == 0x80) start--;
+    memcpy(out, s + start, end - start);
+    out[end - start] = 0;
+    return start;
+}
+
+// What changed in the name, as one line: the typed key, or what was deleted, then the name.
+static void KbdEditLine(const char* before, const char* now, char* out, size_t cap)
+{
+    char name[NAME_TEXT_MAX * 4 + 16], last[5], word[24];
+    KbdNameLine(now, name, sizeof name);
+    size_t lb = strlen(before), ln = strlen(now);
+    if (ln > lb && strncmp(before, now, lb) == 0 && KbdLastChar(now, last) == lb) {
+        KbdPinCursor(last);
+        KbdKeyName(last, word, sizeof word);
+        snprintf(out, cap, "%s. %s", word, name);
+        return;
+    }
+    if (lb > ln && strncmp(before, now, ln) == 0 && KbdLastChar(before, last) == ln) {
+        KbdKeyName(last, word, sizeof word);
+        snprintf(out, cap, "Deleted %s. %s", word, name);
+        return;
+    }
+    snprintf(out, cap, "%s", name);
+}
+
+static void KbdArrivalLine(char* out, size_t cap, bool where)
+{
+    char nm[NAME_TEXT_MAX], name[NAME_TEXT_MAX * 4 + 16], key[24];
+    NameText(nm, sizeof nm);
+    KbdNameLine(nm, name, sizeof name);
+    KbdCurrentKey(key, sizeof key);
+    if (where)
+        snprintf(out, cap, "Player Name Entry. %s On %s, row %d, column %d. Start to finish.", name, key,
+                 g_kbd.idx / OskEcho::kCols + 1, g_kbd.idx % OskEcho::kCols + 1);
+    else
+        snprintf(out, cap, "Player Name Entry. %s On %s.", name, key);
+}
+
+// D-pad and Select on the keyboard, echoed by the host on the press the game also got.
+static bool KbdCommand(oga::Command cmd)
+{
+    if (!g_kbd.live || NameStep() != NAME_KBD) return false;
+    switch (cmd) {
+        case oga::Command::MenuNext: g_kbd.moveDown(); break;
+        case oga::Command::MenuPrev: g_kbd.moveUp(); break;
+        case oga::Command::MenuLeft: g_kbd.moveLeft(); break;
+        case oga::Command::MenuRight: g_kbd.moveRight(); break;
+        case oga::Command::OskShift: {
+            g_kbd.shift();
+            char key[24], line[64];
+            KbdCurrentKey(key, sizeof key);
+            snprintf(line, sizeof line, "%s. %s.", g_kbd.layout == OskLayout::LatinUpper ? "Uppercase" : "Lowercase", key);
+            SayGrouped(line, "osk", oga::Priority::High);
+            return true;
+        }
+        default: return false;
+    }
+    char key[24];
+    KbdCurrentKey(key, sizeof key);
+    SayGrouped(key, "osk", oga::Priority::High);
+    return true;
+}
+
 static int g_lastName = 0;
 static char g_lastNameText[NAME_TEXT_MAX] = "";
 static int g_lastSetupId = -1, g_lastSetupIdx = -1;
@@ -1970,17 +2111,24 @@ static void OnFrame(void)
         g_lastName = name;
         if (name == NAME_MSG) SayLine(kNickMsg, oga::Priority::Normal);
         if (name == NAME_KBD) {
+            g_kbd.enter();
             NameText(g_lastNameText, sizeof g_lastNameText);
-            char line[NAME_TEXT_MAX + 32];
-            snprintf(line, sizeof line, "Player Name Entry. Name %s.", g_lastNameText[0] ? g_lastNameText : "empty");
+            g_kbd.seed(g_lastNameText);
+            char line[NAME_TEXT_MAX * 4 + 64];
+            KbdArrivalLine(line, sizeof line, false);
             SayLine(line, oga::Priority::Normal);
+        } else {
+            g_kbd.reset();
         }
     } else if (name == NAME_KBD) {
         char now[NAME_TEXT_MAX];
         NameText(now, sizeof now);
         if (strcmp(now, g_lastNameText) != 0) {
+            char line[NAME_TEXT_MAX * 4 + 64];
+            KbdEditLine(g_lastNameText, now, line, sizeof line);
             strcpy(g_lastNameText, now);
-            SayLine(now[0] ? now : "Name empty.", oga::Priority::Normal);
+            g_kbd.resync(now);
+            SayGrouped(line, "osk", oga::Priority::High);
         }
     }
     int si = -1;
@@ -2035,6 +2183,7 @@ static void OnFrame(void)
 
 static void Command(oga::Command cmd)
 {
+    if (KbdCommand(cmd)) return;
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
         int bg = -1;
         const BoardDef* bdef = nullptr;
@@ -2058,9 +2207,8 @@ static void Command(oga::Command cmd)
         int ns = NameStep();
         if (ns == NAME_MSG) { SayLine(kNickMsg, oga::Priority::High); return; }
         if (ns == NAME_KBD) {
-            char nm[NAME_TEXT_MAX], line[NAME_TEXT_MAX + 48];
-            NameText(nm, sizeof nm);
-            snprintf(line, sizeof line, "Player Name Entry. Name %s. Start to finish.", nm[0] ? nm : "empty");
+            char line[NAME_TEXT_MAX * 4 + 96];
+            KbdArrivalLine(line, sizeof line, true);
             SayLine(line, oga::Priority::High);
             return;
         }
@@ -2075,7 +2223,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; }
 
 } // namespace dissidia012
 
@@ -2094,8 +2242,8 @@ const Adapter kDissidia012 = {
     "and battle (health beeps and milestones, BREAK, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
-    "reads its message and the name as you type it (the keyboard keys themselves are "
-    "not read yet), and the Subtitle Language and Prologus transfer screens read "
+    "reads its message, then each keyboard key as you move (Latin keyboard; the L "
+    "and R keyboards are not tracked) and each letter typed or deleted, and the Subtitle Language and Prologus transfer screens read "
     "their choice. The moogle's tutorial dialogue after setup reads each new box and "
     "its menu rows; Where Am I reads the field position, or the current disc and "
     "its neighbours on a gateway board. On the board, disc changes, Engage prompts, "
