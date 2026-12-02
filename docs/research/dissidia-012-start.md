@@ -15237,3 +15237,71 @@ nothing, because the name does not change.
 
 Tests: scripts/dissidia012-adapter-test.sh = 245 passed, 0 failed
 (232 after addendum 61; +13 checks, name lines respelled).
+
+### Addendum 63 - THE BATTLE'S MESSAGE LINE (2026-12-02)
+
+A. WHAT IT IS. The line across the top of a fight ("Press [R] while
+holding [L] to Change Paradigms!", "[X]: Aerial Recovery", "EX Core in
+play", "Near death!", ability and status notices) is one 207-line
+table the battle overlay loads into the heap (0x0969F1C0 on the disc).
+It is never text in RAM: a search for "Paradigm" in ASCII, UTF-16 and
+full-width found nothing on screen. The strings are glyph numbers.
+
+B. THE ENCODING (decoded from the table, each line checked against a
+screenshot). Each string is u16 byte length, then 1C 00, then glyphs.
+A byte under 0x80 is one glyph; a byte at or above 0x80 keeps seven
+bits and the next byte supplies the rest (bits 7 up). Glyphs: digits
+0x56-0x5F, capitals 0x60-0x79, lower case 0x7A-0x93, space is byte
+0x20. Punctuation seen: 0x12D !, 0x12E ", 0x12F %, 0x131 ', 0x134 +,
+0x135 ",", 0x137 ., 0x138 /, 0x139 :, 0x159 - ("Auto-chase"). The run
+follows ASCII order with # $ * left out, so 0x130 &, 0x132 (, 0x133 )
+and 0x136 - are inferred, not seen. Controls: 1E 00 01 id is a button
+picture (0x2C L, 0x2D R, 0x2F Circle, 0x30 Square, 0x31 Cross, all seen
+beside their screenshot icons; 0x2E Triangle inferred; 0x01, 0x0C-0x11,
+0x1F, 0x21 are status and accessory pictures with no word), 10 + 5
+bytes starts the yellow colour, 1B 00 ends it, 13 00 is a value the
+game fills in. Lines 19, 152-154, 171 and 172 are not strings (no
+1C 00 start) and are skipped. A second table at 0x096CA750 ("Bravery
+Break!", "EX Revenge!", "Assist Charged!") uses the same encoding and
+another manager; it is not read yet.
+
+C. WHERE THE SHOWN LINE LIVES. Setter 0x0887AD78 is called from
+0x089ECD48/0x089ECD70 with the manager handle and the line number. The
+manager M (0x0969E038 on every load seen, but heap) is { count 207,
+table }, preceded by two battle-overlay code words: M-0x14 = 0x089E2A48
+and M-0x0C = 0x089E2210 (each found once in RAM). Sixteen 0x78-byte
+slots start at M+0x9C. A slot in use has +0x08 = 1, +0x3C = M and its
+line number at +0x48 (+0x0C state, +0x28 a float timer); a freed slot
+reads +0x08 0, +0x0C and +0x48 -1. The Paradigm hint holds slot 0 for
+the whole tutorial fight; "Aerial Recovery" took slot 1, freed within
+a second, and came back in slot 2.
+
+D. THE READER. MsgFind sweeps the heap from 0x09600000 for M (0x4000
+words a frame, restarting each time the battle overlay loads), checks
+both code words and that the table's first u16 equals the count. Each
+slot's line is spoken the frame it first appears; several new lines in
+one frame go as one announcement, so none replaces another. A line
+already up when the fight is first seen is read too. Button pictures
+become their names, "+" between them reads as "R + Square", colours
+and status pictures are dropped. Where Am I in battle appends the
+lines still showing after HP and Bravery.
+
+E. HEARD ON THE DISC. From the fight savestate: "Press R while holding
+L to Change Paradigms!" on the first frames, Where Am I "Your HP 1000,
+Bravery 59. Foe HP 338, Bravery 103. Stage Bravery 133. Press R while
+holding L to Change Paradigms!", then "Cross: Aerial Recovery" twice as
+Lightning was knocked into the air. From the tutorial picture pages
+into the fight on a fresh run: the manager was found at the same
+address, the Paradigm hint spoke at frame 432, and after Square and
+Circle attacks "EX Core in play" spoke as it appeared on screen.
+
+F. NOT YET. The Bravery Break / EX Revenge / Assist table (C); the
+current Paradigm (the COM / RAV label under Lightning's portrait
+changed after L+R and is silent); the battle-opening quote (its line
+number reaches setter 0x0887AD78 from 0x08B12120, read from the fight
+script, with no stable home found; whether it is also voiced was not
+checked); the three tutorial picture pages, which are pictures.
+
+Tests: scripts/dissidia012-adapter-test.sh = 259 passed, 0 failed
+(245 after addendum 62; +14 checks, one through the real announce
+queue at production timing).
