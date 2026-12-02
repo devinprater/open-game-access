@@ -15199,3 +15199,41 @@ name keyboard's keys are still silent.
 Tests: scripts/dissidia012-adapter-test.sh = 232 passed, 0 failed
 (206 after addendum 60; +26 checks, 10 of them through the real
 announce queue at production timing).
+
+### Addendum 62 - THE NAME KEYBOARD'S KEYS (2026-12-02)
+
+A. WHOSE KEYBOARD. The Player Name Entry keyboard is the PSP system
+keyboard (sceUtilityOsk), which PPSSPP draws itself
+(Core/Dialog/PSPOskDialog.cpp): "Select Shift", "L English
+Full-width", "R" Japanese, Start Finish. Its key cursor (selectedChar)
+lives in the emulator, not in game RAM, so no address can be read.
+The name buffer at 0x096AEC0C's pointer (0x096AECD0) does change the
+frame a key is typed or deleted.
+
+B. THE READER. It follows the cursor from the D-pad and Select presses
+the host already echoes (MenuNext/Prev/Left/Right, OskShift) with the
+shared engine Core/osk_echo.cpp, whose grid and wrap rules are copied
+from PPSSPP. Each move speaks the key alone; symbols are words ("plus",
+"right brace", "euro") and capitals say "cap". Every change to the
+name buffer speaks the typed key or "Deleted <key>", then the name one
+character at a time. A typed character that sits on exactly one key
+pins the cursor there, so a missed echo heals at the next letter.
+Arrival reads "Player Name Entry. Name P P S S P P. On 1."; Where Am I
+adds the row and column and "Start to finish." Every arrival starts on
+"1" in lowercase, as PPSSPP reinitialises the dialog.
+
+C. HEARD ON THE DISC (fresh boot, keyboard savestate, commands sent as
+the host does): "Player Name Entry. Name P P S S P P. On 1.", Right
+"2", "3", Down "e", Cross "e. Name P P S S P P e.", Select
+"Uppercase. cap E.", Up "number sign", Left "at", Cross "at. Name
+P P S S P P e at.", Circle "Deleted at. Name P P S S P P e.", Down
+four times "cap W", "cap S", "cap X", "less than", Cross typed "<",
+and the screenshot showed the highlight on "<".
+
+D. NOT YET. The L (English Full-width) and R (Japanese) keyboards are
+not tracked; a full-width Latin letter typed there still pins the
+cursor on the same Latin key. Typing past the length limit says
+nothing, because the name does not change.
+
+Tests: scripts/dissidia012-adapter-test.sh = 245 passed, 0 failed
+(232 after addendum 61; +13 checks, name lines respelled).
