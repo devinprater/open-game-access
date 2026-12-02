@@ -15553,3 +15553,41 @@ Tests: scripts/dissidia012-adapter-test.sh = 348 passed, 0 failed
 (326 after addendum 67; +22 checks). Sabotage: dropping the won flag,
 the FOF4 check, the end object's first word or the reset between fights
 each fails at least one check.
+
+### Addendum 69 - THE LINE BEFORE A FIGHT (2026-12-02)
+
+A. WHAT WAS MISSING. Before a fight the fighters can speak a voiced
+line with a subtitle. In the tutorial, between the EX pages and the
+second fight, Lightning says "Some things in life you just do." It was
+silent.
+
+B. WHERE IT LIVES. *(0x08B11E28) (battle overlay data; 0x089D67DC holds
+the same pointer) is the battle's line object Y.
+- Y+0xA0 is a subtitle like the one after a fight (0x08B1209C builds
+  both): +4 its text object, +0x18 1 while it shows. The text object's
+  +4 is the line's length in characters (32 here, 18 for "What'd you
+  expect?").
+- The line is started by an event command (0x08B11334): opcode 0xD,
+  word 1 its time, word 2 which line. The runner is *(*(Y+0x90)+0x10)
+  and its +4 the command running; it is cleared while the runner waits,
+  so the line is caught as it appears.
+- Line i's voice record is *(Y+0x78+16*i), i 0 or 1 (here
+  "li_battle_105", key 0x50C, and "va_battle_106", key 0x54D); the key
+  as s16 at +0x10 is looked up in the voice line table of addendum 68.
+
+C. WHAT IT SAYS. The line as its subtitle appears, once; Where Am I
+repeats it while it shows. The line's length must match the text
+object's. When the command is no longer there, the one record whose line
+has that length is taken, and nothing is said if both fit.
+
+D. ON THE DISC. From the EX Burst page, Cross brought the scene, and
+"Some things in life you just do." was read as its subtitle appeared;
+Where Am I repeated it, and the second fight's prompts followed as
+before. Not checked: the foe's line (the tutorial plays only Lightning's)
+and lines before fights outside the tutorial. Story scenes outside a
+fight are a different system and still silent.
+
+Tests: scripts/dissidia012-adapter-test.sh = 363 passed, 0 failed
+(348 after addendum 68; +15 checks). Sabotage: dropping the length check,
+the both-fit stop, the shown flag or the once-only latch each fails at
+least one check.
