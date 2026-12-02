@@ -5,7 +5,7 @@
  * board reader (session 11) and the battle HUD reader (addendum 58: health beeps and
  * milestones, BREAK, battle Where Am I), the battle message line (addendum 63) and
  * Lightning's Paradigm, yours and the foe's (addendum 64) and the pop-up banners (addendum 65)
- * speak.
+ * speak, and the lock-on beacon and the foe query give the foe's distance (addendum 66).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2265,12 +2265,54 @@ static bool SayBattleStatus(void)
     return true;
 }
 
+// ---- Lock-on beacon (addendum 66) ----
+// The host's lock-on beacon (the first game's design: centred, beeping faster as the target
+// closes) needs only "locked" and the distance. A fighter keeps its position at +0x80/+0x84/
+// +0x88 (the same offsets as the first game; +0x30.. holds the same values) and its target at
+// +0x1114: the player's read the foe on every frame of the tutorial fight (0x08841F84 returns
+// it), R and L did not change it, and the foe's own word read 0.
+static const uint32_t FTR_POS = 0x80u, FTR_TARGET = 0x1114u;
+static bool BeaconDist(float* d)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    if (!own || !foe || u32(own + FTR_TARGET) != foe) return false;
+    float p[6];
+    for (int i = 0; i < 3; i++) { p[i] = f32at(own + FTR_POS + 4u * (uint32_t) i); p[3 + i] = f32at(foe + FTR_POS + 4u * (uint32_t) i); }
+    for (float v : p) if (!(v == v) || v > 1e6f || v < -1e6f) return false;   // NaN or wild
+    float dx = p[3] - p[0], dy = p[4] - p[1], dz = p[5] - p[2];
+    *d = sqrtf(dx * dx + dy * dy + dz * dz);
+    return true;
+}
+
+// On demand (NextAlly or NextEnemy in a fight, the first game's foe query): how far the foe
+// is and whether it is above or below. Y is up: a jump from the tutorial savestate lifted the
+// player's +0x84 from 0 to 2.9 while the foe's stayed 0. Unlike the beacon this needs no
+// lock, only both fighters.
+static const float FOE_VERT_UNITS = 5.0f;   // the first game's threshold
+static bool FoeWhereLine(char* out, size_t cap)
+{
+    uint32_t own, foe;
+    if (!g_battleLive) return false;
+    PdmFighters(&own, &foe);
+    if (!own || !foe) return false;
+    float p[6];
+    for (int i = 0; i < 3; i++) { p[i] = f32at(own + FTR_POS + 4u * (uint32_t) i); p[3 + i] = f32at(foe + FTR_POS + 4u * (uint32_t) i); }
+    for (float v : p) if (!(v == v) || v > 1e6f || v < -1e6f) return false;
+    float dx = p[3] - p[0], dy = p[4] - p[1], dz = p[5] - p[2];
+    int d = (int) (sqrtf(dx * dx + dy * dy + dz * dz) + 0.5f);
+    const char* vert = dy > FOE_VERT_UNITS ? ", above you" : dy < -FOE_VERT_UNITS ? ", below you" : "";
+    snprintf(out, cap, "Foe %d away%s.", d, vert);
+    return true;
+}
+
 static bool CueSnapshotFill(oga::CueSnapshot* out)
 {
     if (!out) return false;
     *out = oga::CueSnapshot{};
     if (!g_host || !g_battleLive) return false;
     out->battle = true;
+    { float d; if (BeaconDist(&d)) { out->locked = true; out->dist = d; } }
     out->foe_beep = g_pendFoeBeep;
     out->foe_beep_hz = g_pendFoeHz;
     out->foe_beep_pan = g_pendFoeBeep ? 0.8f : 0.0f;
@@ -2561,6 +2603,10 @@ static void Command(oga::Command cmd)
         if (c >= 0) { SayLine(kCfgEntries[c], oga::Priority::High); return; }
         SayLine("Not on the field.", oga::Priority::High);
     }
+    if (cmd == oga::Command::NextAlly || cmd == oga::Command::NextEnemy) {
+        char line[64];
+        if (FoeWhereLine(line, sizeof line)) SayLine(line, oga::Priority::High);
+    }
 }
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
@@ -2581,7 +2627,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I)",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -2601,7 +2647,9 @@ const Adapter kDissidia012 = {
     "L), the new one is spoken (Commando, Ravager or Medic), and so is a foe's (Foe "
     "Ravager); Where Am I includes both. Pop-up banners are read as they appear, "
     "with Foe in front of the foe's (Foe EX Revenge!, Assist Lock!); a Bravery, EX or "
-    "Assist Break says who was broken as the banner appears.",
+    "Assist Break says who was broken as the banner appears. With battle cues on, the "
+    "lock-on beacon beeps faster as the foe gets closer, and Next Ally or Next Enemy "
+    "says how far away the foe is and whether it is above or below you.",
 };
 
 } // namespace oga

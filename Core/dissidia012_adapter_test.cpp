@@ -2,6 +2,7 @@
 #include "adapter.h"
 #include "announce.h"
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <map>
 #include <string>
@@ -617,6 +618,29 @@ int main(){
       auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
       CHECK(heard("Foe broken.") && heard("Ravager") && heard("Foe Commando"),"queue: stances heard behind a long line");
       h.announce_q=nullptr; oga::announce_destroy(Q); }
+    // Addendum 66: the lock-on beacon. The player's target word (fighter+0x1114) names the foe;
+    // positions at fighter+0x80/+0x84/+0x88 give the distance the host beacon beeps by.
+    { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
+      auto pos=[&](uint32_t f,float x,float y,float z){ fl(f+0x80,x); fl(f+0x84,y); fl(f+0x88,z); };
+      ram[P+0x14]=A; ram[A+0x1114]=0; pos(A,0,0,0); pos(B,3,4,0); hud(1000,73,338,117,133); on(); run(20);
+      CHECK(snap().battle && !snap().locked,"beacon: no target, battle but not locked");
+      ram[A+0x1114]=B; { oga::CueSnapshot cs=snap(); CHECK(cs.locked && cs.dist>4.99f && cs.dist<5.01f,"beacon: target is the foe, locked at 5 units"); }
+      pos(A,1,-2,10); pos(B,1,-2,-20); { oga::CueSnapshot cs=snap(); CHECK(cs.locked && cs.dist>29.99f && cs.dist<30.01f,"beacon: distance follows both fighters"); }
+      ram[A+0x1114]=0x09700000u; CHECK(!snap().locked,"beacon: target that is not the foe is not locked");
+      ram[A+0x1114]=B; fl(B+0x84,std::nanf("")); CHECK(!snap().locked,"beacon: NaN position is not locked");
+      fl(B+0x84,2e7f); CHECK(!snap().locked,"beacon: wild position is not locked");
+      pos(B,0,0,0); ram[P+0x14]=B; ram[B+0x1114]=A; CHECK(snap().locked,"beacon: player as the second fighter locks on the first");
+      // The on-demand foe query (NextAlly or NextEnemy in a fight).
+      ram[P+0x14]=A; ram[A+0x1114]=0; pos(A,0,0,0); pos(B,3,4,0);
+      k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k+1 && said.back()=="Foe 5 away.","foe query: distance, level (4 up is not above)");
+      pos(B,0,12,5); a->command(oga::Command::NextEnemy); CHECK(said.back()=="Foe 13 away, above you.","foe query: above");
+      pos(A,0,12,5); pos(B,0,0,0); a->command(oga::Command::NextAlly); CHECK(said.back()=="Foe 13 away, below you.","foe query: below");
+      fl(B+0x80,std::nanf("")); k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: NaN position says nothing");
+      pos(B,0,0,0);
+      ram[P+0x14]=A; off(); run(2); { oga::CueSnapshot cs=snap(); CHECK(!cs.battle && !cs.locked,"beacon: overlay gone, no beacon"); }
+      k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: no fight, nothing said");
+      on(); ram[C]=0; run(140); k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: overlay resident but no fight HUD, nothing said"); off(); run(2);
+      ram[A+0x1114]=0; ram[B+0x1114]=0; }
     ram[0x089D6A10]=0; ram[0x089D4958]=0; off(); ram[C]=0; run(2); }
   // Addendum 65: the battle's pop-up banners. Nine lines behind the handle *(0x089D6A10)+0x7A8,
   // filed into a list at *(0x089D4DC8)+0x69C0: entries of 0x20 from +0x74 (fighter, drawn text,
