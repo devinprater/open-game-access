@@ -14,7 +14,7 @@ Core/ct_adapter_test.cpp           203
 Core/dbz_adapter_test.cpp          69
 Core/dbzar_adapter_test.cpp        65
 Core/debug_channel_test.cpp        71
-Core/dissidia012_adapter_test.cpp  319
+Core/dissidia012_adapter_test.cpp  341
 Core/dissidia_adapter_test.cpp     269
 Core/dq9_adapter_test.cpp          69
 Core/gba_adapter_test.cpp          19

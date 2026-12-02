@@ -15508,3 +15508,48 @@ Tests: scripts/dissidia012-adapter-test.sh = 326 passed, 0 failed
 (308 after addendum 66; +18 checks). Sabotage: dropping the loaded flag,
 the overlay gate, the missing-record stop or the page range each fails
 at least one check.
+
+### Addendum 68 - VICTORY, DEFEAT AND THE WINNER'S LINE (2026-12-02)
+
+A. WHAT WAS MISSING. When the final blow lands, the battle HUD goes away
+and the game shows VICTORY! (a picture), then the winner speaks a voiced
+line with a subtitle ("What'd you expect?"). Nothing was said: a blind
+player only learned the fight was over when the moogle spoke.
+
+B. THE END OBJECT. *(0x08B0CF20) (battle overlay data) is the battle's
+end object R, alive through the fight (its first word a pointer):
+- R+0xA4: -1 while fighting, then the result: 0x3F or 0x40 won, 0x41
+  lost. Byte R+0xA8: 1 won, 0 lost. Both written by 0x08B097D0, called
+  from 0x08B0A000 with the winner check of 0x08B09D88 (the player's side
+  compared with the side that won).
+- R+0xD4: the voice record picked for the line (0x08B09B04, win lines
+  from 0x08B009D4, loss lines from 0x08B00A04): name such as
+  "li_battle_110", the line's key as s16 at +0x10.
+- R+0x388C: the subtitle (0x08B1209C): +0 its panel, +4 its text
+  object, set while the line is on screen and cleared after.
+
+C. THE VOICE LINE TABLE. 0x09B6C2B0 is { count (3261), data }. Data
+starts "FOF4"; word 2+key, times 4, is the line's offset from data, and
+there a u32 byte length and the UTF-16 text follow (0x0887AD78 with the
+lookup 0x0887A800; "UTF8" tables take another path not used here). The
+tutorial's key 0x534 gives offset 0x5360 and "What'd you expect?". The
+same table holds the line in the scene between the two tutorial fights
+("Some things in life you just do."), which is still silent.
+
+D. WHAT IT SAYS. "Victory!" or "Defeat." once when the result is set,
+then the line as its subtitle comes up. Where Am I gives the result and
+the line while the end object is up (after the battle status, the
+tutorial pages and the moogle's dialogue).
+
+E. ON THE DISC. Second tutorial fight from a save state at its start,
+won with Circle, Circle, Square: "Victory!" as the fight was decided,
+"What'd you expect?" with its subtitle, Where Am I gave "Victory! What'd
+you expect?", and the moogle's next line followed as before. Not
+checked: a loss (the tutorial foe would not finish the job in 12,000
+frames of standing still), so "Defeat." and the 0x41 code rest on the
+code reading only, and the end object's lifetime outside the tutorial.
+
+Tests: scripts/dissidia012-adapter-test.sh = 348 passed, 0 failed
+(326 after addendum 67; +22 checks). Sabotage: dropping the won flag,
+the FOF4 check, the end object's first word or the reset between fights
+each fails at least one check.
