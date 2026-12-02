@@ -15360,3 +15360,38 @@ Tests: scripts/dissidia012-adapter-test.sh = 277 passed, 0 failed
 (259 after addendum 63; +18 checks, one through the real announce
 queue). Sabotage: default expiry fails the queue check; no settle delay
 fails three checks.
+
+## Addendum 66: the lock-on beacon
+
+A. WHAT WAS MISSING. Nothing told a player how far away the foe was. The
+host already has the first game's lock-on beacon (a centred tone whose
+pulse quickens as the target closes, 4 to 45 world units); 012's
+CueSnapshotFill only ever set `battle`, so the beacon never sounded.
+
+B. THE WORDS. Both fighters come from addendum 64's roots (the fighter
+list at *(0x089D6A10)+0x38/+0x3C, the player's at *(0x089D4958)+0x14).
+A fighter's position is at +0x80/+0x84/+0x88, the first game's offsets
+(the matrix translation at +0x30/+0x34/+0x38 holds the same values).
+Its target is the word at +0x1114: on every frame of the tutorial fight
+the player's read the foe's address, R and L did not change it, and the
+foe's own word read 0.
+
+C. THE READER. While a fight is live, the snapshot is `locked` when the
+player's target word names the other listed fighter and all six
+coordinates are finite and within 1e6; `dist` is the straight-line
+distance between the two. Anything else leaves the beacon off. The
+beacon follows the same battle-cues switch as the health beeps.
+
+D. SEEN ON THE DISC. From the fight savestate, sampled every 100 frames
+of a 3000-frame fight with the foe moving: locked on every sample,
+distances 5.12, 20.42, 17.08, 6.77, 1.28 ... 32.82, each matching the
+two fighters' positions. That range sits inside the host's 4 to 45.
+
+E. NOT YET. The beacon was checked by the numbers the host is given, not
+by ear. Only the tutorial's one-on-one fight was tried; a fight with an
+assist on screen may change what the target word names, and then the
+beacon stays off rather than point at the wrong fighter. There is no
+spoken direction yet: the beacon gives distance, not which way to turn.
+
+Tests: scripts/dissidia012-adapter-test.sh = 285 passed, 0 failed
+(277 after addendum 64; +8 checks).
