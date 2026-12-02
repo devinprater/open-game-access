@@ -125,6 +125,20 @@ static int NameStep(void)
 // The typed name as UTF-8; "" if none. Full-width forms fold to ASCII (the game's English
 // Full-width mode); everything else is kept as typed, so the keyboard's own Latin symbols
 // (the bottom row has the euro, yen, section and pound signs) read back as themselves.
+// Appends one BMP code point as UTF-8, keeping room for the terminator. False when full.
+static bool PutUtf8(char* out, size_t* n, size_t cap, uint32_t ch)
+{
+    char enc[3];
+    size_t len;
+    if (ch < 0x80) { enc[0] = (char) ch; len = 1; }
+    else if (ch < 0x800) { enc[0] = (char) (0xC0 | (ch >> 6)); enc[1] = (char) (0x80 | (ch & 0x3F)); len = 2; }
+    else { enc[0] = (char) (0xE0 | (ch >> 12)); enc[1] = (char) (0x80 | ((ch >> 6) & 0x3F)); enc[2] = (char) (0x80 | (ch & 0x3F)); len = 3; }
+    if (*n + len + 1 > cap) return false;
+    memcpy(out + *n, enc, len);
+    *n += len;
+    return true;
+}
+
 static const size_t NAME_TEXT_MAX = 16 * 3 + 1;   // 16 UTF-16 units, at most 3 UTF-8 bytes each
 static void NameText(char* out, size_t cap)
 {
@@ -136,14 +150,7 @@ static void NameText(char* out, size_t cap)
         if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
         else if (ch == 0x3000) ch = ' ';
         else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) ch = '?';  // control or lone surrogate
-        char enc[3];
-        size_t len;
-        if (ch < 0x80) { enc[0] = (char) ch; len = 1; }
-        else if (ch < 0x800) { enc[0] = (char) (0xC0 | (ch >> 6)); enc[1] = (char) (0x80 | (ch & 0x3F)); len = 2; }
-        else { enc[0] = (char) (0xE0 | (ch >> 12)); enc[1] = (char) (0x80 | ((ch >> 6) & 0x3F)); enc[2] = (char) (0x80 | (ch & 0x3F)); len = 3; }
-        if (n + len + 1 > cap) break;
-        memcpy(out + n, enc, len);
-        n += len;
+        if (!PutUtf8(out, &n, cap, ch)) break;
     }
     out[n] = 0;
 }
@@ -278,6 +285,189 @@ static void SayXfer(int xi, bool withPrompt, oga::Priority pri)
 // Cursor u32 0..6 at 0x096AEBEC, mirrored at 0x096AEC14; tag word 8 at 0x096AEBE8. Seven rows, PP Catalog
 // (greyed out on screen) still takes a cursor step: Down x7 read 0..6 then 0, Up read 6.
 // Silent unless the setup screen id is 0 and the mirror agrees.
+// Talk events: the moogle's tutorial dialogue after setup (talkevent/UP_FIRST, measured on the
+// disc 2026-12-02). The event runner sits at TALK_VM while a talk event plays and is zeroed
+// when it ends. Its script holds up to 30 tracks; a track is a u16 command count and then
+// 0x20-byte commands, and the runner keeps each track's command index. Command 0xCD shows
+// message box N (word 2); 0x46 starts a menu row, 0x47 puts message N on it, 0x48 shows the
+// menu. Messages are UTF-16 lines in the event's table: a u16 header, then one u16 word
+// offset per line (0 = no line), each line a u16 byte length and then its text.
+// The box has no text in RAM once drawn (it is rendered to a texture), so the line is read
+// from the script: each new box swaps the runner's box handle, and the 0xCD just run is a
+// few commands behind the track's index.
+static const uint32_t TALK_VM = 0x08B851A0u;
+static const uint32_t TALK_CTX = TALK_VM + 0x5BCu;            // its first word points back at TALK_VM
+static const uint32_t TALK_SCRIPT = TALK_VM + 0x08u;          // script file
+static const uint32_t TALK_TRACKS = 0x408u;                   // script + this: 30 track pointers
+static const uint32_t TALK_TRACK_STATE = TALK_VM + 0x14u;     // + i * 0x2C; +0x10 s16 command index
+static const uint32_t TALK_BOX = TALK_CTX + 0x5FCu;           // two box handles
+static const uint32_t TALK_BOX_SLOT = TALK_CTX + 0x684u;      // which handle is current
+static const uint32_t TALK_TABLE = TALK_CTX + 0x390u;         // -> { count, table }
+static const uint32_t TALK_ROWS = TALK_CTX + 0x6E8u;          // menu row k's state at + k * 0x44:
+                                                              // [parts, row, shown, highlighted]
+static const int TALK_TRACK_COUNT = 30, TALK_BACK = 8, TALK_MENU_ROWS = 4;
+static const size_t TALK_TEXT_MAX = 512;
+
+static bool RamPtr(uint32_t a) { return a >= 0x08800000u && a < 0x0A000000u; }
+
+static bool TalkLive(void)
+{
+    return g_host && u32(TALK_CTX) == TALK_VM && RamPtr(u32(TALK_SCRIPT));
+}
+
+static uint32_t TalkCommand(int track, int i)   // address of command i, 0 if none
+{
+    uint32_t t = u32(u32(TALK_SCRIPT) + TALK_TRACKS + 4u * (uint32_t) track);
+    if (!RamPtr(t) || i < 0 || i >= (int) g_host->read16(g_host->ctx, t)) return 0;
+    return t + 4u + 0x20u * (uint32_t) i;
+}
+
+// The newest command with this opcode at most TALK_BACK behind any track's index; 0 if none.
+static uint32_t TalkRecent(uint32_t op, int back)
+{
+    uint32_t best = 0;
+    int bestDist = back + 1;
+    for (int k = 0; k < TALK_TRACK_COUNT; k++) {
+        int idx = (int16_t) g_host->read16(g_host->ctx, TALK_TRACK_STATE + 0x2Cu * (uint32_t) k + 0x10u);
+        for (int d = 1; d <= back && d < bestDist; d++) {
+            uint32_t c = TalkCommand(k, idx - d);
+            if (!c) break;
+            if (u32(c) == op) { best = c; bestDist = d; break; }
+        }
+    }
+    return best;
+}
+
+// Button icons inside a line: 0x1E then an icon code. Read from the action-style hint
+// "Use [icon] to steal bravery, then use [icon] to deal damage": Circle is the Bravery
+// attack and Square the HP attack on the default controls.
+static const char* TalkIcon(uint32_t code)
+{
+    switch (code) {
+    case 0x2F01u: return "Circle";
+    case 0x3001u: return "Square";
+    default: return "button";
+    }
+}
+
+static bool TalkText(int msg, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t h = u32(TALK_TABLE);
+    if (!RamPtr(h) || msg < 0) return false;
+    uint32_t tbl = u32(h + 4u);
+    if (!RamPtr(tbl) || msg + 1 >= (int) g_host->read16(g_host->ctx, tbl)) return false;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) msg);
+    if (!off) return false;
+    uint32_t a = tbl + 2u * off;
+    uint32_t units = g_host->read16(g_host->ctx, a) / 2u;
+    size_t n = 0;
+    for (uint32_t i = 0; i < units; i++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * i);
+        if (ch == 0) break;
+        if (ch == 0x1E && i + 1 < units) {
+            const char* name = TalkIcon(g_host->read16(g_host->ctx, a + 4u + 2u * i));
+            i++;
+            if (n && out[n - 1] != ' ' && !PutUtf8(out, &n, cap, ' ')) break;
+            for (const char* p = name; *p; p++) if (!PutUtf8(out, &n, cap, (uint8_t) *p)) break;
+            continue;
+        }
+        if (ch == '\n') ch = ' ';
+        else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
+        else if (ch == 0x3000) ch = ' ';
+        else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) continue;
+        if (ch == ' ' && (n == 0 || out[n - 1] == ' ')) continue;
+        if (!PutUtf8(out, &n, cap, ch)) break;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    return n > 0;
+}
+
+// The message box: a key that changes with each new box, 0 when there is none.
+static uint32_t TalkBoxKey(void)
+{
+    uint32_t slot = u32(TALK_BOX_SLOT);
+    if (slot > 1) return 0;
+    uint32_t box = u32(TALK_BOX + 4u * slot);
+    return box ? box ^ (slot << 31) : 0;
+}
+
+// The line in the box: the message number of the 0xCD just run, -1 if none is in reach.
+static int TalkBoxMessage(void)
+{
+    uint32_t c = TalkRecent(0xCDu, TALK_BACK);
+    return c ? (int32_t) u32(c + 8u) : -1;
+}
+
+// The menu: its rows' message numbers (the first 0x46 group before the 0x48) and the
+// highlighted row. Returns the row count, 0 when no menu is up.
+static int TalkMenu(int* msgs, int cap, int* hi)
+{
+    uint32_t show = TalkRecent(0x48u, 2);
+    if (!show) return 0;
+    uint32_t c = show;
+    int back = 0;
+    while (back < 32 && (u32(c - 0x20u) == 0x46u || u32(c - 0x20u) == 0x47u)) { c -= 0x20u; back++; }
+    if (u32(c) != 0x46u) return 0;
+    int rows = 0;
+    for (c += 0x20u; c < show && u32(c) == 0x47u && rows < cap; c += 0x20u) {
+        int m = (int32_t) u32(c + 8u);
+        if (m >= 0) msgs[rows++] = m;
+    }
+    *hi = -1;
+    for (int k = 0; k < rows && k < TALK_MENU_ROWS; k++) {
+        uint32_t st = u32(TALK_ROWS + 0x44u * (uint32_t) k);
+        if ((st & 0xFFu) && ((st >> 8) & 0xFFu) == (uint32_t) k && (st >> 24) == 1u) { *hi = k; break; }
+    }
+    return *hi >= 0 ? rows : 0;
+}
+
+static uint32_t g_lastTalkBox = 0;
+static int g_lastTalkRow = -1;
+static uint32_t g_lastTalkMenu = 0;
+
+static bool SayTalkMenuRow(oga::Priority pri)
+{
+    int msgs[TALK_MENU_ROWS], hi = -1;
+    int rows = TalkMenu(msgs, TALK_MENU_ROWS, &hi);
+    if (rows <= 0) return false;
+    char text[TALK_TEXT_MAX];
+    if (!TalkText(msgs[hi], text, sizeof text)) return false;
+    SayLine(text, pri);
+    return true;
+}
+
+static bool SayTalkBox(oga::Priority pri)
+{
+    if (!TalkBoxKey()) return false;
+    char text[TALK_TEXT_MAX];
+    if (!TalkText(TalkBoxMessage(), text, sizeof text)) return false;
+    SayGrouped(text, "talk", pri);
+    return true;
+}
+
+// Runs every frame before the other readers; it owns no frames, so a fight or the board
+// keeps its own speech while a talk event plays over it.
+static bool TalkFrame(void)
+{
+    if (!TalkLive()) { g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; return false; }
+    uint32_t key = TalkBoxKey();
+    if (key != g_lastTalkBox) {
+        g_lastTalkBox = key;
+        if (key) SayTalkBox(oga::Priority::Normal);
+    }
+    int msgs[TALK_MENU_ROWS], hi = -1;
+    int rows = TalkMenu(msgs, TALK_MENU_ROWS, &hi);
+    uint32_t menu = rows > 0 ? TalkRecent(0x48u, 2) : 0;
+    if (menu != g_lastTalkMenu || (rows > 0 && hi != g_lastTalkRow)) {
+        g_lastTalkMenu = menu;
+        g_lastTalkRow = rows > 0 ? hi : -1;
+        if (rows > 0) SayTalkMenuRow(oga::Priority::Normal);
+    }
+    return true;
+}
+
 static const uint32_t MAIN_CURSOR = 0x096AEBECu, MAIN_MIRROR = 0x096AEC14u;
 static const char* kMainEntries[7] = { "Story Mode", "Battle Mode", "Communications Mode",
                                        "PP Catalog", "Collection", "Data Config", "Options" };
@@ -1735,6 +1925,7 @@ static void SayTitle(int i, oga::Priority pri)
 
 static void OnFrame(void)
 {
+    TalkFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -1823,6 +2014,7 @@ static void Command(oga::Command cmd)
             if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
         }
         if (SayBattleStatus()) return;
+        if (TalkLive() && (SayTalkMenuRow(oga::Priority::High) || SayTalkBox(oga::Priority::High))) return;
         int t = TitleIndex();
         if (t >= 0) { SayTitle(t, oga::Priority::High); return; }
         int si = -1;
@@ -1852,7 +2044,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; }
 
 } // namespace dissidia012
 
@@ -1873,7 +2065,8 @@ const Adapter kDissidia012 = {
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message and the name as you type it (the keyboard keys themselves are "
     "not read yet), and the Subtitle Language and Prologus transfer screens read "
-    "their choice; Where Am I reads the field position, or the current disc and "
+    "their choice. The moogle's tutorial dialogue after setup reads each new box and "
+    "its menu rows; Where Am I reads the field position, or the current disc and "
     "its neighbours on a gateway board. On the board, disc changes, Engage prompts, "
     "the Scan cursor and KP/Gil changes are announced; hop sounds are the game's own "
     "and stay unspoken. Boards the reader cannot identify are announced generically "
