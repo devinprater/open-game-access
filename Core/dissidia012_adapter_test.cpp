@@ -633,6 +633,53 @@ int main(){
       ram[P+0x14]=A; off(); run(2); { oga::CueSnapshot cs=snap(); CHECK(!cs.battle && !cs.locked,"beacon: overlay gone, no beacon"); }
       ram[A+0x1114]=0; ram[B+0x1114]=0; }
     ram[0x089D6A10]=0; ram[0x089D4958]=0; off(); ram[C]=0; run(2); }
+  // Addendum 65: the battle's pop-up banners. Nine lines behind the handle *(0x089D6A10)+0x7A8,
+  // filed into a list at *(0x089D4DC8)+0x69C0: entries of 0x20 from +0x74 (fighter, drawn text,
+  // handle at +0x18, line at +0x1C), the number in use at +0x134.
+  { const uint32_t L=0x08B87668u, P=0x08BAE9F0u, A=0x09749190u, B=0x09756A00u, H=L+0x7A8u, T=0x096CA750u, G=0x08BA77D0u, LS=G+0x69C0u;
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    const char* names[9]={"Bravery Break!","EX Break!","Assist Break!","EX Revenge!","Assist Lock!","Assist Fully Charged!","Assist Appears!","Assist Charged!","Assist Change!"};
+    ram[T]=9; uint32_t offw=0x40;
+    for(uint32_t i=0;i<9;i++){ std::vector<uint8_t> v{0x1C,0x00};
+      for(const char* c=names[i];*c;c++){ uint32_t g; if(*c==' '){ v.push_back(0x20); continue; }
+        if(*c>='A'&&*c<='Z') g=0x60+(*c-'A'); else if(*c>='a'&&*c<='z') g=0x7A+(*c-'a'); else g=0x12D;
+        if(g<0x80) v.push_back((uint8_t)g); else { v.push_back((uint8_t)(0x80|(g&0x7F))); v.push_back((uint8_t)(g>>7)); } }
+      v.push_back(0); ram[T+2+2*i]=offw; uint32_t a=T+2*offw; ram[a]=(uint32_t)v.size();
+      for(size_t j=0;j<v.size();j++) ram[a+2+(uint32_t)j]=v[j]; offw+=(uint32_t)(v.size()+3)/2+1; }
+    ram[H]=9; ram[H+4]=T; ram[0x089D6A10]=L; ram[L+0x38]=A; ram[L+0x3C]=B; ram[0x089D4958]=P; ram[P+0x14]=A; ram[0x089D4DC8]=G;
+    uint32_t drawn=0x08BF2600u;
+    auto ban=[&](int i,uint32_t who,int line){ uint32_t e=LS+0x74u+0x20u*(uint32_t)i; ram[e]=who; ram[e+4]=line>=0?(drawn+=0x10):0u; ram[e+0x18]=H; ram[e+0x1C]=(uint32_t)line; };
+    auto used=[&](int n){ ram[LS+0x134]=(uint32_t)n; };
+    used(0); on(); hud(1000,100,500,50,133); run(140);
+    k=said.size(); ban(0,B,3); used(1); run(1); CHECK(said.size()==k+1 && said.back()=="Foe EX Revenge!","banner: foe's banner names the foe");
+    run(20); CHECK(said.size()==k+1,"banner: a banner staying up is not repeated");
+    ban(0,B,-1); used(0); run(2); ban(0,A,5); used(1); run(1); CHECK(said.back()=="Assist Fully Charged!","banner: own banner, slot reused");
+    k=said.size(); ban(1,A,4); ban(2,B,7); used(3); run(1); CHECK(said.size()==k+1 && said.back()=="Assist Lock! Foe Assist Charged!","banner: two at once go as one line");
+    k=said.size(); ban(3,A,6); run(2); CHECK(said.size()==k,"banner: entry past the number in use is silent");
+    used(0); run(2); for(int i=0;i<4;i++) ban(i,0,-1);
+    k=said.size(); ban(0,0x09700000u,3); used(1); run(2); CHECK(said.size()==k,"banner: credited to neither fighter is silent");
+    ban(0,A,9); run(2); CHECK(said.size()==k,"banner: line past the table is silent");
+    { uint32_t e=LS+0x74u; ram[e]=A; ram[e+4]=(drawn+=0x10); ram[e+0x18]=H+4; ram[e+0x1C]=3; run(2); CHECK(said.size()==k,"banner: another handle is silent"); }
+    ban(0,0,-1); used(0); run(2);
+    // Breaks: said who was broken, a second before the stage pool empties, and the pool's own
+    // BREAK line then stays quiet for that break.
+    k=said.size(); ban(0,B,0); used(1); run(1); CHECK(said.size()==k+1 && said.back()=="You're broken.","banner: foe's Bravery Break says you're broken");
+    run(30); ram[C+0x08]=0; ram[C+0xB0]=0; ram[C+0x5C]=183; run(2); CHECK(said.size()==k+1,"banner: pool BREAK after the banner is not said again");
+    ban(0,0,-1); used(0); ram[C+0xB0]=133; ram[C+0x08]=40; run(200);
+    k=said.size(); ban(0,A,1); used(1); run(1); CHECK(said.size()==k+1 && said.back()=="Foe broken. EX Break!","banner: own EX Break says the foe is broken and the kind");
+    ban(0,0,-1); used(0); run(200);
+    k=said.size(); ram[C+0x5C]=0; ram[C+0xB0]=0; ram[C+0x08]=173; run(2); CHECK(said.size()==k+1 && said.back()=="Foe broken.","banner: a break with no banner is still said from the pool");
+    ram[C+0xB0]=133; ram[C+0x5C]=40; run(2);
+    k=said.size(); ban(0,B,2); used(1); run(1); CHECK(said.back()=="You're broken. Foe Assist Break!","banner: foe's Assist Break");
+    ban(0,0,-1); used(0); run(200);
+    k=said.size(); ram[C+0x08]=0; ram[C+0xB0]=0; ram[C+0x5C]=173; run(2); CHECK(said.size()==k+1 && said.back()=="You're broken.","banner: quiet window has run out, pool BREAK said again");
+    ram[C+0xB0]=133; ram[C+0x08]=40; run(2);
+    k=said.size(); off(); ban(0,B,3); used(1); run(3); CHECK(said.size()==k,"banner: overlay gone, silent");
+    on(); ram[H]=8; run(3); CHECK(said.size()==k,"banner: handle count not 9 is silent");
+    ram[H]=9; ram[LS+0x134]=7; run(3); CHECK(said.size()==k,"banner: number in use past six is silent");
+    ban(0,0,-1); used(0);
+    ram[0x089D6A10]=0; ram[0x089D4958]=0; ram[0x089D4DC8]=0; off(); ram[C]=0; run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.
