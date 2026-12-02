@@ -15167,6 +15167,11 @@ the reader finds the 0xCD at most 8 commands behind a track's index
 and speaks its line, line breaks as spaces, in its own "talk" group.
 A menu (0x48 at most 2 behind) speaks its highlighted row on arrival
 and as it moves. Where Am I reads the menu row, or else the box.
+Boxes and rows share the "talk" group and never expire: a row picked
+while its question is still speaking waits for it (a Normal line's
+1.5 s default dropped it, and the cached row never retried), a box
+skipped before it spoke is replaced by the newer one, and a row
+chosen while its question is still queued carries the question.
 Button icons in a line (0x1E then a code) read as names: 0x2F01
 Circle and 0x3001 Square, from the action-style hint "Use [icon] to
 steal bravery, then use [icon] to deal damage" (Circle is the
@@ -15191,5 +15196,6 @@ life you just do.") is a different subtitle, not this runner; the
 moogle's lines after the tutorial battles were not reached; the
 name keyboard's keys are still silent.
 
-Tests: scripts/dissidia012-adapter-test.sh = 222 passed, 0 failed
-(206 after addendum 60; +16 checks).
+Tests: scripts/dissidia012-adapter-test.sh = 232 passed, 0 failed
+(206 after addendum 60; +26 checks, 10 of them through the real
+announce queue at production timing).

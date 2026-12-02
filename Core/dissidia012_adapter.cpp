@@ -427,6 +427,30 @@ static uint32_t g_lastTalkBox = 0;
 static int g_lastTalkRow = -1;
 static uint32_t g_lastTalkMenu = 0;
 
+// Dialogue lines share one "talk" group and never expire: a box or answer can wait behind a
+// long line still speaking (a Normal line's default 1.5 s expiry dropped it, and the cached
+// box or row then kept it from ever being retried). A newer box or answer replaces the one
+// still waiting, so only what is on screen now gets read.
+static void SayTalk(const char* s, oga::Priority pri)
+{
+    if (g_host->announce_q)
+        oga::announce(g_host->announce_q, oga::Announcement{s, pri, "talk", nullptr, oga::kAnnounceOff, 0, -1}, g_host->now_ms);
+    else if (g_host->speak)
+        g_host->speak(g_host->ctx, s, pri == oga::Priority::High);
+}
+
+// The question box is still queued when its menu appears or the cursor moves: the answer line
+// replaces it in the shared group, so it carries the question until the queue empties (the
+// same rule as KeepPrompt for the setup screens).
+static bool g_talkBoxQueued = false;
+static char g_talkBoxText[TALK_TEXT_MAX];
+static bool KeepTalkBox(void)
+{
+    if (g_talkBoxQueued && g_host->announce_q && oga::announce_pending_count(g_host->announce_q) > 0) return true;
+    g_talkBoxQueued = false;
+    return false;
+}
+
 static bool SayTalkMenuRow(oga::Priority pri)
 {
     int msgs[TALK_MENU_ROWS], hi = -1;
@@ -434,7 +458,13 @@ static bool SayTalkMenuRow(oga::Priority pri)
     if (rows <= 0) return false;
     char text[TALK_TEXT_MAX];
     if (!TalkText(msgs[hi], text, sizeof text)) return false;
-    SayLine(text, pri);
+    if (KeepTalkBox()) {
+        char both[TALK_TEXT_MAX * 2];
+        snprintf(both, sizeof both, "%s %s", g_talkBoxText, text);
+        SayTalk(both, pri);
+    } else {
+        SayTalk(text, pri);
+    }
     return true;
 }
 
@@ -443,7 +473,8 @@ static bool SayTalkBox(oga::Priority pri)
     if (!TalkBoxKey()) return false;
     char text[TALK_TEXT_MAX];
     if (!TalkText(TalkBoxMessage(), text, sizeof text)) return false;
-    SayGrouped(text, "talk", pri);
+    SayTalk(text, pri);
+    if (pri == oga::Priority::Normal) { snprintf(g_talkBoxText, sizeof g_talkBoxText, "%s", text); g_talkBoxQueued = true; }
     return true;
 }
 
@@ -451,7 +482,7 @@ static bool SayTalkBox(oga::Priority pri)
 // keeps its own speech while a talk event plays over it.
 static bool TalkFrame(void)
 {
-    if (!TalkLive()) { g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; return false; }
+    if (!TalkLive()) { g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; return false; }
     uint32_t key = TalkBoxKey();
     if (key != g_lastTalkBox) {
         g_lastTalkBox = key;
@@ -2044,7 +2075,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; }
 
 } // namespace dissidia012
 

@@ -561,6 +561,48 @@ int main(){
     cmd(33,0xcd,0); cmd(34,0xce,0); ram[IDX]=34; ram[VM+8]=0; ram[SLOT]=0; ram[BOX]=0x08bf2244; a->on_frame(); CHECK(said.size()==k,"talk: event over, silent");
     a->command(oga::Command::WhereAmI); CHECK(said.back()!="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!","talk: event over, query does not read the box");
     ram[VM+8]=S; ram[CTX]=0; k=said.size(); ram[BOX]=0x08bf229c; a->on_frame(); CHECK(said.size()==k,"talk: runner not linked, silent");
+    // Through the real queue at production timing (no done reports, default estimates): a
+    // dialogue line waiting behind a long one must still be heard, a box the player skipped
+    // past before it spoke is dropped for the newer one, and an answer chosen while its question
+    // is still queued carries the question.
+    { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false;
+      oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+      h.announce_q=Q; h.now_ms=0;
+      auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+      auto heard=[&](const std::string& t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+      auto count=[&](const std::string& t){ int c=0; for(auto&x:qsaid) if(x==t) c++; return c; };
+      const std::string Q0="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!";
+      const std::string Q1="First things first... Have you ever fought DISSIDIA battles, kupo?";
+      const std::string R0="I have played before.", R1="This is my first time.";
+      const std::string Q4="Remember: Use Circle to steal bravery, then use Square to deal damage, kupo!";
+      ram[CTX]=VM; ram[VM+8]=S; ram[TR]=100; ram[ROWS]=0; ram[ROWS+0x44]=0; qrun(300); qsaid.clear();
+      auto box=[&](int i,int m,uint32_t slot,uint32_t handle){ cmd(i,0xcd,m); cmd(i+1,0xcf,0); cmd(i+2,0xce,0); ram[IDX]=i+2; ram[SLOT]=slot; ram[BOX+4*slot]=handle; };
+      auto menu=[&](int i){ cmd(i,0x46,0); cmd(i+1,0x47,2); cmd(i+2,0x47,3); cmd(i+3,0x47,-2); cmd(i+4,0x46,1); cmd(i+5,0x47,2); cmd(i+6,0x47,3); cmd(i+7,0x47,-2);
+        cmd(i+8,0x48,0); cmd(i+9,0xce,0); ram[IDX]=i+9; };
+      // The answer arrives while the question is speaking and waits past 1.5 s.
+      box(40,1,1,0x08bf3004); qrun(1); CHECK(qsaid.size()==1 && qsaid.back()==Q1,"talk queue: question speaking");
+      menu(43); ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103; qrun(1);
+      qrun(125); CHECK(qsaid.size()==1,"talk queue: answer waits for the question");
+      qrun(300); CHECK(heard(R0),"talk queue: answer heard after a long question");
+      ram[ROWS]=0; ram[ROWS+0x44]=0;
+      // A box skipped before it spoke gives way to the next; the next is still heard.
+      box(60,0,0,0x08bf3060); qrun(1); CHECK(qsaid.back()==Q0,"talk queue: long box speaking");
+      box(63,4,1,0x08bf30b8); qrun(30);
+      box(66,1,0,0x08bf3110); qrun(500);
+      CHECK(!heard(Q4),"talk queue: skipped box dropped");
+      CHECK(qsaid.back()==Q1,"talk queue: newer box heard after a long one");
+      // The question is still queued when its menu appears and the cursor moves: the answer
+      // carries it, and the first answer alone is never read.
+      box(70,0,1,0x08bf3168); qrun(1); CHECK(qsaid.back()==Q0,"talk queue: long box speaking again");
+      size_t k0=qsaid.size();
+      box(73,1,0,0x08bf31c0); qrun(2);
+      menu(76); ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103; qrun(2);
+      ram[ROWS]=0x00010003; ram[ROWS+0x44]=0x01010103; qrun(500);
+      CHECK(qsaid.size()==k0+1 && qsaid.back()==Q1+" "+R1,"talk queue: answer carries the queued question");
+      CHECK(count(R0)==1 && !heard(Q1+" "+R0),"talk queue: replaced answer not read");
+      ram[ROWS]=0x01010003; ram[ROWS+0x44]=0x00010103; qrun(200); CHECK(qsaid.back()==R0,"talk queue: later move reads the answer alone");
+      ram[ROWS]=0; ram[ROWS+0x44]=0;
+      h.announce_q=nullptr; oga::announce_destroy(Q); }
     for(auto it=ram.begin(); it!=ram.end();){ if((it->first>=VM && it->first<VM+0x1000) || (it->first>=S && it->first<S+0x2000) || (it->first>=TBL && it->first<TBL+0x400) || it->first==H || it->first==H+4) it=ram.erase(it); else ++it; }
     a->on_frame(); before.insert(before.end(),said.begin(),said.end()); said=before; }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
