@@ -15305,3 +15305,58 @@ checked); the three tutorial picture pages, which are pictures.
 Tests: scripts/dissidia012-adapter-test.sh = 259 passed, 0 failed
 (245 after addendum 62; +14 checks, one through the real announce
 queue at production timing).
+
+### Addendum 64 - LIGHTNING'S PARADIGM (2026-12-02)
+
+A. WHAT WAS SILENT. L+R (R while holding L) steps Lightning through
+Commando, Ravager and Medic. The only sign is a small COM / RAV / MED
+label under each portrait, so a blind player could not tell which
+stance they were in, or that the foe (an imitation of Lightning in the
+tutorial fight) had changed.
+
+B. WHERE IT LIVES. A write watch on the label's frame byte (0x09749EF0,
+addendum 63 F) caught the stepper at 0x08ACF2A0(state, fighter, -1),
+storing the new entry with `sb s1,4(s5)`. Its caller 0x08B33DDC
+(fighter, index) passes fighter+0xD5C, so each fighter keeps
+{ table pointer } at +0xD5C and the current entry (a signed byte) at
++0xD60. The player's fighter in the tutorial fight was 0x09749190, the
+foe's 0x09756A00, and both pointed at the same table 0x09B695C8:
+count byte +2 = 3, mode byte +6 = 1, then 0x20-byte entries from +0x10.
+Entry 0, 1 and 2 match COM, RAV and MED in screenshots for both sides.
+
+C. FINDING THE FIGHTERS. Two fixed main-program words, read live:
+*(0x089D6A10) = 0x08B87668, whose +0x38 and +0x3C hold the two
+fighters (the game's own lookup at 0x089E95B0 indexes them there), and
+*(0x089D4958) = 0x08BAE9F0, whose +0x14 is the player's fighter (the
+lookup at 0x08841F84). The reader takes the player word, checks it is
+one of the two listed fighters, and calls the other the foe. No heap
+scan is needed.
+
+D. THE READER. While a fight is live, a side whose table reads count 3
+and mode 1 has a Paradigm. The first read of a fight primes silently.
+A change is spoken once it has held 12 frames: the foe's AI steps
+through two stances four frames apart to reach the one it wants, and
+only where it lands matters. Own changes say the name ("Ravager"), the
+foe's say "Foe Ravager". Each side has its own group with no expiry, so
+a stance changed behind a long line is still heard. Where Am I adds
+"Paradigm Medic. Foe Paradigm Ravager." after the HP and Bravery,
+before the message lines.
+
+E. HEARD ON THE DISC. From the fight savestate: Where Am I "... Stage
+Bravery 133. Paradigm Commando. Foe Paradigm Commando. Press R while
+holding L to Change Paradigms!"; L+R gave "Ravager", then "Medic", and
+Where Am I followed. A third L+R while Lightning was knocked down did
+not change her stance, and nothing was said. Left alone for 6000
+frames, the foe changed stance seven times and each landing was said
+once ("Foe Ravager", "Foe Medic", "Foe Ravager", "Foe Commando", ...).
+A screenshot at a "Foe Medic" moment showed MED under both portraits.
+
+F. NOT YET. Only Lightning's table shape is read. Other fighters with
+stance or weapon changes (likely Vaan, Gilgamesh) were not reached and
+stay silent. Only the tutorial fight was tested; the two fixed words
+were not checked in a second fight.
+
+Tests: scripts/dissidia012-adapter-test.sh = 277 passed, 0 failed
+(259 after addendum 63; +18 checks, one through the real announce
+queue). Sabotage: default expiry fails the queue check; no settle delay
+fails three checks.

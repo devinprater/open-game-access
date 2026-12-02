@@ -573,6 +573,51 @@ int main(){
       h.announce_q=nullptr; oga::announce_destroy(Q); }
     for(int i=0;i<16;i++) slot(i,-1);
     ram[M-0x0C]=0; ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; ram[C]=0; run(2); }
+  // Addendum 64: Lightning's Paradigm. Fighters at *(0x089D6A10)+0x38, the player's at
+  // *(0x089D4958)+0x14; a stance table at fighter+0xD5C (count byte +2 = 3, mode byte +6 = 1)
+  // and the current entry in the byte at fighter+0xD60 (0 Commando, 1 Ravager, 2 Medic).
+  { const uint32_t L=0x08B87668u, P=0x08BAE9F0u, A=0x09749190u, B=0x09756A00u, T=0x09B695C8u;
+    const std::string st="Your HP 1000, Bravery 73. Foe HP 338, Bravery 117. Stage Bravery 133.";
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    ram[0x089D6A10]=L; ram[L+0x38]=A; ram[L+0x3C]=B; ram[0x089D4958]=P; ram[P+0x14]=A;
+    ram[T+2]=3; ram[T+6]=1; ram[A+0xD5C]=T; ram[B+0xD5C]=T; ram[A+0xD60]=0; ram[B+0xD60]=0;
+    on(); hud(1000,73,338,117,133); k=said.size(); run(140); CHECK(said.size()==k,"paradigm: fight joined, both stances primed silently");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==st+" Paradigm Commando. Foe Paradigm Commando.","paradigm: where says both stances");
+    k=said.size(); ram[A+0xD60]=1; run(5); CHECK(said.size()==k,"paradigm: not said before it settles");
+    run(10); CHECK(said.size()==k+1 && said.back()=="Ravager","paradigm: own change");
+    k=said.size(); ram[B+0xD60]=2; run(4); ram[B+0xD60]=0; run(4); ram[B+0xD60]=1; run(20);
+    CHECK(said.size()==k+1 && said.back()=="Foe Ravager","paradigm: foe stepping through two stances is said once, where it lands");
+    k=said.size(); ram[A+0xD60]=2; run(4); ram[A+0xD60]=1; run(20); CHECK(said.size()==k,"paradigm: a stance left before it settles is silent");
+    ram[A+0xD60]=2; run(20); a->command(oga::Command::WhereAmI); CHECK(said.back()==st+" Paradigm Medic. Foe Paradigm Ravager.","paradigm: where after changes");
+    // The player is whichever listed fighter the player word names.
+    ram[P+0x14]=B; a->command(oga::Command::WhereAmI); CHECK(said.back()==st+" Paradigm Ravager. Foe Paradigm Medic.","paradigm: player is the second listed fighter");
+    k=said.size(); ram[P+0x14]=0x09700000u; run(20); a->command(oga::Command::WhereAmI);
+    CHECK(said.size()==k+1 && said.back()==st,"paradigm: player word naming neither fighter reads no stance");
+    ram[P+0x14]=A; run(20);
+    // A table of another shape (another fighter's stances) is not a Paradigm.
+    k=said.size(); ram[B+0xD5C]=T+0x100; ram[T+0x102]=6; ram[T+0x106]=1; ram[B+0xD60]=4; run(20);
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()==st+" Paradigm Medic.","paradigm: another table shape is left out");
+    k=said.size(); ram[B+0xD60]=0; run(20); CHECK(said.size()==k,"paradigm: changes on another table shape are silent");
+    ram[T+0x106]=0; ram[T+0x102]=3; run(20); CHECK(said.size()==k,"paradigm: mode other than 1 is not a Paradigm");
+    ram[B+0xD5C]=0x01000000u; run(20); CHECK(said.size()==k,"paradigm: table pointer out of range is silent");
+    ram[B+0xD5C]=T; ram[B+0xD60]=0x80; run(20); CHECK(said.size()==k,"paradigm: negative entry is silent");
+    ram[B+0xD60]=2; run(20); CHECK(said.size()==k+1 && said.back()=="Foe Medic","paradigm: foe readable again speaks a new stance");
+    // A fight ending and the next one starting prime again: no stance is said on arrival.
+    off(); run(2); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Paradigm")==std::string::npos,"paradigm: overlay gone, no stance");
+    k=said.size(); ram[A+0xD60]=0; ram[B+0xD60]=2; on(); run(140); CHECK(said.size()==k,"paradigm: next fight primes silently");
+    // Through the real queue: a stance changed while a long line is speaking is still heard.
+    { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=4000; cfg.est_ms_per_byte=1;
+      oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+      h.announce_q=Q; h.now_ms=0;
+      auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+      hud(1000,100,500,50,133); qrun(10); qsaid.clear();
+      ram[C+0x5C]=0; ram[C+0xB0]=0; ram[C+0x08]=233; qrun(2);
+      ram[A+0xD60]=1; ram[B+0xD60]=0; qrun(600);
+      auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+      CHECK(heard("Foe broken.") && heard("Ravager") && heard("Foe Commando"),"queue: stances heard behind a long line");
+      h.announce_q=nullptr; oga::announce_destroy(Q); }
+    ram[0x089D6A10]=0; ram[0x089D4958]=0; off(); ram[C]=0; run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.
