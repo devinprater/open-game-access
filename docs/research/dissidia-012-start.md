@@ -15457,3 +15457,54 @@ cover them.
 Tests: scripts/dissidia012-adapter-test.sh = 308 passed, 0 failed
 (294 after addendum 65; +14 checks). Sabotage: dropping the live-fight
 check fails the no-HUD query check.
+
+### Addendum 67 - THE TUTORIAL'S PICTURE PAGES (2026-12-02)
+
+A. WHAT WAS MISSING. After the first tutorial fight is won, the game
+stops on picture pages ("Fill the EX Gauge and enter EX Mode!", then "The
+ultimate technique: EX Burst!") before the second fight. Every word on
+those pages is drawn into the picture; no text for them is in memory, so
+the pages were silent and a blind player had no way to learn EX Mode,
+EX Burst or anything else the tutorial teaches.
+
+B. THE PICTURES. The pages are menu/EN/tutorial/tutorial_01.gim to
+tutorial_63.gim inside PACKAGE.BIN (language codes EN, JP, FR, DE, IT,
+ES, RU). PACKAGE_INFO.BIN starts "pack", a count (11043), then 12-byte
+entries: name hash, offset in 2048-byte sectors, size with flag
+0x10000000. The name hash (0x08871288) is CRC-32/BZIP2 of the lowercased
+path (poly 0x04C11DB7, init 0xFFFFFFFF, final NOT, MSB first). Each GIM
+is index8 with a palette, swizzled. All 63 were decoded to images and
+their words transcribed into kTutPages (stage info pages 22-33 and
+53-55, command and RPG mode pages 36 and 57-62, lock-on switching 41).
+The longest is 333 characters. No picture or package bytes are kept in
+the repository.
+
+C. WHICH PAGE IS UP. *(0x08B86C64) is the page screen (class word
+0x08AFB520; null outside the pages and in a fight). Screen+0x28 is the
+page set: +0x24 pictures loaded (1..3), +0x28 the page showing, +0x30..
+the record keys, +0x3C how many keys, byte +0x44 set to 1 once loaded.
+The loader (0x08AF756C, called from 0x08AF8C64; lookup 0x088CC188)
+walks the record table at *(0x089D77FC) (count at *(*(0x089D77F8)+8)),
+16-byte records: key at +0, message id at +6, up to three picture
+numbers at +8 (-1 unused), and loads at most three pictures. Example:
+key 2 gives pictures 5 and 6. The adapter repeats that walk to turn the
+page showing into a picture number.
+
+D. WHAT IT SAYS. Each page as it comes up, then "Cross for next." (Cross
+turns the page; Circle does not). Where Am I repeats the page on show,
+ahead of the battle status. A page set that goes away and comes back is
+read again.
+
+E. ON THE DISC. From the save state on the EX Gauge page: page 05 was
+read as the page loaded, Where Am I repeated it, Cross brought page 06
+(EX Burst) and it was read, and Cross again returned to the fight, where
+Where Am I gave the battle status. Not checked: pages opened from the
+main menu outside the battle overlay (the reader needs the overlay, so
+those would stay silent), and the subtitle line of the scene between
+the two tutorial fights ("Some things in life you just do."), which is
+still silent.
+
+Tests: scripts/dissidia012-adapter-test.sh = 326 passed, 0 failed
+(308 after addendum 66; +18 checks). Sabotage: dropping the loaded flag,
+the overlay gate, the missing-record stop or the page range each fails
+at least one check.
