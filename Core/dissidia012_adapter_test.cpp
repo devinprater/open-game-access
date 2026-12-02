@@ -689,6 +689,39 @@ int main(){
     ram[H]=9; ram[LS+0x134]=7; run(3); CHECK(said.size()==k,"banner: number in use past six is silent");
     ban(0,0,-1); used(0);
     ram[0x089D6A10]=0; ram[0x089D4958]=0; ram[0x089D4DC8]=0; off(); ram[C]=0; run(2); }
+  // Addendum 67: the tutorial's picture pages. Screen at *(0x08B86C64) (class 0x08AFB520), page set
+  // at +0x28 (+0x24 loaded, +0x28 showing, +0x30 keys, +0x3C key count, byte +0x44 loaded flag);
+  // records of 16 bytes at *(0x089D77FC), count at *(*(0x089D77F8)+8): key, then pictures at +8.
+  { const uint32_t S=0x08C40000u, T=0x08C41000u, T2=0x08C42000u, R=0x08C43000u, HD=0x08C44000u;
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    auto starts=[&](const std::string& s,const char* p){ return s.compare(0,strlen(p),p)==0; };
+    auto ends=[&](const std::string& s,const char* p){ size_t m=strlen(p); return s.size()>=m && s.compare(s.size()-m,m,p)==0; };
+    auto rec=[&](int i,uint32_t key,int p0,int p1,int p2){ uint32_t e=R+16u*(uint32_t)i; ram[e]=key; ram[e+8]=(uint16_t)p0; ram[e+10]=(uint16_t)p1; ram[e+12]=(uint16_t)p2; };
+    auto set=[&](uint32_t t,int loaded,int page,uint32_t k0,uint32_t k1,int nk){ ram[t+0x24]=(uint32_t)loaded; ram[t+0x28]=(uint32_t)page; ram[t+0x30]=k0; ram[t+0x34]=k1; ram[t+0x3C]=(uint32_t)nk; ram[t+0x44]=1; };
+    ram[0x089D77FC]=R; ram[0x089D77F8]=HD; ram[HD+8]=4;
+    rec(0,1,1,2,-1); rec(1,2,5,6,-1); rec(2,3,7,-1,-1); rec(3,4,64,-1,-1);
+    ram[0x08B86C64]=S; ram[S]=0x08AFB520u; ram[S+0x28]=T; set(T,2,0,2,0,1);
+    on(); k=said.size(); run(1);
+    CHECK(said.size()==k+1 && starts(said.back(),"Fill the EX Gauge and enter EX Mode!") && ends(said.back(),"press R and Square to enter EX Mode! Cross for next."),"tutorial: page on show is read, with Cross for next");
+    run(20); CHECK(said.size()==k+1,"tutorial: a page staying up is not repeated");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && starts(said.back(),"Fill the EX Gauge"),"tutorial: Where Am I repeats the page");
+    ram[T+0x28]=1; run(1); CHECK(said.size()==k+3 && starts(said.back(),"The ultimate technique: EX Burst!"),"tutorial: Cross to the second picture reads it");
+    k=said.size(); set(T2,3,1,3,1,2); ram[S+0x28]=T2; run(1); CHECK(said.size()==k+1 && starts(said.back(),"Bravery attacks: use Circle"),"tutorial: pictures gathered across two records in order");
+    ram[T2+0x28]=2; run(1); CHECK(said.size()==k+2 && starts(said.back(),"HP attacks: use Square"),"tutorial: third picture of the set");
+    k=said.size(); ram[S+0x28]=T; ram[T+0x28]=1; run(1); CHECK(said.size()==k+1 && starts(said.back(),"The ultimate technique"),"tutorial: another page set on show is read");
+    k=said.size(); ram[T+0x44]=0; run(3); CHECK(said.size()==k,"tutorial: pictures not loaded yet is silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && !starts(said.back(),"The ultimate"),"tutorial: Where Am I falls through when no page is up");
+    ram[T+0x44]=1; run(1); CHECK(said.size()==k+2 && starts(said.back(),"The ultimate technique"),"tutorial: same page coming back is read again");
+    k=said.size(); ram[S]=0x08AFB524u; run(3); CHECK(said.size()==k,"tutorial: another screen class is silent");
+    ram[S]=0x08AFB520u; set(T,1,1,2,0,1); run(3); CHECK(said.size()==k,"tutorial: page past the pictures loaded is silent");
+    ram[T+0x28]=0; ram[T+0x24]=4; run(3); CHECK(said.size()==k,"tutorial: more than three pictures is silent");
+    set(T,2,0,9,2,2); run(3); CHECK(said.size()==k,"tutorial: key with no record is silent");
+    set(T,1,0,4,0,1); run(3); CHECK(said.size()==k,"tutorial: picture past 63 is silent");
+    ram[HD+8]=0; set(T,2,0,2,0,1); run(3); CHECK(said.size()==k,"tutorial: empty record table is silent");
+    ram[HD+8]=4; off(); run(3); CHECK(said.size()==k,"tutorial: overlay gone is silent");
+    on(); ram[0x08B86C64]=0; run(3); CHECK(said.size()==k,"tutorial: no screen is silent");
+    ram[0x089D77FC]=0; ram[0x089D77F8]=0; off(); run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.

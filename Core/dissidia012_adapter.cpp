@@ -5,7 +5,8 @@
  * board reader (session 11) and the battle HUD reader (addendum 58: health beeps and
  * milestones, BREAK, battle Where Am I), the battle message line (addendum 63) and
  * Lightning's Paradigm, yours and the foe's (addendum 64) and the pop-up banners (addendum 65)
- * speak, and the lock-on beacon and the foe query give the foe's distance (addendum 66).
+ * speak, the lock-on beacon and the foe query give the foe's distance (addendum 66), and the
+ * tutorial's picture pages are read from words transcribed off the disc (addendum 67).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2250,6 +2251,148 @@ static void BannerFrame(void)
     if (n) SayGrouped(line, g_banBreakQuiet == BAN_BREAK_QUIET_FRAMES ? kGroupBreak : kGroupBanner, oga::Priority::Normal);
 }
 
+// ---- Tutorial pages (addendum 67) ----
+// The picture pages between lessons ("Fill the EX Gauge and enter EX Mode!", Cross: Next) are
+// pictures with their words drawn in: menu/EN/tutorial/tutorial_NN.gim, 63 of them, and no
+// text for them exists in memory. The words below were read off those pictures.
+// The page screen: *(0x08B86C64) is the screen (class 0x08AFB520, null outside the pages);
+// screen+0x28 is the page set: +0x24 pictures loaded (1..3), +0x28 the page showing,
+// +0x30.. the record keys and +0x3C how many, +0x44 a byte set once the pictures load.
+// A record (16 bytes, sorted by key) in the table at *(0x089D77FC), count at
+// *(*(0x089D77F8)+8), holds the key at +0 and up to three picture numbers at +8 (-1 unused):
+// the loader walks the records in order and loads at most three pictures (0x08AF756C).
+static const uint32_t TUT_ROOT = 0x08B86C64u, TUT_SCREEN_CLASS = 0x08AFB520u, TUT_SET = 0x28u;
+static const uint32_t TUT_REC_TABLE = 0x089D77FCu, TUT_REC_COUNT = 0x089D77F8u;
+static const int TUT_PAGES = 63;
+static const char* const kTutPages[TUT_PAGES + 1] = {
+    nullptr,
+    "Bravery attacks: use Circle to steal bravery! Pressing Circle will steal your opponent's bravery (attack strength)! Beware! Circle attacks won't take away any HP!", // 01
+    "HP attacks: use Square to deal damage! Deal HP damage equivalent to your bravery! Hit with Square!", // 02
+    "Boost strength with a Bravery Break! Knock your opponent's bravery to 0 to give yours a boost! Grab bravery with Circle, then deal damage with Square!", // 03
+    "Gain experience through HP damage! Deal damage to your opponent and gain experience! Meeting certain conditions gives EXP bonuses!", // 04
+    "Fill the EX Gauge and enter EX Mode! Collect EX Cores and EX Force to fill your EX Gauge! When your EX Gauge reaches max, press R and Square to enter EX Mode!", // 05
+    "The ultimate technique: EX Burst! Connect with a Square HP attack while in EX Mode, and this mark will appear. Pressing Square will launch a supermove: EX Burst! Not ready? Cancel by pressing Circle.", // 06
+    "Special accessories help give you an advantage! Equip booster accessories in battle and, when conditions are met, the effectiveness of basic accessories is increased!", // 07
+    "Whiz around with Quickmove! Press Triangle when you see a Quickmove indicator! This will send you speeding across the stage!", // 08
+    "Don't be Banished! If you fall into a Banish Trap, it will sap your bravery! Press Cross to escape!", // 09
+    "Switch up your attacks! Use the analog stick and Circle to perform different moves! Analog stick towards enemy plus Circle, or analog stick away from enemy plus Circle. This will only work while you are locked onto your opponent!", // 10
+    "HP attacks leave you vulnerable to Break! Connect with a Square HP attack and bravery falls to 0, then automatically restores to base bravery! Watch out for Break while bravery is replenishing! The more HP damage is dealt, the slower bravery will replenish.", // 11
+    "Aim for the Wall Rush! Slam opponents into walls to inflict major damage! However, you can't land a killing blow this way!", // 12
+    "Get close with Air Dash! Press Triangle while Quickmoving to dash towards your foe! You move faster than when performing a Free Air Dash!", // 13
+    "While in EX Mode, you get special bonuses! These effects differ by character, such as Job Change, Trance or Equip Ultima Weapon. For details, check the EX Mode tab in the Customization menu!", // 14
+    "Chase after the opponent! Press Cross to chase after the opponent! Press Circle to knock an opponent away and chase after them again! Use Up or Down on the analog stick plus Circle to change direction. Press Square to inflict HP damage! Be warned, the input time is very short!", // 15
+    "When chased, press Cross to dodge! Read your opponent's moves, then press Cross to dodge! If it's a Circle attack, quickly press Cross! If it's a Square attack, wait and press Cross! You can move left and right with the analog stick!", // 16
+    "Evade enemy blows! Dodge hits with R and Cross! With the analog stick: up to jump over, left or right to roll, down to backstep. You can only decide how to dodge while on the ground!", // 17
+    "Block enemy blows! Block hits with R! Successful blocks will cause opponents to stagger!", // 18
+    "Use EX Revenge to your advantage! Press R and Square when your EX Gauge is full to activate EX Revenge when taking damage! Time slows down to give you a chance to attack! But this completely depletes your EX Gauge!", // 19
+    "Destroy enemies' defenses with Defense Crush! Use an attack that inflicts Defense Crush on enemies that are blocking! Once their defenses are crushed, you can deal damage at will! Many close-range Square attacks will inflict Defense Crush!", // 20
+    "Use critical hits to put foes in critical condition! Every so often, you'll perform a hit that deals several times the normal bravery damage: a critical hit. Various conditions set this off: EX Mode, a successful block, or recovering bravery. While recovering bravery, you will always score a critical hit. Don't hesitate, go for it!", // 21
+    "Stage info: Final Fantasy 1, Old Chaos Shrine, Omega. Bravery is sapped, so maintain constant vigilance! Stage Bravery increases as player bravery is drained.", // 22
+    "Stage info: Final Fantasy 2, Pandaemonium, Omega. Keep track of the safe areas! Blue bricks are normal, red bricks are dangerous, gray stones are safe. Stage Bravery increases when players are hit by spikes.", // 23
+    "Stage info: Final Fantasy 3, World of Darkness, Omega. When darkness gathers, the world will change form depending on the distance from your foe! In near darkness, stage bravery rises the closer you are to the foe. In far darkness, stage bravery rises the farther you are from the foe.", // 24
+    "Stage info: Final Fantasy 4, Lunar Subterrane, Omega. Try to destroy things in the stage! Stage Bravery rises when the environment is destroyed, with bonuses for chained destruction.", // 25
+    "Stage info: Final Fantasy 5, The Rift, Omega. Change your strategy as the stage itself changes form! Stage Bravery increases when the stage changes form.", // 26
+    "Stage info: Final Fantasy 6, Kefka's Tower, Omega. Knock foes into bursts of Magitek steam to send them flying! Stage Bravery increases when Magitek steam blows.", // 27
+    "Stage info: Final Fantasy 7, Planet's Core, Omega. Don't lose your head when the stage undergoes radical changes! Stage Bravery continuously increases after stage changes.", // 28
+    "Stage info: Final Fantasy 8, Ultimecia's Castle, Omega. Time Compression has begun. Let luck be your guide! Gears deal damage! Destroyed things reappear! Stage Bravery randomly changes during time compression.", // 29
+    "Stage info: Final Fantasy 9, Crystal World, Omega. Build up stage bravery by letting more and more crystals appear! Crystals appear in set areas! They reappear once destroyed! Stage Bravery rises when crystals appear.", // 30
+    "Stage info: Final Fantasy 10, Dream's End, Omega. There's no holding back. It's time for an all-out battle! Stage Bravery rises along with connecting attacks.", // 31
+    "Stage info: Order's Sanctuary, Omega. Boons are granted based on your bravery! Test your might! Stage Bravery is equivalent to your bravery when you inflict Break.", // 32
+    "Stage info: Edge of Madness, Omega. The world of chaos! Predict the right time to Break! Stage Bravery chaotically rises and falls.", // 33
+    "Get close to opponents with Free Air Dash! Press R and Triangle to speed towards foes!", // 34
+    "Defend against EX Bursts! When victim to a foe's EX Burst, repeatedly tap Circle to fill the gauge and boost your defense. But look out: fill the gauge too high and your defense will suffer!", // 35
+    "Kick it old-school with command battles! Select a command to have your character act automatically! The commands are Move with Triangle, Fight with Circle, Finisher with Square and Defend with Cross. Press L and R to toggle between commands!", // 36
+    "Fleeing is an important part of strategy! While attacking, hold L and R to Flee! Put some distance between you and the foe to rethink strategy!", // 37
+    "Rule sets: Chaos Judgment. Invitation to Destruction: when opponents are slow to decide the battle, their critical hit rate and damage dealt is increased! Coward's Punishment: when a player refrains from attacking for too long, his movements are halted for a short time!", // 38
+    "Rule sets: Cosmos Judgment. Merciful Touch: when near death with much less HP than one's opponent, the EX Gauge is completely filled! Divine Protection: activates when your foe enters EX Mode and your bravery is below your base bravery! Assist Gauge does not reset!", // 39
+    "Take advantage of stage bravery! Each stage has its own bravery. It is obtained by inflicting Break. Omega stages have additional obstacles! These obstacles change along with stage bravery! Learn the features of each stage to gain maximum stage bravery!", // 40
+    "Use L to switch Lock-On targets! Lock-On target changes with each tap: opponent, opponent's assist, EX Core, then free camera. Equip Assist Lock On and EX Core Lock On as Abilities!", // 41
+    "Call forth an Assist Character! The Assist Gauge fills as you land bravery attacks! It still fills slightly even if you miss! Caution: the gauge gradually depletes over time!", // 42
+    "Press L and Circle for a Bravery Assist Attack! Press L and Circle when you have one block to use a Bravery Assist Attack!", // 43
+    "Press L and Square for an HP Assist Attack! Press L and Square when you have two blocks to use an HP Assist Attack!", // 44
+    "Go for broke: Assist Charge! Take risks to fill your Assist Gauge at once! Counter a bravery attack when you're near Break: one block of the Assist Gauge filled! Counter an HP attack when you're near death: Assist Gauge is fully charged!", // 45
+    "Watch out for an Assist Lock! The Assist Gauge becomes locked if an Assist Character is attacked! An Assist Lock renders the Assist Gauge useless for a set time!", // 46
+    "Team Up! Wall Rush Combo. An opponent is normally invincible during wall rushes. But, attack to knock them into the wall, then attack with an Assist Character for combo damage! Combos in the reverse order can work too!", // 47
+    "Team Up! Chase Combo. When an assist attack connects and a Cross appears, press Cross for a chase combo! Quickly get behind your opponent! Apply the pressure with quick attacks!", // 48
+    "Escape a beating with Assist Change! Summon an Assist Character while receiving damage to trigger Assist Change! Although you can't attack, you'll get out of a combo! Get out of a bind!", // 49
+    "Switch between the Assist Change types! There are 2 types of Assist Change! Assist Change level 1: press L and Circle to activate. 1 block consumed, and it always triggers Assist Lock. Assist Change level 2: press L and Square to activate. The gauge is completely consumed, and it guards against attacks.", // 50
+    "Create an opening with Assist Break! Activate this by attacking an opponent's Assist Character while in EX mode! Your opponent will be in Assist Lock status and you'll receive stage bravery!", // 51
+    "Stun an opponent with EX Break! Attack an opponent in EX Mode with an assist attack to activate EX Break! Your opponent's EX Mode will end, and you will receive stage bravery!", // 52
+    "Stage info: Final Fantasy 11, Empyreal Paradox, Omega. Beware of the bravery-consuming mothercrystal! Stage Bravery: more bravery is drained with proximity to the mothercrystal.", // 53
+    "Stage info: Final Fantasy 12, Sky Fortress Bahamut, Omega. Be careful of the wailing winds! Fight with both feet on the ground! Bravery depletes when you are blown into the air! Stage Bravery increases while both feet are on the ground.", // 54
+    "Stage info: Final Fantasy 13, Orphan's Cradle, Omega. Use the moving platforms to your advantage! Stage Bravery increases when platforms are present.", // 55
+    "Keep an eye out for battle information! Various information that will aid you in battle will be displayed as battle information in the upper left corner! Keep an eye on this while you're still getting the hang of things!", // 56
+    "RPG Mode: Steal bravery by selecting Fight! Press Circle to select Fight and use a bravery attack! Attack your opponent to steal their bravery! The character will get in range for an attack! Pressing Circle will not inflict HP damage, so be careful!", // 57
+    "RPG Mode: Deal massive damage with Finisher! Press Square to select Finisher and use an HP attack! Your bravery determines how much HP damage is inflicted! Press Square to deal damage! As with Fight, the character will automatically approach an enemy!", // 58
+    "RPG Mode: Charge up the EX Gauge and enter EX mode! Select Move to grab an EX Core and charge your EX Gauge! When your EX Gauge reaches max, press R to scroll through commands and press Square to enter EX Mode!", // 59
+    "RPG Mode: Select Move to see what your opponent is up to! Press Triangle to use Move and keep your distance! Take the initiative when an EX Core appears!", // 60
+    "RPG Mode: Deflect an attack with Defend and go in for a counter! Press Cross to use Defend to block or dodge an attack! It is vital to Defend frequently in RPG Mode!", // 61
+    "RPG Mode: Go for a bravery break to increase your power! Stealing all of your opponent's bravery will greatly increase your bravery! Use Fight to steal bravery and Finisher to deal damage!", // 62
+    "Rule sets: Cosmos Judgment, part 2. Retribution's Path: activated at Break when near death at one blow! Summon is restored!", // 63
+};
+static const char* const kGroupTutorial = "tutorial";
+static int g_tutSaid = -1;       // picture number last spoken, -1 none
+static uint32_t g_tutSet = 0;    // the page set it belongs to
+static int TutRecordPicture(uint32_t key, int slot)
+{
+    uint32_t tbl = u32(TUT_REC_TABLE), hdr = u32(TUT_REC_COUNT);
+    if (!PdmHeap(tbl) || !PdmHeap(hdr)) return -1;
+    uint32_t n = u32(hdr + 8u);
+    if (n == 0 || n > 256) return -1;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t e = tbl + 16u * i;
+        if (g_host->read16(g_host->ctx, e) != key) continue;
+        int pic = (int16_t) g_host->read16(g_host->ctx, e + 8u + 2u * (uint32_t) slot);
+        return pic;
+    }
+    return -2;   // no such record
+}
+// The picture number on show, 0 when no tutorial page is up. *set gets the page set.
+static int TutPicture(uint32_t* set)
+{
+    *set = 0;
+    if (!BattleOverlay()) return 0;
+    uint32_t s = u32(TUT_ROOT);
+    if (!PdmHeap(s) || u32(s) != TUT_SCREEN_CLASS) return 0;
+    uint32_t t = u32(s + TUT_SET);
+    if (!PdmHeap(t) || g_host->read8(g_host->ctx, t + 0x44u) != 1u) return 0;
+    int loaded = (int) u32(t + 0x24u), page = (int) u32(t + 0x28u), recs = (int) u32(t + 0x3Cu);
+    if (loaded < 1 || loaded > 3 || page < 0 || page >= loaded || recs < 1 || recs > 3) return 0;
+    int k = 0;
+    for (int r = 0; r < recs; r++) {
+        uint32_t key = u32(t + 0x30u + 4u * (uint32_t) r);
+        if (key > 0xFFFFu) return 0;
+        for (int sl = 0; sl < 3 && k < 3; sl++) {
+            int pic = TutRecordPicture(key, sl);
+            if (pic == -2) return 0;
+            if (pic < 0) continue;
+            if (k == page) { *set = t; return (pic >= 1 && pic <= TUT_PAGES) ? pic : 0; }
+            k++;
+        }
+    }
+    return 0;
+}
+static bool SayTutorial(oga::Priority pri)
+{
+    uint32_t set;
+    int pic = TutPicture(&set);
+    if (pic <= 0) return false;
+    char line[512];
+    snprintf(line, sizeof line, "%s Cross for next.", kTutPages[pic]);
+    SayGrouped(line, kGroupTutorial, pri);
+    return true;
+}
+static void TutFrame(void)
+{
+    uint32_t set;
+    int pic = TutPicture(&set);
+    if (pic <= 0) { g_tutSaid = -1; g_tutSet = 0; return; }
+    if (pic == g_tutSaid && set == g_tutSet) return;
+    g_tutSaid = pic; g_tutSet = set;
+    SayTutorial(oga::Priority::Normal);
+}
+static void TutReset(void) { g_tutSaid = -1; g_tutSet = 0; }
+
 static bool SayBattleStatus(void)
 {
     BattleHud b;
@@ -2482,6 +2625,7 @@ static void OnFrame(void)
     TalkFrame();
     MsgFrame();                       // battle lines speak whatever else owns the frame
     BannerFrame();
+    TutFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -2577,6 +2721,7 @@ static void Command(oga::Command cmd)
             BoardArrival(bdef, bg, bl, sizeof bl);
             if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
         }
+        if (SayTutorial(oga::Priority::High)) return;
         if (SayBattleStatus()) return;
         if (TalkLive() && (SayTalkMenuRow(oga::Priority::High) || SayTalkBox(oga::Priority::High))) return;
         int t = TitleIndex();
@@ -2611,7 +2756,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); }
 
 } // namespace dissidia012
 
@@ -2627,7 +2772,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query)",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query), and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -2649,7 +2794,9 @@ const Adapter kDissidia012 = {
     "with Foe in front of the foe's (Foe EX Revenge!, Assist Lock!); a Bravery, EX or "
     "Assist Break says who was broken as the banner appears. With battle cues on, the "
     "lock-on beacon beeps faster as the foe gets closer, and Next Ally or Next Enemy "
-    "says how far away the foe is and whether it is above or below you.",
+    "says how far away the foe is and whether it is above or below you. The tutorial's "
+    "picture pages between lessons (Fill the EX Gauge and enter EX Mode!) are read "
+    "as each one appears, and Where Am I repeats the page on show.",
 };
 
 } // namespace oga
