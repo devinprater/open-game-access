@@ -630,7 +630,16 @@ int main(){
       ram[A+0x1114]=B; fl(B+0x84,std::nanf("")); CHECK(!snap().locked,"beacon: NaN position is not locked");
       fl(B+0x84,2e7f); CHECK(!snap().locked,"beacon: wild position is not locked");
       pos(B,0,0,0); ram[P+0x14]=B; ram[B+0x1114]=A; CHECK(snap().locked,"beacon: player as the second fighter locks on the first");
+      // The on-demand foe query (NextAlly or NextEnemy in a fight).
+      ram[P+0x14]=A; ram[A+0x1114]=0; pos(A,0,0,0); pos(B,3,4,0);
+      k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k+1 && said.back()=="Foe 5 away.","foe query: distance, level (4 up is not above)");
+      pos(B,0,12,5); a->command(oga::Command::NextEnemy); CHECK(said.back()=="Foe 13 away, above you.","foe query: above");
+      pos(A,0,12,5); pos(B,0,0,0); a->command(oga::Command::NextAlly); CHECK(said.back()=="Foe 13 away, below you.","foe query: below");
+      fl(B+0x80,std::nanf("")); k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: NaN position says nothing");
+      pos(B,0,0,0);
       ram[P+0x14]=A; off(); run(2); { oga::CueSnapshot cs=snap(); CHECK(!cs.battle && !cs.locked,"beacon: overlay gone, no beacon"); }
+      k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: no fight, nothing said");
+      on(); ram[C]=0; run(140); k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: overlay resident but no fight HUD, nothing said"); off(); run(2);
       ram[A+0x1114]=0; ram[B+0x1114]=0; }
     ram[0x089D6A10]=0; ram[0x089D4958]=0; off(); ram[C]=0; run(2); }
   // Addendum 65: the battle's pop-up banners. Nine lines behind the handle *(0x089D6A10)+0x7A8,

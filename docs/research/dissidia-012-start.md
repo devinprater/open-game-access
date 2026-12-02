@@ -15443,5 +15443,17 @@ assist on screen may change what the target word names, and then the
 beacon stays off rather than point at the wrong fighter. There is no
 spoken direction yet: the beacon gives distance, not which way to turn.
 
-Tests: scripts/dissidia012-adapter-test.sh = 302 passed, 0 failed
-(294 after addendum 65; +8 checks).
+F. THE FOE QUERY. Next Ally or Next Enemy in a fight says "Foe 5 away."
+from the same positions, with ", above you" or ", below you" when the
+height difference passes 5 units (the first game's threshold). Y is up:
+a jump from the fight savestate lifted the player's +0x84 from 0 to 2.9
+while the foe's stayed 0. It needs both fighters and a live fight HUD,
+not a lock. On the disc the query said "Foe 5 away." standing, "Foe 6
+away." mid-jump and "Foe 3 away." when the beacon read 2.98. Sampled
+every 25 frames over 3000 frames, the tutorial foe never rose or fell
+past 5 units, so "above you" and "below you" were not heard; the tests
+cover them.
+
+Tests: scripts/dissidia012-adapter-test.sh = 308 passed, 0 failed
+(294 after addendum 65; +14 checks). Sabotage: dropping the live-fight
+check fails the no-HUD query check.
