@@ -15360,3 +15360,53 @@ Tests: scripts/dissidia012-adapter-test.sh = 277 passed, 0 failed
 (259 after addendum 63; +18 checks, one through the real announce
 queue). Sabotage: default expiry fails the queue check; no settle delay
 fails three checks.
+
+### Addendum 65 - THE BATTLE'S POP-UP BANNERS (2026-12-02)
+
+A. WHAT WAS SILENT. Nine banners pop up over the fighter who caused
+them: Bravery Break!, EX Break!, Assist Break!, EX Revenge!, Assist
+Lock!, Assist Fully Charged!, Assist Appears!, Assist Charged! and
+Assist Change!. Their table (0x096CA750, addendum 63 C) uses the same
+glyph format as the message line.
+
+B. WHERE THEY LIVE. A breakpoint on the line setter 0x0887AD78 during
+the tutorial fight's break caught one call, from 0x08856D70(list,
+fighter, handle, line). That function files each banner into a list.
+Its caller (0x08ADF9F4) builds both arguments from fixed words: the
+list is *(0x089D4DC8) + 0x69C0 (0x08BAE190 on the disc) and the
+handle is *(0x089D6A10) + 0x7A8 (0x08B87E10), { count 9, table }.
+The list holds up to six 0x20-byte entries from +0x74, and the number
+in use is at +0x134. An entry holds the fighter at +0x00, the drawn
+text object at +0x04, two floats, the handle at +0x18 and the line at
++0x1C. On the disc, the break's entry read fighter 0x09756A00 (the
+foe, who broke Lightning), drawn 0x08BF260C and line 0. One second
+later the number in use was 0 and the drawn word was 0.
+
+C. THE READER. While the battle program is resident, the handle must
+read count 9 with a table whose first u16 is 9, and the number in use
+must be at most six. An entry in use with a new drawn word is spoken
+the frame it appears. Several entries in one frame make one line. The
+fighter must be one of the two fighters (addendum 64 C). A foe's
+banner gets "Foe" in front. The three breaks (lines 0 to 2) appear
+about a second before the stage pool empties (frame 750 against 814
+on the disc). They say who was broken there: "You're broken." for a
+foe's Bravery Break, "Foe broken. EX Break!" for your EX Break. The
+pool's own BREAK line then stays quiet for 180 frames, so the break
+is said once. A break with no banner still speaks from the pool.
+
+D. HEARD ON THE DISC. The tutorial fight's two breaks now say "You're
+broken." at frames 750 and 6288 instead of 814 and 6352, and say
+nothing more. With the line-0 rule lifted in a test build, the same
+entry read "Foe Bravery Break!" from the table. The other eight
+banners did not appear in the tutorial fight, so they were not heard
+live. Their text comes from the same table, decoded offline, and the
+host tests cover them.
+
+E. NOT YET. EX Revenge and the Assist banners on screen (they need EX
+Mode or an Assist, which the tutorial fight doesn't reach). Whether
+another caller files banners into a different list was not checked;
+only one call was seen.
+
+Tests: scripts/dissidia012-adapter-test.sh = 294 passed, 0 failed
+(277 after addendum 64; +17 checks). Sabotage: without the quiet window,
+the repeated-BREAK check fails.

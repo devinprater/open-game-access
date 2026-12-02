@@ -4,7 +4,8 @@
  * STATUS: the title/setup/main menus, the field position query, the gateway
  * board reader (session 11) and the battle HUD reader (addendum 58: health beeps and
  * milestones, BREAK, battle Where Am I), the battle message line (addendum 63) and
- * Lightning's Paradigm, yours and the foe's (addendum 64) speak.
+ * Lightning's Paradigm, yours and the foe's (addendum 64) and the pop-up banners (addendum 65)
+ * speak.
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -1969,8 +1970,14 @@ static void PdmShown(char* out, size_t cap)
     if (f >= 0) snprintf(out + n, cap - n, "%sFoe Paradigm %s.", n ? " " : "", kParadigms[f]);
 }
 
+// Frames left in which a BREAK the banner already announced keeps the stage-pool line quiet
+// (the banner is drawn about a second before the pool empties; addendum 65).
+static int g_banBreakQuiet = 0;
+static const int BAN_BREAK_QUIET_FRAMES = 180;
+
 static void BattleReset(void)
 {
+    g_banBreakQuiet = 0;
     g_ownTrack = D12HealthTrack{}; g_foeTrack = D12HealthTrack{};
     g_pendFoeBeep = g_pendOwnBeep = false; g_pendFoeHz = g_pendOwnHz = 0.0f;
     g_battleLive = false; g_lastPool = -1;
@@ -2001,10 +2008,12 @@ static bool BattleFrame(void)
     HealthWatch(g_ownTrack, b.ownHP, false);
     // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
     // The game's BREAK sound is the same both ways, so the speech says WHO was broken.
-    if (g_lastPool > 0 && b.pool == 0) {
+    if (g_lastPool > 0 && b.pool == 0 && g_banBreakQuiet > 0) g_banBreakQuiet = 0;   // said by the banner
+    else if (g_lastPool > 0 && b.pool == 0) {
         if (b.foeBRV == 0 && b.ownBRV > 0) SayBattle("Foe broken.", kGroupBreak, oga::Priority::Normal);
         else if (b.ownBRV == 0 && b.foeBRV > 0) SayBattle("You're broken.", kGroupBreak, oga::Priority::Normal);
     }
+    if (g_banBreakQuiet > 0) g_banBreakQuiet--;
     g_lastPool = b.pool;
     return true;
 }
@@ -2163,6 +2172,82 @@ static void MsgShown(char* out, size_t cap)
         int w = snprintf(out + n, cap - n, "%s%s", n ? " " : "", t);
         if (w > 0 && (size_t) w < cap - n) n += (size_t) w;
     }
+}
+
+// ---- Battle banners (addendum 65) ----
+// "Bravery Break!", "EX Break!", "Assist Break!", "EX Revenge!", "Assist Lock!", "Assist Fully
+// Charged!", "Assist Appears!", "Assist Charged!" and "Assist Change!" pop up over the fighter
+// who did it. Their nine lines sit in a second table in the same glyph format, behind the
+// handle *(0x089D6A10) + 0x7A8 { count 9, table }. The game files each banner through
+// 0x08856D70(list, fighter, handle, line) into a list at *(0x089D4DC8) + 0x69C0: up to six
+// 0x20-byte entries from +0x74, the number in use at +0x134. An entry holds the fighter at +0x00,
+// the drawn text at +0x04 (0 once it is gone), the handle at +0x18 and the line at +0x1C.
+// The three breaks (lines 0 to 2) come about a second before the stage pool empties, so they
+// say who was broken there ("You're broken." when the foe broke you, then "Foe EX Break!" for the
+// two named kinds) and the pool's own BREAK line stays quiet for that break.
+static const uint32_t BAN_LIST_PTR = 0x089D4DC8u, BAN_LIST_OFF = 0x69C0u;
+static const uint32_t BAN_HANDLE_OFF = 0x7A8u;            // from *(PDM_FIGHTERS)
+static const uint32_t BAN_ENTRIES = 0x74u, BAN_ENTRY_SIZE = 0x20u, BAN_USED = 0x134u;
+static const int BAN_MAX = 6, BAN_COUNT = 9;
+static const char* const kGroupBanner = "battle-banner";
+static uint32_t g_banSeen[BAN_MAX];   // drawn-text word of each entry already spoken, 0 = none
+
+static void BannerReset(void) { for (int i = 0; i < BAN_MAX; i++) g_banSeen[i] = 0; }
+// The banner in entry i as "EX Revenge!" or "Foe EX Revenge!"; false when the entry is empty,
+// not a banner line, or credits a fighter other than the two in the fight.
+static bool BannerText(uint32_t list, uint32_t handle, int i, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t e = list + BAN_ENTRIES + BAN_ENTRY_SIZE * (uint32_t) i;
+    if (!u32(e + 4u) || u32(e + 0x18u) != handle) return false;
+    uint32_t line = u32(e + 0x1Cu), who = u32(e);
+    if (line >= (uint32_t) BAN_COUNT) return false;
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    if (!own || (who != own && who != foe)) return false;
+    const char* broke = line <= 2u ? (who == foe ? "You're broken." : "Foe broken.") : nullptr;
+    if (line == 0u) { snprintf(out, cap, "%s", broke); return true; }
+    char t[MSG_TEXT_MAX];
+    if (!MsgText(handle, (int) line, t, sizeof t)) return false;
+    snprintf(out, cap, "%s%s%s%s", broke ? broke : "", broke ? " " : "", who == foe ? "Foe " : "", t);
+    return true;
+}
+static bool BannerFind(uint32_t* list, uint32_t* handle)
+{
+    *list = *handle = 0;
+    if (!BattleOverlay()) return false;
+    uint32_t l = u32(BAN_LIST_PTR), f = u32(PDM_FIGHTERS);
+    if (!RamPtr(l) || !RamPtr(f)) return false;
+    uint32_t h = f + BAN_HANDLE_OFF, tbl = u32(h + 4u);
+    if (u32(h) != (uint32_t) BAN_COUNT || !RamPtr(tbl) || g_host->read16(g_host->ctx, tbl) != BAN_COUNT) return false;
+    *list = l + BAN_LIST_OFF;
+    *handle = h;
+    return u32(*list + BAN_USED) <= (uint32_t) BAN_MAX;
+}
+// Each entry's banner is spoken the frame it is drawn; several at once go as one line, in the
+// BREAK group when one of them is a break.
+static void BannerFrame(void)
+{
+    uint32_t list, handle;
+    if (!BannerFind(&list, &handle)) { BannerReset(); return; }
+    int used = (int) u32(list + BAN_USED);
+    char line[MSG_TEXT_MAX * 2];
+    size_t n = 0;
+    line[0] = 0;
+    for (int i = 0; i < BAN_MAX; i++) {
+        uint32_t e = list + BAN_ENTRIES + BAN_ENTRY_SIZE * (uint32_t) i;
+        uint32_t drawn = i < used ? u32(e + 4u) : 0u;
+        if (drawn && drawn != g_banSeen[i]) {
+            char t[MSG_TEXT_MAX];
+            if (BannerText(list, handle, i, t, sizeof t)) {
+                if (u32(e + 0x1Cu) <= 2u) g_banBreakQuiet = BAN_BREAK_QUIET_FRAMES;
+                int w = snprintf(line + n, sizeof line - n, "%s%s", n ? " " : "", t);
+                if (w > 0 && (size_t) w < sizeof line - n) n += (size_t) w;
+            }
+        }
+        g_banSeen[i] = drawn;
+    }
+    if (n) SayGrouped(line, g_banBreakQuiet == BAN_BREAK_QUIET_FRAMES ? kGroupBreak : kGroupBanner, oga::Priority::Normal);
 }
 
 static bool SayBattleStatus(void)
@@ -2354,6 +2439,7 @@ static void OnFrame(void)
 {
     TalkFrame();
     MsgFrame();                       // battle lines speak whatever else owns the frame
+    BannerFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -2479,7 +2565,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); }
 
 } // namespace dissidia012
 
@@ -2495,7 +2581,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, Lightning's Paradigm changes, HP and Bravery on Where Am I)",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I)",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -2513,7 +2599,9 @@ const Adapter kDissidia012 = {
     "hint, ability and status notices) is read as each line appears, and Where Am I "
     "repeats the lines still showing. When Lightning changes Paradigm (R while holding "
     "L), the new one is spoken (Commando, Ravager or Medic), and so is a foe's (Foe "
-    "Ravager); Where Am I includes both.",
+    "Ravager); Where Am I includes both. Pop-up banners are read as they appear, "
+    "with Foe in front of the foe's (Foe EX Revenge!, Assist Lock!); a Bravery, EX or "
+    "Assist Break says who was broken as the banner appears.",
 };
 
 } // namespace oga
