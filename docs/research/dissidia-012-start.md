@@ -15591,3 +15591,43 @@ Tests: scripts/dissidia012-adapter-test.sh = 363 passed, 0 failed
 (348 after addendum 68; +15 checks). Sabotage: dropping the length check,
 the both-fit stop, the shown flag or the once-only latch each fails at
 least one check.
+
+### Addendum 70 - THE NEXT PROMPT AFTER A FIGHT LOADS (2026-12-02)
+
+A. WHAT WAS SILENT. After the moogle's last line before tutorial fight 3,
+"Now Loading..." shows, then a NEXT button with the Cross glyph in the
+bottom right, over floating crystals and no text. The game waits there
+until Cross is pressed, and nothing was said, so a blind player could
+not tell that the fight had loaded or that it was waiting for them.
+The same run also showed a bug from addendum 68: "Victory!" was said a
+second time while fight 3 loaded.
+
+B. WHERE IT LIVES. *(0x08B86C64) is the running loading screen. It is
+set by 0x088EBDEC when the screen starts and cleared (0x088EBF84) when it
+ends; the object itself sits on the stack (0x09FFE5C0 here). Its class is
+0x08AFB520, in the battle overlay. +0x5C is its phase:
+- 1 while loading (0x08AF3058, 0x08AF322C),
+- 3 once the NEXT button is shown and waits for Cross (0x08AF3284, after
+  0x088EC67C starts the button's animation),
+- 4 after Cross (0x08AF337C), then 6 as the fight starts.
+
+C. WHAT IT SAYS. "Loaded. Cross to start." once when the phase becomes 3;
+Where Am I repeats it while the button waits.
+
+D. THE VICTORY FIX. The end object of addendum 68 keeps the last fight's
+result while the next fight loads, and the battle overlay is back by
+then, so the result was said again. The result is now said only after
+the fight has been seen running (result -1) since the overlay came back,
+and Where Am I gives no result until then.
+
+E. ON THE DISC. From the moogle after tutorial fight 2, three Cross
+presses gave "Loaded. Cross to start." as NEXT came up (no second
+Victory), Where Am I repeated it, and Cross gave "Some things in life you
+just do." and the fight's prompts. Not checked: loading screens outside
+the tutorial (story, other modes), which may use another class.
+
+Tests: scripts/dissidia012-adapter-test.sh = 376 passed, 0 failed
+(363 after addendum 69; +13 checks). Sabotage: dropping the class check,
+the phase check, the once-only latch, its reset, the overlay check or the
+RAM range check each fails at least one check; dropping the fight-seen
+arming fails the loading checks of the fight-end block.

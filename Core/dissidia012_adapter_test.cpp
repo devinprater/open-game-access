@@ -752,7 +752,9 @@ int main(){
     res(0x50,1); run(3); CHECK(said.size()==k,"fight end: an unknown code is silent");
     res(0x3F,1); ram[R]=0; run(3); CHECK(said.size()==k,"fight end: end object gone is silent");
     ram[R]=0x0969C4E0u; off(); run(3); CHECK(said.size()==k,"fight end: overlay gone is silent");
-    on(); run(1); CHECK(said.size()==k+1 && said.back()=="Victory!","fight end: overlay back, result said");
+    on(); run(3); CHECK(said.size()==k,"fight end: overlay back with the last result still there (the next fight loading) is silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back().find("Victory")==std::string::npos,"fight end: Where Am I while the next fight loads says no result");
+    k=said.size(); res(0xFFFFFFFFu,0); run(2); res(0x3F,1); run(1); CHECK(said.size()==k+1 && said.back()=="Victory!","fight end: the next fight's win is said");
     k=said.size(); sub(0x08C71000u,7); run(3); CHECK(said.size()==k,"fight end: a key with no line is silent");
     sub(0x08C72000u,9); run(3); CHECK(said.size()==k,"fight end: a key past the table is silent");
     ram[D]=0; sub(0x08C73000u,5); run(3); CHECK(said.size()==k,"fight end: a table without its FOF4 mark is silent");
@@ -787,6 +789,24 @@ int main(){
     ram[Y+0xA4]=TX; off(); run(3); CHECK(said.size()==k,"line before a fight: overlay gone is silent");
     on(); ram[0x08B11E28]=0; run(3); CHECK(said.size()==k,"line before a fight: no line object is silent");
     ram[VT]=0; ram[VT+4]=0; off(); run(2); }
+  // Addendum 70: the Next prompt once a fight has loaded. *(0x08B86C64) is the running loading
+  // screen, class 0x08AFB520, phase at +0x5C (3 while Next waits for Cross).
+  { const uint32_t O=0x09FFE5C0u;
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    ram[0x08B86C64]=O; ram[O]=0x08AFB520u; ram[O+0x5C]=1;
+    on(); k=said.size(); run(3); CHECK(said.size()==k,"next prompt: still loading is silent");
+    ram[O+0x5C]=3; run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","next prompt: said when Next comes up");
+    run(30); CHECK(said.size()==k+1,"next prompt: said once while it waits");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && said.back()=="Loaded. Cross to start.","next prompt: Where Am I repeats it");
+    k=said.size(); ram[O+0x5C]=4; run(2); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()!="Loaded. Cross to start.","next prompt: Where Am I moves on after Cross");
+    k=said.size(); ram[O+0x5C]=3; run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","next prompt: said again the next time");
+    k=said.size(); ram[O+0x5C]=1; run(2); ram[O]=0x08AFB524u; ram[O+0x5C]=3; run(3); CHECK(said.size()==k,"next prompt: another class is silent");
+    ram[O]=0x08AFB520u; ram[0x08B86C64]=0; run(3); CHECK(said.size()==k,"next prompt: no loading screen is silent");
+    ram[0x0A000000]=0x08AFB520u; ram[0x0A00005C]=3; ram[0x08B86C64]=0x0A000000u; run(3); CHECK(said.size()==k,"next prompt: a pointer outside RAM is silent"); ram[0x0A000000]=0; ram[0x0A00005C]=0;
+    ram[0x08B86C64]=O; off(); run(3); CHECK(said.size()==k,"next prompt: overlay gone is silent");
+    on(); run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","next prompt: overlay back, said");
+    ram[0x08B86C64]=0; ram[O]=0; ram[O+0x5C]=0; off(); run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.
