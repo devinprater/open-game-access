@@ -10,7 +10,8 @@
  * fight's end says Victory or Defeat and reads the winner's voiced line (addendum 68), and the
  * voiced line before a fight is read from its subtitle (addendum 69), and the Next prompt after
  * a fight loads is spoken (addendum 70), and story subtitles, the opening movie's among them,
- * are read as they come up (addendum 71).
+ * are read as they come up (addendum 71), and the foe query says which way the foe is
+ * (addendum 72).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2708,10 +2709,34 @@ static bool BeaconDist(float* d)
 }
 
 // On demand (NextAlly or NextEnemy in a fight, the first game's foe query): how far the foe
-// is and whether it is above or below. Y is up: a jump from the tutorial savestate lifted the
+// is, which way, and whether it is above or below. Y is up: a jump from the tutorial savestate lifted the
 // player's +0x84 from 0 to 2.9 while the foe's stayed 0. Unlike the beacon this needs no
 // lock, only both fighters.
 static const float FOE_VERT_UNITS = 5.0f;   // the first game's threshold
+// Which way the foe is (addendum 72). The fight's camera lives in the player object that
+// *(0x089D4958) points to: its eye at +0xE0 and the point it looks at at +0xF0 (x, y, z
+// floats; +0xA0.. holds the view matrix built from them). The stick moves the player relative
+// to this camera, so the foe's side is taken from the player in the camera's frame, flattened
+// to the ground: on the disc, a stick push right left the foe ahead left of the player and on
+// the left of the screen, a push left left it ahead right and on the right.
+static const uint32_t CAM_EYE = 0xE0u, CAM_LOOK = 0xF0u;
+static const char* FoeSide(const float* own, const float* foe)
+{
+    uint32_t pl = u32(PDM_PLAYER);
+    if (!PdmHeap(pl)) return nullptr;
+    float e[3], t[3];
+    for (int i = 0; i < 3; i++) { e[i] = f32at(pl + CAM_EYE + 4u * (uint32_t) i); t[i] = f32at(pl + CAM_LOOK + 4u * (uint32_t) i); }
+    for (int i = 0; i < 3; i++) if (!(e[i] == e[i]) || !(t[i] == t[i]) || fabsf(e[i]) > 1e6f || fabsf(t[i]) > 1e6f) return nullptr;
+    float fx = t[0] - e[0], fz = t[2] - e[2], fl = sqrtf(fx * fx + fz * fz);
+    float rx = foe[0] - own[0], rz = foe[2] - own[2], rl = sqrtf(rx * rx + rz * rz);
+    if (fl < 0.1f || rl < 0.5f) return nullptr;            // no camera yet, or the foe is on top of you
+    float ahead = (rx * fx + rz * fz) / fl, right = (rx * -fz + rz * fx) / fl;
+    float deg = atan2f(right, ahead) * 57.29578f;
+    static const char* const kSide[] = { "behind", "behind left", "left", "ahead left", "ahead",
+                                         "ahead right", "right", "behind right", "behind" };
+    int k = (int) floorf((deg + 202.5f) / 45.0f);
+    return kSide[k < 0 ? 0 : k > 8 ? 8 : k];
+}
 static bool FoeWhereLine(char* out, size_t cap)
 {
     uint32_t own, foe;
@@ -2724,7 +2749,8 @@ static bool FoeWhereLine(char* out, size_t cap)
     float dx = p[3] - p[0], dy = p[4] - p[1], dz = p[5] - p[2];
     int d = (int) (sqrtf(dx * dx + dy * dy + dz * dz) + 0.5f);
     const char* vert = dy > FOE_VERT_UNITS ? ", above you" : dy < -FOE_VERT_UNITS ? ", below you" : "";
-    snprintf(out, cap, "Foe %d away%s.", d, vert);
+    const char* side = FoeSide(p, p + 3);
+    snprintf(out, cap, "Foe %d away%s%s%s.", d, side ? ", " : "", side ? side : "", vert);
     return true;
 }
 
@@ -3058,7 +3084,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query, Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -3080,7 +3106,9 @@ const Adapter kDissidia012 = {
     "with Foe in front of the foe's (Foe EX Revenge!, Assist Lock!); a Bravery, EX or "
     "Assist Break says who was broken as the banner appears. With battle cues on, the "
     "lock-on beacon beeps faster as the foe gets closer, and Next Ally or Next Enemy "
-    "says how far away the foe is and whether it is above or below you. The tutorial's "
+    "says how far away the foe is, which way it is from you as the camera faces "
+    "(ahead, ahead left, left, behind left, behind, and the same on the right), and "
+    "whether it is above or below you (Foe 12 away, ahead left.). The tutorial's "
     "picture pages between lessons (Fill the EX Gauge and enter EX Mode!) are read "
     "as each one appears, and Where Am I repeats the page on show. When a fight is "
     "decided, Victory! or Defeat. is spoken, then the winner's voiced line from its "

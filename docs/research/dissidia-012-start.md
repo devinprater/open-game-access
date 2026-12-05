@@ -15679,3 +15679,45 @@ checks, the length match, the key range check, the offset check, the
 latch or its reset on attach each fails at least one check. The
 negative-key check is also covered by the key range check, so dropping
 it alone changes nothing.
+
+## Addendum 72: which way the foe is
+
+A. WHAT WAS MISSING. The foe query (Next Ally or Next Enemy in a fight)
+said how far the foe was and whether it was above or below, and the
+lock-on beacon beeps by distance alone. Neither said which way to push
+the stick to reach the foe.
+
+B. WHERE THE CAMERA LIVES. The fight's camera is in the player object
+that *(0x089D4958) points to (0x08BAE9F0 in both tutorial fights): the
+eye at +0xE0 and the point it looks at at +0xF0 (x, y, z floats, w 1.0),
+with the view matrix built from them at +0xA0 and its transpose at
++0x110. Found by scanning RAM for points that stay behind the player as
+the player moves, then reading the object around the hit. In tutorial
+fight 1, a stick push right moved the player from x -0.07 to 4.66 and
+the eye followed to x 4.87 while the look point swung toward the foe;
+a push left moved both the other way.
+
+C. WHAT IT SAYS. The foe query adds the foe's side from the player, in
+the camera's frame flattened to the ground, in eight sectors of 45
+degrees: ahead, ahead left, left, behind left, behind, and the same on
+the right ("Foe 7 away, ahead left."; "Foe 13 away, ahead left, above
+you."). The stick moves the player relative to this camera, so the word
+is the way to push. No side is given when the camera is unreadable or
+looks straight down, or when the foe is within half a unit across.
+
+D. ON THE DISC. Tutorial fight 1: at the start "Foe 5 away, ahead."; after
+a push right "Foe 7 away, ahead left." with the foe left of the screen's
+centre; after a push left "Foe 4 away, ahead right." with the foe right
+of centre. Running forward through the foe gave ahead, ahead right
+(59 degrees), then "Foe 2 away, behind right." (145 degrees) with the
+foe at the bottom right of the screen behind the player. Backing away
+stayed "ahead" (0.1 degrees). Tutorial fight 2: the same object and
+offsets, foe ahead and slightly left (15 degrees) matching the screen.
+Not checked: the free camera (L did not leave the lock in the tutorial)
+and fights outside the tutorial.
+
+Tests: scripts/dissidia012-adapter-test.sh = 407 passed, 0 failed
+(392 after addendum 71; +15 checks). Sabotage: flipping the side,
+measuring from the camera instead of the player, moving the sector
+edges, dropping the NaN check, the wild-value check, the no-forward
+check or the foe-on-top check each fails at least one check.
