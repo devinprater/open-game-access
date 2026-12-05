@@ -1418,6 +1418,20 @@ int main(){
       ram[FH]=FC; ram[V2+8]=0; a->on_frame(); CHECK(said.size()==k,"field talk: event over, silent");
       ram[V2+8]=S; ram[FC+0x744]=V2+2; a->on_frame(); CHECK(said.size()==k,"field talk: unaligned runner, silent");
       ram[FC+0x744]=V2; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Use analog stick to move around and press Select to bring up the map.","field talk: new box handle read");
+      // A coloured word (0x10 and its two colour units, 0x11 and its letter) is read as plain
+      // text, and an 0xCD whose message is -1 reads the line the runner picked (addendum 82).
+      { std::vector<uint32_t> u=txt("Enter the "); u.push_back(0x10); u.push_back(0x8101); u.push_back(0xff81); for(uint32_t c: txt("gateway")) u.push_back(c);
+        u.push_back(0x11); u.push_back('d'); for(uint32_t c: txt(" ahead of us.")) u.push_back(c); msg(9,u); }
+      msg(10,txt("I'll follow once Laguna and Vaan are through.")); ram[TBL]=12;
+      cmd(35,0xcd,9); ram[C2+0x684]=0; ram[C2+0x5fc]=0x08bf5104; k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1 && said.back()=="Enter the gateway ahead of us.","field talk: colour codes skipped");
+      cmd(35,0xcd,-1); ram[V2+0x16c0]=10; ram[C2+0x5fc]=0x08bf515c; a->on_frame();
+      CHECK(said.size()==k+2 && said.back()=="I'll follow once Laguna and Vaan are through.","field talk: runner-picked line read");
+      ram[V2+0x16c0]=0xffff; ram[C2+0x5fc]=0x08bf51b4; a->on_frame(); CHECK(said.size()==k+2,"field talk: runner picked none, silent");
+      ram[V2+0x16c0]=0x7fff; ram[C2+0x5fc]=0x08bf520c; a->on_frame(); CHECK(said.size()==k+2,"field talk: runner picked a missing line, silent");
+      cmd(35,0xcd,0); ram[V2+0x16c0]=10; ram[C2+0x5fc]=0x08bf5264; a->on_frame();
+      CHECK(said.size()==k+3 && said.back()=="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!","field talk: message 0 is its own line, not the runner's pick");
+      cmd(35,0xcd,8); ram[TBL]=10;
       for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=V2 && it->first<V2+0x1000) it=ram.erase(it); else ++it; }
       ram[FH]=keepFH; ram[FC+0x744]=keepFC; ram[TBL]=8; a->on_frame(); }
     // Through the real queue at production timing (no done reports, default estimates): a
