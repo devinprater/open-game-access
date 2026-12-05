@@ -635,6 +635,27 @@ int main(){
       k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k+1 && said.back()=="Foe 5 away.","foe query: distance, level (4 up is not above)");
       pos(B,0,12,5); a->command(oga::Command::NextEnemy); CHECK(said.back()=="Foe 13 away, above you.","foe query: above");
       pos(A,0,12,5); pos(B,0,0,0); a->command(oga::Command::NextAlly); CHECK(said.back()=="Foe 13 away, below you.","foe query: below");
+      // Addendum 72: which way, from the player in the frame of the camera (eye at P+0xE0,
+      // looked-at point at P+0xF0). Looking down -z, +x is right.
+      { auto cam=[&](float ex,float ey,float ez,float tx,float ty,float tz){ fl(P+0xE0,ex); fl(P+0xE4,ey); fl(P+0xE8,ez); fl(P+0xF0,tx); fl(P+0xF4,ty); fl(P+0xF8,tz); };
+        auto ask=[&](){ a->command(oga::Command::NextEnemy); return said.back(); };
+        cam(0,3,10, 0,1,0); pos(A,0,0,0);
+        pos(B,3,4,0);   CHECK(ask()=="Foe 5 away, right.","foe side: right");
+        pos(B,-1,0,-5); CHECK(ask()=="Foe 5 away, ahead.","foe side: a little left is still ahead");
+        pos(B,-4,0,-3); CHECK(ask()=="Foe 5 away, ahead left.","foe side: ahead left");
+        pos(B,-4,0,0);  CHECK(ask()=="Foe 4 away, left.","foe side: left");
+        pos(B,-3,0,4);  CHECK(ask()=="Foe 5 away, behind left.","foe side: behind left");
+        pos(B,1,0,6);   CHECK(ask()=="Foe 6 away, behind.","foe side: behind");
+        pos(B,4,0,3);   CHECK(ask()=="Foe 5 away, behind right.","foe side: behind right");
+        pos(B,4,0,-3);  CHECK(ask()=="Foe 5 away, ahead right.","foe side: ahead right");
+        pos(B,-4,12,-3); CHECK(ask()=="Foe 13 away, ahead left, above you.","foe side: with above");
+        pos(A,5,0,5); pos(B,1,0,2); CHECK(ask()=="Foe 5 away, ahead left.","foe side: measured from the player, not the camera");
+        pos(A,0,0,0); cam(10,3,0, 0,1,0); pos(B,0,0,-4); CHECK(ask()=="Foe 4 away, right.","foe side: turns with the camera");
+        cam(10,3,0, 10,1,0); CHECK(ask()=="Foe 4 away.","foe side: camera looking straight down, no side");
+        cam(0,3,10, 0,1,0); fl(P+0xF8,std::nanf("")); CHECK(ask()=="Foe 4 away.","foe side: NaN camera, no side");
+        fl(P+0xF8,0); fl(P+0xE0,2e7f); CHECK(ask()=="Foe 4 away.","foe side: wild camera, no side");
+        cam(0,3,10, 0,1,0); pos(B,0.2f,6,0); CHECK(ask()=="Foe 6 away, above you.","foe side: foe straight above, no side");
+        cam(0,0,0, 0,0,0); }
       fl(B+0x80,std::nanf("")); k=said.size(); a->command(oga::Command::NextAlly); CHECK(said.size()==k,"foe query: NaN position says nothing");
       pos(B,0,0,0);
       ram[P+0x14]=A; off(); run(2); { oga::CueSnapshot cs=snap(); CHECK(!cs.battle && !cs.locked,"beacon: overlay gone, no beacon"); }
