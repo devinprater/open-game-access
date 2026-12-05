@@ -918,6 +918,67 @@ int main(){
     a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Retry","pause: open menu read after attaching");
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==PH || (it->first>=P && it->first<P+0x4000) || (it->first>=SC && it->first<SC+0x200) || (it->first>=BC && it->first<BC+0x200) || it->first==HH || it->first==HH+4) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"pause: cleared, silent"); }
+  // Customization menu (addendum 75): the overlay's menu object, its working block in the menu
+  // arena, the top list's cursor, the help and labels "mess pak" files and the introduction page.
+  { const uint32_t MP=0x08b01cf8, AR=0x08b84b28, M=0x09ae6c40, A=0x0968ca40, B=A+0x80, C=B+0xb84, FW=0x089d726c, F=0x08bcccc0;
+    const uint32_t H1=0x099fb5c8, H2=0x099fb5d0, P1=0x096c6e00, P2=0x096df040;
+    auto pak=[&](uint32_t p){ ram[p]=0x7373656d; ram[p+4]=0x6b617020; ram[p+0xa]=4; for(uint32_t t=0;t<4;t++){ ram[p+0x10+8*t]=0x100+0x2000*t; ram[p+0x100+0x2000*t]=200; } };
+    std::map<uint32_t,uint32_t> offs;
+    auto put=[&](uint32_t p,uint32_t t,int m,std::vector<uint32_t> u){ uint32_t tb=p+0x100+0x2000*t; uint32_t& o=offs[tb]; if(!o) o=0x100;
+      ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](const char* t){ std::vector<uint32_t> u; for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto cat=[](std::vector<uint32_t> a,std::vector<uint32_t> b){ a.insert(a.end(),b.begin(),b.end()); return a; };
+    pak(P1); pak(P2); ram[H1]=P1; ram[H2]=P2;
+    const char* labels[]={"Abilities","Equipment","Accessories","Summons","Assist","Adjust Level","Shop"};
+    for(int i=0;i<7;i++) put(P2,3,i,txt(labels[i]));
+    put(P1,1,0,txt("Customize attacks and passive abilities.")); put(P1,1,1,txt("Equip weapons and armor."));
+    put(P1,1,107,txt("No assist character selected.")); put(P1,1,92,txt("The shop is not open yet."));
+    put(P1,2,1,cat({0x25c6},txt("Introduction")));
+    put(P1,2,14,cat(cat(cat(cat(cat(txt("Welcome to the "),{0x10,0x8181,0xff01}),txt("Customization Menu")),{0x1b}),
+                        cat(cat(txt(".\nWhenever you see "),{0x15,0x2439}),txt(" there, press "))),cat(cat({0x1e,0x2601,0x1e,0x2701},txt(" to open the help manual. Check ")),cat({0x15,0x2311},txt(" now and then.")))));
+    ram[AR]=A; ram[MP]=M; ram[M+0x140]=B; ram[B+0xb3c]=5; ram[C+0x20]=0; ram[C+0x24]=6; ram[C+4]=0;
+    ram[B+0x89c]=H1; ram[B+0x8a0]=H2; ram[B+0x2e04]=0; for(uint32_t i=0;i<7;i++) ram[B+0xbb0+i]=(i==4||i==6)?0:1;
+    ram[FW]=F; ram[F+0xc8]=0;
+    const std::string intro="Customization Introduction. Welcome to the Customization Menu. Whenever you see Manual there, press Start to open the help manual. Check New now and then. Circle to close.";
+    size_t k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()==intro,"customization: introduction page read with its pictures and Start named");
+    a->on_frame(); CHECK(said.size()==k+1,"customization: introduction no repeat");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==intro,"customization: query reads the introduction");
+    ram[F+0xc8]=0x40; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization: closing the introduction reads the list");
+    ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame(); CHECK(said.back()=="Equipment. Equip weapons and armor.","customization: move reads the row and its help");
+    ram[C+4]=4; ram[B+0x2e04]=107; a->on_frame(); CHECK(said.back()=="Assist, unavailable. No assist character selected.","customization: greyed row is unavailable");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization. Assist, unavailable, 5 of 7. No assist character selected.","customization: query gives the place in the list");
+    // A wrap to the first row whose help line comes a frame late waits for it.
+    ram[C+4]=6; ram[B+0x2e04]=92; a->on_frame(); CHECK(said.back()=="Shop, unavailable. The shop is not open yet.","customization: last row");
+    ram[C+4]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization: new row waits for its help line");
+    ram[B+0x2e04]=0; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Abilities. Customize attacks and passive abilities.","customization: row read once its help line comes");
+    a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame(); CHECK(said.size()==k+1,"customization: no repeat after the wait");
+    // A help line that never changes: the row is read after the wait.
+    ram[C+4]=5; ram[B+0x2e04]=0xffff; a->on_frame(); k=said.size(); ram[C+4]=3; a->on_frame(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"customization: same help, still waiting");
+    a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Summons","customization: row with no help read after the wait");
+    ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
+    // Inside a part: arriving names it; the query says its screen is not read; back on the list
+    // reads the list again.
+    ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame(); ram[B+0xb3c]=9; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equipment.","customization: entering a part names it");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment. This screen isn't read yet.","customization: query inside a part");
+    ram[B+0xb3c]=5; a->on_frame(); CHECK(said.back()=="Customization. Equipment. Equip weapons and armor.","customization: back on the list");
+    ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
+    // Each guard turns the menu off; putting it back reads it again as an arrival.
+    auto custom=[&](){ return said.size() && said.back().rfind("Customization",0)==0; };
+    struct G { uint32_t at, bad; const char* name; };
+    const G guards[]={ {B+0xb3c,0,"customization: closing, silent"}, {AR,0,"customization: no menu arena, silent"},
+      {AR,A+4,"customization: block not the arena's, silent"}, {P2+0x6100,5,"customization: too few row labels, silent"}, {MP,0xafb20008u,"customization: overlay word is code, silent"},
+      {C+0x24,5,"customization: wrong row bound, silent"}, {C+4,7,"customization: cursor past the rows, silent"},
+      {P2,0x12345678,"customization: labels file not a message file, silent"}, {H2,0,"customization: no labels handle, silent"},
+      {P2+0xa,3,"customization: labels file too short, silent"} };
+    for(const G& g: guards){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); CHECK(quiet && !custom(),g.name);
+      ram[g.at]=keep; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.",g.name); }
+    { ram[F+0xc8]=0; a->on_frame(); CHECK(said.back()==intro,"customization: flag clear again reads the introduction");
+      uint32_t keep=ram[FW]; ram[FW]=0; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization: no flag words reads the list, not the introduction"); ram[FW]=keep; ram[F+0xc8]=0x40; a->on_frame(); }
+    for(auto it=ram.begin(); it!=ram.end();){ if(it->first==MP || it->first==AR || it->first==FW || (it->first>=M && it->first<M+0x200) || (it->first>=A && it->first<A+0x4000)
+        || (it->first>=P1 && it->first<P1+0x10000) || (it->first>=P2 && it->first<P2+0x10000) || it->first==H1 || it->first==H2 || it->first==F+0xc8) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization: cleared, silent"); }
   // Talk events (the moogle's tutorial after setup): the runner at 0x08b851a0, its script's
   // track 0 commands, the box handles, the menu rows and the UTF-16 message table.
   { const uint32_t VM=0x08b851a0, CTX=VM+0x5bc, S=0x096cd110, TR=0x096cd8ac, H=0x099fb540, TBL=0x096f9ac0;

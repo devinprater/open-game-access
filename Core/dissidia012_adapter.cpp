@@ -12,7 +12,8 @@
  * a fight loads is spoken (addendum 70), and story subtitles, the opening movie's among them,
  * are read as they come up (addendum 71), and the foe query says which way the foe is
  * (addendum 72), and story narration and the pause menus are read (addendum 73), and the
- * dialogue on the story's walking areas is read like the moogle's (addendum 74).
+ * dialogue on the story's walking areas is read like the moogle's (addendum 74), and the
+ * Customization menu's list, its help lines and its introduction page are read (addendum 75).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2749,28 +2750,50 @@ static const PauseDef kPauses[] = {
 static const uint32_t PAUSE_TABLES = 0x089D69F0u, PAUSE_ROWS = 0x3Cu, PAUSE_ROW = 0x44u;
 static const char* const kGroupPause = "pause";
 static int g_pauseSaid = -1, g_pauseRow = -1;
-// One line of a { count, table } message table: 0x10 starts a two-unit colour code, other
-// controls are dropped. *shown gets the count of characters other than line breaks.
-static bool TableLine(uint32_t holder, int msg, char* out, size_t cap, size_t* shown)
+// Inline pictures (0x15 + code) in message text, as the Customization intro draws them
+// (addendum 75): a word for each, or "" to leave one out.
+static const char* MsgPicture(uint32_t code)
+{
+    switch (code) {
+    case 0x2439u: return "Manual";                 // the MANUAL START corner mark
+    case 0x2311u: return "New";                    // the NEW tag
+    default: return "";
+    }
+}
+// One line of a message table (u16 count, u16 word offsets, each line a u16 byte length
+// then UTF-16): 0x10 starts a two-unit colour code, 0x1E a button icon and 0x15 a picture
+// (each one more unit), other controls are dropped. *shown gets the count of characters
+// other than line breaks.
+static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
 {
     out[0] = 0; *shown = 0;
-    if (!PdmHeap(holder)) return false;
-    uint32_t count = u32(holder), tbl = u32(holder + 4u);
-    if (!RamPtr(tbl) || msg < 0 || count > 0x4000u || (uint32_t) msg >= count) return false;
+    if (!RamPtr(tbl) || msg < 0) return false;
     uint32_t n = g_host->read16(g_host->ctx, tbl);
     if ((uint32_t) msg >= n) return false;
     uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) msg);
     if (off <= n) return false;
     uint32_t a = tbl + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u;
-    if (!units || units > 512u) return false;
+    if (!units || units > 1024u) return false;
     size_t len = 0;
     for (uint32_t k = 0; k < units; k++) {
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
         if (ch == 0) break;
         if (ch == 0x10) { k += 2; continue; }
+        if ((ch == 0x1E || ch == 0x15) && k + 1 < units) {
+            uint32_t code = g_host->read16(g_host->ctx, a + 4u + 2u * k);
+            const char* name = ch == 0x1E ? TalkIcon(code) : MsgPicture(code);
+            k++;
+            if (ch == 0x1E && code == 0x2601u) name = "Start";   // START, drawn in two halves
+            if (ch == 0x1E && code == 0x2701u) name = "";
+            if (!*name) continue;
+            if (len && out[len - 1] != ' ' && !PutUtf8(out, &len, cap, ' ')) break;
+            for (const char* p = name; *p; p++) if (!PutUtf8(out, &len, cap, (uint8_t) *p)) break;
+            continue;
+        }
         if (ch != '\n') (*shown)++;
         if (ch == '\n' || ch == 0x3000) ch = ' ';
         else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
+        else if (ch == 0x25C6 || ch == 0x25C7) continue;          // the manual's diamond bullets
         else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) continue;
         if (ch == ' ' && (len == 0 || out[len - 1] == ' ')) continue;
         if (!PutUtf8(out, &len, cap, ch)) break;
@@ -2778,6 +2801,15 @@ static bool TableLine(uint32_t holder, int msg, char* out, size_t cap, size_t* s
     while (len && out[len - 1] == ' ') len--;
     out[len] = 0;
     return len > 0;
+}
+// One line of a { count, table } holder.
+static bool TableLine(uint32_t holder, int msg, char* out, size_t cap, size_t* shown)
+{
+    out[0] = 0; *shown = 0;
+    if (!PdmHeap(holder)) return false;
+    uint32_t count = u32(holder), tbl = u32(holder + 4u);
+    if (!RamPtr(tbl) || msg < 0 || count > 0x4000u || (uint32_t) msg >= count) return false;
+    return MsgLine(tbl, msg, out, cap, shown);
 }
 // The open pause menu's highlighted row: its label (and help line) in out; -1 when none is open.
 static int PauseRow(int* which, char* out, size_t cap)
@@ -2824,6 +2856,136 @@ static void PauseFrame(void)
     if (r != g_pauseRow) { g_pauseRow = r; if (r >= 0) SayPause(false, oga::Priority::Normal); }
 }
 static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; }
+
+// ---- Customization menu (addendum 75) ----
+// Triangle on the field opens Customization: Abilities, Equipment, Accessories, Summons,
+// Assist, Adjust Level, Shop, with the highlighted row's help line along the bottom. Its menu
+// object lives in the menu's own overlay, *(0x08B01CF8) (on the field that word is code), and
+// keeps its working block at +0x140, which is the menu arena *(0x08B84B28) plus 0x80 (that
+// word is 0 on the field). In the block: +0xB3C the menu's state (5 on the top list, 9 in
+// Abilities and Equipment, 0 while it closes), +0xB84 the top list's cursor (+4 the row, +0x20/+0x24 its bounds 0 and 6), one
+// byte a row from +0xBB0 that is 0 for a greyed row, +0x89C and +0x8A0 handles of the two
+// "mess pak" message files it reads (the help file and the labels file), and +0x2E04 the help
+// line it shows (0xFFFF none; 0x08AF7134 sets it). Labels are the labels file's table 3, line
+// = row; help lines are the help file's table 1. The first visit opens an introduction page
+// first (the help file's table 2, title line 1, text line 14; Circle closes it), until event
+// flag 0x646 is set in the flag words at *(0x089D726C).
+static const uint32_t CUST_MENU = 0x08B01CF8u, CUST_ARENA = 0x08B84B28u, CUST_BLOCK = 0x140u;
+static const uint32_t CUST_STATE = 0xB3Cu, CUST_CURSOR = 0xB84u, CUST_ON = 0xBB0u;
+static const uint32_t CUST_HELP_FILE = 0x89Cu, CUST_LABEL_FILE = 0x8A0u, CUST_HELP = 0x2E04u;
+static const uint32_t CUST_TOP = 5u, CUST_PART = 9u, CUST_ROWS = 7u;
+static const uint32_t EVENT_FLAGS = 0x089D726Cu, FLAG_CUST_INTRO = 0x646u;
+static const char* const kGroupCust = "custom";
+static int g_custSaid = -1, g_custRow = -1, g_custHelp = -1, g_custWait = 0;
+static const int CUST_HELP_WAIT = 3;
+// A table of a loaded "mess pak" file, through its handle (a word holding the file's address).
+static uint32_t PakTable(uint32_t handle, uint32_t t)
+{
+    if (!PdmHeap(handle)) return 0;
+    uint32_t p = u32(handle);
+    if (!PdmHeap(p) || u32(p) != 0x7373656Du || u32(p + 4u) != 0x6B617020u) return 0;   // "mess pak"
+    uint32_t n = g_host->read16(g_host->ctx, p + 0x0Au);
+    if (t >= n || n > 16u) return 0;
+    uint32_t tbl = p + u32(p + 0x10u + 8u * t);
+    return RamPtr(tbl) ? tbl : 0;
+}
+// An event flag: 1 set, 0 clear, -1 when the flag words are out of reach.
+static int EventFlag(uint32_t f)
+{
+    uint32_t base = u32(EVENT_FLAGS);
+    if (!PdmHeap(base)) return -1;
+    return (int) ((u32(base + 4u * (f >> 5)) >> (f & 31u)) & 1u);
+}
+// The menu's working block while the top list or one of its parts is up, else 0.
+static uint32_t CustBlock(void)
+{
+    uint32_t arena = u32(CUST_ARENA), m = u32(CUST_MENU);
+    if (!PdmHeap(arena) || !PdmHeap(m)) return 0;
+    uint32_t b = u32(m + CUST_BLOCK);
+    uint32_t st = u32(b + CUST_STATE);
+    if (b != arena + 0x80u || (st != CUST_TOP && st != CUST_PART)) return 0;
+    uint32_t c = b + CUST_CURSOR, t = PakTable(u32(b + CUST_LABEL_FILE), 3u);
+    if (u32(c + 0x20u) != 0 || u32(c + 0x24u) != CUST_ROWS - 1u || u32(c + 4u) >= CUST_ROWS) return 0;
+    if (!t || g_host->read16(g_host->ctx, t) < CUST_ROWS) return 0;   // the row labels
+    return b;
+}
+// 0 none, 1 the introduction page, 2 the top list, 3 inside the part the cursor chose (*row).
+static int CustNow(uint32_t* block, int* row)
+{
+    uint32_t b = CustBlock();
+    *block = b;
+    if (!b) return 0;
+    *row = (int) u32(b + CUST_CURSOR + 4u);
+    if (u32(b + CUST_STATE) == CUST_PART) return 3;
+    return EventFlag(FLAG_CUST_INTRO) == 0 ? 1 : 2;   // no flag words: no page to claim
+}
+static bool CustIntroLine(uint32_t b, char* out, size_t cap)
+{
+    uint32_t t = PakTable(u32(b + CUST_HELP_FILE), 2u);
+    char title[96], text[1024];
+    size_t shown;
+    if (!MsgLine(t, 14, text, sizeof text, &shown)) return false;
+    if (!MsgLine(t, 1, title, sizeof title, &shown)) snprintf(title, sizeof title, "Introduction");
+    snprintf(out, cap, "Customization %s. %s Circle to close.", title, text);
+    return true;
+}
+static bool CustRowLine(uint32_t b, int row, bool arrival, bool where, char* out, size_t cap)
+{
+    char label[96], help[320];
+    size_t shown;
+    if (!MsgLine(PakTable(u32(b + CUST_LABEL_FILE), 3u), row, label, sizeof label, &shown)) return false;
+    int h = (int) g_host->read16(g_host->ctx, b + CUST_HELP);
+    if (h == 0xFFFF || !MsgLine(PakTable(u32(b + CUST_HELP_FILE), 1u), h, help, sizeof help, &shown)) help[0] = 0;
+    bool on = g_host->read8(g_host->ctx, b + CUST_ON + (uint32_t) row) != 0;
+    char pos[24] = "";
+    if (where) snprintf(pos, sizeof pos, ", %d of %u", row + 1, CUST_ROWS);
+    snprintf(out, cap, "%s%s%s%s%s%s", arrival ? "Customization. " : "", label, on ? "" : ", unavailable", pos,
+             help[0] ? ". " : "", help);
+    return true;
+}
+// Inside a part (state 9 for Abilities and Equipment on the disc) its own lists are not read
+// yet: arriving names the part, and the query says so.
+static bool CustPartLine(uint32_t b, int row, bool where, char* out, size_t cap)
+{
+    char label[96];
+    size_t shown;
+    if (!MsgLine(PakTable(u32(b + CUST_LABEL_FILE), 3u), row, label, sizeof label, &shown)) return false;
+    snprintf(out, cap, where ? "Customization, %s. This screen isn't read yet." : "%s.", label);
+    return true;
+}
+static bool SayCust(bool where, oga::Priority pri)
+{
+    uint32_t b;
+    int row = -1, k = CustNow(&b, &row);
+    char line[1200];
+    if (k == 1 && CustIntroLine(b, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    if (k == 2 && CustRowLine(b, row, where, where, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    if (k == 3 && CustPartLine(b, row, where, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    return false;
+}
+static void CustFrame(void)
+{
+    uint32_t b;
+    int row = -1, k = CustNow(&b, &row);
+    if (k != g_custSaid) {
+        g_custSaid = k; g_custRow = row; g_custWait = 0; g_custHelp = k == 2 ? (int) g_host->read16(g_host->ctx, b + CUST_HELP) : -1;
+        char line[1200];
+        if (k == 1 && CustIntroLine(b, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        if (k == 2 && CustRowLine(b, row, true, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        if (k == 3 && CustPartLine(b, row, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        return;
+    }
+    if (k != 2) return;
+    int h = (int) g_host->read16(g_host->ctx, b + CUST_HELP);
+    // A wrap from the last row to the first set the help line a frame after the cursor on the
+    // disc: a new row waits up to CUST_HELP_WAIT frames for its own help line.
+    if (row != g_custRow) { g_custRow = row; g_custWait = CUST_HELP_WAIT; if (h == g_custHelp) return; }
+    else if (h == g_custHelp && (g_custWait <= 0 || --g_custWait > 0)) return;
+    g_custHelp = h; g_custWait = 0;
+    char line[512];
+    if (CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+}
+static void CustReset(void) { g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; }
 
 static bool SayBattleStatus(void)
 {
@@ -3088,6 +3250,7 @@ static void OnFrame(void)
     NextFrame();
     SubtitleFrame();
     PauseFrame();
+    CustFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -3176,6 +3339,7 @@ static void Command(oga::Command cmd)
     if (KbdCommand(cmd)) return;
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
         if (SayPause(true, oga::Priority::High)) return;
+        if (SayCust(true, oga::Priority::High)) return;
         int bg = -1;
         const BoardDef* bdef = nullptr;
         int bst = BoardCtrlState();
@@ -3222,7 +3386,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); CustReset(); }
 
 } // namespace dissidia012
 
@@ -3238,7 +3402,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -3273,7 +3437,11 @@ const Adapter kDissidia012 = {
     "Paused and the highlighted row, then each row as you move, with the row's help "
     "line in a fight (Retry. Start over from status at beginning of battle.); Where "
     "Am I repeats it. On the story's walking areas, the characters' dialogue boxes "
-    "are read like the moogle's, and Where Am I repeats the box on show.",
+    "are read like the moogle's, and Where Am I repeats the box on show. Triangle's "
+    "Customization menu reads its introduction page on the first visit, then the "
+    "highlighted row and its help line as you move, with unavailable on greyed rows "
+    "(Assist, unavailable. No assist character selected.); Where Am I adds the row's "
+    "place in the list. Choosing a row names it; the screens inside are not read yet.",
 };
 
 } // namespace oga

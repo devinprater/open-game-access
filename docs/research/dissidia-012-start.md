@@ -15817,3 +15817,78 @@ naming no stick fails at least one check. Dropping the skip for
 SELECT's empty second half changes nothing a check can see (the extra
 space is folded), and so does dropping the runner's range and alignment
 check (the back-pointer check catches the same cases).
+
+## Addendum 75: the Customization menu
+
+Triangle on a walking area opens Customization: Abilities, Equipment,
+Accessories, Summons, Assist, Adjust Level, Shop (Assist and Shop greyed
+at the start), with the highlighted row's help line along the bottom.
+It was silent, and Where Am I gave the field position.
+
+A. THE MENU OBJECT. The menu's code is an overlay at 0x08AFxxxx; its
+object is *(0x08B01CF8) (0x09AE6C40 on the disc; on the field the same
+word is code, 0xAFB20008). Its working block is *(object + 0x140), which
+is the menu arena *(0x08B84B28) plus 0x80 (0x0968CAC0; the arena word is
+0 on the field). Found by logging writes to the cursor (pc 0x088D6A9C),
+whose function 0x088D688C is called from 0x08AFD010 with the cursor at
+block + 0xB84, the block from object + 0x140, and the object from
+0x08B01CF8.
+
+B. IN THE BLOCK.
+- +0xB3C: the state. 5 on the top list (also while the introduction
+  shows), 9 inside Abilities and inside Equipment, 0 while the menu
+  closes.
+- +0xB84: the list's cursor object (the generic list routine's): +4 the
+  row, +0x20 and +0x24 its bounds 0 and 6. It wraps, and greyed rows are
+  selectable.
+- +0xBB0: one byte a row, 0 for a greyed row (01 01 01 01 00 01 00).
+- +0x89C and +0x8A0: handles (words holding a file's address) of two
+  "mess pak" files in the message manager's list at 0x099FB5C0: the help
+  file (0x096C6E00) and the labels file (0x096DF040). A "mess pak" file
+  has a u16 table count at +0xA and {offset, size} pairs from +0x10.
+- +0x2E04: the help line on show, a u16 (0xFFFF none). 0x08AF7134 sets
+  it and passes it, with table 1 of the help file, to the help widget.
+
+Labels are the labels file's table 3, line = row ("Abilities" ..
+"Shop"). Help lines are the help file's table 1: 0, 1, 2, 3 for the
+first four rows, 107 "No assist character selected.", 94 "Change a
+character's level.", 92 "The shop is not open yet." on the disc.
+
+C. THE INTRODUCTION PAGE. The first visit opens a page over the menu:
+the help file's table 2, title line 1 ("◆Introduction") and text line
+14 ("Welcome to the Customization Menu. ..."). Circle closes it and sets
+event flag 0x646 (bit 6 of 0x08BCCD88) in the flag words at
+*(0x089D726C) (0x08BCCCC0); the menu-open code reads that flag (pc
+0x088FC7E4, v0 = 0x646). The page is shown while the menu is up and the
+flag is clear. Its text holds pictures, 0x15 + code (0x2439 the MANUAL
+START corner mark, 0x2311 the NEW tag), and the START button as 0x1E
+0x2601 0x1E 0x2701; they read "Manual", "New" and "Start". The diamond
+bullets are dropped.
+
+D. WHAT IS READ. Arriving: the introduction page and "Circle to close."
+on the first visit; then "Customization." and the row and its help line.
+Moving reads the row and its help line, with "unavailable" on a greyed
+row. A wrap from Shop to Abilities set the help line one frame after the
+cursor on the disc, so a new row waits up to three frames for its help
+line. Where Am I adds the row's place ("Assist, unavailable, 5 of 7").
+Choosing a row (state 9) names it; Where Am I there says the screen is
+not read yet. The message reader now shared with the pause menus also
+names icons and pictures.
+
+E. ON THE DISC. From the field after the first dialogue, Triangle read
+the introduction page; Circle read "Customization. Abilities. Customize
+attacks and passive abilities."; Down read each row to "Shop,
+unavailable. The shop is not open yet." and wrapped to Abilities with
+its own help line. Cross on Equipment read "Equipment.", Circle back
+read the list again, and Circle on the list closed it; Where Am I then
+gave the field position. The story pause and fight pause menus read as
+before. No Customization line was heard in fights, story scenes, the
+setup menus or the field. Not checked: the screens inside each part,
+the character switch (the arrows by the list), Select's Set, and the
+START help manual.
+
+Tests: scripts/dissidia012-adapter-test.sh = 492 passed, 0 failed (453
+after addendum 74; +39 checks). Sabotage: dropping the colour-code skip,
+the state check, the arena check, the row-label count check, the wait
+for the help line, the unavailable word, or the Start icon name fails
+at least one check.
