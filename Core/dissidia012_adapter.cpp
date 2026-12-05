@@ -646,6 +646,74 @@ static bool FieldPose(float* x, float* y, float* z, int* cx, int* cy)
 
 static int g_lastCellX = INT32_MIN, g_lastCellY = INT32_MIN;
 
+// ---- Gateways on the field (addendum 81) ----
+// The controller's +0x88 is the map's gate manager: a u32 count, then 0x14-byte entries
+// { record A, record B, 0, state, timer }. A's s16 at +4 is 0 or more only for a gateway the
+// game tests for entry (the others are scenery or other families); state 5 is a gateway just
+// left, spent. B's s16 at +2 is the gate's point in the map's anchor table, which lives in the
+// world manager at 0x09AEF8D8 (its +0x210 picks the world object: -1 the manager itself, 0
+// the manager+0x108): *(+0x6C) the points, 0x3C apart, X at +0x24 and Z at +0x2C, and
+// *(*(+0x58)) their count (sessions 8, 14, 15). The field camera's forward vector is at
+// 0x08BAEA90 (three floats a, y, b). Pushing the stick up walks along (b, a) in the map's
+// (X, Z), its two level parts swapped, and a heading counterclockwise of that (in
+// atan2(z, x)) is to the walker's left (measured on the disc by stick pushes at six camera
+// turns, addendum 81). So "ahead left" is the stick's up-left.
+static const uint32_t CTRL_GATES = 0x88u, WORLD_MGR = 0x09AEF8D8u, FIELD_CAM = 0x08BAEA90u;
+static const uint32_t GATE_MAX = 32u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
+struct FieldGate { float dist, ang; };
+static bool FieldPtr(uint32_t a) { return RamPtr(a) && !(a & 3u); }
+// The open gateways nearest (px, pz) first, at most cap; the count.
+static int FieldGates(float px, float pz, FieldGate* out, int cap)
+{
+    uint32_t gm = u32(u32(FIELD_CTRL_HOLDER) + CTRL_GATES);
+    if (!FieldPtr(gm)) return 0;
+    uint32_t n = u32(gm);
+    if (n > GATE_MAX) return 0;
+    uint32_t idx = u32(WORLD_MGR + 0x210u);
+    uint32_t wo = idx == 0xFFFFFFFFu ? WORLD_MGR : idx == 0u ? WORLD_MGR + 0x108u : 0u;
+    if (!wo) return 0;
+    uint32_t pts = u32(wo + 0x6Cu), cp = u32(wo + 0x58u);
+    if (!FieldPtr(pts) || !FieldPtr(cp)) return 0;
+    uint32_t count = u32(cp);
+    if (count > POINT_MAX) return 0;
+    int got = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t e = gm + 4u + GATE_ENTRY * k, a = u32(e), b = u32(e + 4u);
+        if (!FieldPtr(a) || !FieldPtr(b) || u32(e + 0x0Cu) == GATE_SPENT) continue;
+        if ((int16_t) g_host->read16(g_host->ctx, a + 4u) < 0) continue;
+        int pt = (int16_t) g_host->read16(g_host->ctx, b + 2u);
+        if (pt < 0 || (uint32_t) pt >= count) continue;
+        uint32_t q = pts + POINT_SIZE * (uint32_t) pt;
+        float gx = f32at(q + 0x24u), gz = f32at(q + 0x2Cu);
+        if (!(gx == gx && gz == gz) || fabsf(gx) > 20000.0f || fabsf(gz) > 20000.0f) continue;
+        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px) };
+        if (got == cap && g.dist >= out[cap - 1].dist) continue;
+        int i = got < cap ? got++ : cap - 1;
+        out[i] = g;
+        while (i > 0 && out[i].dist < out[i - 1].dist) { FieldGate t = out[i]; out[i] = out[i - 1]; out[i - 1] = t; i--; }
+    }
+    return got;
+}
+// The heading the stick's up walks on the field (radians, as atan2(z, x)); false when the
+// camera vector doesn't read as a level unit vector.
+static bool FieldHeading(float* ang)
+{
+    float x = f32at(FIELD_CAM), y = f32at(FIELD_CAM + 4u), z = f32at(FIELD_CAM + 8u);
+    float l = x * x + z * z;
+    if (!(l > 0.8f && l < 1.2f) || !(fabsf(y) < 0.5f)) return false;
+    *ang = atan2f(x, z);
+    return true;
+}
+// A side word for a heading relative to the walking heading (-2 pi to 2 pi), in eighths;
+// counterclockwise (positive) is left.
+static const char* FieldSide(float rel)
+{
+    static const char* const kSides[8] = { "ahead", "ahead left", "left", "behind left", "behind", "behind right", "right", "ahead right" };
+    const float pi = 3.14159265f;
+    int s = (int) floorf(rel / (pi / 4.0f) + 0.5f);
+    return kSides[(s + 8) & 7];
+}
+
 static void SayField(bool high)
 {
     float x, y, z; int cx, cy;
@@ -653,8 +721,16 @@ static void SayField(bool high)
         SayLine("Not on the field.", high ? oga::Priority::High : oga::Priority::Normal);
         return;
     }
-    char line[96];
-    snprintf(line, sizeof line, "On the field. Position %d, %d.", (int) x, (int) z);
+    char line[256];
+    int len = snprintf(line, sizeof line, "On the field. Position %d, %d.", (int) x, (int) z);
+    FieldGate g[3];
+    int n = FieldGates(x, z, g, 3);
+    float cam = 0.0f;
+    bool dir = FieldHeading(&cam);
+    for (int i = 0; i < n && len > 0 && (size_t) len < sizeof line; i++)
+        len += snprintf(line + len, sizeof line - (size_t) len, "%s%d units%s%s", i ? ", " : n > 1 ? " Gateways: " : " Gateway: ",
+                        (int) (g[i].dist + 0.5f), dir ? " " : "", dir ? FieldSide(g[i].ang - cam) : "");
+    if (n && len > 0 && (size_t) len < sizeof line - 1) { line[len++] = '.'; line[len] = 0; }
     SayLine(line, high ? oga::Priority::High : oga::Priority::Normal);
     (void) cx; (void) cy;   // +0x38/+0x40 are NOT map cells (never changed over a wide roam) - not spoken
 }
@@ -2792,6 +2868,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
     size_t len = 0;
     bool afterIcon = false;   // a word straight after an icon gets a space ("Circle Bravery Attacks")
     bool bullet = false;      // a list bullet (the manual's "・" and "★") waits for its item
+    bool lineStart = true;    // nothing written yet on this line (a bullet only counts here)
     int breaks = 0;           // line breaks since the last thing written
     // Before an item a list bullet leaves a comma, and a blank line a full stop, where the
     // text before them ends on a word ("Circle: Attack, Cross: Dodge", addendum 80).
@@ -2801,7 +2878,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
         char last = e ? out[e - 1] : 0;
         bool word = (last >= '0' && last <= '9') || (last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') || last == ')';
         char c = !word ? 0 : bullet ? ',' : breaks >= 2 ? '.' : 0;
-        bullet = false; breaks = 0;
+        bullet = false; breaks = 0; lineStart = false;
         if (!c) return true;
         len = e;
         return PutUtf8(out, &len, cap, (uint8_t) c) && PutUtf8(out, &len, cap, ' ');
@@ -2828,11 +2905,11 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
         afterIcon = false;
         if (word && !PutUtf8(out, &len, cap, ' ')) break;
         if (ch != '\n') (*shown)++;
-        else breaks++;
+        else { breaks++; lineStart = true; }
         if (ch == '\n' || ch == 0x3000) ch = ' ';
         else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
         else if (ch == 0x25C6 || ch == 0x25C7) continue;          // the manual's diamond bullets
-        else if (ch == 0x30FB || ch == 0x2605) { bullet = true; continue; }   // its list bullets
+        else if ((ch == 0x30FB || ch == 0x2605) && lineStart) { bullet = true; continue; }   // its list bullets ("Difficulty: ★★☆" keeps its stars)
         else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) continue;
         if (ch == ' ' && (len == 0 || out[len - 1] == ' ')) continue;
         if (ch != ' ' && !sep()) break;

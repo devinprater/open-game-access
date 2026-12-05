@@ -16250,3 +16250,61 @@ offset, the page count, the query, the frame, the block reset, the
 quiet frame, page turns, row moves, the open flag, the bullets, the
 paragraph stop, the word test or the icon's separator fails at least
 one check.
+
+## Addendum 81: gateways on the field, and stars kept mid-line
+
+A. WHERE THE GATEWAYS ARE. The field controller (*(0x089D83D8),
+0x08B83714 in the prologue) holds the map's gate manager at +0x88
+(0x095D75C0 there): a u32 count (8 on the prologue field), then 0x14-byte
+entries { record A, record B, 0, state, timer }. Record A's s16 at +4 is
+0 or more only for a gate the game tests for entry; the others are
+scenery or other kinds of object. State 5 is a gate just left (spent;
+the timer counts up). Record B's s16 at +2 is the gate's point in the
+map's anchor table. That table is in the world manager at 0x09AEF8D8:
+its +0x210 picks the world object (-1 the manager itself, 0 the
+manager+0x108), whose +0x6C points at the points (0x3C apart, X at
++0x24, Z at +0x2C) and whose +0x58 points at their count (18 here).
+In st_field1 the one enterable gate is entry 12, at point 6, (76.5, 72);
+the player stands at (71.15, 10.77).
+
+B. WHICH WAY IS WHICH. The camera vector at 0x08BAEA90 is three floats
+(a, y, b). Pushing the stick up walks along (b, a) in the map's (X, Z):
+measured at six camera turns 47° apart, the walking heading came out as
+87 - atan2(b, a) degrees every time, which is atan2(a, b). A heading
+counterclockwise of that (in atan2(z, x)) is to the walker's left:
+stick-left pushes moved about 90° counterclockwise of stick-up. The
+camera follows behind while she walks, so "ahead" drifts and a fresh
+Where Am I is needed after a long walk.
+
+C. WHAT IS READ. Where Am I on the field adds the nearest three open
+gateways, nearest first, with distance and side in eighths: "On the
+field. Position 71, 10. Gateway: 61 units behind left." When the
+camera vector doesn't read as a level unit vector the sides are left
+out and only distances are given. Gateway names are not read: nothing
+in the gate records has been matched to the name lines (field pak
+table 4) yet.
+
+D. ON THE DISC. st_field1: "Gateway: 61 units behind left" on arrival;
+turning with L until it read "61 units ahead", three stick-up walks
+brought it to 59, 56 and 55 units, the side drifting to "ahead left"
+and "left" as the camera followed, and turning back with R read
+"ahead" again. Not checked: maps other than the prologue field, and a
+second world object (+0x210 = 0). The straight walk to this gate is
+blocked by terrain near x 105, so entering by following the pointer
+alone was not tried.
+
+E. STARS. Addendum 80's bullet rule also dropped the stars in lines
+like "Difficulty: ★★☆" (field pak table 5). A "・" or "★" now counts
+as a bullet only at the start of a line; elsewhere it is kept.
+
+Tests: scripts/dissidia012-adapter-test.sh = 716 passed, 0 failed (681
+after addendum 80; +35 checks). Sabotage: dropping or loosening the gate
+manager's address check, the gate and point count bounds, the world
+object choice, the point table and count pointers, records A and B,
+the spent state, the entry flag, the point bounds, the NaN and far
+checks, the nearest-three keep and its sort, the camera's length and
+tilt checks, the heading, the rounding of sides and distances, the
+three-gate cap or the closing full stop fails at least one check. The
+gate-count and point-count zero checks were dropped as redundant (an
+empty loop says nothing), as was the angle wrap (the eighths already
+wrap).

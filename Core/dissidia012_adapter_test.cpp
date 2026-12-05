@@ -166,6 +166,76 @@ int main(){
   CHECK(oga::dissidia012::FieldLiveForTest(),"field live via chain");
   a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","field position spoken");
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"field stays quiet on frame");
+  {
+    // Gateways (addendum 81): gate manager at ctrl+0x88, anchor points in the world manager,
+    // camera vector at 0x08BAEA90 (stick-up heading is atan2(x, z) of it; counterclockwise is left).
+    auto F=[](float f){ uint32_t u; memcpy(&u,&f,4); return u; };
+    const uint32_t C=0x08b83714u, GM=0x095d75c0u, WM=0x09aef8d8u, PT=0x09600000u, CP=0x09600800u, CAM=0x08baea90u;
+    auto pt=[&](int i,float x,float z){ ram[PT+0x3c*i+0x24]=F(x); ram[PT+0x3c*i+0x2c]=F(z); };
+    auto gate=[&](int k,uint32_t A,int enter,uint32_t B,int point,uint32_t state){ uint32_t e=GM+4+0x14*k; ram[e]=A; ram[e+4]=B; ram[e+12]=state; ram[A+4]=(uint16_t)enter; ram[B+2]=(uint16_t)point; };
+    ram[C+0x88]=GM; ram[GM]=4; ram[WM+0x210]=0xFFFFFFFFu; ram[WM+0x6c]=PT; ram[WM+0x58]=CP; ram[CP]=4;
+    pt(1,58,80); pt(2,59,21); pt(3,18,20);
+    gate(0,0x09601000u,0,0x09601100u,1,0);        // 60 units toward +Z
+    gate(1,0x09601010u,-1,0x09601110u,2,0);       // scenery: not a gateway
+    gate(2,0x09601020u,0,0x09601120u,3,0);        // 40 units toward -X
+    gate(3,0x09601030u,0,0x09601130u,2,5);        // spent
+    ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0;    // stick up walks toward +Z
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","gateways nearest first with sides");
+    ram[CAM]=0; ram[CAM+8]=F(-1);                 // stick up walks toward -X
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units ahead, 60 units right.","sides turn with the camera");
+    ram[CAM]=F(0.7071f); ram[CAM+8]=F(-0.7071f);  // toward (-X, +Z): 45 degrees between them
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units ahead left, 60 units ahead right.","eighths");
+    ram[CAM]=F(-1); ram[CAM+8]=0;                 // toward -Z
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units right, 60 units behind.","behind");
+    ram[CAM+4]=F(0.9f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","tilted camera: distances only");
+    ram[CAM+4]=0; ram[CAM]=F(0.5f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","short camera vector: distances only");
+    ram[CAM]=F(1.2f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","long camera vector: distances only");
+    ram[CAM]=F(1); ram[CAM+4]=F(-0.6f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","tilted down: distances only");
+    ram[CAM+4]=0;
+    ram[0x09601024]=0xFFFF; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","one gateway");
+    ram[0x09601024]=0;
+    ram[GM+4+0x14*2+12]=5; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","spent gate skipped");
+    ram[GM+4+0x14*2+12]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","other states kept");
+    ram[GM+4+0x14*2+12]=0;
+    ram[0x09601122]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","point past the count skipped");
+    ram[0x09601122]=0xFFFF; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","negative point skipped");
+    ram[0x09601122]=3;
+    ram[CP]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","point count bounds");
+    ram[CP]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","no points: no gateways");
+    ram[CP]=257; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","too many points: no gateways");
+    ram[CP]=256; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","256 points allowed");
+    ram[CP]=4;
+    ram[GM]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","no gates");
+    ram[GM]=33; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","gate count bound");
+    ram[GM]=32; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","32 gates allowed");
+    ram[GM]=2; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","gate count read");
+    ram[GM]=4;
+    for (uint32_t bad : {0x095d7702u, 0x07000000u}) {   // a gate list that would read, at a bad address
+      ram[bad]=1; ram[bad+4]=0x09601000u; ram[bad+8]=0x09601100u; ram[bad+16]=0; ram[C+0x88]=bad;
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.",bad&3?"unaligned gate manager":"gate manager out of RAM");
+    }
+    ram[C+0x88]=GM;
+    ram[GM+4]=0x07000000u; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 40 units left.","bad record A skipped");
+    ram[GM+4]=0x09601000u; ram[GM+8]=0x09601102u; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 40 units left.","bad record B skipped");
+    ram[GM+8]=0x09601100u;
+    ram[WM+0x58]=CP+2; ram[CP+2]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","bad count pointer");
+    ram[WM+0x58]=CP; ram[WM+0x6c]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","no point table");
+    ram[WM+0x6c]=PT;
+    ram[WM+0x210]=1; ram[0x6c]=PT; ram[0x58]=CP; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","unknown world object");
+    ram[0x6c]=0; ram[0x58]=0; ram[WM+0x210]=0; ram[WM+0x108+0x6c]=PT; ram[WM+0x108+0x58]=CP; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","world object 0 is manager+0x108");
+    ram[WM+0x108+0x6c]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","world object 0 read at +0x108");
+    ram[WM+0x210]=0xFFFFFFFFu;
+    pt(3,18,NAN); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN point skipped");
+    pt(3,NAN,20); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN X skipped");
+    pt(3,18,30000); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","far Z skipped");
+    pt(3,-30000,20); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","far X skipped");
+    pt(3,18,20);
+    // More than three: the nearest three, nearest first (one more 50 units toward +X, one 70 toward -Z).
+    ram[GM]=6; pt(0,108.6f,20); gate(4,0x09601040u,0,0x09601140u,0,0); pt(2,58,-50); gate(5,0x09601050u,0,0x09601150u,2,0);
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 51 units right, 60 units ahead.","nearest three, rounded");
+    ram[GM]=4; pt(2,59,21);
+    ram[C+0x88]=0;
+  }
   ram[0x08b83714+0x6d0]=0; CHECK(!oga::dissidia012::FieldLiveForTest(),"player gone -> not live");
   // Gateway board (ctrl state 20; cells per session 10). Controller chain as the field.
   ram[0x089d83d8]=0x08b83714u; ram[0x08b83714+0x6d0]=0;   // no field player object on the board
@@ -964,13 +1034,13 @@ int main(){
     { std::vector<uint32_t> u=txt({},"Controls:\n");
       for(uint32_t ic: {0x2f01u,0x3101u}){ u.push_back(0x3000); u.push_back(0x30fb); u.push_back(0x1e); u.push_back(ic); u=txt(u,ic==0x2f01u?": Attack\n":": Dodge\n"); }
       u=txt(u,"\n"); u.push_back(0x10); u.push_back(0x41); u.push_back(0x42); u=txt(u,"Press it"); u.push_back(0x1b); u=txt(u,", kupo."); put(8,u); }
-    { std::vector<uint32_t> u=txt({0x3000,0x2605},"One\n"); u.push_back(0x3000); u.push_back(0x2605); put(9,txt(u,"Two")); }
+    { std::vector<uint32_t> u=txt({0x3000,0x2605},"One\n"); u.push_back(0x3000); u.push_back(0x2605); u=txt(u,"Two "); u.push_back(0x2605); u.push_back(0x30fb); put(9,u); }
     put(0xb,txt({},"Saves page."));
     ram[MH]=H; ram[H]=P; ram[B+0xedc]=H; ram[B+0xee0]=9; ram[B+0x10cc]=B+0x10a0; ram[B+0x18]=2;
     ram[B+0x1a+6]=2; ram[B+0x1a+8]=1; ram[B+0x1a+10]=8; ram[B+0x1a+12]=9;
     ram[B+0x36+6]=1; ram[B+0x36+8]=2; ram[B+0x36+10]=0xb;
     ram[B+0xf28]=TO; ram[TO+4]=11; ram[B]=6; ram[B+0x10a4]=0;
-    const std::string p1="Controls: Circle: Attack, Cross: Dodge. Press it, kupo.", p2="One, Two";
+    const std::string p1="Controls: Circle: Attack, Cross: Dodge. Press it, kupo.", p2="One, Two \u2605\u30fb";
     size_t k=said.size(); a->on_frame(); CHECK(said.size()==k,"manual: not open, silent");
     ram[MB]=B; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Help Manual, World Map. The Basics, 1 of 2.","manual: list arrival with its header");
     a->on_frame(); CHECK(said.size()==k+1,"manual: no repeat");
