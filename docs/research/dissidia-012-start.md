@@ -16073,3 +16073,69 @@ after addendum 76; +27 checks). Sabotage: dropping the 0x11 skip, the
 four-frame hold, the list's first-row offset, the enabled check, the
 slot mark, the paradigm wait, the X guard, the group change or the CP
 range check fails at least one check.
+
+## Addendum 78: Adjust Level
+
+A. WHERE IT IS. Cross on Adjust Level (the list's sixth row) moves the
+customization block (0x0968CAC0, the menu arena + 0x80) to state 7
+through state 6; block+0xB48 holds the row picked (5). The block's
+labels handle (block+0x8A0) is 0 in state 7, so the row's name comes
+from the names kept while the list was up. The menu's own dispatcher
+(0x08AFA6DC, its state table at 0x08B01CFC) does not run while the
+level screen is up: the screen is a second overlay, its code at
+0x08B2xxxx (update 0x08B2702C, choosing 0x08B274C0, the box
+0x08B27818). Code at 0x08A7xxxx that also uses lines 0xB0 and 0xB1
+never ran under breakpoints and is not this screen.
+
+B. THE CHAIN. The word at 0x089D66BC is the customization overlay's
+task (0x09AE6450 on every state seen). While the level screen is up,
+task+0x138 is the menu arena (block - 0x80) and task+0x13C a work area
+W (0x096FB4C0) whose +0x920 holds W itself; W+0x908 is the help file
+handle the screen reads (0x099FB5D0, file 0x096FBE40, not the copy at
+0x096CFA00 the list uses). W+0x91C is the screen object and its first
+word D its data (0x0970D300 and 0x0970D380 here).
+
+C. THE DATA. D+0x1A8 is the screen's state: 100 choosing, 200 the Yes
+or No box, 300 leaving, 10000 done; D+0x1B8 the result. D+0x1CC is the
+highest index, D+0x1D0 the level to set less one (Left down to 0, Right
+up to D+0x1CC), D+0x1D4 the default level (Square sets the value to
+it, or plays a sound if it is already there), D+0x1D8 the current level
+(Cross on it plays the error sound; otherwise the box opens with
+D+0x1BC = 1). D+0x1BC is the box's cursor, 0 Yes and 1 No; Circle in
+the box goes back to choosing, Cross leaves.
+
+D. THE BOX'S STATS. D+0x2C8 and a copy at D+0x344 hold HP, HP max, CP
+used, CP total, Bravery, Luck, Attack and Defense, filled when the box
+opens. Which of the two the box shows as before and which as after was
+not settled, so they are not read.
+
+E. LINES. The help file's table 0: 0xB0 "Change level settings.", 0xB1
+"Change Lv", 0xB2 "Optimize equipment after level adjustment?", 0xAD
+the Square icon and "Default Level". Table 1 line 0x6D says the level
+can't be adjusted at this time.
+
+F. WHAT IS READ. Arriving: "Adjust Level. Change Lv 1, current and
+default level. Change level settings. Square Default Level." Each
+change reads the level with "current level", "default level" or both
+when it is one of them. The box reads "Optimize equipment after level
+adjustment? No.", then Yes or No; leaving it reads "Change Lv" and the
+level. Where Am I gives the range: "Customization, Adjust Level:
+Change Lv 3, of 1 to 10. Current level 1, default level 1." A screen
+of state 7 that isn't this one (another row, or a chain that doesn't
+hold) is silent, and Where Am I names its row and says it isn't read
+yet.
+
+G. ON THE DISC. Lightning is level 1 on this save and can't change, so
+the highest index was poked to 9 (the word at 0x0970D54C). Right twice
+read 2 and 3 (the screen drew 003), Where Am I read the range, Cross
+opened the box on No, Left read Yes, Circle went back to Change Lv 3,
+and Yes closed the screen back to the list, read as an arrival. Not
+checked: a character whose level really can change, the screen's
+header ("Lightning Lv1, SET A", its source not found) and the Shop,
+which may share state 7.
+
+Tests: scripts/dissidia012-adapter-test.sh = 593 passed, 0 failed (566
+after addendum 77; +27 checks). Sabotage: dropping the box question,
+the back-from-the-box line, the arena, work area, row, range or cursor
+guards, the current-level mark, the reset on leaving, the fallback or
+the closing full stop fails at least one check.

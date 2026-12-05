@@ -17,7 +17,7 @@
  * and the first lists inside Abilities, Equipment, Accessories and Summons, Abilities' short
  * lists and the Yes or No boxes are read (addendum 76), and Abilities' slots, Lightning's
  * paradigms, the lists of abilities to enable and the List of all known abilities are read
- * (addendum 77).
+ * (addendum 77), and Adjust Level and its Yes or No box are read (addendum 78).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2887,7 +2887,7 @@ static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; }
 static const uint32_t CUST_MENU = 0x08B01CF8u, CUST_ARENA = 0x08B84B28u, CUST_BLOCK = 0x140u;
 static const uint32_t CUST_STATE = 0xB3Cu, CUST_CURSOR = 0xB84u, CUST_ON = 0xBB0u;
 static const uint32_t CUST_HELP_FILE = 0x89Cu, CUST_LABEL_FILE = 0x8A0u, CUST_HELP = 0x2E04u;
-static const uint32_t CUST_TOP = 5u, CUST_PART = 9u, CUST_ROWS = 7u;
+static const uint32_t CUST_TOP = 5u, CUST_PART = 9u, CUST_ROWS = 7u, CUST_LEVEL = 7u;
 static const uint32_t EVENT_FLAGS = 0x089D726Cu, FLAG_CUST_INTRO = 0x646u;
 static const char* const kGroupCust = "custom";
 static int g_custSaid = -1, g_custRow = -1, g_custHelp = -1, g_custWait = 0;
@@ -2917,15 +2917,16 @@ static uint32_t CustBlock(void)
     if (!PdmHeap(arena) || !PdmHeap(m)) return 0;
     uint32_t b = u32(m + CUST_BLOCK);
     uint32_t st = u32(b + CUST_STATE);
-    if (b != arena + 0x80u || (st != CUST_TOP && st != CUST_PART)) return 0;
+    if (b != arena + 0x80u || (st != CUST_TOP && st != CUST_PART && st != CUST_LEVEL)) return 0;
     uint32_t c = b + CUST_CURSOR;
     if (u32(c + 0x20u) != 0 || u32(c + 0x24u) != CUST_ROWS - 1u || u32(c + 4u) >= CUST_ROWS) return 0;
-    if (st == CUST_PART) return b;   // a part swaps the labels file for its own (addendum 76)
+    if (st == CUST_PART || st == CUST_LEVEL) return b;   // a part swaps the labels file for its own (addendum 76)
     uint32_t t = PakTable(u32(b + CUST_LABEL_FILE), 3u);
     if (!t || g_host->read16(g_host->ctx, t) < CUST_ROWS) return 0;   // the row labels
     return b;
 }
-// 0 none, 1 the introduction page, 2 the top list, 3 inside the part the cursor chose (*row).
+// 0 none, 1 the introduction page, 2 the top list, 3 inside the part the cursor chose (*row),
+// 4 the Adjust Level screen's state (addendum 78).
 static int CustNow(uint32_t* block, int* row)
 {
     uint32_t b = CustBlock();
@@ -2933,6 +2934,7 @@ static int CustNow(uint32_t* block, int* row)
     if (!b) return 0;
     *row = (int) u32(b + CUST_CURSOR + 4u);
     if (u32(b + CUST_STATE) == CUST_PART) return 3;
+    if (u32(b + CUST_STATE) == CUST_LEVEL) return 4;
     return EventFlag(FLAG_CUST_INTRO) == 0 ? 1 : 2;   // no flag words: no page to claim
 }
 static bool CustIntroLine(uint32_t b, char* out, size_t cap)
@@ -3315,6 +3317,97 @@ static int CustViewKey(const CustView& v)
     if (v.kind == 6) return 500 + v.sub * 10 + (v.slot > 0 ? 1 : 0);
     return 300 + v.kind * 10 + v.part;
 }
+// ---- Adjust Level (addendum 78) ----
+// Cross on Adjust Level puts the block's state at 7 with the row (5) at block+0xB48, and the
+// screen runs from the customization overlay's task (the word at 0x089D66BC): its +0x138 is the
+// arena and +0x13C a work area W (W+0x920 holds W itself), whose +0x91C is the screen object;
+// that object's first word D is its data. D+0x1A8 is the screen's state: 100 choosing the
+// level, 200 the Yes/No box, 300 leaving. D+0x1D0 is the level to set less one (Left and
+// Right, from 0 to D+0x1CC), D+0x1D4 the default level (Square sets it), D+0x1D8 the current
+// level (Cross on it is refused). The box asks the help file's fixed line 0xB2 with D+0x1BC
+// its cursor (0 Yes, 1 No, opening on No).
+static const uint32_t CUST_PART_ROW = 0xB48u, LVL_TASK = 0x089D66BCu, LVL_ROW = 5u;
+static const int LVL_PICK = 100, LVL_BOX = 200;
+struct LevelView { int state, value, max, deflt, now, box; };
+static bool LevelNow(uint32_t b, LevelView& lv)
+{
+    if (u32(b + CUST_STATE) != CUST_LEVEL || u32(b + CUST_PART_ROW) != LVL_ROW) return false;
+    uint32_t t = u32(LVL_TASK);
+    if (!PdmHeap(t) || u32(t + 0x138u) != b - 0x80u) return false;
+    uint32_t w = u32(t + 0x13Cu);
+    if (!PdmHeap(w) || u32(w + 0x920u) != w) return false;
+    uint32_t o = u32(w + 0x91Cu);
+    if (!PdmHeap(o)) return false;
+    uint32_t d = u32(o);
+    if (!PdmHeap(d)) return false;
+    lv.state = (int) u32(d + 0x1A8u);
+    lv.max = (int) u32(d + 0x1CCu); lv.value = (int) u32(d + 0x1D0u);
+    lv.deflt = (int) u32(d + 0x1D4u); lv.now = (int) u32(d + 0x1D8u); lv.box = (int) u32(d + 0x1BCu);
+    if (lv.state != LVL_PICK && lv.state != LVL_BOX) return false;
+    if (lv.max < 0 || lv.max >= 100 || lv.value < 0 || lv.value > lv.max) return false;
+    if (lv.deflt < 1 || lv.deflt > 100 || lv.now < 1 || lv.now > 100) return false;
+    return lv.state != LVL_BOX || lv.box == 0 || lv.box == 1;
+}
+// The level to set, with the marks that matter: Cross on the current level does nothing.
+static void LevelValue(const LevelView& lv, char* out, size_t cap)
+{
+    int v = lv.value + 1;
+    bool cur = v == lv.now, def = v == lv.deflt;
+    snprintf(out, cap, "%d%s", v, cur && def ? ", current and default level" : cur ? ", current level" : def ? ", default level" : "");
+}
+// mode 0 a change, 1 arriving, 2 Where Am I.
+static bool LevelLine(uint32_t b, const LevelView& lv, int mode, char* out, size_t cap)
+{
+    char part[96], value[64], text[320];
+    if (!CustTopLabel(b, (int) LVL_ROW, part, sizeof part)) return false;
+    if (lv.state == LVL_BOX) {
+        const char* pick = lv.box == 0 ? "Yes" : "No";
+        if (mode == 0) { snprintf(out, cap, "%s", pick); return true; }
+        if (!CustFixed(b, 0xB2, text, sizeof text)) snprintf(text, sizeof text, "Optimize equipment after level adjustment?");
+        if (mode == 2) snprintf(out, cap, "Customization, %s. %s %s.", part, text, pick);
+        else snprintf(out, cap, "%s %s.", text, pick);
+        return true;
+    }
+    char change[64], help[160], dflt[96];
+    LevelValue(lv, value, sizeof value);
+    if (!CustFixed(b, 0xB1, change, sizeof change)) snprintf(change, sizeof change, "Change Lv");
+    if (mode == 0) { snprintf(out, cap, "%s", value); return true; }
+    if (mode == 2) {
+        snprintf(out, cap, "Customization, %s: %s %s, of 1 to %d. Current level %d, default level %d.", part, change, value, lv.max + 1, lv.now, lv.deflt);
+        return true;
+    }
+    if (!CustFixed(b, 0xB0, help, sizeof help)) help[0] = 0;
+    if (!CustFixed(b, 0xAD, dflt, sizeof dflt)) dflt[0] = 0;
+    snprintf(out, cap, "%s. %s %s.", part, change, value);
+    AddSentence(out, cap, help);
+    AddSentence(out, cap, dflt);
+    size_t n = strlen(out);
+    if (n && !strchr(".!?", out[n - 1])) snprintf(out + n, n < cap ? cap - n : 0, ".");
+    return true;
+}
+static int g_lvlState = -1, g_lvlValue = -1, g_lvlBox = -1;
+static void LevelFrame(uint32_t b)
+{
+    LevelView lv;
+    char line[640];
+    if (!LevelNow(b, lv)) return;
+    if (lv.state != g_lvlState) {
+        // Back from the box the level is read again, without the screen's name.
+        int mode = g_lvlState == LVL_BOX && lv.state == LVL_PICK ? 0 : 1;
+        g_lvlState = lv.state; g_lvlValue = lv.value; g_lvlBox = lv.box;
+        if (mode == 0) {
+            char change[64], value[64];
+            if (!CustFixed(b, 0xB1, change, sizeof change)) snprintf(change, sizeof change, "Change Lv");
+            LevelValue(lv, value, sizeof value);
+            snprintf(line, sizeof line, "%s %s", change, value);
+            SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        } else if (LevelLine(b, lv, 1, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        return;
+    }
+    bool moved = lv.state == LVL_PICK ? lv.value != g_lvlValue : lv.box != g_lvlBox;
+    g_lvlValue = lv.value; g_lvlBox = lv.box;
+    if (moved && LevelLine(b, lv, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+}
 static bool SayCust(bool where, oga::Priority pri)
 {
     uint32_t b;
@@ -3323,6 +3416,17 @@ static bool SayCust(bool where, oga::Priority pri)
     if (k == 1 && CustIntroLine(b, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     if (k == 2 && CustRowLine(b, row, where, where, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     if (k == 3 && CustViewLine(CustPart(b, row), where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    if (k == 4) {
+        LevelView lv;
+        char part[96];
+        if (LevelNow(b, lv) && LevelLine(b, lv, where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+        // Another of the list's screens (the Shop takes the same state): named, not read.
+        if (where && CustTopLabel(b, (int) u32(b + CUST_PART_ROW), part, sizeof part)) {
+            snprintf(line, sizeof line, "Customization, %s. This screen isn't read yet.", part);
+            SayGrouped(line, kGroupCust, pri);
+            return true;
+        }
+    }
     return false;
 }
 // A part's screens settle over a few frames on the disc: opening one shows the old help line
@@ -3346,6 +3450,13 @@ static void CustFrame(void)
 {
     uint32_t b;
     int row = -1, k = CustNow(&b, &row);
+    if (k == 4) {
+        // Adjust Level keeps its own state; back on the list it reads as an arrival.
+        LevelFrame(b);
+        g_custSaid = 4; g_custKey = 4;
+        return;
+    }
+    g_lvlState = -1;
     CustView v = { 0, -1, -1, -1, 0, b, 0 };
     if (k == 3) v = CustPart(b, row);
     int key = k == 3 ? CustViewKey(v) : k;
@@ -3433,7 +3544,7 @@ static void CustFrame(void)
     if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custPara = -1; g_custParaWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
+static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custPara = -1; g_custParaWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {

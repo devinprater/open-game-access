@@ -1113,6 +1113,43 @@ int main(){
       ram[LC+0x10]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization list: a row not shown is not read");
       ram[AM]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
+    // Adjust Level (addendum 78): block state 7 with the row at block+0xB48; the overlay's task
+    // (the word at 0x089D66BC), its arena and work area, the screen object and its data.
+    { const uint32_t LT=0x089d66bc, T=0x09ae6450, W=0x096fb4c0, O=0x0970d300, D=0x0970d380;
+      put(P1,0,0xb0,txt("Change level settings.")); put(P1,0,0xb1,txt("Change Lv")); put(P1,0,0xb2,txt("Optimize equipment after level adjustment?"));
+      put(P1,0,0xad,cat({0x1e,0x3001},txt("Default Level"))); put(P1,1,108,txt("Change a character's level."));
+      ram[LT]=T; ram[T+0x138]=A; ram[T+0x13c]=W; ram[W+0x920]=W; ram[W+0x91c]=O; ram[O]=D;
+      ram[D+0x1a8]=100; ram[D+0x1cc]=9; ram[D+0x1d0]=0; ram[D+0x1d4]=1; ram[D+0x1d8]=1; ram[D+0x1bc]=1;
+      ram[C+4]=5; ram[B+0xb48]=5; ram[B+0xb3c]=7; k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1 && said.back()=="Adjust Level. Change Lv 1, current and default level. Change level settings. Square Default Level.","adjust level: arrival reads the level, the help line and Square");
+      a->on_frame(); CHECK(said.size()==k+1,"adjust level: no repeat");
+      ram[D+0x1d0]=1; a->on_frame(); CHECK(said.back()=="2","adjust level: Right reads the new level");
+      ram[D+0x1d0]=2; a->on_frame(); CHECK(said.back()=="3","adjust level: and the next");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Adjust Level: Change Lv 3, of 1 to 10. Current level 1, default level 1.","adjust level: query gives the range, current and default");
+      ram[D+0x1d0]=0; a->on_frame(); CHECK(said.back()=="1, current and default level","adjust level: back on the current level, marked");
+      ram[D+0x1d8]=3; ram[D+0x1d0]=2; a->on_frame(); CHECK(said.back()=="3, current level","adjust level: current level marked alone");
+      ram[D+0x1d0]=0; a->on_frame(); CHECK(said.back()=="1, default level","adjust level: default level marked alone");
+      ram[D+0x1d0]=1; a->on_frame(); ram[D+0x1a8]=200; a->on_frame(); CHECK(said.back()=="Optimize equipment after level adjustment? No.","adjust level box: question opens on No");
+      ram[D+0x1bc]=0; a->on_frame(); CHECK(said.back()=="Yes","adjust level box: Left reads Yes");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Adjust Level. Optimize equipment after level adjustment? Yes.","adjust level box: query repeats the question");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"adjust level box: no repeat");
+      ram[D+0x1bc]=1; ram[D+0x1a8]=100; a->on_frame(); CHECK(said.back()=="Change Lv 2","adjust level: back from the box reads the level without the screen");
+      struct LG { uint32_t at, bad; const char* name; };
+      const LG lg[]={ {LT,0,"adjust level: no task, not read"}, {T+0x138,A+4,"adjust level: task's arena not the block's, not read"}, {W+0x920,0,"adjust level: work area not marked, not read"},
+        {W+0x91c,0x0970d302,"adjust level: object misaligned, not read"}, {D+0x1a8,300,"adjust level: leaving, not read"}, {D+0x1d0,10,"adjust level: level past the range, not read"},
+        {D+0x1d4,0,"adjust level: no default level, not read"}, {D+0x1d8,101,"adjust level: current level out of range, not read"}, {B+0xb48,6,"adjust level: another row, not read"} };
+      for(const LG& g: lg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+        a->command(oga::Command::WhereAmI); CHECK(quiet && said.back().find("This screen isn't read yet.")!=std::string::npos && said.back().find("Change Lv")==std::string::npos,g.name);
+        ram[g.at]=keep; a->on_frame(); }
+      { ram[D+0x1a8]=200; ram[D+0x1bc]=2; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()=="Customization, Adjust Level. This screen isn't read yet.","adjust level box: cursor out of range, not read");
+        ram[D+0x1bc]=1; a->on_frame(); CHECK(said.back()=="Optimize equipment after level adjustment? No.","adjust level box: read again as an arrival"); ram[D+0x1a8]=100; a->on_frame(); }
+      ram[B+0xb48]=6; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Shop. This screen isn't read yet.","adjust level: the Shop's screen is named, not read");
+      ram[B+0xb48]=5; ram[B+0xb3c]=5; ram[B+0x2e04]=108; a->on_frame(); CHECK(said.back()=="Customization. Adjust Level. Change a character's level.","adjust level: Circle back to the list reads the row as an arrival");
+      ram[D+0x1d0]=0; ram[D+0x1d8]=1; ram[B+0xb3c]=7; a->on_frame(); CHECK(said.back()=="Adjust Level. Change Lv 1, current and default level. Change level settings. Square Default Level.","adjust level: opening it again reads it as an arrival");
+      ram[B+0xb3c]=5; a->on_frame();
+      for(uint32_t x: {LT,T+0x138,T+0x13c,W+0x920,W+0x91c,O}) ram.erase(x);
+      for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=D && it->first<D+0x200) it=ram.erase(it); else ++it; } }
+    ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
     // Each guard turns the menu off; putting it back reads it again as an arrival.
     auto custom=[&](){ return said.size() && said.back().rfind("Customization",0)==0; };
     struct G { uint32_t at, bad; const char* name; };
