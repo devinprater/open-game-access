@@ -15774,3 +15774,46 @@ after addendum 72; +38 checks). Sabotage: dropping the pause reader
 from the frame, the D7 check, the back-pointer and index check, the
 colour-code skip, the narration speech, the pause query or the row
 count limit each fails at least one check.
+
+## Addendum 74: dialogue on the story's walking areas
+
+A. WHAT WAS MISSING. After Story Mode's first scene, Lightning's team
+talks in boxes on the walking area ("Everyone made it out alright.
+Good. I can see Sanctuary in the distance."), with tips among them ("Use
+the stick to move around in the world map and press SELECT to bring up
+the map."). These were silent: Where Am I gave the field position.
+
+B. WHERE IT LIVES. The boxes are played by a second event runner of the
+same kind as the moogle's (addendum 61), but on the heap: the field
+controller (0x089D83D8 -> 0x08B83714) points to it at +0x744
+(0x09B18E50 here). Its context at +0x5BC points back at it, +0x08 is
+its script while an event plays and 0 when it ends, and its message
+table, tracks, 0xCD box commands and box handles are laid out the same.
+Found by finding the line in RAM (0x096EAA02, message 127 of a 393-line
+table at 0x096E9C40), the holder {393, table} at 0x099FB580, the
+context whose +0x390 holds that holder (0x09B1940C), and the static
+pointer to its runner. The story runner at 0x08B851A0 is used when it is
+playing; otherwise the field controller's runner is.
+
+C. ICONS. 0x1E 0x1201 is the analog stick, and 0x1E 0x2401 0x1E 0x2501
+are the two halves of the SELECT button; they read "analog stick" and
+"Select". Other codes still read "button".
+
+D. ON THE DISC. From the state after skipping the first scene, pressing
+Cross read "Everyone made it out alright. Good. I can see Sanctuary in
+the distance.", "According to my map, we're close now, but no breaks
+until we get back.", "It looks like a simple path back, but stay
+close.", "Use analog stick to move around in the world map and press
+Select to bring up the map.", then on walking ahead "This light... I
+feel a gentle strength from it. I think it's safe to touch it..." and
+"You can attack these orbs with Circle. It seems that we gain powers
+from them." The script pointer cleared between the two events, and Where
+Am I after them gave the field position again. Not checked: menus
+inside a field event, and other walking areas.
+
+Tests: scripts/dissidia012-adapter-test.sh = 453 passed, 0 failed (445
+after addendum 73; +8 checks). Sabotage: dropping the field runner or
+naming no stick fails at least one check. Dropping the skip for
+SELECT's empty second half changes nothing a check can see (the extra
+space is folded), and so does dropping the runner's range and alignment
+check (the back-pointer check catches the same cases).

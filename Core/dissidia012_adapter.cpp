@@ -11,7 +11,8 @@
  * voiced line before a fight is read from its subtitle (addendum 69), and the Next prompt after
  * a fight loads is spoken (addendum 70), and story subtitles, the opening movie's among them,
  * are read as they come up (addendum 71), and the foe query says which way the foe is
- * (addendum 72), and story narration and the pause menus are read (addendum 73).
+ * (addendum 72), and story narration and the pause menus are read (addendum 73), and the
+ * dialogue on the story's walking areas is read like the moogle's (addendum 74).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -306,29 +307,43 @@ static void SayXfer(int xi, bool withPrompt, oga::Priority pri)
 // The box has no text in RAM once drawn (it is rendered to a texture), so the line is read
 // from the script: each new box swaps the runner's box handle, and the 0xCD just run is a
 // few commands behind the track's index.
-static const uint32_t TALK_VM = 0x08B851A0u;
-static const uint32_t TALK_CTX = TALK_VM + 0x5BCu;            // its first word points back at TALK_VM
-static const uint32_t TALK_SCRIPT = TALK_VM + 0x08u;          // script file
+// Addendum 74: on the field (the story's walking areas) the same kind of runner plays the
+// characters' dialogue, but it is a heap object that the field controller points to at +0x744
+// (0x09B18E50 after Story Mode's first scene); TalkLive picks whichever runner is playing and
+// the addresses below follow it.
+static const uint32_t TALK_VM = 0x08B851A0u;                  // the menus' and story scenes' runner
+static const uint32_t FIELD_TALK = 0x744u;                    // field controller + this -> field runner
+static uint32_t g_talkVm = TALK_VM;
+// The runner's layout: +0x08 the script file, +0x14 the track states (+ i * 0x2C; +0x10 the s16
+// command index), +0x5BC its context, whose first word points back at the runner; in the
+// context, +0x390 -> { count, table } of messages, +0x5FC two box handles, +0x684 which handle
+// is current, +0x6E8 menu row k's state at + k * 0x44: [parts, row, shown, highlighted].
 static const uint32_t TALK_TRACKS = 0x408u;                   // script + this: 30 track pointers
-static const uint32_t TALK_TRACK_STATE = TALK_VM + 0x14u;     // + i * 0x2C; +0x10 s16 command index
-static const uint32_t TALK_BOX = TALK_CTX + 0x5FCu;           // two box handles
-static const uint32_t TALK_BOX_SLOT = TALK_CTX + 0x684u;      // which handle is current
-static const uint32_t TALK_TABLE = TALK_CTX + 0x390u;         // -> { count, table }
-static const uint32_t TALK_ROWS = TALK_CTX + 0x6E8u;          // menu row k's state at + k * 0x44:
-                                                              // [parts, row, shown, highlighted]
+static uint32_t TalkAt(uint32_t off) { return g_talkVm + off; }
+static uint32_t TalkCtxAt(uint32_t off) { return g_talkVm + 0x5BCu + off; }
 static const int TALK_TRACK_COUNT = 30, TALK_BACK = 8, TALK_MENU_ROWS = 4;
 static const size_t TALK_TEXT_MAX = 512;
 
 static bool RamPtr(uint32_t a) { return a >= 0x08800000u && a < 0x0A000000u; }
 
+static bool TalkRunner(uint32_t vm)
+{
+    return RamPtr(vm) && !(vm & 3u) && u32(vm + 0x5BCu) == vm && RamPtr(u32(vm + 0x08u));
+}
+static const uint32_t TALK_FIELD_HOLDER = 0x089D83D8u;        // FIELD_CTRL_HOLDER, the field controller
 static bool TalkLive(void)
 {
-    return g_host && u32(TALK_CTX) == TALK_VM && RamPtr(u32(TALK_SCRIPT));
+    if (!g_host) return false;
+    if (TalkRunner(TALK_VM)) { g_talkVm = TALK_VM; return true; }
+    uint32_t ctrl = u32(TALK_FIELD_HOLDER);
+    uint32_t vm = RamPtr(ctrl) ? u32(ctrl + FIELD_TALK) : 0;
+    if (vm != TALK_VM && TalkRunner(vm)) { g_talkVm = vm; return true; }
+    return false;
 }
 
 static uint32_t TalkCommand(int track, int i)   // address of command i, 0 if none
 {
-    uint32_t t = u32(u32(TALK_SCRIPT) + TALK_TRACKS + 4u * (uint32_t) track);
+    uint32_t t = u32(u32(TalkAt(0x08u)) + TALK_TRACKS + 4u * (uint32_t) track);
     if (!RamPtr(t) || i < 0 || i >= (int) g_host->read16(g_host->ctx, t)) return 0;
     return t + 4u + 0x20u * (uint32_t) i;
 }
@@ -339,7 +354,7 @@ static uint32_t TalkRecent(uint32_t op, int back)
     uint32_t best = 0;
     int bestDist = back + 1;
     for (int k = 0; k < TALK_TRACK_COUNT; k++) {
-        int idx = (int16_t) g_host->read16(g_host->ctx, TALK_TRACK_STATE + 0x2Cu * (uint32_t) k + 0x10u);
+        int idx = (int16_t) g_host->read16(g_host->ctx, TalkAt(0x14u) + 0x2Cu * (uint32_t) k + 0x10u);
         for (int d = 1; d <= back && d < bestDist; d++) {
             uint32_t c = TalkCommand(k, idx - d);
             if (!c) break;
@@ -357,6 +372,9 @@ static const char* TalkIcon(uint32_t code)
     switch (code) {
     case 0x2F01u: return "Circle";
     case 0x3001u: return "Square";
+    case 0x1201u: return "analog stick";          // addendum 74, the field's first tips
+    case 0x2401u: return "Select";                // SELECT is drawn in two halves,
+    case 0x2501u: return "";                      // the second adds nothing
     default: return "button";
     }
 }
@@ -364,7 +382,7 @@ static const char* TalkIcon(uint32_t code)
 static bool TalkText(int msg, char* out, size_t cap)
 {
     out[0] = 0;
-    uint32_t h = u32(TALK_TABLE);
+    uint32_t h = u32(TalkCtxAt(0x390u));
     if (!RamPtr(h) || msg < 0) return false;
     uint32_t tbl = u32(h + 4u);
     if (!RamPtr(tbl) || msg + 1 >= (int) g_host->read16(g_host->ctx, tbl)) return false;
@@ -379,6 +397,7 @@ static bool TalkText(int msg, char* out, size_t cap)
         if (ch == 0x1E && i + 1 < units) {
             const char* name = TalkIcon(g_host->read16(g_host->ctx, a + 4u + 2u * i));
             i++;
+            if (!*name) continue;
             if (n && out[n - 1] != ' ' && !PutUtf8(out, &n, cap, ' ')) break;
             for (const char* p = name; *p; p++) if (!PutUtf8(out, &n, cap, (uint8_t) *p)) break;
             continue;
@@ -398,9 +417,9 @@ static bool TalkText(int msg, char* out, size_t cap)
 // The message box: a key that changes with each new box, 0 when there is none.
 static uint32_t TalkBoxKey(void)
 {
-    uint32_t slot = u32(TALK_BOX_SLOT);
+    uint32_t slot = u32(TalkCtxAt(0x684u));
     if (slot > 1) return 0;
-    uint32_t box = u32(TALK_BOX + 4u * slot);
+    uint32_t box = u32(TalkCtxAt(0x5FCu) + 4u * slot);
     return box ? box ^ (slot << 31) : 0;
 }
 
@@ -428,7 +447,7 @@ static int TalkMenu(int* msgs, int cap, int* hi)
     }
     *hi = -1;
     for (int k = 0; k < rows && k < TALK_MENU_ROWS; k++) {
-        uint32_t st = u32(TALK_ROWS + 0x44u * (uint32_t) k);
+        uint32_t st = u32(TalkCtxAt(0x6E8u) + 0x44u * (uint32_t) k);
         if ((st & 0xFFu) && ((st >> 8) & 0xFFu) == (uint32_t) k && (st >> 24) == 1u) { *hi = k; break; }
     }
     return *hi >= 0 ? rows : 0;
@@ -444,7 +463,7 @@ static int TalkNarration(uint32_t* cmd)
     *cmd = 0;
     int bestDist = TALK_BACK + 1, msg = -1;
     for (int k = 0; k < TALK_TRACK_COUNT; k++) {
-        int idx = (int16_t) g_host->read16(g_host->ctx, TALK_TRACK_STATE + 0x2Cu * (uint32_t) k + 0x10u);
+        int idx = (int16_t) g_host->read16(g_host->ctx, TalkAt(0x14u) + 0x2Cu * (uint32_t) k + 0x10u);
         for (int d = 1; d <= TALK_BACK && d < bestDist; d++) {
             uint32_t c = TalkCommand(k, idx - d);
             if (!c) break;
@@ -3219,7 +3238,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration, the pause menus, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -3253,7 +3272,8 @@ const Adapter kDissidia012 = {
     "appears, and Where Am I repeats the narration on show. Start's pause menu says "
     "Paused and the highlighted row, then each row as you move, with the row's help "
     "line in a fight (Retry. Start over from status at beginning of battle.); Where "
-    "Am I repeats it.",
+    "Am I repeats it. On the story's walking areas, the characters' dialogue boxes "
+    "are read like the moogle's, and Where Am I repeats the box on show.",
 };
 
 } // namespace oga
