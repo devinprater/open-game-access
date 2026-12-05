@@ -15721,3 +15721,56 @@ Tests: scripts/dissidia012-adapter-test.sh = 407 passed, 0 failed
 measuring from the camera instead of the player, moving the sector
 edges, dropping the NaN check, the wild-value check, the no-forward
 check or the foe-on-top check each fails at least one check.
+
+## Addendum 73: story narration and the pause menus
+
+A. WHAT WAS MISSING. After the tutorial, Story Mode opens a chapter with
+full-screen narration over the scenery ("The divine conflict between
+harmony and discord..."), which was silent. Start opens a PAUSED menu, in
+a story scene (Resume, Skip Cutscene) and in a fight (Return to Game,
+Retry), which was silent too, so a blind player could not skip a scene
+or retry a fight.
+
+B. NARRATION. It is shown by the same event runner as the moogle's
+tutorial (TALK_VM 0x08B851A0, addendum 61): command 0xD6 shows a
+narration line (word 2 is its message in the event's table) and 0xD7
+takes it down, with only a wait (0x01) between them. So on each track,
+the newer of the two within TALK_BACK commands of the index says
+whether a line is up. The reader speaks the line when the 0xD6 it rests
+on changes, and Where Am I repeats it ahead of a box or menu row.
+
+C. THE PAUSE MENUS. Both are one cursor widget (started by 0x088D8328).
+The cursor object's +0x0C is 1 while it takes input, +0x14 is the
+cursor (-1 when closed) and +0x1C the row count. Its rows follow at
++0x3C, 0x44 apart: +0x0C the label's text object (its +4 the label's
+length in characters), +0x18 the label's message, +0x1C a help message
+(-1 none), +0x30 the cursor object and +0x38 the row's own index.
+Instances: 0x08B869A8 for story scenes and the field, 0x08B878BC in a
+fight. Labels come from the pause table at *(0x089D69F0)+0x10 -> {count,
+table}, 66 lines (0 Return to Game, 1 Retry, 32 Skip Cutscene, 33
+Resume, 36 Return to Game, 37 Quicksave, 38 Exit Gateway, ...). A
+fight's help lines come from its own table at 0x08B87700 -> {count,
+table}. In these tables 0x10 starts a colour code of two more units.
+The reader checks the row's back pointer and index, the count (1 to 7),
+the cursor, and that the label's length matches its text object, then
+says "Paused." and the row on arrival, the row alone on each move, and
+adds a fight row's help line ("Retry. Start over from status at
+beginning of battle. Resets Summonstone status and EXP."). Where Am I
+reads the open menu first.
+
+D. ON THE DISC. Story Mode's first chapter: narration read line by line
+from "The divine conflict between harmony and discord..." to "What they
+cannot know...", five lines. Start in the scene that follows: "Paused.
+Resume", then "Skip Cutscene" on a move down. Start in the first story
+fight: "Paused. Return to Game. Close the pause menu.", then "Retry.
+Start over from status at beginning of battle. Resets Summonstone status
+and EXP." Not done: the field dialogue boxes after a story scene
+("Everyone made it out alright...") come from another runner (text at
+0x096EAA5C, TALK_VM's script is 0 there) and stay silent; confirm
+dialogs after a pause choice (such as Return to Title) are not checked.
+
+Tests: scripts/dissidia012-adapter-test.sh = 445 passed, 0 failed (407
+after addendum 72; +38 checks). Sabotage: dropping the pause reader
+from the frame, the D7 check, the back-pointer and index check, the
+colour-code skip, the narration speech, the pause query or the row
+count limit each fails at least one check.
