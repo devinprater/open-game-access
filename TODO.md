@@ -1162,10 +1162,17 @@ against the running ROM.
 - **Next: run it live and check the spoken names and stats against the Status screen.** A spoken
   name that matches the screen is the acceptance test; a plausible-but-wrong neighbour record is
   the failure this map was built to avoid.
-- Still open in `docs/reverse-engineering/dbz-attack-of-the-saiyans.md`: what the two halves of the
-  `0x020CC794` count word mean, and what `0x020CC770` (four bytes before the array, referenced 70
-  times) holds. ⛔ Never narrate from the 8-record character-definition array: it includes two
-  entities the player cannot field.
+- Still open in `docs/reverse-engineering/dbz-attack-of-the-saiyans.md` (reconciled 2026-12-05 —
+  this bullet previously listed two items the doc has since closed): `0x020CC770` is the **Zeni
+  counter** (proven static: `FUN_020469C4` adds its argument to `*0x020CC770`, clamped; proven
+  live: 0 → 80 after battle 1), and the count word's **low u16 is the entry count** (time series:
+  `0x00060003` → 6 entries at init, `0x00030003` → 3 after; the low half tracks the list length
+  exactly). Genuinely still open: the count word's **high u16** (observed constant `3` across every
+  state; one experiment settles it — field or recruit a 4th member and see which half moves), the
+  **AP address** (Status screen shows AP 0; `+0x240` is NEXT, not AP), the **prologue completion**
+  thread (round 20 audit §20.4 left "align live stands to the file frame" as round 21's first job;
+  tut02 has never been entered), and the live drive itself. ⛔ Never narrate from the 8-record
+  character-definition array: it includes two entities the player cannot field.
 - [x] **MK Unchained Konquest: the Guide also names the nearest three villagers (2026-11-17, host-tested, not yet run on a device).** After the four landmarks, the Guide reads up to three spawned NPCs within 40 units, nearest first, with distance and the same facing-relative clock bearing; unseen names stay "Someone". Uses the 0x810-stride NPC table (mortal-kombat-unchained.md, "the NPC table"). Still open: the bridge chain (dog woman -> butcher meat -> guard) needs a bench hunt.
 - [x] **MK Unchained Konquest: meditation is announced (2026-11-17, host-tested, not yet run on a device).** Circle seats the player (y 0.87 -> 0.23, input ignored, clock races); the adapter says "Meditating. The clock is running fast." and "Standing again." on the debounced height edge, village box only, silent when a bout or dialogue owns the screen. Only two heights were measured, so check other areas before widening the box.
 - [ ] **MK Unchained Konquest: say something on the Inventory screen (found 2026-11-17).** Square opens it in free-roam (12-slot grid plus a six-colour KOINS column), Triangle closes it, nothing is spoken. Next: find the cursor and slot words, and the koin counts, with a live diff; see the 2026-11-17 bench section of mortal-kombat-unchained.md.
