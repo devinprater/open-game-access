@@ -15,7 +15,9 @@
  * dialogue on the story's walking areas is read like the moogle's (addendum 74), and the
  * Customization menu's list, its help lines and its introduction page are read (addendum 75),
  * and the first lists inside Abilities, Equipment, Accessories and Summons, Abilities' short
- * lists and the Yes or No boxes are read (addendum 76).
+ * lists and the Yes or No boxes are read (addendum 76), and Abilities' slots, Lightning's
+ * paradigms, the lists of abilities to enable and the List of all known abilities are read
+ * (addendum 77).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -376,6 +378,10 @@ static const char* TalkIcon(uint32_t code)
     case 0x2F01u: return "Circle";
     case 0x3001u: return "Square";
     case 0x1201u: return "analog stick";          // addendum 74, the field's first tips
+    case 0x2C01u: return "L";                     // addendum 77, the ability descriptions
+    case 0x2D01u: return "R";
+    case 0x2E01u: return "Triangle";
+    case 0x3101u: return "Cross";
     case 0x2401u: return "Select";                // SELECT is drawn in two halves,
     case 0x2501u: return "";                      // the second adds nothing
     default: return "button";
@@ -2782,6 +2788,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
         if (ch == 0) break;
         if (ch == 0x10) { k += 2; continue; }
+        if (ch == 0x11) { k += 1; continue; }   // a style switch and its letter ("Cure (ground)", addendum 77)
         if ((ch == 0x1E || ch == 0x15) && k + 1 < units) {
             uint32_t code = g_host->read16(g_host->ctx, a + 4u + 2u * k);
             const char* name = ch == 0x1E ? TalkIcon(code) : MsgPicture(code);
@@ -2983,11 +2990,148 @@ static const uint16_t kCustSubs[2][3] = { { 0x35, 0x36, 0 }, { 0x38, 0x39, 0x3A 
 static const int kCustSubRows[2] = { 2, 3 };
 // What is up inside a part. kind: 0 not a part, 1 its first list, 2 Abilities' short list,
 // 3 a Yes/No box, 4 a screen not read yet.
-struct CustView { int kind, part, sub, row, rows; uint32_t b, p; };
+// 5 Abilities' slot list (sub 0 Bravery Attacks, 1 HP Attacks), 6 the list of abilities to
+// enable (sub is the list, 0 to 6; slot the slot row it was opened from, -1 for Basic Abilities).
+struct CustView { int kind, part, sub, row, rows; uint32_t b, p; int slot; };
 static bool CustCursorOk(uint32_t c, uint32_t flags, int rows)
 {
     return u32(c) == flags && u32(c + 0x20u) == 0 && u32(c + 0x24u) == (uint32_t) (rows - 1) && u32(c + 4u) < (uint32_t) rows;
 }
+// ---- Abilities' slots and lists (addendum 77) ----
+// Cross on Bravery Attacks or HP Attacks (mode 0x42) shows that kind's slots: a cursor at
+// P+0xF8C (flags 0xC, +4 the row, +0xC and +0x24 the last row 7, +0x20 the first row 1).
+// Rows 1 to 3 are the Land slots and 5 to 7 the Air slots; rows 0 and 4 are their headings and
+// the cursor skips them. Each row's ability name is drawn from the abilities' name file, and
+// the game keeps the name's number per row at X+0xC1C+12*row (0xFFFF for an empty slot), with
+// X the word at P+0xDB30 (P+0x10). Cross on a slot (mode 0x46), or on Actions, Support or Extra
+// (mode 0x44, no slots), shows the list of abilities to enable: a cursor at P+0xFB8 (flags 0xC,
+// +4 the row, +0xC and +0x24 the last row). The list's rows are the entries of one of seven
+// lists, 1200 bytes apart from X+0x148A (0 and 1 Bravery Land and Air, 2 and 3 HP Land and Air,
+// 4 Actions, 5 Support, 6 Extra): 8 bytes an entry, +0 the ability's number (0x7FFF ends the
+// list), +4 its CP. A slot's list starts with Disable (the help file's fixed line 0x40). The
+// abilities' table (40-byte records sorted by number from the word at 0x089D7294, the count at
+// +8 of the word at 0x089D7290) gives the name's number (+2) and the description's (+4, in the
+// part's labels file, table 0). Basic abilities are enabled when their entry's index is one of
+// 64 bytes, two apart, at X + set*4992 + 128*(36+n) + 0x3EBA (n 0 Actions, 1 Support, 2 Extra;
+// set is X+0x1210, 0xFF unused); a slot's list marks the ability already in that slot.
+static const uint32_t CUST_SLOT_CURSOR = 0xF8Cu, CUST_LIST_CURSOR = 0xFB8u, CUST_ABIL_X = 0xDB30u;
+static const uint32_t CUST_MODE_SLOTS = 0x42u, CUST_MODE_PICK = 0x46u, CUST_MODE_PICK_BASIC = 0x44u, CUST_MODE_ALL = 0x04u;
+static const int ABIL_ALL = 7;   // the List row: the lists 0 to 6 together
+static const uint32_t ABIL_NAMES = 0x09B49108u, ABIL_TABLE = 0x089D7294u, ABIL_INFO = 0x089D7290u;
+static const uint32_t ABIL_LISTS = 0x148Au, ABIL_LIST_SIZE = 1200u, ABIL_ENTRIES = 150u, ABIL_SLOT_NAMES = 0xC1Cu, ABIL_LIST_NAMES = 0xC94u, ABIL_PARADIGM = 0x1214u;
+static const uint32_t CUST_CP_USED = 0xC14u;   // the block's CP in use, then the CP there is
+static const uint32_t ABIL_SET = 0x1210u, ABIL_SET_SIZE = 4992u, ABIL_SLOTS = 0x3EBAu;
+static bool CustListCursorOk(uint32_t c, uint32_t first)
+{
+    uint32_t last = u32(c + 0xCu), row = u32(c + 4u);
+    return u32(c) == 0xCu && u32(c + 0x20u) == first && u32(c + 0x24u) == last && last < ABIL_ENTRIES + 1u && row >= first && row <= last;
+}
+static uint32_t AbilX(uint32_t p)
+{
+    uint32_t x = u32(p + CUST_ABIL_X);
+    return PdmHeap(x) && x >= p && x < p + 0x100u ? x : 0;
+}
+static int AbilListLen(uint32_t x, int k)
+{
+    uint32_t l = x + ABIL_LISTS + ABIL_LIST_SIZE * (uint32_t) k;
+    for (uint32_t i = 0; i < ABIL_ENTRIES; i++)
+        if (g_host->read16(g_host->ctx, l + 8u * i) == 0x7FFFu) return (int) i;
+    return -1;
+}
+static void CustAbilityView(CustView& v, uint32_t mode, int r)
+{
+    uint32_t p = v.p, x = AbilX(p);
+    if (!x) return;
+    uint32_t slots = p + CUST_SLOT_CURSOR, list = p + CUST_LIST_CURSOR;
+    int sub = (int) u32(p + CUST_SUB_CURSOR + 4u);
+    if (r == 0 && (mode == CUST_MODE_SLOTS || mode == CUST_MODE_PICK) && sub < 2 && CustListCursorOk(slots, 1u) && u32(slots + 0xCu) == 7u) {
+        int s = (int) u32(slots + 4u);
+        if (s == 0 || s == 4) return;
+        if (mode == CUST_MODE_SLOTS) { v.kind = 5; v.sub = sub; v.row = s; v.rows = 6; return; }
+        if (!CustListCursorOk(list, 0u)) return;
+        v.kind = 6; v.sub = 2 * sub + (s > 4 ? 1 : 0); v.slot = s; v.row = (int) u32(list + 4u); v.rows = (int) u32(list + 0xCu) + 1;
+        return;
+    }
+    if (r == 4 && mode == CUST_MODE_ALL && CustListCursorOk(list, 0u)) {   // List: every ability known
+        v.kind = 6; v.sub = ABIL_ALL; v.slot = -1; v.row = (int) u32(list + 4u); v.rows = (int) u32(list + 0xCu) + 1;
+        return;
+    }
+    if (r == 1 && mode == CUST_MODE_PICK_BASIC && sub < 3) {
+        int k = 4 + sub, n = AbilListLen(x, k);
+        if (n < 0) return;
+        if (n == 0) { v.kind = 6; v.sub = k; v.slot = -1; v.row = -1; v.rows = 0; return; }   // nothing to enable
+        if (!CustListCursorOk(list, 0u)) return;
+        v.kind = 6; v.sub = k; v.slot = -1; v.row = (int) u32(list + 4u); v.rows = (int) u32(list + 0xCu) + 1;
+    }
+}
+// The record of an ability in the abilities' table, by its number; 0 when not found.
+static uint32_t AbilRecord(int id)
+{
+    uint32_t base = u32(ABIL_TABLE), info = u32(ABIL_INFO);
+    if (!PdmHeap(base) || !PdmHeap(info)) return 0;
+    uint32_t n = u32(info + 8u);
+    if (!n || n > 4096u) return 0;
+    uint32_t lo = 0, hi = n;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2u, r = base + 40u * mid;
+        int k = (int) g_host->read16(g_host->ctx, r);
+        if (k == id) return r;
+        if (k < id) lo = mid + 1u; else hi = mid;
+    }
+    return 0;
+}
+static bool AbilName(int nameId, char* out, size_t cap)
+{
+    size_t shown;
+    uint32_t n = u32(ABIL_NAMES), t = u32(ABIL_NAMES + 4u);
+    if (!n || n > 0x4000u || !RamPtr(t) || g_host->read16(g_host->ctx, t) != n) return false;
+    return MsgLine(t, nameId, out, cap, &shown);
+}
+// One entry of a list: its name, CP and description. false when the entry or its record is missing.
+struct AbilEntry { int id, nameId, cp; char name[96], desc[400]; };
+static bool AbilEntryAt(const CustView& v, uint32_t x, int k, int i, AbilEntry& e)
+{
+    uint32_t a = x + ABIL_LISTS + ABIL_LIST_SIZE * (uint32_t) k + 8u * (uint32_t) i;
+    e.id = (int) g_host->read16(g_host->ctx, a);
+    e.cp = (int) g_host->read16(g_host->ctx, a + 4u);
+    uint32_t r = e.id == 0x7FFF ? 0 : AbilRecord(e.id);
+    if (!r) return false;
+    e.nameId = (int) g_host->read16(g_host->ctx, r + 2u);
+    size_t shown;
+    if (!AbilName(e.nameId, e.name, sizeof e.name)) return false;
+    if (!MsgLine(PakTable(u32(v.b + CUST_LABEL_FILE), 0u), (int) g_host->read16(g_host->ctx, r + 4u), e.desc, sizeof e.desc, &shown)) e.desc[0] = 0;
+    return true;
+}
+// The entry of list k whose name is the drawn name nameId: its index, or -1.
+static int AbilFind(const CustView& v, uint32_t x, int k, int nameId, AbilEntry& e)
+{
+    int n = AbilListLen(x, k);
+    for (int i = 0; i < n; i++)
+        if (AbilEntryAt(v, x, k, i, e) && e.nameId == nameId) return i;
+    return -1;
+}
+// The entry shown in a slot row: 1 found, 0 an empty slot, -1 not read.
+static int AbilSlotEntry(const CustView& v, uint32_t x, int sub, int row, AbilEntry& e)
+{
+    int nameId = (int) g_host->read16(g_host->ctx, x + ABIL_SLOT_NAMES + 12u * (uint32_t) row);
+    if (nameId == 0xFFFF) return 0;   // empty
+    return AbilFind(v, x, 2 * sub + (row > 4 ? 1 : 0), nameId, e) >= 0 ? 1 : -1;
+}
+static bool AbilEnabled(uint32_t x, int k, int i)
+{
+    uint32_t set = u32(x + ABIL_SET);
+    if (set > 8u) return false;
+    if (k < 4) {   // an attack: in any of the 36 slots of its kind (three paradigms of 12)
+        for (uint32_t sl = 0; sl < 36u; sl++)
+            if ((int) (sl % 12u / 3u) == k && g_host->read8(g_host->ctx, x + ABIL_SET_SIZE * set + 128u * sl + ABIL_SLOTS) == (uint32_t) i) return true;
+        return false;
+    }
+    uint32_t a = x + ABIL_SET_SIZE * set + 128u * (uint32_t) (36 + k - 4) + ABIL_SLOTS;
+    for (uint32_t j = 0; j < 64u; j++)
+        if (g_host->read8(g_host->ctx, a + 2u * j) == (uint32_t) i) return true;
+    return false;
+}
+static int g_custGroup = -1;   // the slot group (0 Land, 1 Air) last named
 static CustView CustPart(uint32_t b, int top)
 {
     CustView v = { 4, top, -1, -1, 0, b, 0 };
@@ -3007,6 +3151,7 @@ static CustView CustPart(uint32_t b, int top)
     if (top == 0 && mode == CUST_MODE_SUB && r < 2 && CustCursorOk(p + CUST_SUB_CURSOR, 8u, kCustSubRows[r])) {
         v.kind = 2; v.sub = r; v.row = (int) u32(p + CUST_SUB_CURSOR + 4u); v.rows = kCustSubRows[r];
     }
+    if (top == 0) CustAbilityView(v, mode, r);
     return v;
 }
 static bool CustRowOn(const CustView& v)
@@ -3044,6 +3189,85 @@ static bool CustFixed(uint32_t b, int id, char* out, size_t cap)
     size_t shown;
     return id > 0 && MsgLine(PakTable(u32(b + CUST_HELP_FILE), 0u), id, out, cap, &shown);
 }
+// Adds a sentence to a line: after ". " unless the line already ends a sentence.
+static void AddSentence(char* out, size_t cap, const char* text)
+{
+    if (!text || !text[0]) return;
+    size_t n = strlen(out);
+    const char* sep = n == 0 ? "" : strchr(".!?", out[n - 1]) ? " " : ". ";
+    snprintf(out + n, n < cap ? cap - n : 0, "%s%s", sep, text);
+}
+// A slot row or a list row of Abilities (addendum 77). mode as for CustViewLine.
+static bool CustAbilityLine(const CustView& v, int mode, const char* part, char* out, size_t cap)
+{
+    uint32_t x = AbilX(v.p);
+    if (!x) return false;
+    char kindName[96], help[320], row[640], head[512] = "", pos[32] = "";
+    int sub = v.kind == 5 ? v.sub : v.sub < 4 ? v.sub / 2 : -1;
+    int nameLine = v.sub == ABIL_ALL && v.kind == 6 ? 0x3C : sub >= 0 ? kCustSubs[0][sub] : kCustSubs[1][v.sub - 4];
+    if (!CustFixed(v.b, nameLine, kindName, sizeof kindName)) return false;
+    CustHelpText(v.b, help, sizeof help);
+    AbilEntry e;
+    if (v.kind == 5) {
+        int group = v.row > 4 ? 1 : 0, r = AbilSlotEntry(v, x, v.sub, v.row, e);
+        if (r < 0) return false;
+        if (r == 0) snprintf(row, sizeof row, "Empty");
+        else snprintf(row, sizeof row, "%s, %d CP", e.name, e.cp);
+        const char* groupName = group ? "Air abilities" : "Land abilities";
+        int slot = group ? v.row - 4 : v.row;
+        if (mode == 2) {
+            snprintf(head, sizeof head, "Customization, %s, %s slots, %s: ", part, kindName, groupName);
+            snprintf(pos, sizeof pos, ", slot %d of 3", slot);
+        } else if (mode != 0) {
+            uint32_t used = u32(v.b + CUST_CP_USED), all = u32(v.b + CUST_CP_USED + 4u);
+            char cp[48] = "";
+            if (all && all < 10000u && used <= all) snprintf(cp, sizeof cp, ", CP %u of %u", used, all);
+            snprintf(head, sizeof head, "%s slots%s. %s. ", kindName, cp, groupName);
+        } else if (group != g_custGroup) snprintf(head, sizeof head, "%s. ", groupName);
+        g_custGroup = group;
+        snprintf(out, cap, "%s%s%s", head, row, pos);
+        AddSentence(out, cap, help);
+        if (r == 1) AddSentence(out, cap, e.desc);
+        return true;
+    }
+    if (v.rows == 0) {
+        snprintf(out, cap, "%s%s. No abilities to enable.", mode == 2 ? "Customization, Abilities, " : "", kindName);
+        return true;
+    }
+    // The list shows only what fits the slot (Lightning's paradigms each have their own
+    // attacks), so a row is read by the name drawn on it: the name's number per shown row is at
+    // X+0xC94+8*row (0xFFFF for none), rows counted from the first shown, the cursor's +8.
+    bool slotList = v.slot > 0;
+    int shownRow = v.row - (int) u32(v.p + CUST_LIST_CURSOR + 0x10u);
+    if (shownRow < 0 || shownRow >= 8) return false;
+    int nameId = (int) g_host->read16(g_host->ctx, x + ABIL_LIST_NAMES + 8u * (uint32_t) shownRow);
+    int k = v.sub, i = -1;
+    if (nameId != 0xFFFF) {
+        if (k != ABIL_ALL) i = AbilFind(v, x, k, nameId, e);
+        else for (k = 0; k < ABIL_ALL && i < 0; k++) i = AbilFind(v, x, k, nameId, e);
+        if (v.sub == ABIL_ALL) k--;
+    }
+    if (nameId == 0xFFFF) {
+        if (!slotList || v.row != 0) return false;
+        if (!CustFixed(v.b, 0x40, row, sizeof row)) snprintf(row, sizeof row, "Disable");
+        e.desc[0] = 0;
+    } else {
+        if (i < 0) return false;
+        bool mark = false;
+        if (slotList) {
+            AbilEntry here;
+            mark = AbilSlotEntry(v, x, v.sub / 2, v.slot, here) == 1 && here.id == e.id;
+        } else mark = AbilEnabled(x, k, i);
+        snprintf(row, sizeof row, "%s, %d CP%s", e.name, e.cp, !mark ? "" : slotList ? ", in this slot" : k < 4 ? ", equipped" : ", enabled");
+    }
+    if (mode == 2) {
+        snprintf(head, sizeof head, "Customization, %s, %s: ", part, kindName);
+        snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    } else if (mode != 0) snprintf(head, sizeof head, "%s%s", help, help[0] ? " " : "");
+    snprintf(out, cap, "%s%s%s", head, row, pos);
+    if (i >= 0) AddSentence(out, cap, e.desc);
+    return true;
+}
 // mode 0 a move, 1 arriving, 2 Where Am I, 3 arriving from the top list (names the part).
 static bool CustViewLine(const CustView& v, int mode, char* out, size_t cap)
 {
@@ -3054,6 +3278,12 @@ static bool CustViewLine(const CustView& v, int mode, char* out, size_t cap)
         return true;
     }
     const CustPartDef& d = kCustParts[v.part];
+    if (v.kind == 5 || v.kind == 6) {
+        if (CustAbilityLine(v, mode, part, out, cap)) return true;
+        if (mode != 2) return false;   // a row not read stays silent; Where Am I says so
+        snprintf(out, cap, "Customization, %s. This screen isn't read yet.", part);
+        return true;
+    }
     if (v.kind == 3) {
         const char* pick = v.row == 0 ? "Yes" : "No";
         if (v.sub < 0 || v.sub >= d.rows || !CustFixed(v.b, d.asks[v.sub], ask, sizeof ask)) snprintf(ask, sizeof ask, "Yes or No?");
@@ -3081,6 +3311,8 @@ static int CustViewKey(const CustView& v)
 {
     if (v.kind == 3) return 100 + v.part;
     if (v.kind == 2) return 200 + v.part * 10 + v.sub;
+    if (v.kind == 5) return 400 + v.sub;
+    if (v.kind == 6) return 500 + v.sub * 10 + (v.slot > 0 ? 1 : 0);
     return 300 + v.kind * 10 + v.part;
 }
 static bool SayCust(bool where, oga::Priority pri)
@@ -3098,6 +3330,16 @@ static bool SayCust(bool where, oga::Priority pri)
 // a part waits for a new help line (up to CUST_SETTLE frames), and a screen not read yet has
 // to hold for CUST_SETTLE_DEEP frames before it is named.
 static const int CUST_SETTLE = 8, CUST_SETTLE_DEEP = 20;
+static bool CustHelped(int kind) { return kind == 1 || kind == 2 || kind == 5 || kind == 6; }
+static const int CUST_HOLD = 4;
+static int g_custPara = -1, g_custParaWait = 0;   // the paradigm on Abilities' slots, -1 elsewhere
+static int CustParadigm(const CustView& v)
+{
+    uint32_t x = v.kind == 5 ? AbilX(v.p) : 0;
+    uint32_t pd = x ? u32(x + ABIL_PARADIGM) : 0xFFFFFFFFu;
+    return pd < 3u ? (int) pd : -1;
+}
+static int g_custHold = 0;
 static int g_custKey = -1, g_custPend = 0, g_custHelp0 = -1, g_custArrive = 1, g_custLastHelp = -1, g_custKind = 0;
 static bool g_custSpoke = false;   // a line inside this visit to a part was spoken
 static void CustFrame(void)
@@ -3109,7 +3351,7 @@ static void CustFrame(void)
     int key = k == 3 ? CustViewKey(v) : k;
     if (k == 1 || k == 2) CustKeepNames(b);
     int vrow = k == 3 ? v.row : row;
-    bool helped = k == 2 || (k == 3 && v.kind <= 2);
+    bool helped = k == 2 || (k == 3 && CustHelped(v.kind));
     int h = helped ? (int) g_host->read16(g_host->ctx, b + CUST_HELP) : -1;
     char line[1200];
     int lastHelp = g_custLastHelp, lastKind = g_custKind;
@@ -3121,8 +3363,14 @@ static void CustFrame(void)
         g_custSaid = k; g_custKey = key; g_custRow = vrow; g_custWait = 0; g_custHelp = h;
         g_custHelp0 = lastHelp;
         // Back from a Yes/No box the row's help line stays as it was: no wait.
-        g_custPend = k != 3 ? 0 : v.kind == 4 ? CUST_SETTLE_DEEP - 1 : v.kind <= 2 && lastKind != 3 ? CUST_SETTLE - 1 : 0;
-        if (g_custPend && v.kind <= 2 && h != 0xFFFF && h != lastHelp) g_custPend = 0;   // its own help line is up
+        g_custPend = k != 3 ? 0 : v.kind == 4 ? CUST_SETTLE_DEEP - 1 : CustHelped(v.kind) && lastKind != 3 ? CUST_SETTLE - 1 : 0;
+        if (g_custPend && CustHelped(v.kind) && h != 0xFFFF && h != lastHelp) g_custPend = 0;   // its own help line is up
+        g_custGroup = -1;
+        g_custPara = CustParadigm(v); g_custParaWait = 0;
+        // Opening Abilities' slots or a list rewrites the enabled abilities a frame or two after
+        // the help line changes on the disc: their first line holds CUST_HOLD frames more.
+        g_custHold = k == 3 && (v.kind == 5 || v.kind == 6) ? CUST_HOLD : 0;
+        if (g_custPend == 0 && g_custHold) { g_custPend = -1; return; }
         if (g_custPend == 0) {
             if (k == 1 && CustIntroLine(b, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
             if (k == 2 && CustRowLine(b, row, true, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
@@ -3136,7 +3384,16 @@ static void CustFrame(void)
     }
     if (g_custPend > 0) {
         if (--g_custPend > 0 && (v.kind == 4 || h == 0xFFFF || h == g_custHelp0)) return;
-        g_custPend = 0; g_custRow = vrow; g_custHelp = h;
+        g_custPend = g_custHold ? -1 : 0;
+        if (g_custPend) return;
+        g_custRow = vrow; g_custHelp = h;
+        if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; }
+        return;
+    }
+    if (g_custPend < 0) {
+        if (--g_custHold > 0) return;
+        g_custPend = 0; g_custHold = 0;
+        g_custRow = vrow; g_custHelp = h;
         if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; }
         return;
     }
@@ -3144,6 +3401,27 @@ static void CustFrame(void)
         if (vrow == g_custRow) return;
         g_custRow = vrow;
         if (CustViewLine(v, KeepPrompt() ? 1 : 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        return;
+    }
+    // Triangle on the slots of Lightning, whose attacks go with her paradigms, shows the next
+    // paradigm's slots (the paradigm is X+0x1214, its name the help file's line 0xA8 on).
+    // The cursor goes back to the first slot and the names are drawn again over a few frames,
+    // so the paradigm's line holds CUST_HOLD frames.
+    int para = CustParadigm(v);
+    if (para != g_custPara) {
+        bool told = g_custPara >= 0 && para >= 0;
+        g_custPara = para;
+        g_custParaWait = told ? CUST_HOLD : 0;
+        if (told) return;
+    }
+    if (g_custParaWait > 0) {
+        if (--g_custParaWait > 0) return;
+        char name[96], row[1100];
+        g_custGroup = -1; g_custRow = vrow; g_custHelp = h; g_custWait = 0;
+        if (CustFixed(b, 0xA8 + para, name, sizeof name) && CustViewLine(v, 0, row, sizeof row)) {
+            snprintf(line, sizeof line, "%s. %s", name, row);
+            SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        }
         return;
     }
     if (!helped) return;
@@ -3155,7 +3433,7 @@ static void CustFrame(void)
     if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; memset(g_custNames, 0, sizeof g_custNames); }
+static void CustReset(void) { g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custPara = -1; g_custParaWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {
