@@ -16192,3 +16192,61 @@ after addendum 78; +30 checks). Sabotage: dropping the field entry, the
 open word, the back pointers, the length check, the box's query, its
 frame, its moves, the reset, or either half of the main menu's new
 guard fails at least one check.
+
+## Addendum 80: the Help Manual
+
+A. WHERE IT LIVES. The field pause's third row, Help Manual, opens a
+list of topics under the header "World Map" (on this save: The Basics,
+Saves, Light Orbs (Powers of the Dead)); Cross opens a topic's pages,
+Left and Right turn them ("1 / 3" along the bottom), Circle goes back.
+The manual's block is the word at 0x08B84B4C while it is open and 0
+once it closes. Customization keeps something else in the same word,
+so the block is checked before it is read. 0x08B84B40 holds the handle
+of the manual's "mess pak" (here 0x099FB5C0, pointing at 0x09754A50).
+
+B. THE BLOCK. +0x000 the state (6 the list, 14 a page; nothing else was
+seen while opening, turning or closing), +0xEDC the pak handle again,
++0xEE0 the table (9 on the world map, 21 lines: line 0 the header, 1 to
+7 the topic titles with a diamond in front, 8 to 0x14 the pages),
++0x018 the topic count (u16, 3 here), and from +0x01A one 0x1C-byte
+record a topic: u16 +6 its page count, +8 its title line, +10 its page
+lines (The Basics 8 to 0xA, Saves 0xB, Light Orbs 0xC and 0xD). The
+page function 0x088FD314 reads the line at record+10+2*page. The
+list's cursor object is at +0x10A0 (+4 the row, +0xC the last row,
++0x2C pointing back at the object); the page cursor's at +0x10E8 (+4
+the page, +0xC the last page). The open page's title text object is at
++0xF28, +4 its length. Topics 4 to 7 (Battles, Moogle Shops, Bonus
+Lines, Teleport Stones) are in the table but not on this save's list.
+
+C. THE TEXT. Pages use the codes already known (0x10 colour with two
+units, 0x1B colour end, 0x1E button icon), the bullets "・" (0x30FB)
+and "★" (0x2605), and blank lines between paragraphs. The message
+reader now drops the bullets, puts a comma before an item when the text
+before ends on a word, and a full stop at a blank line after a word, so
+"Circle: Attack, Cross: Dodge/Enter Gateway, L R: Rotate camera,
+Select: Bring up world map. When you see a button icon ...". Icon
+0x0201 on the Teleport Stones page is not known and reads "button".
+
+D. WHAT IS READ. "Help Manual, World Map. The Basics, 1 of 3." on
+arrival, the topic and its place as the cursor moves, "The Basics, page
+1 of 3." and the page's text when a topic opens ("Saves." alone for a
+one-page topic), "Page 2 of 3." and the text as pages turn, and Where
+Am I with "Help Manual, World Map." in front. A frame that fails a
+check keeps what was said, so a redraw does not repeat the header.
+
+E. ON THE DISC. The list (all three topics, both ways), The Basics'
+three pages forward and back, Where Am I on a page, Circle back to the
+list, Saves' single page, Light Orbs' two pages (the star bullets), and
+Circle back to the pause, which reads "Paused. Help Manual ...". Not
+checked: the topics this save hasn't unlocked, and any manual opened
+from somewhere other than the field pause.
+
+Tests: scripts/dissidia012-adapter-test.sh = 681 passed, 0 failed (623
+after addendum 79; +58 checks). Sabotage: dropping or loosening the
+self pointer, the handle, the table, the state, the topic and page
+bounds, the record stride, the page and last-page checks, the drawn
+title's length or address, the title line, the header line, the page
+offset, the page count, the query, the frame, the block reset, the
+quiet frame, page turns, row moves, the open flag, the bullets, the
+paragraph stop, the word test or the icon's separator fails at least
+one check.
