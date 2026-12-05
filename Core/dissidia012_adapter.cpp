@@ -13,7 +13,9 @@
  * are read as they come up (addendum 71), and the foe query says which way the foe is
  * (addendum 72), and story narration and the pause menus are read (addendum 73), and the
  * dialogue on the story's walking areas is read like the moogle's (addendum 74), and the
- * Customization menu's list, its help lines and its introduction page are read (addendum 75).
+ * Customization menu's list, its help lines and its introduction page are read (addendum 75),
+ * and the first lists inside Abilities, Equipment, Accessories and Summons, Abilities' short
+ * lists and the Yes or No boxes are read (addendum 76).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2775,6 +2777,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
     uint32_t a = tbl + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u;
     if (!units || units > 1024u) return false;
     size_t len = 0;
+    bool afterIcon = false;   // a word straight after an icon gets a space ("Circle Bravery Attacks")
     for (uint32_t k = 0; k < units; k++) {
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
         if (ch == 0) break;
@@ -2788,8 +2791,12 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
             if (!*name) continue;
             if (len && out[len - 1] != ' ' && !PutUtf8(out, &len, cap, ' ')) break;
             for (const char* p = name; *p; p++) if (!PutUtf8(out, &len, cap, (uint8_t) *p)) break;
+            afterIcon = true;
             continue;
         }
+        bool word = afterIcon && ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch >= 0xC0);
+        afterIcon = false;
+        if (word && !PutUtf8(out, &len, cap, ' ')) break;
         if (ch != '\n') (*shown)++;
         if (ch == '\n' || ch == 0x3000) ch = ' ';
         else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
@@ -2877,7 +2884,7 @@ static const uint32_t CUST_TOP = 5u, CUST_PART = 9u, CUST_ROWS = 7u;
 static const uint32_t EVENT_FLAGS = 0x089D726Cu, FLAG_CUST_INTRO = 0x646u;
 static const char* const kGroupCust = "custom";
 static int g_custSaid = -1, g_custRow = -1, g_custHelp = -1, g_custWait = 0;
-static const int CUST_HELP_WAIT = 3;
+static const int CUST_HELP_WAIT = 6;
 // A table of a loaded "mess pak" file, through its handle (a word holding the file's address).
 static uint32_t PakTable(uint32_t handle, uint32_t t)
 {
@@ -2904,8 +2911,10 @@ static uint32_t CustBlock(void)
     uint32_t b = u32(m + CUST_BLOCK);
     uint32_t st = u32(b + CUST_STATE);
     if (b != arena + 0x80u || (st != CUST_TOP && st != CUST_PART)) return 0;
-    uint32_t c = b + CUST_CURSOR, t = PakTable(u32(b + CUST_LABEL_FILE), 3u);
+    uint32_t c = b + CUST_CURSOR;
     if (u32(c + 0x20u) != 0 || u32(c + 0x24u) != CUST_ROWS - 1u || u32(c + 4u) >= CUST_ROWS) return 0;
+    if (st == CUST_PART) return b;   // a part swaps the labels file for its own (addendum 76)
+    uint32_t t = PakTable(u32(b + CUST_LABEL_FILE), 3u);
     if (!t || g_host->read16(g_host->ctx, t) < CUST_ROWS) return 0;   // the row labels
     return b;
 }
@@ -2943,15 +2952,136 @@ static bool CustRowLine(uint32_t b, int row, bool arrival, bool where, char* out
              help[0] ? ". " : "", help);
     return true;
 }
-// Inside a part (state 9 for Abilities and Equipment on the disc) its own lists are not read
-// yet: arriving names the part, and the query says so.
-static bool CustPartLine(uint32_t b, int row, bool where, char* out, size_t cap)
+// ---- The parts inside Customization (addendum 76) ----
+// Cross on Abilities, Equipment, Accessories or Summons keeps the block's state at 9 and puts
+// the part's object P at block+0xC04. Each part has its own first list: a cursor object at a
+// part-specific offset in P (flags 8, +4 the row, +0x20/+0x24 its bounds 0 and rows-1), a mode
+// word (0 on the first list; 0x1000 rides on it until the first move, 0x800 while a Yes/No box
+// is up, 0x100 while a short list folds away back to it, other bits for the deeper screens), and labels that are fixed lines of the help file's
+// table 0. The help line along the bottom is still block+0x2E04 into the help file's table 1.
+// Cross on a row the part refuses plays the error sound: Equipment and Accessories check one
+// byte a row (0 refused), Summons one byte for its whole list. Abilities' first two rows open a
+// short list under the row (mode 0x40, cursor at P+0xF60). Remove All, Default and Optimize ask
+// Yes or No: the box's text object is block+0x980 (0 when no box is up) and its cursor is
+// block+0xBC0 (flags 9, 0 Yes, 1 No, opening on No); the question is a fixed line per row.
+struct CustPartDef {
+    uint32_t cursor, mode, enabled;   // offsets in P; enabled 0: every row is always on
+    bool gate;                        // enabled is one byte for the whole list
+    int rows;
+    uint16_t labels[5], asks[5];      // the help file's table 0; asks 0: no Yes/No box
+};
+static const CustPartDef kCustParts[4] = {
+    { 0xF34u, 0xF28u, 0u, false, 5, { 0x34, 0x37, 0x3B, 0x1D, 0x3C }, { 0, 0, 0x2F, 0x2E, 0 } },  // Abilities
+    { 0x2568u, 0x255Cu, 0xA68Cu, false, 4, { 0x1B, 0x1C, 0x1D, 0x1E }, { 0, 0, 0x31, 0x32 } },    // Equipment
+    { 0x1B98u, 0x1B80u, 0x46A8u, false, 3, { 0x1B, 0x1C, 0x1D }, { 0, 0, 0x30 } },              // Accessories
+    { 0x1934u, 0x1928u, 0x19E3u, true, 4, { 0x1B, 0x1C, 0x8B, 0x8C }, { 0 } },                  // Summons
+};
+static const uint32_t CUST_PART_OBJ = 0xC04u, CUST_BOX_TEXT = 0x980u, CUST_BOX_CURSOR = 0xBC0u;
+static const uint32_t CUST_SUB_CURSOR = 0xF60u, CUST_MODE_NEW = 0x1000u, CUST_MODE_BOX = 0x800u, CUST_MODE_SUB = 0x40u, CUST_MODE_CLOSE = 0x100u;
+// Abilities' short lists, under Offensive Abilities and Basic Abilities.
+static const uint16_t kCustSubs[2][3] = { { 0x35, 0x36, 0 }, { 0x38, 0x39, 0x3A } };
+static const int kCustSubRows[2] = { 2, 3 };
+// What is up inside a part. kind: 0 not a part, 1 its first list, 2 Abilities' short list,
+// 3 a Yes/No box, 4 a screen not read yet.
+struct CustView { int kind, part, sub, row, rows; uint32_t b, p; };
+static bool CustCursorOk(uint32_t c, uint32_t flags, int rows)
 {
-    char label[96];
+    return u32(c) == flags && u32(c + 0x20u) == 0 && u32(c + 0x24u) == (uint32_t) (rows - 1) && u32(c + 4u) < (uint32_t) rows;
+}
+static CustView CustPart(uint32_t b, int top)
+{
+    CustView v = { 4, top, -1, -1, 0, b, 0 };
+    if (top < 0 || top >= 4) return v;
+    uint32_t p = u32(b + CUST_PART_OBJ);
+    const CustPartDef& d = kCustParts[top];
+    if (!PdmHeap(p) || !CustCursorOk(p + d.cursor, 8u, d.rows)) return v;
+    v.p = p;
+    uint32_t mode = u32(p + d.mode) & ~CUST_MODE_NEW, box = b + CUST_BOX_CURSOR;
+    if (PdmHeap(u32(b + CUST_BOX_TEXT)) && CustCursorOk(box, 9u, 2)) {
+        v.kind = 3; v.row = (int) u32(box + 4u); v.rows = 2;
+        v.sub = (mode & ~CUST_MODE_BOX) == 0 ? (int) u32(p + d.cursor + 4u) : -1;   // the row that asked
+        return v;
+    }
+    if (mode == 0 || mode == CUST_MODE_CLOSE) { v.kind = 1; v.row = (int) u32(p + d.cursor + 4u); v.rows = d.rows; return v; }
+    int r = (int) u32(p + d.cursor + 4u);
+    if (top == 0 && mode == CUST_MODE_SUB && r < 2 && CustCursorOk(p + CUST_SUB_CURSOR, 8u, kCustSubRows[r])) {
+        v.kind = 2; v.sub = r; v.row = (int) u32(p + CUST_SUB_CURSOR + 4u); v.rows = kCustSubRows[r];
+    }
+    return v;
+}
+static bool CustRowOn(const CustView& v)
+{
+    const CustPartDef& d = kCustParts[v.part];
+    if (v.kind != 1 || !d.enabled) return true;
+    return g_host->read8(g_host->ctx, v.p + d.enabled + (d.gate ? 0u : (uint32_t) v.row)) != 0;
+}
+// A part's own name. Inside a part the labels file is another one (two tables, without the top
+// list's names), so the names are kept from the top list, with English ones until it is seen.
+static char g_custNames[CUST_ROWS][96];
+static const char* const kCustNames[CUST_ROWS] = { "Abilities", "Equipment", "Accessories", "Summons", "Assist", "Adjust Level", "Shop" };
+static void CustKeepNames(uint32_t b)
+{
     size_t shown;
-    if (!MsgLine(PakTable(u32(b + CUST_LABEL_FILE), 3u), row, label, sizeof label, &shown)) return false;
-    snprintf(out, cap, where ? "Customization, %s. This screen isn't read yet." : "%s.", label);
+    uint32_t t = PakTable(u32(b + CUST_LABEL_FILE), 3u);
+    for (int i = 0; i < (int) CUST_ROWS; i++)
+        if (!MsgLine(t, i, g_custNames[i], sizeof g_custNames[i], &shown)) g_custNames[i][0] = 0;
+}
+static bool CustTopLabel(uint32_t, int row, char* out, size_t cap)
+{
+    if (row < 0 || row >= (int) CUST_ROWS) return false;
+    snprintf(out, cap, "%s", g_custNames[row][0] ? g_custNames[row] : kCustNames[row]);
     return true;
+}
+static bool CustHelpText(uint32_t b, char* out, size_t cap)
+{
+    size_t shown;
+    int h = (int) g_host->read16(g_host->ctx, b + CUST_HELP);
+    if (h == 0xFFFF || !MsgLine(PakTable(u32(b + CUST_HELP_FILE), 1u), h, out, cap, &shown)) out[0] = 0;
+    return out[0] != 0;
+}
+static bool CustFixed(uint32_t b, int id, char* out, size_t cap)
+{
+    size_t shown;
+    return id > 0 && MsgLine(PakTable(u32(b + CUST_HELP_FILE), 0u), id, out, cap, &shown);
+}
+// mode 0 a move, 1 arriving, 2 Where Am I, 3 arriving from the top list (names the part).
+static bool CustViewLine(const CustView& v, int mode, char* out, size_t cap)
+{
+    char part[96], row[128], help[320], pos[24] = "", ask[160];
+    if (!CustTopLabel(v.b, v.part, part, sizeof part)) return false;
+    if (v.kind == 4) {
+        snprintf(out, cap, mode == 2 ? "Customization, %s. This screen isn't read yet." : "%s. This screen isn't read yet.", part);
+        return true;
+    }
+    const CustPartDef& d = kCustParts[v.part];
+    if (v.kind == 3) {
+        const char* pick = v.row == 0 ? "Yes" : "No";
+        if (v.sub < 0 || v.sub >= d.rows || !CustFixed(v.b, d.asks[v.sub], ask, sizeof ask)) snprintf(ask, sizeof ask, "Yes or No?");
+        if (mode == 0) snprintf(out, cap, "%s", pick);
+        else snprintf(out, cap, "%s%s %s.", mode == 2 ? "Customization. " : "", ask, pick);
+        return true;
+    }
+    int id = v.kind == 1 ? d.labels[v.row] : kCustSubs[v.sub][v.row];
+    if (!CustFixed(v.b, id, row, sizeof row)) return false;
+    CustHelpText(v.b, help, sizeof help);
+    bool on = CustRowOn(v);
+    if (mode == 2) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    char head[256] = "";
+    if (mode == 2 && v.kind == 2) {
+        char over[96];
+        if (!CustFixed(v.b, d.labels[v.sub], over, sizeof over)) over[0] = 0;
+        snprintf(head, sizeof head, "Customization, %s, %s: ", part, over);
+    } else if (mode == 2) snprintf(head, sizeof head, "Customization, %s: ", part);
+    else if (mode == 3 && v.kind == 1) snprintf(head, sizeof head, "%s. ", part);
+    snprintf(out, cap, "%s%s%s%s%s%s", head, row, on ? "" : ", unavailable", pos, help[0] ? ". " : "", help);
+    return true;
+}
+// The screen as one number, so a change of screen reads as an arrival.
+static int CustViewKey(const CustView& v)
+{
+    if (v.kind == 3) return 100 + v.part;
+    if (v.kind == 2) return 200 + v.part * 10 + v.sub;
+    return 300 + v.kind * 10 + v.part;
 }
 static bool SayCust(bool where, oga::Priority pri)
 {
@@ -2960,32 +3090,72 @@ static bool SayCust(bool where, oga::Priority pri)
     char line[1200];
     if (k == 1 && CustIntroLine(b, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     if (k == 2 && CustRowLine(b, row, where, where, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
-    if (k == 3 && CustPartLine(b, row, where, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    if (k == 3 && CustViewLine(CustPart(b, row), where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     return false;
 }
+// A part's screens settle over a few frames on the disc: opening one shows the old help line
+// (or none) for a frame or two, and the mode word passes through other bits. An arrival inside
+// a part waits for a new help line (up to CUST_SETTLE frames), and a screen not read yet has
+// to hold for CUST_SETTLE_DEEP frames before it is named.
+static const int CUST_SETTLE = 8, CUST_SETTLE_DEEP = 20;
+static int g_custKey = -1, g_custPend = 0, g_custHelp0 = -1, g_custArrive = 1, g_custLastHelp = -1, g_custKind = 0;
+static bool g_custSpoke = false;   // a line inside this visit to a part was spoken
 static void CustFrame(void)
 {
     uint32_t b;
     int row = -1, k = CustNow(&b, &row);
-    if (k != g_custSaid) {
-        g_custSaid = k; g_custRow = row; g_custWait = 0; g_custHelp = k == 2 ? (int) g_host->read16(g_host->ctx, b + CUST_HELP) : -1;
-        char line[1200];
-        if (k == 1 && CustIntroLine(b, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
-        if (k == 2 && CustRowLine(b, row, true, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
-        if (k == 3 && CustPartLine(b, row, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+    CustView v = { 0, -1, -1, -1, 0, b, 0 };
+    if (k == 3) v = CustPart(b, row);
+    int key = k == 3 ? CustViewKey(v) : k;
+    if (k == 1 || k == 2) CustKeepNames(b);
+    int vrow = k == 3 ? v.row : row;
+    bool helped = k == 2 || (k == 3 && v.kind <= 2);
+    int h = helped ? (int) g_host->read16(g_host->ctx, b + CUST_HELP) : -1;
+    char line[1200];
+    int lastHelp = g_custLastHelp, lastKind = g_custKind;
+    g_custLastHelp = b ? (int) g_host->read16(g_host->ctx, b + CUST_HELP) : -1;
+    g_custKind = k == 3 ? v.kind : 0;
+    if (k != g_custSaid || key != g_custKey) {
+        if (g_custSaid != 3) { g_custArrive = 3; g_custSpoke = false; }
+        else if (g_custSpoke) g_custArrive = 1;
+        g_custSaid = k; g_custKey = key; g_custRow = vrow; g_custWait = 0; g_custHelp = h;
+        g_custHelp0 = lastHelp;
+        // Back from a Yes/No box the row's help line stays as it was: no wait.
+        g_custPend = k != 3 ? 0 : v.kind == 4 ? CUST_SETTLE_DEEP - 1 : v.kind <= 2 && lastKind != 3 ? CUST_SETTLE - 1 : 0;
+        if (g_custPend && v.kind <= 2 && h != 0xFFFF && h != lastHelp) g_custPend = 0;   // its own help line is up
+        if (g_custPend == 0) {
+            if (k == 1 && CustIntroLine(b, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+            if (k == 2 && CustRowLine(b, row, true, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+            if (k == 3 && CustViewLine(v, g_custArrive, line, sizeof line)) {
+                SayGrouped(line, kGroupCust, oga::Priority::Normal);
+                g_custSpoke = true;
+                g_promptQueued = v.kind == 3;   // the box's question rides on this line
+            }
+        }
         return;
     }
-    if (k != 2) return;
-    int h = (int) g_host->read16(g_host->ctx, b + CUST_HELP);
+    if (g_custPend > 0) {
+        if (--g_custPend > 0 && (v.kind == 4 || h == 0xFFFF || h == g_custHelp0)) return;
+        g_custPend = 0; g_custRow = vrow; g_custHelp = h;
+        if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; }
+        return;
+    }
+    if (k == 3 && v.kind == 3) {
+        if (vrow == g_custRow) return;
+        g_custRow = vrow;
+        if (CustViewLine(v, KeepPrompt() ? 1 : 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        return;
+    }
+    if (!helped) return;
     // A wrap from the last row to the first set the help line a frame after the cursor on the
     // disc: a new row waits up to CUST_HELP_WAIT frames for its own help line.
-    if (row != g_custRow) { g_custRow = row; g_custWait = CUST_HELP_WAIT; if (h == g_custHelp) return; }
+    if (vrow != g_custRow) { g_custRow = vrow; g_custWait = CUST_HELP_WAIT; if (h == g_custHelp) return; }
     else if (h == g_custHelp && (g_custWait <= 0 || --g_custWait > 0)) return;
     g_custHelp = h; g_custWait = 0;
-    char line[512];
-    if (CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+    if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+    if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; }
+static void CustReset(void) { g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {
@@ -3402,7 +3572,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -3441,7 +3611,12 @@ const Adapter kDissidia012 = {
     "Customization menu reads its introduction page on the first visit, then the "
     "highlighted row and its help line as you move, with unavailable on greyed rows "
     "(Assist, unavailable. No assist character selected.); Where Am I adds the row's "
-    "place in the list. Choosing a row names it; the screens inside are not read yet.",
+    "place in the list. Inside Abilities, Equipment, Accessories and Summons the first "
+    "list is read the same way (Equipment. Equip, unavailable. Equip items.), Abilities' "
+    "short lists too (Circle Bravery Attacks. Attacks that take opponents' bravery.), "
+    "and Remove All, Default and Optimize read their question, then Yes or No as you "
+    "move. Deeper screens, such as an ability's slots or the equipment lists, say "
+    "they aren't read yet.",
 };
 
 } // namespace oga

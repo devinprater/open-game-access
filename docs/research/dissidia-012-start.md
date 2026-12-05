@@ -15892,3 +15892,94 @@ after addendum 74; +39 checks). Sabotage: dropping the colour-code skip,
 the state check, the arena check, the row-label count check, the wait
 for the help line, the unavailable word, or the Start icon name fails
 at least one check.
+
+## Addendum 76: the screens inside Customization
+
+Cross on Abilities, Equipment, Accessories or Summons keeps the
+Customization block's state at 9 (block = 0x0968CAC0 on the disc) and
+puts the part's object P at block+0xC04 (0x09742DC0 for Abilities,
+0x09713AC0 for the other three, which reuse the same memory). The
+labels file at block+0x8A0 is swapped for another "mess pak" with two
+tables while a part is up, so the top list's names are kept from the
+top list (English names until it has been seen).
+
+A. EACH PART'S FIRST LIST. A cursor object in P (flags 8, +4 the row,
++0x20/+0x24 its bounds) and a mode word, both found by stepping the
+cursor and reading the part's own Cross code:
+
+| Part | Cursor | Rows | Mode word | Refused rows |
+|---|---|---|---|---|
+| Abilities | P+0xF34 | 5 | P+0xF28 | none |
+| Equipment | P+0x2568 | 4 | P+0x255C | byte a row at P+0xA68C (0x08AEA85C) |
+| Accessories | P+0x1B98 | 3 | P+0x1B80 | byte a row at P+0x46A8 (0x08ADF1CC) |
+| Summons | P+0x1934 | 4 | P+0x1928 | one byte at P+0x19E3 (0x08AEF3CC) |
+
+Cross on a row whose byte is 0 plays sound 4 (the error sound) and
+opens nothing. On a new game with no items all four Equipment rows, all
+three Accessories rows and all of Summons are refused, and the screen
+shows them grey (Equip grey too once the cursor leaves it).
+
+The labels are fixed lines of the help file's table 0: Abilities 0x34
+Offensive Abilities, 0x37 Basic Abilities, 0x3B Default, 0x1D Remove
+All, 0x3C List; Equipment 0x1B Equip, 0x1C Unequip, 0x1D Remove All,
+0x1E Optimize; Accessories 0x1B, 0x1C, 0x1D; Summons 0x1B, 0x1C, 0x8B
+Set reserves, 0x8C Clear reserves. The help line stays block+0x2E04
+into the help file's table 1, and in a part it lags the cursor by up to
+four frames, so a new row now waits up to six frames for its own help
+line (the top list too).
+
+B. THE MODE WORD. 0 on the first list; 0x1000 sits on it until the first
+move; 0x40 while Abilities' short list is open; 0x100 for the frames the
+short list folds away (seen leaving it from its second row; it ends on
+the first list); 0x800 while a Yes/No box is up; 0x02 the slot list on
+the right and 0x04 the ability list (Abilities), 0x02 the item lists
+(Equipment 0x08AE6A40, Accessories 0x08ADC688), 0x04 Summons'.
+
+C. ABILITIES' SHORT LISTS. Offensive Abilities opens 0x35 Bravery
+Attacks and 0x36 HP Attacks, Basic Abilities 0x38 Actions, 0x39 Support,
+0x3A Extra, under the row, with a cursor at P+0xF60 (flags 8, bounds 0
+and 1 or 2). The two attack labels start with the Circle and Square
+icons; the message reader now puts a space between an icon and a word
+that follows it ("Circle Bravery Attacks").
+
+D. YES OR NO. Default, Remove All (Abilities), Remove All and Optimize
+(Equipment) and Remove All (Accessories) open a box: its text object is
+block+0x980 (0 when no box is up; 0x08AFDA60 stores it) and its cursor
+block+0xBC0 (flags 9, 0 Yes, 1 No, bounds 0 and 1, opening on No). The
+cursor object keeps its last values after the box closes, so the text
+object decides. The question is passed straight to the text call, so it
+is a fixed line per row: 0x2F "Return abilities to their default
+arrangement?", 0x2E "Disable all currently enabled abilities?", 0x31
+"Remove all equipment?", 0x32 "Optimize equipment?", 0x30 "Remove all
+currently equipped accessories?". A box from any other screen reads
+"Yes or No?".
+
+E. WHAT IS READ. Arriving from the top list: the part, the row and its
+help line ("Abilities. Offensive Abilities. Set abilities to Circle and
+Square."), once the part's own help line is up (up to eight frames).
+Moves read the row and its help, with "unavailable" on a refused row.
+The short lists read the same way; Where Am I gives the place
+("Customization, Abilities, Offensive Abilities: Square HP Attacks, 2 of
+2.").
+A box reads its question and No, then Yes or No as you move; Where Am I
+repeats the question. Any other screen in a part has to hold for 20
+frames, then says "Abilities. This screen isn't read yet."
+
+F. ON THE DISC. From the Customization list: Abilities read its five
+rows, both short lists with their help lines, and Circle back out of
+each; Default and Remove All read their questions, Left read Yes, Right
+No, Cross on Yes returned to the list, Cross on No too; List said the
+screen isn't read yet. Equipment, Accessories and Summons read every row
+as unavailable, matching the grey labels and the error sound on Cross.
+The pause menus and the field query read as before. Not checked: any
+row that is on in Equipment, Accessories or Summons (no items yet), the
+Summons rows that also need a filled slot, the deeper screens (ability
+slots, ability list, item lists), Assist, Adjust Level, Shop, and the
+character switch.
+
+Tests: scripts/dissidia012-adapter-test.sh = 539 passed, 0 failed (492
+after addendum 75; +47 checks). Sabotage: dropping the refused-row byte,
+the box's text-object check, the short list's cursor check, the settling
+wait, the icon space, the fold mode, the state-9 label skip, the part's
+cursor check, the part's name on entry, or Summons' single byte fails at
+least one check.
