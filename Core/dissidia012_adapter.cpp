@@ -17,7 +17,8 @@
  * and the first lists inside Abilities, Equipment, Accessories and Summons, Abilities' short
  * lists and the Yes or No boxes are read (addendum 76), and Abilities' slots, Lightning's
  * paradigms, the lists of abilities to enable and the List of all known abilities are read
- * (addendum 77), and Adjust Level and its Yes or No box are read (addendum 78).
+ * (addendum 77), and Adjust Level and its Yes or No box are read (addendum 78), and the field's
+ * pause menu, its Save and Quit box and the Start Menu after it are read (addendum 79).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -583,7 +584,10 @@ static const char* kMainEntries[7] = { "Story Mode", "Battle Mode", "Communicati
 static int MainIndex(void)
 {
     if (!g_host || TitleIndex() >= 0) return -1;
-    if (u32(MAIN_CURSOR - 4) != 8u || u32(SETUP_ID) != 0u) return -1;
+    // Back from Save and Quit (addendum 79) the setup id's word holds a picture's bytes, not 0:
+    // then the row bound after the cursor (6) has to hold too. A setup screen's id is small.
+    uint32_t sid = u32(SETUP_ID);
+    if (u32(MAIN_CURSOR - 4) != 8u || (sid != 0u && (sid < 0x100u || u32(MAIN_CURSOR + 8) != 6u))) return -1;
     uint32_t i = u32(MAIN_CURSOR);
     if (i > 6 || u32(MAIN_MIRROR) != i) return -1;
     return (int) i;
@@ -2749,11 +2753,13 @@ static void SubtitleReset(void) { g_subPrimed = false; g_subSaidText = 0; g_subS
 // +0x30 and its own index at +0x38. Labels come from the pause table, *(0x089D69F0)+0x10 ->
 // { count, table } (66 lines, "Return to Game" .. "Return to top menu"). A fight's pause shows
 // the highlighted row's help line ("Close the pause menu.") from the fight's own table at
-// 0x08B87700 -> { count, table }.
+// 0x08B87700 -> { count, table }. The field's pause (Return to Game, Save and Quit, Help Manual)
+// is a third copy of the widget at 0x08B837D8, its help lines from 0x08B83B00 (addendum 79).
 struct PauseDef { uint32_t cursor, help; };
 static const PauseDef kPauses[] = {
-    { 0x08B869A8u, 0 },                // story scenes and the field
+    { 0x08B869A8u, 0 },                // story scenes
     { 0x08B878BCu, 0x08B87700u },      // fights
+    { 0x08B837D8u, 0x08B83B00u },      // the field (addendum 79)
 };
 static const uint32_t PAUSE_TABLES = 0x089D69F0u, PAUSE_ROWS = 0x3Cu, PAUSE_ROW = 0x44u;
 static const char* const kGroupPause = "pause";
@@ -2869,7 +2875,47 @@ static void PauseFrame(void)
     if (key != g_pauseSaid) { g_pauseSaid = key; g_pauseRow = r; if (r >= 0) SayPause(true, oga::Priority::Normal); return; }
     if (r != g_pauseRow) { g_pauseRow = r; if (r >= 0) SayPause(false, oga::Priority::Normal); }
 }
-static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; }
+// The field pause's Yes or No box (addendum 79): Save and Quit asks "Save and return to the
+// Start Menu?" (the pause table's line 0x3E) in a box object at 0x08B83A44. Its +0x04 is 1
+// while it is open, +0x0C the cursor (0 Yes, 1 No, -1 closed), and its three parts (the two
+// buttons and the question) point back to it at +0x28, +0x40 and +0x5C; the question's text
+// object is at +0x7C, +4 its length. While the box is up the pause cursor takes no input.
+static const uint32_t FBOX = 0x08B83A44u;
+static const int FBOX_QUESTION = 0x3E;
+static int g_fboxCur = -1;
+static int FieldBox(char* q, size_t cap)
+{
+    q[0] = 0;
+    uint32_t cur = u32(FBOX + 0x0Cu);
+    if (u32(FBOX + 0x04u) != 1u || cur > 1u) return -1;
+    if (u32(FBOX + 0x28u) != FBOX || u32(FBOX + 0x40u) != FBOX || u32(FBOX + 0x5Cu) != FBOX) return -1;
+    uint32_t t = u32(FBOX + 0x7Cu), holder = u32(PAUSE_TABLES);
+    if (!PdmHeap(t) || !PdmHeap(holder)) return -1;
+    size_t shown;
+    if (!TableLine(holder + 0x10u, FBOX_QUESTION, q, cap, &shown) || u32(t + 4u) != shown) return -1;
+    return (int) cur;
+}
+static bool SayFieldBox(bool where, oga::Priority pri)
+{
+    char q[256], line[300];
+    int cur = FieldBox(q, sizeof q);
+    if (cur < 0) return false;
+    snprintf(line, sizeof line, "%s%s %s.", where ? "Paused. " : "", q, cur == 0 ? "Yes" : "No");
+    SayGrouped(line, kGroupPause, pri);
+    return true;
+}
+static void FieldBoxFrame(void)
+{
+    char q[256];
+    int cur = FieldBox(q, sizeof q);
+    if (cur == g_fboxCur) return;
+    int was = g_fboxCur;
+    g_fboxCur = cur;
+    if (cur < 0) return;
+    if (was < 0) SayFieldBox(false, oga::Priority::Normal);
+    else SayGrouped(cur == 0 ? "Yes" : "No", kGroupPause, oga::Priority::Normal);
+}
+static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; g_fboxCur = -1; }
 
 // ---- Customization menu (addendum 75) ----
 // Triangle on the field opens Customization: Abilities, Equipment, Accessories, Summons,
@@ -3809,6 +3855,7 @@ static void OnFrame(void)
     NextFrame();
     SubtitleFrame();
     PauseFrame();
+    FieldBoxFrame();
     CustFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
@@ -3898,6 +3945,7 @@ static void Command(oga::Command cmd)
     if (KbdCommand(cmd)) return;
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
         if (SayPause(true, oga::Priority::High)) return;
+        if (SayFieldBox(true, oga::Priority::High)) return;
         if (SayCust(true, oga::Priority::High)) return;
         int bg = -1;
         const BoardDef* bdef = nullptr;

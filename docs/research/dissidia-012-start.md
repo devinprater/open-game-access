@@ -16139,3 +16139,56 @@ after addendum 77; +27 checks). Sabotage: dropping the box question,
 the back-from-the-box line, the arena, work area, row, range or cursor
 guards, the current-level mark, the reset on leaving, the fallback or
 the closing full stop fails at least one check.
+
+## Addendum 79: the field's pause menu, Save and Quit, and the Start Menu after it
+
+A. THE GAP. Addendum 73 read the pause menus of story scenes and
+fights. On the walking areas Start opens a third PAUSED menu (Return
+to Game, Save and Quit, Help Manual, each with a help line under it),
+and it was silent: its widget is a third copy at 0x08B837D8, not the
+story scenes' one at 0x08B869A8. Its rows use the pause table's lines
+0x2D, 0x2E and 0x30 for labels and help lines 0x4B, 0x4C and 0x4E from
+its own { count, table } at 0x08B83B00 (0x60 lines).
+
+B. THE CONFIRMS. Of the pause choices this save offers, only Save and
+Quit asks first: Skip Cutscene and a fight's Retry act at once (both
+went straight to Now Loading on the disc). Save and Quit opens "Save
+and return to the Start Menu?" (the pause table's line 0x3E) in a box
+object at 0x08B83A44: +0x04 is 1 while it is open (0 before), +0x0C the
+cursor (0 Yes, 1 No, opening on No; -1 closed), and its three parts,
+the two buttons and the question, point back to it at +0x28, +0x40 and
++0x5C. The question's text object is at +0x7C (+4 its length, 34). The
+YES and NO buttons are drawn pictures, so the reader names them. The
+pause cursor's +0x0C drops to 0 while the box takes input, so the pause
+reader stays quiet and comes back as an arrival when the box closes.
+The fight pause's widget has no box at the same distance, and this
+save has no Forfeit or Flee rows, so the other confirm questions in
+the pause table (Forfeit, Flee, Exit Gateway, Return to top menu) are
+not read.
+
+C. THE START MENU AFTER IT. Yes saves without a dialog and lands on
+the Start Menu (Story Mode, Battle Mode ...), which was silent: the
+main menu reader needed the setup screen id at 0x096AEC1C to be 0, and
+after the field that word holds picture bytes (0xC6CDCCC7). The reader
+now takes a word of 0x100 or more as not a setup id, as long as the
+row bound after the cursor (0x096AEBF4) is 6; setup ids are small
+(10 to 28). A zero id still needs no bound, as before.
+
+D. WHAT IS READ. "Paused. Return to Game. Close the pause menu.", each
+row with its help line, then "Save and return to the Start Menu? No.",
+Yes and No as the cursor moves, Where Am I with "Paused." in front, and
+"Story Mode" on the Start Menu after Yes.
+
+E. ON THE DISC. The field pause's three rows with their help lines;
+Save and Quit's box, Left and Right, Where Am I, No back to the menu and
+Circle back to the menu; Yes on a copy of the save, landing on the
+Start Menu, read as Story Mode, Battle Mode and Communications Mode.
+The story scene, Customization, fight, keyboard and moogle states read
+as before. Not checked: Help Manual's pages, and the fight and story
+confirm boxes, which this save never shows.
+
+Tests: scripts/dissidia012-adapter-test.sh = 623 passed, 0 failed (593
+after addendum 78; +30 checks). Sabotage: dropping the field entry, the
+open word, the back pointers, the length check, the box's query, its
+frame, its moves, the reset, or either half of the main menu's new
+guard fails at least one check.
