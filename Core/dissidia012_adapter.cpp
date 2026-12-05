@@ -18,7 +18,8 @@
  * lists and the Yes or No boxes are read (addendum 76), and Abilities' slots, Lightning's
  * paradigms, the lists of abilities to enable and the List of all known abilities are read
  * (addendum 77), and Adjust Level and its Yes or No box are read (addendum 78), and the field's
- * pause menu, its Save and Quit box and the Start Menu after it are read (addendum 79).
+ * pause menu, its Save and Quit box and the Start Menu after it are read (addendum 79), and the
+ * Help Manual's topics and pages (addendum 80).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2790,6 +2791,21 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
     if (!units || units > 1024u) return false;
     size_t len = 0;
     bool afterIcon = false;   // a word straight after an icon gets a space ("Circle Bravery Attacks")
+    bool bullet = false;      // a list bullet (the manual's "・" and "★") waits for its item
+    int breaks = 0;           // line breaks since the last thing written
+    // Before an item a list bullet leaves a comma, and a blank line a full stop, where the
+    // text before them ends on a word ("Circle: Attack, Cross: Dodge", addendum 80).
+    auto sep = [&]() {
+        size_t e = len;
+        while (e && out[e - 1] == ' ') e--;
+        char last = e ? out[e - 1] : 0;
+        bool word = (last >= '0' && last <= '9') || (last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') || last == ')';
+        char c = !word ? 0 : bullet ? ',' : breaks >= 2 ? '.' : 0;
+        bullet = false; breaks = 0;
+        if (!c) return true;
+        len = e;
+        return PutUtf8(out, &len, cap, (uint8_t) c) && PutUtf8(out, &len, cap, ' ');
+    };
     for (uint32_t k = 0; k < units; k++) {
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
         if (ch == 0) break;
@@ -2802,6 +2818,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
             if (ch == 0x1E && code == 0x2601u) name = "Start";   // START, drawn in two halves
             if (ch == 0x1E && code == 0x2701u) name = "";
             if (!*name) continue;
+            if (!sep()) break;
             if (len && out[len - 1] != ' ' && !PutUtf8(out, &len, cap, ' ')) break;
             for (const char* p = name; *p; p++) if (!PutUtf8(out, &len, cap, (uint8_t) *p)) break;
             afterIcon = true;
@@ -2811,11 +2828,14 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
         afterIcon = false;
         if (word && !PutUtf8(out, &len, cap, ' ')) break;
         if (ch != '\n') (*shown)++;
+        else breaks++;
         if (ch == '\n' || ch == 0x3000) ch = ' ';
         else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
         else if (ch == 0x25C6 || ch == 0x25C7) continue;          // the manual's diamond bullets
+        else if (ch == 0x30FB || ch == 0x2605) { bullet = true; continue; }   // its list bullets
         else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) continue;
         if (ch == ' ' && (len == 0 || out[len - 1] == ' ')) continue;
+        if (ch != ' ' && !sep()) break;
         if (!PutUtf8(out, &len, cap, ch)) break;
     }
     while (len && out[len - 1] == ' ') len--;
@@ -2916,6 +2936,96 @@ static void FieldBoxFrame(void)
     else SayGrouped(cur == 0 ? "Yes" : "No", kGroupPause, oga::Priority::Normal);
 }
 static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; g_fboxCur = -1; }
+
+// ---- The Help Manual (addendum 80) ----
+// The field pause's Help Manual row opens a list of topics ("World Map": The Basics, Saves,
+// ...) and Cross opens a topic's pages, Left and Right turn them. The manual's block is
+// *(0x08B84B4C) while it is open (0 once it closes; Customization uses the same word for
+// something else), and 0x08B84B40 holds the handle of its "mess pak". In the block:
+// +0x000 its state (6 the list, 14 a page), +0xEDC the pak handle again and +0xEE0 the table
+// (9 on the world map; line 0 is the header), +0x018 the topic count (u16) and from +0x01A
+// one 0x1C-byte record a topic: u16 +6 its page count, +8 its title line, +10 its page lines.
+// The list's cursor object is at +0x10A0 (+4 the row, +0x2C pointing back at it), the page
+// cursor's at +0x10E8 (+4 the page, +0xC the last page). The open page's title text object is
+// at +0xF28 (+4 its length).
+static uint32_t PakTable(uint32_t handle, uint32_t t);
+static const uint32_t MAN_BLOCK = 0x08B84B4Cu, MAN_HANDLE = 0x08B84B40u;
+static const uint32_t MAN_LIST = 6u, MAN_PAGE = 14u, MAN_MAX_TOPICS = 16u, MAN_MAX_PAGES = 9u;
+static const char* const kGroupManual = "manual";
+static int g_manKey = -1, g_manRow = -1, g_manPage = -1;
+static uint32_t g_manBlock = 0;
+struct ManView { uint32_t tbl, state; int row, rows, page, pages; char header[64], title[128]; };
+// The open manual: false when none is up (or the block fails its checks).
+static bool ManualView(ManView* v)
+{
+    uint32_t b = u32(MAN_BLOCK);
+    if (!PdmHeap(b) || u32(b + 0x10CCu) != b + 0x10A0u) return false;
+    uint32_t h = u32(b + 0xEDCu);
+    if (h != u32(MAN_HANDLE)) return false;
+    v->tbl = PakTable(h, u32(b + 0xEE0u));
+    v->state = u32(b);
+    if (!v->tbl || (v->state != MAN_LIST && v->state != MAN_PAGE)) return false;
+    v->rows = (int) g_host->read16(g_host->ctx, b + 0x18u);
+    v->row = (int) u32(b + 0x10A4u);
+    if (v->rows > (int) MAN_MAX_TOPICS || v->row < 0 || v->row >= v->rows) return false;
+    uint32_t rec = b + 0x1Au + 0x1Cu * (uint32_t) v->row;
+    v->pages = (int) g_host->read16(g_host->ctx, rec + 6u);
+    v->page = v->state == MAN_PAGE ? (int) u32(b + 0x10ECu) : -1;
+    if (v->pages < 1 || v->pages > (int) MAN_MAX_PAGES) return false;
+    if (v->state == MAN_PAGE && (v->page < 0 || v->page >= v->pages || (int) u32(b + 0x10F4u) != v->pages - 1)) return false;
+    size_t shown;
+    if (!MsgLine(v->tbl, (int16_t) g_host->read16(g_host->ctx, rec + 8u), v->title, sizeof v->title, &shown)) return false;
+    if (v->state == MAN_PAGE) {
+        uint32_t t = u32(b + 0xF28u);            // the page's title, as drawn
+        if (!PdmHeap(t) || u32(t + 4u) != shown) return false;
+    }
+    if (!MsgLine(v->tbl, 0, v->header, sizeof v->header, &shown)) v->header[0] = 0;
+    return true;
+}
+// The open page's text, or "" when there is none.
+static void ManualPage(const ManView& v, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t b = u32(MAN_BLOCK), rec = b + 0x1Au + 0x1Cu * (uint32_t) v.row;
+    size_t shown;
+    if (v.page >= 0) MsgLine(v.tbl, (int16_t) g_host->read16(g_host->ctx, rec + 10u + 2u * (uint32_t) v.page), out, cap, &shown);
+}
+static bool SayManual(bool where, bool arrival, oga::Priority pri)
+{
+    ManView v;
+    if (!ManualView(&v)) return false;
+    char line[1800], head[128], text[1500];
+    snprintf(head, sizeof head, "Help Manual%s%s. ", v.header[0] ? ", " : "", v.header);
+    if (v.state == MAN_LIST) {
+        snprintf(line, sizeof line, "%s%s, %d of %d.", where || arrival ? head : "", v.title, v.row + 1, v.rows);
+    } else {
+        char pg[32];
+        pg[0] = 0;
+        if (v.pages > 1) snprintf(pg, sizeof pg, "%sage %d of %d", arrival ? ", p" : "P", v.page + 1, v.pages);
+        ManualPage(v, text, sizeof text);
+        if (arrival) snprintf(line, sizeof line, "%s%s%s. %s", where ? head : "", v.title, pg, text);
+        else snprintf(line, sizeof line, "%s. %s", pg[0] ? pg : v.title, text);
+    }
+    SayGrouped(line, kGroupManual, pri);
+    return true;
+}
+static void ManualFrame(void)
+{
+    ManView v;
+    uint32_t b = u32(MAN_BLOCK);
+    if (b != g_manBlock) { g_manBlock = b; g_manKey = -1; }
+    if (!ManualView(&v)) return;          // a frame between screens keeps what was said
+    int key = (int) v.state;
+    if (g_manKey < 0) { g_manKey = key; g_manRow = v.row; g_manPage = v.page; SayManual(false, true, oga::Priority::Normal); return; }
+    if (key != g_manKey || v.row != g_manRow) {
+        bool open = key == (int) MAN_PAGE;      // a topic opened (or another row's list line)
+        g_manKey = key; g_manRow = v.row; g_manPage = v.page;
+        SayManual(false, open, oga::Priority::Normal);
+        return;
+    }
+    if (v.page != g_manPage) { g_manPage = v.page; SayManual(false, false, oga::Priority::Normal); }
+}
+static void ManualReset(void) { g_manKey = -1; g_manRow = -1; g_manPage = -1; }
 
 // ---- Customization menu (addendum 75) ----
 // Triangle on the field opens Customization: Abilities, Equipment, Accessories, Summons,
@@ -3856,6 +3966,7 @@ static void OnFrame(void)
     SubtitleFrame();
     PauseFrame();
     FieldBoxFrame();
+    ManualFrame();
     CustFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
@@ -3946,6 +4057,7 @@ static void Command(oga::Command cmd)
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
         if (SayPause(true, oga::Priority::High)) return;
         if (SayFieldBox(true, oga::Priority::High)) return;
+        if (SayManual(true, true, oga::Priority::High)) return;
         if (SayCust(true, oga::Priority::High)) return;
         int bg = -1;
         const BoardDef* bdef = nullptr;
@@ -3993,7 +4105,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); CustReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); }
 
 } // namespace dissidia012
 

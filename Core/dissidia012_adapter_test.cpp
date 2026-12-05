@@ -952,6 +952,75 @@ int main(){
       a->on_frame(); }
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==PH || (it->first>=P && it->first<P+0x4000) || (it->first>=SC && it->first<SC+0x200) || (it->first>=BC && it->first<BC+0x200) || it->first==HH || it->first==HH+4) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"pause: cleared, silent"); }
+  // The Help Manual (addendum 80): its block at *(0x08B84B4C), the topic records, the list and
+  // page cursors, and the page lines from its "mess pak" (table 9), with bullets and paragraphs.
+  { const uint32_t MB=0x08b84b4c, MH=0x08b84b40, B=0x096ccb00, H=0x099fb5c0, P=0x09754a50, TB=P+0x6000, TO=0x08bf04b4;
+    uint32_t off=0x40;
+    auto put=[&](int m,std::vector<uint32_t> u){ ram[TB+2+2*m]=off; uint32_t ad=TB+2*off; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; off+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=10; ram[P+0x10+8*9]=0x6000; ram[TB]=21;
+    put(0,txt({},"World Map")); put(1,txt({0x25c6},"The Basics")); put(2,txt({0x25c6},"Saves"));
+    { std::vector<uint32_t> u=txt({},"Controls:\n");
+      for(uint32_t ic: {0x2f01u,0x3101u}){ u.push_back(0x3000); u.push_back(0x30fb); u.push_back(0x1e); u.push_back(ic); u=txt(u,ic==0x2f01u?": Attack\n":": Dodge\n"); }
+      u=txt(u,"\n"); u.push_back(0x10); u.push_back(0x41); u.push_back(0x42); u=txt(u,"Press it"); u.push_back(0x1b); u=txt(u,", kupo."); put(8,u); }
+    { std::vector<uint32_t> u=txt({0x3000,0x2605},"One\n"); u.push_back(0x3000); u.push_back(0x2605); put(9,txt(u,"Two")); }
+    put(0xb,txt({},"Saves page."));
+    ram[MH]=H; ram[H]=P; ram[B+0xedc]=H; ram[B+0xee0]=9; ram[B+0x10cc]=B+0x10a0; ram[B+0x18]=2;
+    ram[B+0x1a+6]=2; ram[B+0x1a+8]=1; ram[B+0x1a+10]=8; ram[B+0x1a+12]=9;
+    ram[B+0x36+6]=1; ram[B+0x36+8]=2; ram[B+0x36+10]=0xb;
+    ram[B+0xf28]=TO; ram[TO+4]=11; ram[B]=6; ram[B+0x10a4]=0;
+    const std::string p1="Controls: Circle: Attack, Cross: Dodge. Press it, kupo.", p2="One, Two";
+    size_t k=said.size(); a->on_frame(); CHECK(said.size()==k,"manual: not open, silent");
+    ram[MB]=B; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Help Manual, World Map. The Basics, 1 of 2.","manual: list arrival with its header");
+    a->on_frame(); CHECK(said.size()==k+1,"manual: no repeat");
+    ram[B+0x10a4]=1; a->on_frame(); CHECK(said.back()=="Saves, 2 of 2.","manual: move reads the topic alone");
+    ram[B+0x10a4]=0; a->on_frame(); CHECK(said.back()=="The Basics, 1 of 2.","manual: back to the first topic");
+    ram[B]=14; ram[B+0x10ec]=0; ram[B+0x10f4]=1; a->on_frame(); CHECK(said.back()=="The Basics, page 1 of 2. "+p1,"manual: page opens with title, page and text (bullets, icons, paragraph)");
+    ram[B+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Page 2 of 2. "+p2,"manual: Right turns the page");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Help Manual, World Map. The Basics, page 2 of 2. "+p2,"manual: query reads the open page");
+    ram[B]=6; a->on_frame(); CHECK(said.back()=="The Basics, 1 of 2.","manual: Circle back to the list reads the topic");
+    ram[B+0x10a4]=1; a->on_frame(); ram[B]=14; ram[B+0x10ec]=0; ram[B+0x10f4]=0; ram[TO+4]=6;
+    k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Saves. Saves page.","manual: a one-page topic has no page count");
+    a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Saves. Saves page.","manual: open page read after attaching");
+    // Back on the first topic's first page, each guard silences the manual; a frame that fails a
+    // check keeps what was said, so putting the word back stays quiet and the query reads it.
+    ram[B+0x10a4]=0; ram[B+0x10f4]=1; ram[TO+4]=11; a->on_frame();
+    const std::string q1="Help Manual, World Map. The Basics, page 1 of 2. "+p1;
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==q1,"manual: query on the first page");
+    struct MG { uint32_t at, bad; const char* name; };
+    const MG mg[]={ {B+0x10cc,B,"manual: list cursor not its own, silent"}, {MH,H+8,"manual: pak handle not the manual's, silent"},
+      {B+0xee0,10,"manual: table out of the pak, silent"}, {P,0,"manual: not a mess pak, silent"}, {B,7,"manual: another state, silent"},
+      {B+0x18,0,"manual: no topics, silent"}, {B+0x18,17,"manual: too many topics, silent"}, {B+0x10a4,2,"manual: cursor past the topics, silent"},
+      {B+0x1a+6,0,"manual: topic with no pages, silent"}, {B+0x1a+6,10,"manual: too many pages, silent"}, {B+0x10ec,2,"manual: page past the topic, silent"},
+      {B+0x10f4,2,"manual: last page not the topic's, silent"}, {TO+4,10,"manual: drawn title length mismatch, silent"}, {B+0xf28,0,"manual: no drawn title, silent"},
+      {B+0x1a+8,30,"manual: title out of the table, silent"} };
+    for(const MG& g: mg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); CHECK(quiet && said.back().find("Help Manual")==std::string::npos,g.name);
+      ram[g.at]=keep; k=said.size(); a->on_frame(); bool still=said.size()==k; a->command(oga::Command::WhereAmI); CHECK(still && said.back()==q1,g.name); }
+    // The same on the list, where the topic's own fields are all that is checked. A third topic
+    // record is filled in so that only the topic count stops the cursor past it.
+    ram[B+0x52+6]=1; ram[B+0x52+8]=2; ram[B+0x52+10]=0xb; ram[B]=6; a->on_frame();
+    const std::string q2="Help Manual, World Map. The Basics, 1 of 2.";
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==q2,"manual: query on the list");
+    const MG ml[]={ {B+0x10a4,2,"manual list: cursor past the topics, silent"}, {B+0x1a+6,0,"manual list: topic with no pages, silent"},
+      {B+0x1a+6,10,"manual list: too many pages, silent"}, {B+0x1a+8,30,"manual list: title out of the table, silent"},
+      {B+0xf28,0x100,"manual list: the drawn title is not checked"} };
+    ram[0x104]=11;
+    for(const MG& g: ml){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); bool off=said.back().find("Help Manual")==std::string::npos;
+      CHECK(quiet && (g.at==B+0xf28 ? !off : off),g.name);
+      ram[g.at]=keep; k=said.size(); a->on_frame(); bool still=said.size()==k; a->command(oga::Command::WhereAmI); CHECK(still && said.back()==q2,g.name); }
+    // A drawn title outside memory (whose length word happens to match) stops the page.
+    ram[B]=14; a->on_frame(); ram[B+0xf28]=0x100; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.size()==k+1 && said.back().find("Help Manual")==std::string::npos,"manual: drawn title outside memory, silent");
+    ram[B+0xf28]=TO; ram.erase(0x104); a->command(oga::Command::WhereAmI); CHECK(said.back()==q1,"manual: drawn title back");
+    ram[B]=6; a->on_frame();
+    // Closing clears the word; the next opening (a new block) is an arrival again.
+    ram[MB]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"manual: closed, silent");
+    ram[B]=6; ram[MB]=B; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Help Manual, World Map. The Basics, 1 of 2.","manual: reopening reads the header again");
+    for(auto it=ram.begin(); it!=ram.end();){ if(it->first==MB || it->first==MH || it->first==H || (it->first>=B && it->first<B+0x1200) || (it->first>=P && it->first<P+0x7000) || it->first==TO+4) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"manual: cleared, silent"); }
   // Customization menu (addendum 75): the overlay's menu object, its working block in the menu
   // arena, the top list's cursor, the help and labels "mess pak" files and the introduction page.
   { const uint32_t MP=0x08b01cf8, AR=0x08b84b28, M=0x09ae6c40, A=0x0968ca40, B=A+0x80, C=B+0xb84, FW=0x089d726c, F=0x08bcccc0;
