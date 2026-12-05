@@ -9,7 +9,8 @@
  * tutorial's picture pages are read from words transcribed off the disc (addendum 67), and a
  * fight's end says Victory or Defeat and reads the winner's voiced line (addendum 68), and the
  * voiced line before a fight is read from its subtitle (addendum 69), and the Next prompt after
- * a fight loads is spoken (addendum 70).
+ * a fight loads is spoken (addendum 70), and story subtitles, the opening movie's among them,
+ * are read as they come up (addendum 71).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -2608,6 +2609,69 @@ static bool SayNextPrompt(oga::Priority pri)
 }
 static void NextReset(void) { g_nextSaid = false; }
 
+// ---- Story subtitles (addendum 71) ----
+// Story scenes, the opening movie among them, show their subtitles through one static object
+// S = 0x08B8575C (0x088E4500 .. 0x088E4800). An event command picks the subtitle to show
+// (0x088E4580 matches its key against the scene's list and stores the index):
+//   S+0x680  how many subtitles the scene has, S+0x67C the one shown or last shown,
+//   S+0x524  their keys (s16), S+0x394 their text objects (+4 the length without line breaks),
+//   S+0x5EC  the first sprite drawing it; 0 until the scene's first subtitle comes up,
+//   S+0x66C  the subtitle table: u16 count, then for key k the u16 at 2+2k gives the entry's
+//            offset in halfwords; there a u16 byte length and the UTF-16 text.
+// Subtitles fade in and out, so a new one is caught as its index (or text object) changes while
+// the sprite is set; the first fades in after the scene starts, which is when the sprite appears.
+static const uint32_t SUB_ROOT = 0x08B8575Cu, SUB_TEXTS = 0x394u, SUB_KEYS = 0x524u, SUB_SPRITE = 0x5ECu;
+static const uint32_t SUB_TABLE = 0x66Cu, SUB_INDEX = 0x67Cu, SUB_COUNT = 0x680u, SUB_MAX = 98u;
+static const char* const kGroupStory = "story-subtitle";
+static bool g_subPrimed = false;
+static uint32_t g_subSaidText = 0, g_subSaidIndex = 0xFFFFFFFFu;
+// The subtitle now selected, or false. *text gets its text object (the latch).
+static bool SubtitleText(uint32_t* textObj, char* out, size_t cap)
+{
+    out[0] = 0; *textObj = 0;
+    uint32_t count = u32(SUB_ROOT + SUB_COUNT), i = u32(SUB_ROOT + SUB_INDEX);
+    if (!count || count > SUB_MAX || i >= count || !u32(SUB_ROOT + SUB_SPRITE)) return false;
+    uint32_t t = u32(SUB_ROOT + SUB_TEXTS + 4u * i), table = u32(SUB_ROOT + SUB_TABLE);
+    if (!PdmHeap(t) || !PdmHeap(table)) return false;
+    int key = (int16_t) g_host->read16(g_host->ctx, SUB_ROOT + SUB_KEYS + 2u * i);
+    uint32_t n = g_host->read16(g_host->ctx, table);
+    if (key < 0 || !n || n > 0x4000u || (uint32_t) key >= n) return false;
+    uint32_t off = g_host->read16(g_host->ctx, table + 2u + 2u * (uint32_t) key);
+    if (off <= n) return false;
+    uint32_t a = table + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u;
+    if (!units || units > 512u) return false;
+    size_t len = 0, shown = 0;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
+        if (ch == 0) break;
+        if (ch != '\n') shown++;
+        if (ch == '\n' || ch == 0x3000) ch = ' ';
+        else if (ch == 0x2015) ch = 0x2014;       // the bar the scenes use for a dash
+        else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
+        else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) continue;
+        if (ch == ' ' && (len == 0 || out[len - 1] == ' ')) continue;
+        if (!PutUtf8(out, &len, cap, ch)) break;
+    }
+    while (len && out[len - 1] == ' ') len--;
+    out[len] = 0;
+    if (!len || u32(t + 4u) != shown) { out[0] = 0; return false; }
+    *textObj = t;
+    return true;
+}
+static void SubtitleFrame(void)
+{
+    char line[1024];
+    uint32_t t;
+    bool ok = SubtitleText(&t, line, sizeof line);
+    uint32_t i = ok ? u32(SUB_ROOT + SUB_INDEX) : 0xFFFFFFFFu;
+    if (!g_subPrimed) { g_subPrimed = true; g_subSaidText = t; g_subSaidIndex = i; return; }  // nothing old on attach
+    if (!ok) { g_subSaidText = 0; g_subSaidIndex = 0xFFFFFFFFu; return; }
+    if (t == g_subSaidText && i == g_subSaidIndex) return;
+    g_subSaidText = t; g_subSaidIndex = i;
+    SayGrouped(line, kGroupStory, oga::Priority::Normal);
+}
+static void SubtitleReset(void) { g_subPrimed = false; g_subSaidText = 0; g_subSaidIndex = 0xFFFFFFFFu; }
+
 static bool SayBattleStatus(void)
 {
     BattleHud b;
@@ -2844,6 +2908,7 @@ static void OnFrame(void)
     EndFrame();
     PreFrame();
     NextFrame();
+    SubtitleFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -2977,7 +3042,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); }
 
 } // namespace dissidia012
 
@@ -2993,7 +3058,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query, Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and foe distance query, Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "

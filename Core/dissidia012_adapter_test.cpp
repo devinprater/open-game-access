@@ -807,6 +807,32 @@ int main(){
     ram[0x08B86C64]=O; off(); run(3); CHECK(said.size()==k,"next prompt: overlay gone is silent");
     on(); run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","next prompt: overlay back, said");
     ram[0x08B86C64]=0; ram[O]=0; ram[O+0x5C]=0; off(); run(2); }
+  // Addendum 71: story subtitles. S=0x08B8575C: +0x680 count, +0x67C index, +0x524 keys (s16),
+  // +0x394 text objects (+4 length without line breaks), +0x5EC sprite, +0x66C table (u16 count,
+  // u16 offset in halfwords at 2+2k, there a u16 byte length and UTF-16).
+  { const uint32_t S=0x08B8575Cu, B=0x08CA0000u, T0=0x08CB0000u, T1=0x08CB0100u, T2=0x08CB0200u;
+    auto str=[&](int key,uint32_t off,const std::u16string& u){ ram[B+2+2*(uint32_t)key]=off; uint32_t ad=B+2*off; ram[ad]=(uint32_t)(2*u.size()+2);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; };
+    ram[B]=100; str(5,300,u"Cosmos, the goddess of harmony. \nChaos\u2015god of discord."); str(7,500,u"However...");
+    ram[S+0x66C]=B; ram[S+0x680]=2; ram[S+0x67C]=0; ram[S+0x524]=5; ram[S+0x526]=7; ram[S+0x394]=T0; ram[S+0x398]=T1; ram[T0+4]=53; ram[T1+4]=10;
+    k=said.size(); run(3); CHECK(said.size()==k,"story subtitle: no sprite yet is silent");
+    ram[S+0x5EC]=0x08CC0000u; run(1); CHECK(said.size()==k+1 && said.back()=="Cosmos, the goddess of harmony. Chaos\u2014god of discord.","story subtitle: read as it comes up, line break and dash tidied");
+    run(20); CHECK(said.size()==k+1,"story subtitle: read once while it stays");
+    ram[S+0x67C]=1; run(1); CHECK(said.size()==k+2 && said.back()=="However...","story subtitle: the next one is read");
+    ram[S+0x398]=T2; ram[T2+4]=10; run(1); CHECK(said.size()==k+3 && said.back()=="However...","story subtitle: a new scene's text object is read again");
+    k=said.size(); ram[S+0x5EC]=0; run(2); ram[S+0x67C]=0; ram[T0+4]=52; ram[S+0x5EC]=0x08CC0000u; run(3); CHECK(said.size()==k,"story subtitle: a length not matching its text object is silent");
+    ram[T0+4]=53; ram[S+0x524]=100; ram[B+2+200]=300; run(3); CHECK(said.size()==k,"story subtitle: a key past the table is silent"); ram[B+2+200]=0;
+    ram[S+0x524]=0xFFFF; run(3); CHECK(said.size()==k,"story subtitle: a negative key is silent");
+    ram[S+0x524]=5; { std::u16string u=u"Cosmos, the goddess of harmony. \nChaos\u2015god of discord."; ram[B+200]=(uint32_t)(2*u.size()+2); for(size_t i=0;i<u.size();i++) ram[B+202+2*(uint32_t)i]=u[i]; ram[B+202+2*(uint32_t)u.size()]=0; }
+    ram[B+2+10]=100; run(3); CHECK(said.size()==k,"story subtitle: an offset inside the table is silent");
+    ram[B+2+10]=300; ram[S+0x67C]=2; run(3); CHECK(said.size()==k,"story subtitle: an index past the count is silent");
+    ram[S+0x67C]=0; ram[S+0x680]=99; run(3); CHECK(said.size()==k,"story subtitle: too many subtitles is silent");
+    ram[S+0x680]=2; ram[S+0x66C]=0; run(3); CHECK(said.size()==k,"story subtitle: no table is silent");
+    ram[S+0x66C]=B; ram[S+0x394]=0; run(3); CHECK(said.size()==k,"story subtitle: no text object is silent");
+    ram[S+0x394]=T0; run(1); CHECK(said.size()==k+1 && said.back().rfind("Cosmos",0)==0,"story subtitle: all good again, read");
+    a->detach(); setfp(); a->attach(&h); k=said.size(); run(3); CHECK(said.size()==k,"story subtitle: one already up when attaching is not read");
+    ram[S+0x67C]=1; ram[S+0x398]=T1; run(1); CHECK(said.size()==k+1 && said.back()=="However...","story subtitle: after attaching, the next one is read");
+    ram[S+0x680]=0; ram[S+0x5EC]=0; ram[S+0x66C]=0; run(2); }
   // Through the real queue: a setup screen opening while another menu line is speaking, then
   // a quick cursor move, must still deliver the question (the row line keeps it while the
   // arrival line is queued), and later moves speak the row alone.

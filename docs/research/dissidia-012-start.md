@@ -15631,3 +15631,51 @@ Tests: scripts/dissidia012-adapter-test.sh = 376 passed, 0 failed
 the phase check, the once-only latch, its reset, the overlay check or the
 RAM range check each fails at least one check; dropping the fight-seen
 arming fails the loading checks of the fight-end block.
+
+## Addendum 71: story subtitles
+
+A. WHAT WAS SILENT. The opening movie, and the story scenes after it, show
+subtitles for every voiced line, and none of them was read.
+
+B. WHERE THEY LIVE. Story scenes draw their subtitles through one static
+object S = 0x08B8575C, run by 0x088E4500 .. 0x088E4800. An event command
+picks the subtitle to show; 0x088E4580 matches its key against the
+scene's list and stores the index. It was found by a RAM diff across a
+subtitle change in the opening movie (the string was not laid out
+through the message drawer at 0x0887D868, and watching reads of it found
+nothing).
+- S+0x680 is how many subtitles the scene has (1..98 seen), S+0x67C the
+  one shown or last shown.
+- S+0x524 holds their keys (s16), S+0x394 their text objects; a text
+  object's +4 is the length of its text without line breaks.
+- S+0x5EC is the first sprite drawing the subtitle; it stays 0 until the
+  scene's first subtitle comes up.
+- S+0x66C is the subtitle table: a u16 count, then for key k the u16 at
+  2+2k gives the entry's offset in halfwords from the table; there a u16
+  byte length and the UTF-16 text.
+
+C. WHAT IT SAYS. Each subtitle once, as its index or text object changes
+while the sprite is set. Line breaks and ideographic spaces become
+spaces, the horizontal bar the scenes use for a dash becomes an em dash,
+and full-width letters become plain ones. The text must match its text
+object's length, the key must fall inside the table, and the entry must
+start past the table's offsets, so a stale or half-built scene says
+nothing. Nothing already on screen is read when the adapter attaches.
+Where Am I does not repeat subtitles: S keeps the last one after it
+fades, so it could repeat a line that is gone.
+
+D. ON THE DISC. From the start of the opening movie, all eight subtitles
+were read as they came up (frames 154, 628, 1214, 1578, 1942, 2314, 2538
+and 3064 of the run), each once, starting "Cosmos, the goddess of
+harmony." The tutorial fights and loading screens, the main menu, the
+nickname keyboard and the pre-fight quote gave no stray subtitle speech.
+Not checked: story scenes after the opening movie, which are expected to
+use the same object since the table holds the story's lines.
+
+Tests: scripts/dissidia012-adapter-test.sh = 392 passed, 0 failed
+(376 after addendum 70; +16 checks). Sabotage: dropping the sprite
+check, the count limit, the index check, the table or text object
+checks, the length match, the key range check, the offset check, the
+latch or its reset on attach each fails at least one check. The
+negative-key check is also covered by the key range check, so dropping
+it alone changes nothing.
