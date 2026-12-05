@@ -978,6 +978,26 @@ int main(){
     CHECK(said.size()==k+1 && said.back()!="What they cannot know...","narration: too far back, silent");
     cmd(50,0xd6,20); ram[IDX]=51; k=said.size(); a->on_frame(); CHECK(said.size()==k,"narration: missing line, silent");
     for(int i=35;i<51;i++) cmd(i,0x64,0); ram[TR]=40; ram[TBL]=8; ram[IDX]=34; ram[CTX]=0; ram[BOX]=0x08bf229c; a->on_frame();
+    // The field's runner (addendum 74): a heap object the field controller points to at +0x744,
+    // laid out like the story runner; its boxes read the same way, with the stick and the
+    // two halves of SELECT named.
+    { const uint32_t FH=0x089d83d8, FC=0x08b83714, V2=0x09b18e50, C2=V2+0x5bc;
+      const uint32_t keepFH=ram[FH], keepFC=ram[FC+0x744];
+      ram[TBL]=10;
+      { std::vector<uint32_t> u=txt("Use "); u.push_back(0x1e); u.push_back(0x1201); for(uint32_t c: txt(" to move around\nand press ")) u.push_back(c);
+        u.push_back(0x1e); u.push_back(0x2401); u.push_back(0x1e); u.push_back(0x2501); for(uint32_t c: txt(" to bring up the map.")) u.push_back(c); msg(8,u); }
+      ram[V2+8]=S; ram[C2+0x390]=H; cmd(35,0xcd,8); cmd(36,0xcf,0); cmd(37,0xce,0); ram[V2+0x14+0x10]=37; ram[C2+0x684]=0; ram[C2+0x5fc]=0x08bf5054;
+      ram[FH]=FC; ram[FC+0x744]=V2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"field talk: runner not pointing back, silent");
+      ram[C2]=V2; a->on_frame();
+      CHECK(said.size()==k+1 && said.back()=="Use analog stick to move around and press Select to bring up the map.","field talk: box read, stick and Select named");
+      a->on_frame(); CHECK(said.size()==k+1,"field talk: no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Use analog stick to move around and press Select to bring up the map.","field talk: query repeats the box");
+      ram[C2+0x684]=1; ram[C2+0x600]=0x08bf50ac; ram[FH]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"field talk: no field controller, silent");
+      ram[FH]=FC; ram[V2+8]=0; a->on_frame(); CHECK(said.size()==k,"field talk: event over, silent");
+      ram[V2+8]=S; ram[FC+0x744]=V2+2; a->on_frame(); CHECK(said.size()==k,"field talk: unaligned runner, silent");
+      ram[FC+0x744]=V2; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Use analog stick to move around and press Select to bring up the map.","field talk: new box handle read");
+      for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=V2 && it->first<V2+0x1000) it=ram.erase(it); else ++it; }
+      ram[FH]=keepFH; ram[FC+0x744]=keepFC; ram[TBL]=8; a->on_frame(); }
     // Through the real queue at production timing (no done reports, default estimates): a
     // dialogue line waiting behind a long one must still be heard, a box the player skipped
     // past before it spoke is dropped for the newer one, and an answer chosen while its question
