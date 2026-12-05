@@ -15983,3 +15983,93 @@ the box's text-object check, the short list's cursor check, the settling
 wait, the icon space, the fold mode, the state-9 label skip, the part's
 cursor check, the part's name on entry, or Summons' single byte fails at
 least one check.
+
+## Addendum 77: Abilities' slots, the ability lists and the List
+
+All offsets are from P, the Abilities object at block+0xC04
+(0x09742DC0 on the disc). X is the word at P+0xDB30, which is P+0x10.
+
+A. MODES. The mode word at P+0xF28 (0x1000 rides on it until the
+first move) is 0x42 on the slot list that Cross on Bravery Attacks or
+HP Attacks opens, 0x46 on the list of abilities that Cross on a slot
+opens, 0x44 on the list that Cross on Actions, Support or Extra opens,
+and 0x04 on the List (the first list's fifth row).
+
+B. THE SLOTS. A cursor at P+0xF8C (flags 0xC, +4 the row, +0xC and
++0x24 the last row 7, +0x20 the first row 1). Rows 1 to 3 are the Land
+slots and 5 to 7 the Air slots; rows 0 and 4 are the headings, which
+the cursor skips. "LAND ABILITIES" and "AIR ABILITIES" are pictures,
+so the adapter says them in English. The name number drawn on each row
+is a halfword at X+0xC1C+12*row (0xFFFF for an empty slot). The help
+line is the slot's button ("While on the ground, press Circle with
+analog stick neutral.").
+
+C. THE LISTS OF ENTRIES. Seven lists, 1200 bytes apart from X+0x148A:
+0 and 1 Bravery Land and Air, 2 and 3 HP Land and Air, 4 Actions,
+5 Support, 6 Extra. An entry is 8 bytes: +0 the ability's number
+(0x7FFF ends the list), +4 its CP. Lightning's slot lists only show
+what fits the current paradigm, so a shown row is matched by the name
+number drawn on it, not by its index.
+
+D. THE ABILITY LIST. A cursor at P+0xFB8 (flags 0xC, +4 the row, +0xC
+and +0x24 the last row, +0x20 0, +0x10 the first row shown; eight rows
+show at once). The name number on each shown row is a halfword at
+X+0xC94+8*shownRow (0xFFFF for none). A slot's list starts with
+Disable (the help file's fixed line 0x40). The List row's list uses
+the same cursor with every known ability (18 on the save used here),
+and its name is the fixed line 0x3C.
+
+E. THE ABILITIES' TABLE. 40-byte records sorted by number from the
+word at 0x089D7294, the count at +8 of the word at 0x089D7290: +2 the
+name's line in the ability names file (handle 0x09B49108), +4 the
+description's line in the part's labels file (block+0x8A0, table 0),
++0xE CP, +0x12 the AP to master it.
+
+F. WHAT IS EQUIPPED. The slot data is X + set*4992 + 128*slot + 0x3EBA,
+64 pairs of bytes (the entry's index, a flag; 0xFF unused), with set
+the word at X+0x1210. Slots 0 to 35 are the attack slots,
+paradigm*12 + kind*3 + n; slots 36 to 38 are Actions, Support and
+Extra. The paradigm on screen is the word at X+0x1214 (0 Commando,
+1 Ravager, 2 Medic: the help file's lines 0xA8 to 0xAA); Triangle
+changes it. The game rewrites this data a frame or two after opening a
+list, so a first line holds four frames more.
+
+G. CP. The CP in use and the CP there is are the words at block+0xC14
+and block+0xC18 (245 and 330 on this save); a copy in P read junk on
+other states.
+
+H. TEXT CODES. 0x11 and a letter switch the text's style ("Cure
+(ground)" carries two) and are skipped. Icons 0x2C01 L, 0x2D01 R,
+0x2E01 Triangle and 0x3101 Cross are now named, so the descriptions no
+longer say "button + button".
+
+I. WHAT IS READ. Arriving on the slots: the kind, the CP, the group,
+the ability, its CP, its button and its description ("Circle Bravery
+Attacks slots, CP 245 of 330. Land abilities. Blitz, 20 CP. While on
+the ground, press Circle with analog stick neutral. [Mid] Spinning
+slash..."). Moves name the group only when it changes; an empty slot
+reads "Empty". A new paradigm reads its name, then the slot. On the
+lists: the help line on arrival, then each row with its CP and one of
+"in this slot" (a slot's list), "equipped" (an attack in any slot) or
+"enabled" (an Action, Support or Extra ability), then its description.
+An empty list says "Extra. No abilities to enable." Where Am I gives
+the place and the position ("Customization, Abilities, List: Smite, 20
+CP, equipped, 2 of 18."). A row that can't be read is silent, and
+Where Am I then says the screen isn't read yet.
+
+J. ON THE DISC. Bravery and HP slots for Land and Air with their
+groups, CP, buttons and descriptions; Triangle through Ravager, Medic
+and Commando; Cross on a slot read Disable and the ability in that
+slot; Actions read Ground Evasion enabled and Reverse Free Air Dash
+not; Support read its enabled marks; Extra read that it has nothing to
+enable; the List scrolled through all 18 rows with Where Am I reading
+"11 of 18". Not checked: the item lists of Equipment, Accessories and
+Summons (this save has no items, so the game refuses them), and naming
+the paradigm on first arriving (it is said only when it changes; no
+way yet found to tell whether a character has paradigms).
+
+Tests: scripts/dissidia012-adapter-test.sh = 566 passed, 0 failed (539
+after addendum 76; +27 checks). Sabotage: dropping the 0x11 skip, the
+four-frame hold, the list's first-row offset, the enabled check, the
+slot mark, the paradigm wait, the X guard, the group change or the CP
+range check fails at least one check.

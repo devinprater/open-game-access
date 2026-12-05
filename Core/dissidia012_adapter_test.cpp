@@ -1039,6 +1039,79 @@ int main(){
       ram[AC+4]=3; ram[B+0x2e04]=0x1f; a->on_frame(); CHECK(said.back()=="Remove All. Disable all currently set abilities.","customization abilities: every row on");
       ram[AM]=0x800; ram[B+0x980]=0x08bf3f24; ram[B+0xbc4]=1; a->on_frame(); CHECK(said.back()=="Disable all currently enabled abilities? No.","customization abilities: Remove All's question");
       ram[AM]=0; ram[B+0x980]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
+    // Abilities' slots and lists (addendum 77): X is the word at P+0xDB30; each slot row's drawn
+    // name is X+0xC1C+12*row, each shown list row's X+0xC94+8*row; the seven lists of entries
+    // from X+0x148A, 1200 bytes apart; the abilities' table and their name file.
+    { const uint32_t PA=0x09742dc0, X=PA+0x10, AC=PA+0xf34, AM=PA+0xf28, SUB=PA+0xf60, SL=PA+0xf8c, LC=PA+0xfb8;
+      const uint32_t NH=0x09b49108, NT=0x09b60000, AT=0x09a707b8, AI=0x09a707a8;
+      auto putN=[&](int m,const char* t){ uint32_t& o=offs[NT]; if(!o) o=0x100; std::vector<uint32_t> u=txt(t);
+        ram[NT+2+2*m]=o; uint32_t ad=NT+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+        for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+      ram[NH]=20; ram[NH+4]=NT; ram[NT]=20;
+      putN(1,"Ground Evasion"); putN(3,"Blitz"); putN(5,"Razor Gale"); putN(6,"Crushing Blow"); putN(7,"Reverse Free Air Dash");
+      { std::vector<uint32_t> u=cat(cat(txt("Cure "),{0x11,'P'}),cat(txt("(ground)"),{0x11,'d'})); uint32_t& o=offs[NT];
+        ram[NT+2+2*4]=o; uint32_t ad=NT+2*o; ram[ad]=2*(uint32_t)(u.size()+1); for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; }
+      // Records, sorted by number: +0 the number, +2 its name, +4 its description.
+      const uint32_t rec[][3]={ {0x1f06,3,0}, {0x1f0d,4,0}, {0x1f1c,5,5}, {0x1f22,6,6}, {0x4019,1,7}, {0x4025,7,0} };
+      ram[AT-0x10]=0; ram[0x089d7294]=AT; ram[0x089d7290]=AI; ram[AI+8]=6;
+      for(uint32_t i=0;i<6;i++){ ram[AT+40*i]=rec[i][0]; ram[AT+40*i+2]=rec[i][1]; ram[AT+40*i+4]=rec[i][2]; }
+      auto list=[&](int k,std::vector<std::pair<uint32_t,uint32_t>> e){ uint32_t l=X+0x148a+1200*(uint32_t)k;
+        for(size_t i=0;i<e.size();i++){ ram[l+8*(uint32_t)i]=e[i].first; ram[l+8*(uint32_t)i+4]=e[i].second; } ram[l+8*(uint32_t)e.size()]=0x7fff; };
+      list(0,{{0x1f06,20},{0x1f0d,20}}); list(1,{}); list(2,{{0x1f1c,30}}); list(3,{{0x1f22,30}}); list(4,{{0x4019,10},{0x4025,20}}); list(5,{}); list(6,{});
+      for(uint32_t sl=0;sl<39;sl++) for(uint32_t j=0;j<64;j++) ram[X+128*sl+0x3eba+2*j]=0xff;
+      ram[X+128*6+0x3eba]=0; ram[X+128*9+0x3eba]=0; ram[X+128*36+0x3eba]=0;   // Razor Gale, Crushing Blow, Ground Evasion
+      ram[X+0x1210]=0; ram[X+0x1214]=0; ram[PA+0xdb30]=X;
+      for(uint32_t r=0;r<8;r++){ ram[X+0xc1c+12*r]=0xffff; ram[X+0xc94+8*r]=0xffff; }
+      ram[X+0xc1c+12*1]=5; ram[X+0xc1c+12*5]=6;
+      put(P2,0,5,txt("[Long] Shockwave from sword.")); put(P2,0,6,txt("[Mid] Slashing charge."));
+      put(P2,0,7,cat(cat(txt("On the ground, push "),{0x1e,0x2d01}),cat(txt(" + "),cat({0x1e,0x3101},txt(" to dodge.")))));
+      put(P1,0,0x38,txt("Actions")); put(P1,0,0x39,txt("Support")); put(P1,0,0x3a,txt("Extra")); put(P1,0,0x40,txt("Disable")); put(P1,0,0xa8,txt("Commando")); put(P1,0,0xa9,txt("Ravager"));
+      put(P1,1,0x13,cat(cat(txt("While on the ground, press "),{0x1e,0x3001}),cat(txt(" with "),cat({0x1e,0x1201},txt(" neutral.")))));
+      put(P1,1,0x82,cat(cat(txt("While on the ground, press "),{0x1e,0x3001}),cat(txt(" + "),cat({0x1e,0x1201},txt(" towards foe.")))));
+      put(P1,1,0x16,cat(cat(txt("While in midair, press "),{0x1e,0x3001}),cat(txt(" with "),cat({0x1e,0x1201},txt(" neutral.")))));
+      put(P1,1,0x1d,txt("Select an ability to enable.")); put(P1,1,0x1e,txt("Select an ability to enable.")); put(P1,1,0x22,txt("View all known abilities.")); put(P1,1,0x1a,txt("Abilities triggered by button presses."));
+      put(P1,1,0x1c,txt("Abilities triggered in certain circumstances."));
+      ram[B+0xc14]=245; ram[B+0xc18]=330;
+      ram[B+0xc04]=PA; ram[AC]=8; ram[AC+4]=0; ram[AC+0x20]=0; ram[AC+0x24]=4; ram[AM]=0x40; ram[SUB]=8; ram[SUB+4]=1; ram[SUB+0x20]=0; ram[SUB+0x24]=1;
+      ram[SL]=0xc; ram[SL+4]=1; ram[SL+0xc]=7; ram[SL+0x20]=1; ram[SL+0x24]=7;
+      ram[LC]=0xc; ram[LC+4]=0; ram[LC+0xc]=1; ram[LC+0x10]=0; ram[LC+0x20]=0; ram[LC+0x24]=1;
+      ram[B+0xb3c]=9; ram[B+0x2e04]=11; frames(8); CHECK(said.back()=="Square HP Attacks. Attacks that damage opponents' HP.","customization slots: on the short list");
+      ram[AM]=0x1042; ram[B+0x2e04]=0x13; k=said.size(); frames(4); CHECK(said.size()==k,"customization slots: arrival holds while the slots are drawn");
+      a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Square HP Attacks slots, CP 245 of 330. Land abilities. Razor Gale, 30 CP. While on the ground, press Square with analog stick neutral. [Long] Shockwave from sword.","customization slots: arrival names the kind, the CP, the group, the ability, its CP, its button and description");
+      ram[AM]=0x42; a->on_frame(); CHECK(said.size()==k+1,"customization slots: the first move's flag going is no change");
+      ram[SL+4]=2; ram[B+0x2e04]=0x82; a->on_frame(); CHECK(said.back()=="Empty. While on the ground, press Square + analog stick towards foe.","customization slots: an empty slot");
+      ram[SL+4]=5; ram[B+0x2e04]=0x16; a->on_frame(); CHECK(said.back()=="Air abilities. Crushing Blow, 30 CP. While in midair, press Square with analog stick neutral. [Mid] Slashing charge.","customization slots: a new group is named");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Square HP Attacks slots, Air abilities: Crushing Blow, 30 CP, slot 1 of 3. While in midair, press Square with analog stick neutral. [Mid] Slashing charge.","customization slots: query gives the group and the slot");
+      ram[SL+4]=1; ram[B+0x2e04]=0x13; a->on_frame(); CHECK(said.back()=="Land abilities. Razor Gale, 30 CP. While on the ground, press Square with analog stick neutral. [Long] Shockwave from sword.","customization slots: back to Land");
+      { ram[X+0xc1c+12*1]=9; k=said.size(); ram[SL+4]=2; ram[B+0x2e04]=0x82; a->on_frame(); ram[SL+4]=1; ram[B+0x2e04]=0x13; a->on_frame(); a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization slots: a name in no list is not read"); ram[X+0xc1c+12*1]=5; }
+      // Lightning's paradigms: Triangle shows the next one's slots, named after the slots settle.
+      ram[X+0x1214]=1; k=said.size(); frames(4); CHECK(said.size()==k,"customization slots: a new paradigm waits for its slots");
+      a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Ravager. Land abilities. Razor Gale, 30 CP. While on the ground, press Square with analog stick neutral. [Long] Shockwave from sword.","customization slots: the new paradigm is named");
+      ram[X+0x1214]=0; frames(5); CHECK(said.back().rfind("Commando. ",0)==0,"customization slots: and the next");
+      // Guards: the slot cursor's bounds.
+      { uint32_t keep=ram[SL+0x24]; ram[SL+0x24]=6; frames(20); CHECK(said.back()=="Abilities. This screen isn't read yet.","customization slots: wrong bound is not read");
+        ram[SL+0x24]=keep; frames(14); CHECK(said.back().rfind("Square HP Attacks slots, CP 245 of 330. Land abilities. Razor Gale",0)==0,"customization slots: read again"); }
+      { uint32_t keep=ram[PA+0xdb30]; ram[PA+0xdb30]=PA+0x200; frames(20); CHECK(said.back()=="Abilities. This screen isn't read yet.","customization slots: X out of place is not read");
+        ram[PA+0xdb30]=keep; frames(8); }
+      // Cross on a slot: the list starts with Disable; the ability in that slot is marked.
+      ram[AM]=0x46; ram[X+0xc94+8]=5; ram[B+0x2e04]=0x1d; frames(5); CHECK(said.back()=="Select an ability to enable. Disable","customization list: arrival with the help line and Disable");
+      ram[LC+4]=1; k=said.size(); frames(6); CHECK(said.size()==k,"customization list: the help line stays, the move waits");
+      a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Razor Gale, 30 CP, in this slot. [Long] Shockwave from sword.","customization list: the slot's ability");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Square HP Attacks: Razor Gale, 30 CP, in this slot, 2 of 2. [Long] Shockwave from sword.","customization list: query gives the place");
+      // Basic Abilities' lists: enabled entries are marked; an empty list says so.
+      ram[AC+4]=1; ram[SUB+4]=0; ram[SUB+0x24]=2; ram[AM]=0x44; ram[LC+4]=0; ram[X+0xc94]=1; ram[X+0xc94+8]=7; ram[B+0x2e04]=0x1e;
+      frames(5); CHECK(said.back()=="Select an ability to enable. Ground Evasion, 10 CP, enabled. On the ground, push R + Cross to dodge.","customization list: Actions, an enabled ability, buttons named");
+      ram[LC+4]=1; frames(7); CHECK(said.back()=="Reverse Free Air Dash, 20 CP","customization list: not enabled, no description");
+      ram[SUB+4]=2; ram[B+0x2e04]=0x1c; frames(5); CHECK(said.back()=="Extra. No abilities to enable.","customization list: an empty list");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Extra. No abilities to enable.","customization list: query on an empty list");
+      // List: every ability known, scrolled; the cursor's +0x10 is the first row shown.
+      ram[AC+4]=4; ram[AM]=0x04; ram[LC+0xc]=9; ram[LC+0x24]=9; ram[LC+4]=9; ram[LC+0x10]=2; ram[X+0xc94+8*7]=6; ram[X+0xc94+8*6]=4; ram[B+0x2e04]=0x22;
+      frames(5); CHECK(said.back()=="View all known abilities. Crushing Blow, 30 CP, equipped. [Mid] Slashing charge.","customization list: List, scrolled, an equipped attack");
+      ram[LC+4]=8; frames(7); CHECK(said.back()=="Cure (ground), 20 CP","customization list: a style switch is skipped, an attack in no slot");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, List: Cure (ground), 20 CP, 9 of 10","customization list: query in the List");
+      ram[LC+0x10]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization list: a row not shown is not read");
+      ram[AM]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
     // Each guard turns the menu off; putting it back reads it again as an arrival.
     auto custom=[&](){ return said.size() && said.back().rfind("Customization",0)==0; };
@@ -1054,7 +1127,8 @@ int main(){
     { ram[F+0xc8]=0; a->on_frame(); CHECK(said.back()==intro,"customization: flag clear again reads the introduction");
       uint32_t keep=ram[FW]; ram[FW]=0; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization: no flag words reads the list, not the introduction"); ram[FW]=keep; ram[F+0xc8]=0x40; a->on_frame(); }
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==MP || it->first==AR || it->first==FW || (it->first>=M && it->first<M+0x200) || (it->first>=A && it->first<A+0x4000)
-        || (it->first>=P1 && it->first<P1+0x10000) || (it->first>=P2 && it->first<P2+0x10000) || it->first==H1 || it->first==H2 || it->first==F+0xc8 || (it->first>=0x09713ac0 && it->first<0x09713ac0+0xb000) || (it->first>=0x09742dc0 && it->first<0x09742dc0+0x1000)) it=ram.erase(it); else ++it; }
+        || (it->first>=P1 && it->first<P1+0x10000) || (it->first>=P2 && it->first<P2+0x10000) || it->first==H1 || it->first==H2 || it->first==F+0xc8 || (it->first>=0x09713ac0 && it->first<0x09713ac0+0xb000) || (it->first>=0x09742dc0 && it->first<0x09742dc0+0xe000) || (it->first>=0x09b49108 && it->first<0x09b49110) || (it->first>=0x09b60000 && it->first<0x09b61000)
+        || (it->first>=0x09a70700 && it->first<0x09a70a00) || it->first==0x089d7294 || it->first==0x089d7290) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization: cleared, silent"); }
   // Talk events (the moogle's tutorial after setup): the runner at 0x08b851a0, its script's
   // track 0 commands, the box handles, the menu rows and the UTF-16 message table.
