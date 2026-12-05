@@ -405,6 +405,8 @@ static bool TalkText(int msg, char* out, size_t cap)
     for (uint32_t i = 0; i < units; i++) {
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * i);
         if (ch == 0) break;
+        if (ch == 0x10) { i += 2; continue; }   // colour on: two units of colour follow (addendum 82)
+        if (ch == 0x11) { i += 1; continue; }   // a style switch and its letter, as in MsgLine
         if (ch == 0x1E && i + 1 < units) {
             const char* name = TalkIcon(g_host->read16(g_host->ctx, a + 4u + 2u * i));
             i++;
@@ -435,10 +437,16 @@ static uint32_t TalkBoxKey(void)
 }
 
 // The line in the box: the message number of the 0xCD just run, -1 if none is in reach.
+// An 0xCD whose message is -1 shows a line the runner picked itself (talking to a companion
+// on the field, addendum 82): its number is the s16 at the runner's +0x16C0 while that box
+// is up, and -1 otherwise.
+static const uint32_t TALK_PICKED = 0x16C0u;
 static int TalkBoxMessage(void)
 {
     uint32_t c = TalkRecent(0xCDu, TALK_BACK);
-    return c ? (int32_t) u32(c + 8u) : -1;
+    if (!c) return -1;
+    int m = (int32_t) u32(c + 8u);
+    return m >= 0 ? m : (int16_t) g_host->read16(g_host->ctx, TalkAt(TALK_PICKED));
 }
 
 // The menu: its rows' message numbers (the first 0x46 group before the 0x48) and the

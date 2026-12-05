@@ -16308,3 +16308,46 @@ three-gate cap or the closing full stop fails at least one check. The
 gate-count and point-count zero checks were dropped as redundant (an
 empty loop says nothing), as was the angle wrap (the eighths already
 wrap).
+
+## Addendum 82: coloured dialogue, companion lines, and the gateway panel
+
+A. COLOURED WORDS. Story dialogue colours a word by putting 0x10 and two
+colour units before it, and 0x11 with a letter after it (the same
+codes the field pak's tables use, "<10><8101><ff81>KP Chance: " and
+"<11>PEnabled<11>d"). TalkText dropped the control units but read the
+colour units' low bytes as text, so the prologue's "Enter the gateway
+ahead of us" came out garbled. It now skips 0x10 with the two units
+after it and 0x11 with its letter. On the disc (prologue field): "Enter
+the gateway ahead of us. We shall follow shortly."
+
+B. A LINE THE RUNNER PICKS. Talking to a companion on the field (X near
+Kain) runs an 0xCD whose message word is -1: the runner chooses the
+line itself and keeps its number as an s16 at runner +0x16C0 while the
+box is up (-1 otherwise). TalkBoxMessage reads that when the 0xCD's own
+number is negative. On the disc: Kain, "I'll follow once Laguna and
+Vaan are through." (field message table 94). Not checked: other
+companions, and lines picked by anything other than talking on the
+field.
+
+C. THE GATEWAY PANEL (NOT READ YET). Within about 2 units of an open
+gate the game shows a panel: "Gateway to Departure / KP Chance: Win
+battle / Rules: Disabled / Skills: Enabled". Its text is drawn straight
+from the field pak (table 4 names, table 0 KP lines, "Enabled" and
+"Disabled" from a later table); no copy of it appears in RAM and no
+aligned pointer to those strings was found, and the pak's resource
+table around 0x09B48C64 doesn't change when the panel comes up.
+The gate records (A, ten s16 each) on the prologue field read
+[11+k, 1, -1 or 2, k, 5 or 1 or 11, 0, -1, 30+k, -1, -1] for entries
+k = 0 to 7; the open gate (k = 1) is the only one with 2 in the third
+slot. Its fourth slot, 1, matches the panel's name (table 4 line 1,
+"Gateway to Departure"), but every entry's fourth slot equals its own
+index and table 4 line 7 is "Floor <13>", so the name link is not
+proven. The fifth slot (11) doesn't index the panel's KP line (table 0
+line 14, "Win battle") directly. Nothing is read from the panel yet.
+
+Tests: scripts/dissidia012-adapter-test.sh = 721 passed, 0 failed (716
+after addendum 81). Sabotage: dropping either colour skip or shortening
+the 0x10 skip, dropping the picked-line fallback, moving its offset, or
+taking message 0 as "none" fails at least one check. Reading the
+picked number as unsigned survives: -1 then reads as 65535, which the
+message table's count check already turns away.
