@@ -11,7 +11,7 @@
  * voiced line before a fight is read from its subtitle (addendum 69), and the Next prompt after
  * a fight loads is spoken (addendum 70), and story subtitles, the opening movie's among them,
  * are read as they come up (addendum 71), and the foe query says which way the foe is
- * (addendum 72).
+ * (addendum 72), and story narration and the pause menus are read (addendum 73).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -434,6 +434,39 @@ static int TalkMenu(int* msgs, int cap, int* hi)
     return *hi >= 0 ? rows : 0;
 }
 
+// Narration (addendum 73): a story chapter opens with full-screen narration over the scenery
+// ("The divine conflict between harmony and discord..."). The same runner shows it with
+// command 0xD6 (word 2: the message) and takes it down with 0xD7, with only a wait between, so
+// on each track the newer of the two within TALK_BACK says whether a narration line is up.
+// Returns the message, -1 if none; *cmd gets the 0xD6 command (the latch).
+static int TalkNarration(uint32_t* cmd)
+{
+    *cmd = 0;
+    int bestDist = TALK_BACK + 1, msg = -1;
+    for (int k = 0; k < TALK_TRACK_COUNT; k++) {
+        int idx = (int16_t) g_host->read16(g_host->ctx, TALK_TRACK_STATE + 0x2Cu * (uint32_t) k + 0x10u);
+        for (int d = 1; d <= TALK_BACK && d < bestDist; d++) {
+            uint32_t c = TalkCommand(k, idx - d);
+            if (!c) break;
+            uint32_t op = u32(c);
+            if (op == 0xD7u) break;                       // taken down on this track
+            if (op == 0xD6u) { bestDist = d; *cmd = c; msg = (int32_t) u32(c + 8u); break; }
+        }
+    }
+    return msg;
+}
+static uint32_t g_lastNarration = 0;
+static void SayTalk(const char* s, oga::Priority pri);
+static bool SayNarration(oga::Priority pri)
+{
+    uint32_t c;
+    int msg = TalkNarration(&c);
+    char text[TALK_TEXT_MAX];
+    if (msg < 0 || !TalkText(msg, text, sizeof text)) return false;
+    SayTalk(text, pri);
+    return true;
+}
+
 static uint32_t g_lastTalkBox = 0;
 static int g_lastTalkRow = -1;
 static uint32_t g_lastTalkMenu = 0;
@@ -493,7 +526,13 @@ static bool SayTalkBox(oga::Priority pri)
 // keeps its own speech while a talk event plays over it.
 static bool TalkFrame(void)
 {
-    if (!TalkLive()) { g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; return false; }
+    if (!TalkLive()) { g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; return false; }
+    uint32_t narr;
+    TalkNarration(&narr);
+    if (narr != g_lastNarration) {
+        g_lastNarration = narr;
+        if (narr) SayNarration(oga::Priority::Normal);
+    }
     uint32_t key = TalkBoxKey();
     if (key != g_lastTalkBox) {
         g_lastTalkBox = key;
@@ -2673,6 +2712,100 @@ static void SubtitleFrame(void)
 }
 static void SubtitleReset(void) { g_subPrimed = false; g_subSaidText = 0; g_subSaidIndex = 0xFFFFFFFFu; }
 
+// ---- Pause menus (addendum 73) ----
+// Start opens a PAUSED menu: in a story scene "Resume, Skip Cutscene", in a fight "Return to
+// Game, Retry". Both are the same cursor widget (0x088D8328 starts it): the cursor object
+// +0x0C is 1 while it takes input, +0x14 the cursor (-1 when closed), +0x1C the row count; its
+// rows follow at +0x3C, 0x44 apart, each with its label's text object at +0x0C (+4 the label's
+// length), the label's message at +0x18, a help message at +0x1C (-1 none), its cursor object at
+// +0x30 and its own index at +0x38. Labels come from the pause table, *(0x089D69F0)+0x10 ->
+// { count, table } (66 lines, "Return to Game" .. "Return to top menu"). A fight's pause shows
+// the highlighted row's help line ("Close the pause menu.") from the fight's own table at
+// 0x08B87700 -> { count, table }.
+struct PauseDef { uint32_t cursor, help; };
+static const PauseDef kPauses[] = {
+    { 0x08B869A8u, 0 },                // story scenes and the field
+    { 0x08B878BCu, 0x08B87700u },      // fights
+};
+static const uint32_t PAUSE_TABLES = 0x089D69F0u, PAUSE_ROWS = 0x3Cu, PAUSE_ROW = 0x44u;
+static const char* const kGroupPause = "pause";
+static int g_pauseSaid = -1, g_pauseRow = -1;
+// One line of a { count, table } message table: 0x10 starts a two-unit colour code, other
+// controls are dropped. *shown gets the count of characters other than line breaks.
+static bool TableLine(uint32_t holder, int msg, char* out, size_t cap, size_t* shown)
+{
+    out[0] = 0; *shown = 0;
+    if (!PdmHeap(holder)) return false;
+    uint32_t count = u32(holder), tbl = u32(holder + 4u);
+    if (!RamPtr(tbl) || msg < 0 || count > 0x4000u || (uint32_t) msg >= count) return false;
+    uint32_t n = g_host->read16(g_host->ctx, tbl);
+    if ((uint32_t) msg >= n) return false;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) msg);
+    if (off <= n) return false;
+    uint32_t a = tbl + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u;
+    if (!units || units > 512u) return false;
+    size_t len = 0;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
+        if (ch == 0) break;
+        if (ch == 0x10) { k += 2; continue; }
+        if (ch != '\n') (*shown)++;
+        if (ch == '\n' || ch == 0x3000) ch = ' ';
+        else if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
+        else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) continue;
+        if (ch == ' ' && (len == 0 || out[len - 1] == ' ')) continue;
+        if (!PutUtf8(out, &len, cap, ch)) break;
+    }
+    while (len && out[len - 1] == ' ') len--;
+    out[len] = 0;
+    return len > 0;
+}
+// The open pause menu's highlighted row: its label (and help line) in out; -1 when none is open.
+static int PauseRow(int* which, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t holder = u32(PAUSE_TABLES);
+    if (!PdmHeap(holder)) return -1;
+    holder += 0x10u;
+    for (int w = 0; w < (int) (sizeof kPauses / sizeof kPauses[0]); w++) {
+        uint32_t co = kPauses[w].cursor;
+        uint32_t count = u32(co + 0x1Cu), cur = u32(co + 0x14u);
+        if (u32(co + 0x0Cu) != 1u || !count || count > 7u || cur >= count) continue;
+        uint32_t row = co + PAUSE_ROWS + PAUSE_ROW * cur;
+        if (u32(row + 0x30u) != co || u32(row + 0x38u) != cur) continue;
+        uint32_t t = u32(row + 0x0Cu);
+        if (!PdmHeap(t)) continue;
+        char label[160];
+        size_t shown;
+        if (!TableLine(holder, (int32_t) u32(row + 0x18u), label, sizeof label, &shown) || u32(t + 4u) != shown) continue;
+        char help[320];
+        help[0] = 0;
+        if (kPauses[w].help) TableLine(kPauses[w].help, (int32_t) u32(row + 0x1Cu), help, sizeof help, &shown);
+        snprintf(out, cap, "%s%s%s%s", label, help[0] ? ". " : "", help, help[0] && help[strlen(help) - 1] != '.' ? "." : "");
+        *which = w;
+        return (int) cur;
+    }
+    return -1;
+}
+static bool SayPause(bool arrival, oga::Priority pri)
+{
+    char row[512], line[540];
+    int w;
+    if (PauseRow(&w, row, sizeof row) < 0) return false;
+    snprintf(line, sizeof line, "%s%s", arrival ? "Paused. " : "", row);
+    SayGrouped(line, kGroupPause, pri);
+    return true;
+}
+static void PauseFrame(void)
+{
+    char row[512];
+    int w = -1, r = PauseRow(&w, row, sizeof row);
+    int key = r < 0 ? -1 : w;
+    if (key != g_pauseSaid) { g_pauseSaid = key; g_pauseRow = r; if (r >= 0) SayPause(true, oga::Priority::Normal); return; }
+    if (r != g_pauseRow) { g_pauseRow = r; if (r >= 0) SayPause(false, oga::Priority::Normal); }
+}
+static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; }
+
 static bool SayBattleStatus(void)
 {
     BattleHud b;
@@ -2935,6 +3068,7 @@ static void OnFrame(void)
     PreFrame();
     NextFrame();
     SubtitleFrame();
+    PauseFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) return;        // on the field no menu watch applies
@@ -3022,6 +3156,7 @@ static void Command(oga::Command cmd)
 {
     if (KbdCommand(cmd)) return;
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
+        if (SayPause(true, oga::Priority::High)) return;
         int bg = -1;
         const BoardDef* bdef = nullptr;
         int bst = BoardCtrlState();
@@ -3034,7 +3169,7 @@ static void Command(oga::Command cmd)
         if (SayTutorial(oga::Priority::High)) return;
         if (SayPreLine(oga::Priority::High)) return;
         if (SayBattleStatus()) return;
-        if (TalkLive() && (SayTalkMenuRow(oga::Priority::High) || SayTalkBox(oga::Priority::High))) return;
+        if (TalkLive() && (SayNarration(oga::Priority::High) || SayTalkMenuRow(oga::Priority::High) || SayTalkBox(oga::Priority::High))) return;
         if (SayFightEnd(oga::Priority::High)) return;
         int t = TitleIndex();
         if (t >= 0) { SayTitle(t, oga::Priority::High); return; }
@@ -3068,7 +3203,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); }
 
 } // namespace dissidia012
 
@@ -3084,7 +3219,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration, the pause menus, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -3113,7 +3248,12 @@ const Adapter kDissidia012 = {
     "as each one appears, and Where Am I repeats the page on show. When a fight is "
     "decided, Victory! or Defeat. is spoken, then the winner's voiced line from its "
     "subtitle (What'd you expect?); Where Am I repeats both. The voiced line before a "
-    "fight (Some things in life you just do.) is read as its subtitle appears.",
+    "fight (Some things in life you just do.) is read as its subtitle appears. Story "
+    "scenes read their subtitles and the narration over the scenery as each line "
+    "appears, and Where Am I repeats the narration on show. Start's pause menu says "
+    "Paused and the highlighted row, then each row as you move, with the row's help "
+    "line in a fight (Retry. Start over from status at beginning of battle.); Where "
+    "Am I repeats it.",
 };
 
 } // namespace oga

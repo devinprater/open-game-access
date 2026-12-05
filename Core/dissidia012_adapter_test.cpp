@@ -877,6 +877,47 @@ int main(){
     ram[0x096aea44]=1; qrun(100); CHECK(qsaid.back()=="No","queue: transfer later move row alone");
     ram[0x096aea40]=0; ram[0x096aea44]=0; ram[0x096aea4c]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0; ram[0x096aea70]=0;
     h.announce_q=nullptr; oga::announce_destroy(Q); }
+  // Pause menus (addendum 73): the cursor widget's rows, their labels from the pause table and,
+  // in a fight, the highlighted row's help line.
+  { const uint32_t PH=0x089d69f0, P=0x09a00000, PT=0x09a01000, HT=0x09a02000, SC=0x08b869a8, BC=0x08b878bc, HH=0x08b87700;
+    uint32_t poff=0x40, hoff=0x40;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](const char* t){ std::vector<uint32_t> u; for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    ram[PH]=P; ram[P+0x10]=66; ram[P+0x14]=PT; ram[PT]=40;
+    put(PT,poff,32,txt("Skip Cutscene")); put(PT,poff,33,txt("Resume")); put(PT,poff,36,txt("Return to Game")); put(PT,poff,1,txt("Retry"));
+    ram[HH]=8; ram[HH+4]=HT; ram[HT]=8;
+    put(HT,hoff,0,txt("Close the pause menu."));
+    { std::vector<uint32_t> u{0x10,0x41,0x42}; for(uint32_t c: txt("Start over from status at beginning of battle")) u.push_back(c); put(HT,hoff,1,u); }
+    auto row=[&](uint32_t co,uint32_t i,int label,int help,uint32_t tobj,uint32_t len){ uint32_t r=co+0x3c+0x44*i; ram[r+0xc]=tobj; ram[tobj+4]=len;
+      ram[r+0x18]=(uint32_t)label; ram[r+0x1c]=(uint32_t)help; ram[r+0x30]=co; ram[r+0x38]=i; };
+    auto paused=[&](){ return said.size() && said.back().rfind("Paused.",0)==0; };
+    row(SC,0,33,-1,0x09a03000,6); row(SC,1,32,-1,0x09a03040,13); ram[SC+0x1c]=2; ram[SC+0x14]=0;
+    size_t k=said.size(); a->on_frame(); CHECK(said.size()==k,"pause: not taking input, silent");
+    ram[SC+0xc]=1; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Resume","pause: story menu arrival");
+    a->on_frame(); CHECK(said.size()==k+1,"pause: no repeat");
+    ram[SC+0x14]=1; a->on_frame(); CHECK(said.size()==k+2 && said.back()=="Skip Cutscene","pause: move reads the row alone");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. Skip Cutscene","pause: query reads the menu");
+    // Each guard turns the menu off; putting it back reads it again as an arrival.
+    const uint32_t R1=SC+0x3c+0x44;
+    struct G { uint32_t at, bad; const char* name; };
+    const G guards[]={ {0x09a03040+4,12,"pause: label length mismatch, silent"}, {R1+0x30,0,"pause: row's back pointer wrong, silent"},
+      {R1+0x38,0,"pause: row's index wrong, silent"}, {SC+0x1c,8,"pause: too many rows, silent"}, {SC+0x14,2,"pause: cursor past the rows, silent"},
+      {SC+0x14,0xffffffffu,"pause: closed, silent"}, {R1+0x18,50,"pause: label out of the table, silent"}, {R1+0xc,0,"pause: no text object, silent"},
+      {PH,0,"pause: no pause table, silent"}, {P+0x10,0,"pause: empty table holder, silent"} };
+    for(const G& g: guards){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); CHECK(quiet && !paused(),g.name);
+      ram[g.at]=keep; a->on_frame(); CHECK(said.back()=="Paused. Skip Cutscene",g.name); }
+    // A fight's pause: each row's help line follows it; a colour code in it is skipped and a
+    // missing full stop is added; a row with no help reads its label alone.
+    ram[SC+0xc]=0; a->on_frame();
+    row(BC,0,36,0,0x09a03080,14); row(BC,1,1,1,0x09a030c0,5); ram[BC+0x1c]=2; ram[BC+0x14]=0; ram[BC+0xc]=1;
+    k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Return to Game. Close the pause menu.","pause: fight menu arrival with help");
+    ram[BC+0x14]=1; a->on_frame(); CHECK(said.back()=="Retry. Start over from status at beginning of battle.","pause: fight move, colour code skipped, full stop added");
+    ram[BC+0x3c+0x44+0x1c]=0xffffffffu; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. Retry","pause: row with no help reads its label");
+    a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Retry","pause: open menu read after attaching");
+    for(auto it=ram.begin(); it!=ram.end();){ if(it->first==PH || (it->first>=P && it->first<P+0x4000) || (it->first>=SC && it->first<SC+0x200) || (it->first>=BC && it->first<BC+0x200) || it->first==HH || it->first==HH+4) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"pause: cleared, silent"); }
   // Talk events (the moogle's tutorial after setup): the runner at 0x08b851a0, its script's
   // track 0 commands, the box handles, the menu rows and the UTF-16 message table.
   { const uint32_t VM=0x08b851a0, CTX=VM+0x5bc, S=0x096cd110, TR=0x096cd8ac, H=0x099fb540, TBL=0x096f9ac0;
@@ -922,6 +963,21 @@ int main(){
     cmd(33,0xcd,0); cmd(34,0xce,0); ram[IDX]=34; ram[VM+8]=0; ram[SLOT]=0; ram[BOX]=0x08bf2244; a->on_frame(); CHECK(said.size()==k,"talk: event over, silent");
     a->command(oga::Command::WhereAmI); CHECK(said.back()!="Welcome to the world of DISSIDIA 012 FINAL FANTASY, kupo!","talk: event over, query does not read the box");
     ram[VM+8]=S; ram[CTX]=0; k=said.size(); ram[BOX]=0x08bf229c; a->on_frame(); CHECK(said.size()==k,"talk: runner not linked, silent");
+    // Narration (addendum 73): 0xD6 shows a line full-screen and 0xD7 takes it down, with
+    // only a wait between; it reads once, Where Am I repeats it, and the next one reads.
+    ram[SLOT]=0; ram[BOX]=0; ram[TR]=60; ram[TBL]=10;
+    msg(6,txt("The divine conflict between\nharmony and discord...")); msg(7,txt("What they cannot know..."));
+    cmd(35,0xd6,6); cmd(36,0x01,0); ram[IDX]=37; ram[CTX]=VM; k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="The divine conflict between harmony and discord...","narration: line read");
+    a->on_frame(); CHECK(said.size()==k+1,"narration: no repeat");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="The divine conflict between harmony and discord...","narration: query repeats it");
+    cmd(37,0xd7,0); cmd(38,0x01,0); ram[IDX]=39; k=said.size(); a->on_frame(); CHECK(said.size()==k,"narration: taken down, silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()!="The divine conflict between harmony and discord...","narration: taken down, query does not read it");
+    cmd(39,0xd6,7); ram[IDX]=40; a->on_frame(); CHECK(said.back()=="What they cannot know...","narration: next line read");
+    for(int i=40;i<50;i++) cmd(i,0x01,0); ram[IDX]=50; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.size()==k+1 && said.back()!="What they cannot know...","narration: too far back, silent");
+    cmd(50,0xd6,20); ram[IDX]=51; k=said.size(); a->on_frame(); CHECK(said.size()==k,"narration: missing line, silent");
+    for(int i=35;i<51;i++) cmd(i,0x64,0); ram[TR]=40; ram[TBL]=8; ram[IDX]=34; ram[CTX]=0; ram[BOX]=0x08bf229c; a->on_frame();
     // Through the real queue at production timing (no done reports, default estimates): a
     // dialogue line waiting behind a long one must still be heard, a box the player skipped
     // past before it spoke is dropped for the newer one, and an answer chosen while its question
