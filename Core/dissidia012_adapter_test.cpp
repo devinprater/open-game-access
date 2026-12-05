@@ -148,6 +148,12 @@ int main(){
   ram[0x096aebec]=6; ram[0x096aec14]=6; a->on_frame(); CHECK(said.back()=="Options","main row 6");
   k=said.size(); ram[0x096aec14]=2; a->on_frame(); CHECK(said.size()==k,"mirror mismatch silent");
   ram[0x096aec14]=6; ram[0x096aebec]=6; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Options","main query");
+  // Back from Save and Quit (addendum 79) the setup id's word holds picture bytes; the row bound
+  // after the cursor (6) then has to hold, and a small id is still a setup screen.
+  ram[0x096aec1c]=0xc6cdccc7u; ram[0x096aebf4]=6; ram[0x096aebec]=1; ram[0x096aec14]=1; a->on_frame(); CHECK(said.back()=="Battle Mode","main menu read with picture bytes in the setup id");
+  k=said.size(); ram[0x096aebf4]=5; ram[0x096aebec]=2; ram[0x096aec14]=2; a->on_frame(); CHECK(said.size()==k,"main menu with picture bytes and the wrong bound silent");
+  ram[0x096aebf4]=6; ram[0x096aec1c]=16; a->on_frame(); CHECK(said.size()==k,"main menu under a setup id silent");
+  ram[0x096aec1c]=0; ram[0x096aebf4]=0; a->on_frame(); CHECK(said.back()=="Communications Mode","main menu with the setup id clear needs no bound");
   // Field reader (static chain 0x089D83D8 -> controller -> +0x6D0)
   ram[0x096aebe8]=0; ram[0x096aebec]=0; ram[0x096aec14]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0;
   ram[0x089d83d8]=0; k=said.size();
@@ -916,6 +922,34 @@ int main(){
     ram[BC+0x14]=1; a->on_frame(); CHECK(said.back()=="Retry. Start over from status at beginning of battle.","pause: fight move, colour code skipped, full stop added");
     ram[BC+0x3c+0x44+0x1c]=0xffffffffu; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. Retry","pause: row with no help reads its label");
     a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Retry","pause: open menu read after attaching");
+    // The field pause (addendum 79): its own cursor and help table, and Save and Quit's Yes or No
+    // box, which asks the pause table's line 0x3E and points back to itself from its three parts.
+    { const uint32_t FC=0x08b837d8, FH=0x08b83b00, FT=0x09a02800, FB=0x08b83a44, QT=0x09a03200; uint32_t foff=0x80;
+      const std::string ask="Save and return to the Start Menu?", sq="Save and Quit. Save current progress and return to the Start Menu.";
+      ram[BC+0xc]=0; a->on_frame(); ram[PT]=66;
+      put(PT,poff,0x2d,txt("Return to Game")); put(PT,poff,0x2e,txt("Save and Quit")); put(PT,poff,0x3e,txt(ask.c_str()));
+      ram[FH]=0x60; ram[FH+4]=FT; ram[FT]=0x60; put(FT,foff,0x4b,txt("Close the pause menu.")); put(FT,foff,0x4c,txt("Save current progress and return to the Start Menu."));
+      row(FC,0,0x2d,0x4b,0x09a03100,14); row(FC,1,0x2e,0x4c,0x09a03140,13); ram[FC+0x1c]=3; ram[FC+0x14]=0; ram[FC+0xc]=1;
+      k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Return to Game. Close the pause menu.","field pause: arrival with its help line");
+      ram[FC+0x14]=1; a->on_frame(); CHECK(said.back()==sq,"field pause: Save and Quit with its help line");
+      ram[FB+0x28]=FB; ram[FB+0x40]=FB; ram[FB+0x5c]=FB; ram[FB+0x7c]=QT; ram[QT+4]=34; ram[FB+0xc]=0xffffffffu;
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"field box: closed, silent");
+      ram[FC+0xc]=0; ram[FB+4]=1; ram[FB+0xc]=1; a->on_frame(); CHECK(said.size()==k+1 && said.back()==ask+" No.","field box: question opens on No");
+      a->on_frame(); CHECK(said.size()==k+1,"field box: no repeat");
+      ram[FB+0xc]=0; a->on_frame(); CHECK(said.back()=="Yes","field box: Left reads Yes");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. "+ask+" Yes.","field box: query repeats the question");
+      ram[FB+0xc]=1; a->on_frame(); CHECK(said.back()=="No","field box: back to No");
+      a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()==ask+" No.","field box: open box read after attaching");
+      struct FG { uint32_t at, bad; const char* name; };
+      const FG fg[]={ {FB+4,0,"field box: not open, silent"}, {FB+0xc,2,"field box: cursor past No, silent"}, {FB+0x28,0,"field box: a button not its own, silent"},
+        {FB+0x40,FB+4,"field box: the other button not its own, silent"}, {FB+0x5c,0,"field box: the question not its own, silent"},
+        {FB+0x7c,0,"field box: no question text, silent"}, {QT+4,33,"field box: question length mismatch, silent"}, {PH,0,"field box: no pause table, silent"} };
+      for(const FG& g: fg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+        a->command(oga::Command::WhereAmI); CHECK(quiet && said.back().find(ask)==std::string::npos,g.name);
+        ram[g.at]=keep; a->on_frame(); CHECK(said.back()==ask+" No.",g.name); }
+      ram[FB+4]=0; ram[FB+0xc]=0xffffffffu; ram[FC+0xc]=1; a->on_frame(); CHECK(said.back()=="Paused. "+sq,"field box: No closes back to the pause menu, read as an arrival");
+      for(auto it=ram.begin(); it!=ram.end();){ if((it->first>=FC && it->first<FC+0x200) || (it->first>=FB && it->first<FB+0x80) || it->first==FH || it->first==FH+4) it=ram.erase(it); else ++it; }
+      a->on_frame(); }
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==PH || (it->first>=P && it->first<P+0x4000) || (it->first>=SC && it->first<SC+0x200) || (it->first>=BC && it->first<BC+0x200) || it->first==HH || it->first==HH+4) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"pause: cleared, silent"); }
   // Customization menu (addendum 75): the overlay's menu object, its working block in the menu
