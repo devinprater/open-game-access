@@ -955,13 +955,90 @@ int main(){
     a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame(); CHECK(said.size()==k+1,"customization: no repeat after the wait");
     // A help line that never changes: the row is read after the wait.
     ram[C+4]=5; ram[B+0x2e04]=0xffff; a->on_frame(); k=said.size(); ram[C+4]=3; a->on_frame(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"customization: same help, still waiting");
+    a->on_frame(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"customization: same help, waits six frames");
     a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Summons","customization: row with no help read after the wait");
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
-    // Inside a part: arriving names it; the query says its screen is not read; back on the list
-    // reads the list again.
-    ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame(); ram[B+0xb3c]=9; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equipment.","customization: entering a part names it");
-    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment. This screen isn't read yet.","customization: query inside a part");
+    // Inside a part (addendum 76): with no part object yet the screen waits 20 frames, then says
+    // it isn't read; the query says so; back on the list reads the list again.
+    auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
+    ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame(); ram[B+0xb3c]=9; k=said.size(); frames(19); CHECK(said.size()==k,"customization part: unknown screen waits");
+    a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equipment. This screen isn't read yet.","customization part: unknown screen named after the wait");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment. This screen isn't read yet.","customization part: query on an unknown screen");
     ram[B+0xb3c]=5; a->on_frame(); CHECK(said.back()=="Customization. Equipment. Equip weapons and armor.","customization: back on the list");
+    // Equipment's first list: its object at block+0xC04, the cursor at P+0x2568, the mode word at
+    // P+0x255C, one byte a row at P+0xA68C (0 refused), labels from the help file's table 0.
+    { const uint32_t PE=0x09713ac0, EC=PE+0x2568, EM=PE+0x255c, EN=PE+0xa68c;
+      put(P1,0,0x1b,txt("Equip")); put(P1,0,0x1c,txt("Unequip")); put(P1,0,0x1d,txt("Remove All")); put(P1,0,0x1e,txt("Optimize"));
+      put(P1,0,0x31,txt("Remove all equipment?")); put(P1,0,0x32,txt("Optimize equipment?"));
+      put(P1,1,0x25,txt("Equip items.")); put(P1,1,0x30,txt("Remove currently equipped items.")); put(P1,1,0x32,txt("Remove all currently equipped items."));
+      put(P1,1,0x33,txt("Automatically equip the items with the highest stats."));
+      ram[B+0xc04]=PE; ram[EC]=8; ram[EC+4]=0; ram[EC+0x20]=0; ram[EC+0x24]=3; ram[EM]=0x1000; for(uint32_t i=0;i<4;i++) ram[EN+i]=i!=1;
+      ram[B+0x980]=0; ram[B+0xbc0]=9; ram[B+0xbc4]=1; ram[B+0xbe0]=0; ram[B+0xbe4]=1;
+      ram[B+0xb3c]=9; ram[B+0x2e04]=1; k=said.size(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"customization part: arrival waits for the part's help line");
+      ram[B+0x2e04]=0x25; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equipment. Equip. Equip items.","customization part: arrival names the part, the row and its help");
+      a->on_frame(); CHECK(said.size()==k+1,"customization part: no repeat");
+      ram[EM]=0; a->on_frame(); CHECK(said.size()==k+1,"customization part: the first move's flag going is no change");
+      ram[EC+4]=1; ram[B+0x2e04]=0x30; a->on_frame(); CHECK(said.back()=="Unequip, unavailable. Remove currently equipped items.","customization part: refused row is unavailable");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment: Unequip, unavailable, 2 of 4. Remove currently equipped items.","customization part: query gives the place");
+      ram[EC+4]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization part: move waits for the help line");
+      ram[B+0x2e04]=0x32; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Remove All. Remove all currently equipped items.","customization part: row read with its own help");
+      // Remove All asks Yes or No: the box's text object and its cursor, opening on No.
+      ram[EM]=0x800; ram[B+0x980]=0x08bf3f24; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Remove all equipment? No.","customization box: question and No");
+      ram[B+0xbc4]=0; a->on_frame(); CHECK(said.back()=="Yes","customization box: move to Yes");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization. Remove all equipment? Yes.","customization box: query repeats the question");
+      ram[B+0xbc4]=1; a->on_frame(); CHECK(said.back()=="No","customization box: back to No");
+      { uint32_t keep=ram[B+0xbe4]; ram[B+0xbe4]=2; ram[B+0xbc4]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization box: wrong bound is not a box (screen not read, waiting)");
+        ram[B+0xbe4]=keep; ram[B+0xbc4]=1; a->on_frame(); CHECK(said.back()=="Remove all equipment? No.","customization box: box again"); }
+      ram[EM]=0; ram[B+0x980]=0; ram[B+0xbc4]=0; a->on_frame(); CHECK(said.back()=="Remove All. Remove all currently equipped items.","customization box: closing reads the row without the part's name");
+      // Optimize's own question; a box from a deeper screen asks plainly.
+      ram[EC+4]=3; ram[B+0x2e04]=0x33; a->on_frame(); CHECK(said.back()=="Optimize. Automatically equip the items with the highest stats.","customization part: last row");
+      ram[EM]=0x800; ram[B+0x980]=0x08bf3f24; ram[B+0xbc4]=1; a->on_frame(); CHECK(said.back()=="Optimize equipment? No.","customization box: Optimize's question");
+      ram[EM]=2; ram[B+0x980]=0; a->on_frame(); ram[EM]=0x802; ram[B+0x980]=0x08bf3f24; a->on_frame(); CHECK(said.back()=="Yes or No? No.","customization box: from a deeper screen, plain question");
+      ram[EM]=0; ram[B+0x980]=0; a->on_frame();
+      // A deeper screen (the mode word's other bits) waits, then says it isn't read.
+      ram[EM]=2; k=said.size(); frames(19); CHECK(said.size()==k,"customization part: deeper screen waits");
+      a->on_frame(); CHECK(said.back()=="Equipment. This screen isn't read yet.","customization part: deeper screen not read");
+      ram[EM]=0; a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame(); a->on_frame();
+      CHECK(said.back()=="Optimize. Automatically equip the items with the highest stats.","customization part: back on the first list");
+      // Guards on the part's cursor: each one makes it a screen not read.
+      struct PG { uint32_t at, bad; const char* name; };
+      const PG pg[]={ {EC,9,"customization part: cursor flags"}, {EC+0x24,4,"customization part: cursor bound"}, {EC+4,4,"customization part: cursor past the rows"},
+        {B+0xc04,0,"customization part: no part object"}, {B+0xc04,PE+2,"customization part: unaligned part object"} };
+      for(const PG& g: pg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; frames(20); CHECK(said.back()=="Equipment. This screen isn't read yet.",g.name);
+        ram[g.at]=keep; frames(8); CHECK(said.back()=="Optimize. Automatically equip the items with the highest stats.",g.name); }
+      // Summons: one byte for the whole list.
+      const uint32_t SC=PE+0x1934, SG=PE+0x19e3;
+      put(P1,0,0x8b,txt("Set reserves")); put(P1,0,0x8c,txt("Clear reserves")); put(P1,1,0x41,txt("Equip Summonstones."));
+      ram[B+0xb3c]=5; ram[C+4]=3; ram[B+0x2e04]=0; a->on_frame();
+      ram[SC]=8; ram[SC+4]=0; ram[SC+0x20]=0; ram[SC+0x24]=3; ram[PE+0x1928]=0; ram[SG]=0;
+      ram[B+0xb3c]=9; ram[B+0x2e04]=0x41; frames(8); CHECK(said.back()=="Summons. Equip, unavailable. Equip Summonstones.","customization summons: list refused as a whole");
+      ram[SG]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Summons: Equip, 1 of 4. Equip Summonstones.","customization summons: list on");
+      put(P1,1,0x43,txt("Remove currently equipped Summonstones.")); ram[SG+1]=0;
+      ram[SC+4]=1; ram[B+0x2e04]=0x43; a->on_frame(); CHECK(said.back()=="Unequip. Remove currently equipped Summonstones.","customization summons: one byte for every row");
+      ram[B+0xb3c]=5; ram[C+4]=0; a->on_frame(); }
+    // Abilities: the first list, the short list under a row (mode 0x40, cursor at P+0xF60), the
+    // icons in its labels spaced from the words, and Remove All's box.
+    { const uint32_t PA=0x09742dc0, AC=PA+0xf34, AM=PA+0xf28, SUB=PA+0xf60;
+      put(P1,0,0x34,txt("Offensive Abilities")); put(P1,0,0x37,txt("Basic Abilities")); put(P1,0,0x3b,txt("Default")); put(P1,0,0x3c,txt("List"));
+      put(P1,0,0x35,cat({0x1e,0x2f01},txt("Bravery Attacks"))); put(P1,0,0x36,cat({0x1e,0x3001},txt("HP Attacks")));
+      put(P1,0,0x2e,txt("Disable all currently enabled abilities?"));
+      put(P1,1,9,cat(cat(txt("Set abilities to "),{0x1e,0x2f01}),cat(txt(" and "),cat({0x1e,0x3001},txt("."))))); put(P1,1,10,txt("Attacks that take opponents' bravery."));
+      put(P1,1,11,txt("Attacks that damage opponents' HP.")); put(P1,1,0x1f,txt("Disable all currently set abilities."));
+      ram[B+0xc04]=PA; ram[AC]=8; ram[AC+4]=0; ram[AC+0x20]=0; ram[AC+0x24]=4; ram[AM]=0x1000; ram[SUB]=0x5c5d5a58;
+      ram[B+0xb3c]=9; ram[B+0x2e04]=9; frames(8); CHECK(said.back()=="Abilities. Offensive Abilities. Set abilities to Circle and Square.","customization abilities: arrival");
+      ram[AM]=0x40; ram[SUB]=8; ram[SUB+4]=0; ram[SUB+0x20]=0; ram[SUB+0x24]=1; ram[B+0x2e04]=10; a->on_frame();
+      CHECK(said.back()=="Circle Bravery Attacks. Attacks that take opponents' bravery.","customization abilities: short list, icon spaced from the word");
+      ram[SUB+4]=1; ram[B+0x2e04]=11; a->on_frame(); CHECK(said.back()=="Square HP Attacks. Attacks that damage opponents' HP.","customization abilities: short list move");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Offensive Abilities: Square HP Attacks, 2 of 2. Attacks that damage opponents' HP.","customization abilities: query in the short list");
+      ram[SUB+0x24]=2; k=said.size(); frames(20); CHECK(said.back()=="Abilities. This screen isn't read yet.","customization abilities: short list with the wrong bound is not read");
+      ram[SUB+0x24]=1; ram[AM]=0x40; ram[B+0x2e04]=11; frames(8); CHECK(said.back()=="Square HP Attacks. Attacks that damage opponents' HP.","customization abilities: short list again");
+      ram[AM]=0x100; ram[B+0x2e04]=9; frames(8); CHECK(said.back()=="Offensive Abilities. Set abilities to Circle and Square.","customization abilities: folding the short list away reads the first list, the part not named again");
+      ram[AM]=0x1000; k=said.size(); frames(8); CHECK(said.size()==k,"customization abilities: folded, no repeat");
+      // Inside a part the labels file is another one: the part is still read.
+      { uint32_t keep=ram[P2+0xa]; ram[P2+0xa]=2; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities: Offensive Abilities, 1 of 5. Set abilities to Circle and Square.","customization abilities: read with the part's own labels file"); ram[P2+0xa]=keep; }
+      ram[AC+4]=3; ram[B+0x2e04]=0x1f; a->on_frame(); CHECK(said.back()=="Remove All. Disable all currently set abilities.","customization abilities: every row on");
+      ram[AM]=0x800; ram[B+0x980]=0x08bf3f24; ram[B+0xbc4]=1; a->on_frame(); CHECK(said.back()=="Disable all currently enabled abilities? No.","customization abilities: Remove All's question");
+      ram[AM]=0; ram[B+0x980]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
     // Each guard turns the menu off; putting it back reads it again as an arrival.
     auto custom=[&](){ return said.size() && said.back().rfind("Customization",0)==0; };
@@ -977,7 +1054,7 @@ int main(){
     { ram[F+0xc8]=0; a->on_frame(); CHECK(said.back()==intro,"customization: flag clear again reads the introduction");
       uint32_t keep=ram[FW]; ram[FW]=0; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization: no flag words reads the list, not the introduction"); ram[FW]=keep; ram[F+0xc8]=0x40; a->on_frame(); }
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==MP || it->first==AR || it->first==FW || (it->first>=M && it->first<M+0x200) || (it->first>=A && it->first<A+0x4000)
-        || (it->first>=P1 && it->first<P1+0x10000) || (it->first>=P2 && it->first<P2+0x10000) || it->first==H1 || it->first==H2 || it->first==F+0xc8) it=ram.erase(it); else ++it; }
+        || (it->first>=P1 && it->first<P1+0x10000) || (it->first>=P2 && it->first<P2+0x10000) || it->first==H1 || it->first==H2 || it->first==F+0xc8 || (it->first>=0x09713ac0 && it->first<0x09713ac0+0xb000) || (it->first>=0x09742dc0 && it->first<0x09742dc0+0x1000)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization: cleared, silent"); }
   // Talk events (the moogle's tutorial after setup): the runner at 0x08b851a0, its script's
   // track 0 commands, the box handles, the menu rows and the UTF-16 message table.
