@@ -376,6 +376,73 @@ int main(){
   ram[0x095cd41c]=0xFFFFFFFFu; ram[0x095cd410]=0x08b82a30u+8u*41u;
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"generic prompt silent");
   ram[0x08b83714+0x68]=2; a->on_frame(); CHECK(said.back()=="Exited the gateway.","generic exit");
+  // Addendum 85: pieces named from the game's own data on a board with no table. The piece
+  // list (0x24-byte records from 0x08B82C60: u16 +2 1 on the board / 3 used up, u16 +4 2 live,
+  // +0x20 the definition: s16 +0x12 type, +0x18 disc, +0x3A description line, +0x3C name line)
+  // and the board pak through the board overlay's UI object (0x08B41CC0) +0xC8 -> handle.
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u, UI=0x09ae3d2cu, BK=0x0972ad50u, HB=0x099fb5c0u, PB=0x09700000u;
+    ram[PB]=0x7373656d; ram[PB+4]=0x6b617020; ram[PB+0xa]=14;
+    auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PB+0x1000*(t+1); ram[PB+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+      for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+        ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+    { std::vector<const char*> c2(46,"x"); c2[45]="Kain"; tab(2,c2); }
+    { std::vector<const char*> d4(10,"x"); d4[0]="Assist Character"; d4[1]="Contains helpful items."; d4[9]="Engaging this piece finishes the level."; tab(4,d4); }
+    { std::vector<const char*> n5(10,"x"); n5[1]="Treasure Chest"; n5[6]="Stigma of Chaos"; n5[3]="Potion"; tab(5,n5); }
+    ram[0x08b41cc0]=UI; ram[UI+0xc8]=BK; ram[BK]=HB; ram[HB]=PB;
+    auto piece=[&](int i,int type,int grid,int name,int desc,int st,int live){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i; ram[r+2]=(uint32_t)st; ram[r+4]=(uint32_t)live; ram[r+0x20]=d;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=(uint16_t)desc; ram[d+0x3c]=(uint16_t)name; };
+    piece(0,6,41,1,1,1,2); piece(1,7,50,6,9,1,2); piece(2,0xc,40,-1,-1,1,2); piece(3,9,30,45,0,1,2); piece(4,3,40,3,1,1,2);
+    for (int i=5;i<32;i++) piece(i,-1,-1,-1,-1,1,1);
+    ram[0x08b82a30+8*30]=1; ram[0x095cd570+0x40*30+8]=0xC0800000u;   // disc 30 at (0,-4)
+    ram[0x08b83714+0x68]=21; ram[0x08b82a24]=40; ram[0x095d123c]=0x08b82a30u+8u*40u; ram[0x095cd410]=0x08b82a30u+8u*40u; ram[0x095cd41c]=0xFFFFFFFFu;
+    const char* full="On disc 40. Left: nothing. Right: Treasure Chest on disc 41. Up: Kain on disc 30. Down: Stigma of Chaos on disc 50.";
+    a->on_frame(); CHECK(said.back()==full,"live pieces named on an untabled board (battle and gimmick pieces left out)");
+    ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Treasure Chest — Contains helpful items. Engage / Cancel","live chest prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Kain — Assist Character. Engage / Cancel","live assist prompt from the character names");
+    ram[0x095cd410]=0x08b82a30u+8u*40u; a->on_frame();
+    ram[0x095cd41c]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Scan: disc 50. Stigma of Chaos — Engaging this piece finishes the level.","live scan");
+    ram[0x095cd41c]=0x08b82a30u+8u*40u; a->on_frame(); CHECK(said.back()=="Scan: disc 40.","battle piece unnamed on scan");
+    ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
+    // Each broken link leaves the pieces unnamed (the disc still read). The unaligned cases
+    // point at a copy of the rest of the chain, so only the alignment check can refuse them.
+    ram[UI+2+0xc8]=BK; ram[BK+1]=HB; ram[DF+2+0x12]=6; ram[DF+2+0x18]=41; ram[DF+2+0x3a]=1; ram[DF+2+0x3c]=1;
+    struct Bad { uint32_t a, v; const char* m; } bads[] = {
+      {0x08b41cc0,0,"no board UI"}, {0x08b41cc0,UI+2,"unaligned board UI"}, {UI+0xc8,0,"no text block"}, {UI+0xc8,BK+1,"unaligned text block"},
+      {BK,0,"no pak handle"}, {BK,HB+2,"unaligned pak handle"}, {HB,PB+2,"unaligned pak"}, {PB+0xa,10,"field pak, not the board's"}, {PB,0,"not a mess pak"},
+      {PL0+0x24*0+0x20,DF+2,"unaligned definition"}, {PL0+0x24*0+0x20,0x10,"definition outside RAM"}, {DF+0x18,42,"definition on another disc"},
+      {PL0+0x24*0+2,3,"used chest"}, {PL0+0x24*0+4,1,"empty slot"}, {DF+0x3c,0xffff,"no name line"}, {DF+0x3a,0xffff,"no description line"},
+      {DF+0x12,5,"type below 6"}, {DF+0x3c,10,"name line past the table"} };
+    for (const Bad& b : bads) {
+      uint32_t keep=ram[b.a]; ram[b.a]=b.v; a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find("Treasure Chest")==std::string::npos && said.back().find("disc 41, empty")!=std::string::npos,b.m); ram[b.a]=keep; }
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==full,"names back once the links are whole");
+    ram[PL0+0x24*31+0x20]=DF+0xf0*31; piece(31,6,41,1,1,1,2); piece(0,6,41,1,1,3,0);
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==full,"a live piece in the last slot is found");
+    piece(0,6,41,1,1,1,2); piece(31,-1,-1,-1,-1,1,1);
+    ram[0x095cd410]=0x08b82a30u+8u*41u; ram[0x095cd410]=0x08b82a30u+8u*50u; a->on_frame();
+    CHECK(said.back()=="Stigma of Chaos — Engaging this piece finishes the level. Engage / Cancel","live stigma prompt");
+    ram[0x08b83714+0x68]=3; a->on_frame(); CHECK(said.back()=="Level finished.","the finishing piece is known from its type");
+    ram[0x08b83714+0x68]=21; ram[0x095cd410]=0x08b82a30u+8u*40u; a->on_frame();
+    ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); ram[0x08b83714+0x68]=3; a->on_frame(); CHECK(said.back()=="Exited the gateway.","a chest prompt is not the finish");
+    // On a known board the table speaks, except for a piece the game shows used up.
+    for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,11,20,21,22,23,24,25,26,27,33,34,43,53}) ram[0x08b82a30+8*g]=1;
+    for (int i=0;i<5;i++) piece(i,-1,-1,-1,-1,1,1);
+    ram[0x08b83714+0x68]=20; ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u; a->on_frame();
+    CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","tabled chest named while no record says otherwise");
+    piece(0,6,23,1,1,3,0); a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="On C. Left: B, the entry disc. Right: D, empty. Up: nothing. Down: nothing.","looted tabled chest not named");
+    ram[0x095cd410]=0x08b82ae8u; k=said.size(); a->on_frame(); CHECK(said.size()==k,"looted chest: no prompt");
+    ram[0x095cd410]=0x08b82ae0u; ram[0x095cd41c]=0x08b82ae8u; a->on_frame(); CHECK(said.back()=="Scan: D.","looted chest: scan reads the disc alone");
+    ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
+    piece(1,6,23,1,1,1,2); a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","a live record on the disc keeps the table's piece");
+    piece(1,-1,-1,-1,-1,1,1); piece(0,6,23,1,1,1,1); a->command(oga::Command::WhereAmI);
+    CHECK(said.back().find("chest on D")!=std::string::npos,"an empty-state record does not hide the piece");
+    piece(0,-1,-1,-1,-1,1,1);
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
+    ram[0x08b41cc0]=0; }
   // Session 16: Chapter 1's Sage's Path board (state 20, field-entered). Its
   // fingerprint must NOT require a Stigma: none is on the board at entry.
   for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
