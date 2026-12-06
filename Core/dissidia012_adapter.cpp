@@ -668,7 +668,7 @@ static int g_lastCellX = INT32_MIN, g_lastCellY = INT32_MIN;
 // turns, addendum 81). So "ahead left" is the stick's up-left.
 static const uint32_t CTRL_GATES = 0x88u, WORLD_MGR = 0x09AEF8D8u, FIELD_CAM = 0x08BAEA90u;
 static const uint32_t GATE_MAX = 32u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
-struct FieldGate { float dist, ang; };
+struct FieldGate { float dist, ang; int key; };
 static bool FieldPtr(uint32_t a) { return RamPtr(a) && !(a & 3u); }
 // The open gateways nearest (px, pz) first, at most cap; the count.
 static int FieldGates(float px, float pz, FieldGate* out, int cap)
@@ -694,7 +694,8 @@ static int FieldGates(float px, float pz, FieldGate* out, int cap)
         uint32_t q = pts + POINT_SIZE * (uint32_t) pt;
         float gx = f32at(q + 0x24u), gz = f32at(q + 0x2Cu);
         if (!(gx == gx && gz == gz) || fabsf(gx) > 20000.0f || fabsf(gz) > 20000.0f) continue;
-        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px) };
+        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px),
+                        (int16_t) g_host->read16(g_host->ctx, a + 4u) };
         if (got == cap && g.dist >= out[cap - 1].dist) continue;
         int i = got < cap ? got++ : cap - 1;
         out[i] = g;
@@ -722,6 +723,80 @@ static const char* FieldSide(float rel)
     return kSides[(s + 8) & 7];
 }
 
+// ---- The gateway panel (addendum 83) ----
+// Near an open gateway the game shows a panel: its name, KP Chance, Rules and Skills. The
+// gate's record A s16 at +4 (the entry flag above) is the key of its gateway record, found
+// by the panel's builder (0x08932C74) through 0x0891F9C8: *(0x08B82520) is 1 on the field,
+// and its +0x0C is a table { u32 count, ..., records from +0x90, 0x14 bytes each, s16 key at
+// +0 }. In a record: s16 +6 is a KP key, s16 +8 the name's line in the field pak's table 4,
+// s16 +0x0A two bits (1 Skills off, 2 Rules off). The KP key is looked up (0x088BB708) in
+// the table at *(0x089D7384), count at *(*(0x089D7380) + 8), 0x14-byte records with the key
+// at +0 and the KP line (field pak table 0) at +6; no record shows line 35, "None". The
+// field pak's handle is at 0x08B834F4 (the panel's text came from it, read on the disc).
+static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown);
+static uint32_t PakTable(uint32_t handle, uint32_t t);
+static const uint32_t GW_CTX = 0x08B82520u, GW_REC = 0x14u, GW_FIRST = 0x90u, GW_MAX = 1024u;
+static const uint32_t KPC_HOLDER = 0x089D7380u, KPC_TABLE = 0x089D7384u, FIELD_PAK = 0x08B834F4u;
+static const int KPC_NONE = 35, PAK_KP = 0, PAK_WORDS = 2, PAK_GATES = 4, WORD_ON = 21, WORD_OFF = 22;
+static uint32_t KeyedRecord(uint32_t first, uint32_t n, int key)
+{
+    if (n > GW_MAX) return 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t r = first + GW_REC * i;
+        if ((int16_t) g_host->read16(g_host->ctx, r) == key) return r;
+    }
+    return 0;
+}
+static uint32_t GateRecord(int key)
+{
+    if (u32(GW_CTX) != 1u) return 0;   // FieldGates passes open gates only (key >= 0)
+    uint32_t t = u32(GW_CTX + 0x0Cu);
+    return FieldPtr(t) ? KeyedRecord(t + GW_FIRST, u32(t), key) : 0;
+}
+static bool GateName(int key, char* out, size_t cap)
+{
+    uint32_t r = GateRecord(key);
+    size_t shown;
+    out[0] = 0;
+    return r && MsgLine(PakTable(u32(FIELD_PAK), PAK_GATES), (int16_t) g_host->read16(g_host->ctx, r + 8u), out, cap, &shown);
+}
+// The panel as a line: "Gateway to Departure. KP Chance: Win battle. Rules: Disabled.
+// Skills: Enabled." False when the gate has no record or its name can't be read.
+static bool GatePanel(int key, char* out, size_t cap)
+{
+    char name[96], kp[96], on[32], off[32];
+    if (!GateName(key, name, sizeof name)) return false;
+    uint32_t r = GateRecord(key), pak = u32(FIELD_PAK), c = u32(KPC_HOLDER), t = u32(KPC_TABLE);
+    int line = KPC_NONE;
+    if (FieldPtr(c) && FieldPtr(t)) {
+        uint32_t k = KeyedRecord(t, u32(c + 8u), (int16_t) g_host->read16(g_host->ctx, r + 6u));
+        if (k) line = (int16_t) g_host->read16(g_host->ctx, k + 6u);
+    }
+    size_t shown;
+    uint32_t words = PakTable(pak, PAK_WORDS);
+    if (!MsgLine(PakTable(pak, PAK_KP), line, kp, sizeof kp, &shown)) return false;
+    if (!MsgLine(words, WORD_ON, on, sizeof on, &shown) || !MsgLine(words, WORD_OFF, off, sizeof off, &shown)) return false;
+    uint32_t bits = g_host->read16(g_host->ctx, r + 0x0Au);
+    snprintf(out, cap, "%s. KP Chance: %s. Rules: %s. Skills: %s.", name, kp, bits & 2u ? off : on, bits & 1u ? off : on);
+    return true;
+}
+// The panel comes up within about 4 units of the gate and goes by 12 (measured on the disc,
+// addendum 83); it is spoken once on coming within GW_NEAR of the nearest open gate, and
+// again only after walking past GW_FAR or reaching another gate.
+static const float GW_NEAR = 4.0f, GW_FAR = 6.0f;
+static int g_gwSaid = -1;
+static void GatePanelFrame(void)
+{
+    float x, y, z; int cx, cy;
+    FieldGate g;
+    if (!FieldPose(&x, &y, &z, &cx, &cy) || FieldGates(x, z, &g, 1) < 1 || g.dist > GW_FAR) { g_gwSaid = -1; return; }
+    if (g.dist > GW_NEAR || g.key == g_gwSaid) return;
+    char line[320];
+    if (!GatePanel(g.key, line, sizeof line)) return;
+    g_gwSaid = g.key;
+    SayLine(line, oga::Priority::Normal);
+}
+
 static void SayField(bool high)
 {
     float x, y, z; int cx, cy;
@@ -735,9 +810,12 @@ static void SayField(bool high)
     int n = FieldGates(x, z, g, 3);
     float cam = 0.0f;
     bool dir = FieldHeading(&cam);
+    char names[3][96];
+    bool named = false;
+    for (int i = 0; i < n; i++) named |= GateName(g[i].key, names[i], sizeof names[i]);
     for (int i = 0; i < n && len > 0 && (size_t) len < sizeof line; i++)
-        len += snprintf(line + len, sizeof line - (size_t) len, "%s%d units%s%s", i ? ", " : n > 1 ? " Gateways: " : " Gateway: ",
-                        (int) (g[i].dist + 0.5f), dir ? " " : "", dir ? FieldSide(g[i].ang - cam) : "");
+        len += snprintf(line + len, sizeof line - (size_t) len, "%s%s%s%d units%s%s", i ? (named ? "; " : ", ") : n > 1 ? " Gateways: " : " Gateway: ",
+                        names[i], names[i][0] ? ", " : "", (int) (g[i].dist + 0.5f), dir ? " " : "", dir ? FieldSide(g[i].ang - cam) : "");
     if (n && len > 0 && (size_t) len < sizeof line - 1) { line[len++] = '.'; line[len] = 0; }
     SayLine(line, high ? oga::Priority::High : oga::Priority::Normal);
     (void) cx; (void) cy;   // +0x38/+0x40 are NOT map cells (never changed over a wide roam) - not spoken
@@ -4055,7 +4133,8 @@ static void OnFrame(void)
     CustFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
-    if (FieldPlayer()) return;        // on the field no menu watch applies
+    if (FieldPlayer()) { GatePanelFrame(); return; }   // on the field no menu watch applies
+    g_gwSaid = -1;
     int t = TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;

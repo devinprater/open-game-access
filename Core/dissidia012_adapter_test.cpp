@@ -234,6 +234,60 @@ int main(){
     ram[GM]=6; pt(0,108.6f,20); gate(4,0x09601040u,0,0x09601140u,0,0); pt(2,58,-50); gate(5,0x09601050u,0,0x09601150u,2,0);
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 51 units right, 60 units ahead.","nearest three, rounded");
     ram[GM]=4; pt(2,59,21);
+    // The gateway panel (addendum 83): the gate's key (A s16 +4) finds its record in the table
+    // at *(0x08B82520 + 0xC) (mode word 1, records from +0x90); the record's +6 keys the KP
+    // table at *(0x089D7384) (count at *(0x089D7380)+8), its +8 is the name in the field pak's
+    // table 4, its +0xA bits turn Rules (2) and Skills (1) off. The pak's handle is at 0x08B834F4.
+    { const uint32_t PK=0x09610000u, HD=0x09618000u, GC=0x08b82520u, GT=0x09640000u, KC=0x09641000u, KT=0x09641100u, PL=0x0976b250u;
+      ram[PK]=0x7373656d; ram[PK+4]=0x6b617020; ram[PK+0xa]=10;
+      auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PK+0x1000*(t+1); ram[PK+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+        for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; std::vector<uint32_t> u; for(const char* q=lines[m];*q;q++) u.push_back((uint8_t)*q);
+          if(t==2 && (m==21||m==22)){ u.insert(u.begin(),'P'); u.insert(u.begin(),0x11); u.push_back(0x11); u.push_back('d'); }
+          ram[a2]=2*(uint32_t)(u.size()+1); for(size_t i=0;i<u.size();i++) ram[a2+2+2*(uint32_t)i]=u[i]; ram[a2+2+2*(uint32_t)u.size()]=0; off+=(uint32_t)u.size()+2; } };
+      { std::vector<const char*> k0(36,"x"); k0[14]="Win battle"; k0[35]="None"; tab(0,k0); }
+      { std::vector<const char*> w2(23,"x"); w2[21]="Enabled"; w2[22]="Disabled"; tab(2,w2); }
+      tab(4,{"Forsaken Kingdom","Gateway to Departure"});
+      ram[0x08b834f4]=HD; ram[HD]=PK;
+      auto rec=[&](int i,int key,int kp,int name,int bits){ uint32_t r=GT+0x90+0x14*i; ram[r]=(uint16_t)key; ram[r+6]=(uint16_t)kp; ram[r+8]=(uint16_t)name; ram[r+0xa]=(uint16_t)bits; };
+      ram[GC]=1; ram[GC+0xc]=GT; ram[GT]=2; rec(0,3,40,0,0); rec(1,7,24,1,2);
+      ram[0x089d7380]=KC; ram[KC+8]=2; ram[0x089d7384]=KT; ram[KT]=40; ram[KT+6]=31; ram[KT+0x14]=24; ram[KT+0x14+6]=14;
+      ram[0x09601024]=7;
+      ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0;
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: Gateway to Departure, 40 units left; 60 units ahead.","gateway named from its record");
+      auto at=[&](float x){ ram[PL+0x30]=F(x); };
+      at(21); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Gateway to Departure. KP Chance: Win battle. Rules: Disabled. Skills: Enabled.","panel read near the gate");
+      a->on_frame(); CHECK(said.size()==k+1,"panel no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 21, 20. Gateways: Gateway to Departure, 3 units left; 70 units ahead right.","named at the gate");
+      k=said.size(); at(23.5f); a->on_frame(); at(21); a->on_frame(); CHECK(said.size()==k,"panel not repeated inside 6 units");
+      at(22.1f); ram[GT+0x90+0x14+0xa]=1; at(24.5f); a->on_frame(); at(21.9f); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Gateway to Departure. KP Chance: Win battle. Rules: Enabled. Skills: Disabled.","panel again after 6 units, bits read");
+      k=said.size(); at(30); a->on_frame(); at(22.5f); a->on_frame(); CHECK(said.size()==k,"panel waits for 4 units");
+      at(21.9f); a->on_frame(); CHECK(said.size()==k+1,"panel inside 4 units");
+      at(30); a->on_frame(); ram[GT+0x90+0x14+6]=25; ram[GT+0x90+0x14+0xa]=3; at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Disabled.","no KP record: None");
+      ram[GT+0x90+0x14+6]=40; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: x. Rules: Disabled. Skills: Disabled.","KP line read from its record");
+      ram[GT+0x90+0x14+6]=24; ram[GT+0x90+0x14+0xa]=2;
+      struct Bad { uint32_t a, v; const char* m; } bads[] = {
+        {GC,0,"mode 0: no record"}, {GC,2,"mode 2: no record"}, {GC+0xc,GT+2,"unaligned gateway table"}, {GT,1025,"gateway count bound"},
+        {GT,1,"gateway count read"}, {0x08b834f4,0,"no pak"}, {HD,PK+4,"not a pak"}, {0x09601024,9,"no record for the key"}, {0x09601024,0xffff,"not open"} };
+      for (const Bad& b : bads) {
+        uint32_t keep=ram[b.a]; ram[b.a]=b.v; at(30); a->on_frame(); at(21); k=said.size(); a->on_frame(); CHECK(said.size()==k,b.m);
+        a->command(oga::Command::WhereAmI); CHECK(said.back().find("Gateway to Departure")==std::string::npos,b.m); ram[b.a]=keep; }
+      ram[GT]=1024; ram[GT+0x90+0x14*1023]=7; ram[GT+0x90+0x14*1023+6]=24; ram[GT+0x90+0x14*1023+8]=0; ram[GT+0x90+0x14+0]=6;
+      at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Forsaken Kingdom. KP Chance: Win battle. Rules: Enabled. Skills: Enabled.","1024 gateway records searched");
+      ram[GT]=2; ram[GT+0x90+0x14]=7;
+      ram[KC+8]=1; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","KP count read");
+      ram[KC+8]=2; ram[0x089d7384]=KT+2; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","unaligned KP table");
+      ram[0x089d7384]=KT; ram[0x089d7380]=0; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","no KP holder");
+      ram[0x089d7380]=KC;
+      at(30); a->on_frame(); at(21); a->on_frame(); ram[0x089d83d8]=0; a->on_frame(); ram[0x089d83d8]=C; k=said.size(); a->on_frame(); CHECK(said.size()==k+1,"leaving the field resets the panel");
+      // Unaligned tables are refused even when records would read there.
+      { uint32_t G2=GT+0x802; ram[G2]=2; ram[G2+0x90+0x14]=7; ram[G2+0x90+0x14+6]=24; ram[G2+0x90+0x14+8]=1; ram[GC+0xc]=G2; at(30); a->on_frame(); at(21); k=said.size(); a->on_frame();
+        CHECK(said.size()==k,"unaligned gateway table with records, silent"); ram[GC+0xc]=GT; }
+      { uint32_t K2=KT+0x402, C2b=KC+0x82; ram[K2+0x14]=24; ram[K2+0x14+6]=16; ram[0x089d7384]=K2; at(30); a->on_frame(); at(21); a->on_frame();
+        CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","unaligned KP table with records, None");
+        ram[0x089d7384]=KT; ram[C2b+8]=2; ram[0x089d7380]=C2b; at(30); a->on_frame(); at(21); a->on_frame();
+        CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","unaligned KP holder with a count, None"); ram[0x089d7380]=KC; }
+      ram[KT+0x14+6]=50; at(30); a->on_frame(); at(21); k=said.size(); a->on_frame(); CHECK(said.size()==k,"unreadable KP line, silent"); ram[KT+0x14+6]=14;
+      at(58); ram[0x09601024]=0; ram[GC]=0; ram[0x08b834f4]=0; ram[0x089d7380]=0; ram[0x089d7384]=0; a->on_frame(); }
     ram[C+0x88]=0;
   }
   ram[0x08b83714+0x6d0]=0; CHECK(!oga::dissidia012::FieldLiveForTest(),"player gone -> not live");

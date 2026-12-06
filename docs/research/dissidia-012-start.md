@@ -16351,3 +16351,59 @@ the 0x10 skip, dropping the picked-line fallback, moving its offset, or
 taking message 0 as "none" fails at least one check. Reading the
 picked number as unsigned survives: -1 then reads as 65535, which the
 message table's count check already turns away.
+
+## Addendum 83: the gateway panel read
+
+This corrects addendum 82 C: the name does not come from the gate
+record's fourth slot.
+
+A. WHERE THE PANEL'S TEXT COMES FROM. The panel is built by 0x08932C74
+through 0x08932470 and 0x08932788, which set each line with
+0x0887B3EC(handle, table, 0, line, ...) from the field pak (handle at
+*(0x08B834F4)). The key is the gate record's third s16 (A +4), which is
+-1 on every gate that isn't open and 2 on the prologue's open gate.
+0x0891F9C8 looks it up: when the mode word *(0x08B82520) is 1 (it is 1
+on the field) the table is *(0x08B82520 + 0xC), a u32 count with
+0x14-byte records from +0x90, each keyed by an s16 at +0. In the found
+record, +6 is a KP key, +8 the name's line in pak table 4, and +0xA
+holds bits: bit 2 set means Rules Disabled and bit 1 set means Skills
+Disabled. The KP key is looked up by 0x088BB708 in *(0x089D7384), with
+the count at *(*(0x089D7380) + 8), 0x14-byte records keyed by an s16 at
++0, the KP line (pak table 0) at +6; with no record the line is 35,
+"None". "Enabled" and "Disabled" are pak table 2 lines 21 and 22.
+
+On the prologue field: key 2 gives record (2, 1, -1, 24, 1, 2, ...):
+name line 1 "Gateway to Departure", KP key 24 which gives line 14 "Win
+battle", bits 2, so Rules Disabled and Skills Enabled. That is what the
+screen shows.
+
+B. WHEN IT SHOWS. The panel object's "built" flag stays set once it has
+been built, so it can't tell when the panel is up. Measured instead by
+walking to and from the prologue gate (76.5, 72): the panel appears
+between 4.3 and 3.9 units out and is gone by 12.
+
+C. WHAT THE ADAPTER SAYS. Walking within 4 units of the nearest open
+gate speaks the panel once: "Gateway to Departure. KP Chance: Win
+battle. Rules: Disabled. Skills: Enabled." It says it again only after
+going past 6 units or reaching another gate, or after leaving the
+field. Where Am I names each open gate it lists ("Gateway: Gateway to
+Departure, 2 units behind left"). Gates with no record, a bad table or
+an unreadable line are left unnamed and the panel stays silent; a KP
+key with no record reads "None", as the game does.
+
+On the disc (prologue field): walking in from 5 units spoke the panel
+once at about 4 units; walking out to 12 units was silent; walking
+back spoke it again at about 4. Where Am I at the gate said "On the
+field. Position 76, 70. Gateway: Gateway to Departure, 2 units behind
+left.", and from (71, 17) "...55 units ahead right."
+
+Not checked: any field but the prologue's; mode 0, whose table holds
+0x8C-byte records; what the record's +0xC bitset is for; whether other
+gates show the panel at the same 4 units.
+
+Tests: scripts/dissidia012-adapter-test.sh = 758 passed, 0 failed (721
+after addendum 82). Sabotage: accepting unaligned gateway or KP tables,
+moving the near or far distance, not resetting on leaving the field,
+speaking with an unreadable KP line, reading one record past the cap,
+swapping the Rules and Skills bits, and taking any non-zero mode as the
+field each fail at least one check.
