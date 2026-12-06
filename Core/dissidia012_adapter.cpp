@@ -1725,11 +1725,7 @@ static bool BoardCells(int* gridOut, const BoardDef** defOut)
     *defOut = def;
     return true;
 }
-static bool IsPromptDisc(const BoardDef* def, int grid)
-{
-    const BoardDisc* d = DiscForGrid(def, grid);
-    return d && d->piece != kPieceNone && kBoardPieces[d->piece].prompt;
-}
+
 // The KP gauge through its holder chain; false when the chain or the value is
 // not sane (a fresh boot's uninitialised table, or transition garbage).
 static bool BoardKP(int* out)
@@ -1771,6 +1767,102 @@ static void DiscName(const BoardDef* def, int grid, char* buf, size_t n)
     snprintf(buf, n, "disc %d", grid);
 }
 
+// ---- Board pieces from the game's own data (addendum 85) ----
+// The board keeps its pieces in a list of 0x24-byte records right after the 70 disc
+// records: u16 +2 is 1 while the piece is on the board and 3 once it is used up (a looted
+// chest, measured on the prologue board), u16 +4 is 2 for a live piece, +0x20 points at
+// the piece's definition. In a definition, s16 +0x12 is the piece type, s16 +0x18 the
+// disc it stands on, s16 +0x3A its description line and s16 +0x3C its name line. The Scan
+// panel's builder (0x08B408E0) names a type-9 piece (an assist character) from the board
+// pak's table 2 and other types from 6 up from table 5, with the description from table
+// 4, and draws nothing when either line is -1; battle pieces (types below 6) take another
+// branch that was not read, so they are left unnamed here. The board pak is the one the
+// builder uses: the board overlay's UI object (word at 0x08B41CC0) +0xC8 -> a block whose
+// first word is the pak's handle; the board pak has 14 tables (the field pak 10).
+static const uint32_t BOARD_PIECES = 0x08B82C60u, PIECE_REC = 0x24u, PIECE_SLOTS = 32u;
+static const uint32_t BOARD_UI_HOLDER = 0x08B41CC0u, BOARD_UI_TEXT = 0xC8u;
+static const int BOARD_PAK_TABLES = 14, PAK_PIECE_DESC = 4, PAK_PIECE_NAME = 5, PAK_ASSIST_NAME = 2;
+static const int PIECE_ASSIST = 9, PIECE_FIRST_NAMED = 6, PIECE_FINISH = 7;
+static bool Aligned(uint32_t a) { return RamPtr(a) && !(a & 3u); }
+static int16_t S16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
+static uint32_t BoardPak(void)
+{
+    uint32_t ui = u32(BOARD_UI_HOLDER);
+    if (!Aligned(ui)) return 0;
+    uint32_t blk = u32(ui + BOARD_UI_TEXT);
+    if (!Aligned(blk)) return 0;
+    uint32_t h = u32(blk), p = u32(h);   // PakTable refuses an unaligned handle itself
+    if (!Aligned(p) || g_host->read16(g_host->ctx, p + 0x0Au) != BOARD_PAK_TABLES) return 0;
+    return h;
+}
+// The definition of the piece record in slot i standing on `grid`, or 0.
+static uint32_t PieceDef(uint32_t i, int grid, uint32_t* rec)
+{
+    *rec = BOARD_PIECES + PIECE_REC * i;
+    uint32_t def = u32(*rec + 0x20u);
+    return Aligned(def) && S16(def + 0x18u) == grid ? def : 0;
+}
+static bool PieceLive(uint32_t rec)
+{
+    return g_host->read16(g_host->ctx, rec + 2u) == 1u && g_host->read16(g_host->ctx, rec + 4u) == 2u;
+}
+// True when the game shows the piece on `grid` used up and nothing live there.
+static bool BoardPieceUsed(int grid)
+{
+    if (!g_host || grid < 0) return false;
+    bool used = false;
+    for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
+        uint32_t rec, def = PieceDef(i, grid, &rec);
+        if (!def) continue;
+        if (PieceLive(rec)) return false;
+        if (g_host->read16(g_host->ctx, rec + 2u) == 3u) used = true;
+    }
+    return used;
+}
+// What a disc holds, as spoken: the table's piece on a known board (unless the game shows
+// it used up), else a live piece named from the game's own text.
+struct DiscPiece { char name[64]; char clause[64]; char desc[128]; char promptDesc[128]; bool prompt; bool finish; };
+static void CopyText(char* dst, size_t n, const char* src) { snprintf(dst, n, "%s", src ? src : ""); }
+static bool LivePiece(int grid, DiscPiece* p)
+{
+    uint32_t pak = BoardPak();
+    if (!pak) return false;
+    for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
+        uint32_t rec, def = PieceDef(i, grid, &rec);
+        if (!def || !PieceLive(rec)) continue;
+        int type = S16(def + 0x12u), nl = S16(def + 0x3Cu), dl = S16(def + 0x3Au);
+        if (type < PIECE_FIRST_NAMED || nl < 0 || dl < 0) continue;
+        size_t shown;
+        if (!MsgLine(PakTable(pak, (uint32_t) (type == PIECE_ASSIST ? PAK_ASSIST_NAME : PAK_PIECE_NAME)), nl, p->name, sizeof p->name, &shown) || !p->name[0])
+            continue;
+        if (!MsgLine(PakTable(pak, PAK_PIECE_DESC), dl, p->desc, sizeof p->desc, &shown)) p->desc[0] = 0;
+        size_t e = strlen(p->desc);
+        while (e && (p->desc[e - 1] == '.' || p->desc[e - 1] == ' ')) p->desc[--e] = 0;
+        CopyText(p->clause, sizeof p->clause, p->name);
+        CopyText(p->promptDesc, sizeof p->promptDesc, p->desc);
+        p->prompt = true;
+        p->finish = type == PIECE_FINISH;
+        return true;
+    }
+    return false;
+}
+static bool PieceOnDisc(const BoardDef* def, int grid, DiscPiece* p)
+{
+    const BoardDisc* d = DiscForGrid(def, grid);
+    if (d && d->piece != kPieceNone) {
+        if (BoardPieceUsed(grid)) return false;
+        const BoardPieceInfo& b = kBoardPieces[d->piece];
+        CopyText(p->name, sizeof p->name, b.name);
+        CopyText(p->clause, sizeof p->clause, b.clause);
+        CopyText(p->desc, sizeof p->desc, b.desc);
+        CopyText(p->promptDesc, sizeof p->promptDesc, b.promptDesc ? b.promptDesc : b.desc);
+        p->prompt = b.prompt;
+        p->finish = def && grid == def->stigmaGrid;
+        return true;
+    }
+    return LivePiece(grid, p);
+}
+
 // Neighbour lookup: a known board answers from its table; the generic board
 // answers from the live disc objects' coordinates.
 static bool NeighbourDisc(const BoardDef* def, int grid, int dx, int dz, int* outGrid)
@@ -1801,9 +1893,9 @@ static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
     size_t off = 0;
     if (def && grid == def->entryGrid) Appendf(buf, n, &off, "On %s, the entry disc.", name);
     else Appendf(buf, n, &off, "On %s.", name);
-    const BoardDisc* d = DiscForGrid(def, grid);
-    if (d && d->piece != kPieceNone)
-        Appendf(buf, n, &off, " %s here.", kBoardPieces[d->piece].name);
+    DiscPiece here;
+    if (PieceOnDisc(def, grid, &here))
+        Appendf(buf, n, &off, " %s here.", here.name);
     static const struct { int dx, dz; const char* label; } kDirs[4] = {
         { -4, 0, "Left" }, { 4, 0, "Right" }, { 0, -4, "Up" }, { 0, 4, "Down" },
     };
@@ -1815,9 +1907,9 @@ static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
         }
         char nname[32];
         DiscName(def, ng, nname, sizeof nname);
-        const BoardDisc* m = DiscForGrid(def, ng);
-        if (m && m->piece != kPieceNone)
-            Appendf(buf, n, &off, " %s: %s on %s.", dir.label, kBoardPieces[m->piece].clause, nname);
+        DiscPiece m;
+        if (PieceOnDisc(def, ng, &m))
+            Appendf(buf, n, &off, " %s: %s on %s.", dir.label, m.clause, nname);
         else if (def && ng == def->entryGrid)
             Appendf(buf, n, &off, " %s: %s, the entry disc.", dir.label, nname);
         else
@@ -1825,18 +1917,19 @@ static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
     }
 }
 
-static void BoardPromptLine(const BoardDef* def, int grid, char* buf, size_t n)
+// The Engage prompt's own text: name, description, Engage / Cancel (sessions 9/13/14).
+// A piece whose description was never measured (the Potion, the Warrior of Light)
+// speaks its name alone rather than an empty description. False when the disc holds
+// nothing that prompts.
+static bool BoardPromptLine(const BoardDef* def, int grid, char* buf, size_t n, bool* finish)
 {
-    const BoardDisc* d = DiscForGrid(def, grid);
     buf[0] = 0;
-    if (!d || !IsPromptDisc(def, grid)) return;
-    // The prompt's own text: name, description, Engage / Cancel (sessions 9/13/14).
-    // A piece whose description was never measured (the Potion, the Warrior of
-    // Light) speaks its name alone rather than an empty description.
-    const BoardPieceInfo& p = kBoardPieces[d->piece];
-    const char* desc = p.promptDesc ? p.promptDesc : p.desc;
-    if (desc[0]) snprintf(buf, n, "%s — %s. Engage / Cancel", p.name, desc);
+    DiscPiece p;
+    if (!PieceOnDisc(def, grid, &p) || !p.prompt) return false;
+    if (p.promptDesc[0]) snprintf(buf, n, "%s — %s. Engage / Cancel", p.name, p.promptDesc);
     else snprintf(buf, n, "%s. Engage / Cancel", p.name);
+    *finish = p.finish;
+    return true;
 }
 
 static void BoardScanLine(const BoardDef* def, int grid, char* buf, size_t n)
@@ -1844,11 +1937,10 @@ static void BoardScanLine(const BoardDef* def, int grid, char* buf, size_t n)
     buf[0] = 0;
     char name[32];
     DiscName(def, grid, name, sizeof name);
-    const BoardDisc* d = DiscForGrid(def, grid);
-    if (!d || d->piece == kPieceNone) snprintf(buf, n, "Scan: %s.", name);
-    else if (kBoardPieces[d->piece].desc[0])
-        snprintf(buf, n, "Scan: %s. %s — %s.", name, kBoardPieces[d->piece].name, kBoardPieces[d->piece].desc);
-    else snprintf(buf, n, "Scan: %s. %s.", name, kBoardPieces[d->piece].name);
+    DiscPiece p;
+    if (!PieceOnDisc(def, grid, &p)) snprintf(buf, n, "Scan: %s.", name);
+    else if (p.desc[0]) snprintf(buf, n, "Scan: %s. %s — %s.", name, p.name, p.desc);
+    else snprintf(buf, n, "Scan: %s. %s.", name, p.name);
 }
 
 static int g_boardGrid = -1;      // last announced current disc
@@ -1934,13 +2026,13 @@ static bool BoardFrame(void)
             if (line[0]) SayBoard(line, oga::Priority::Normal);
         }
         int fg = GridForRecord(u32(BOARD_FOCUS));
-        if (fg >= 0 && fg != grid && IsPromptDisc(def, fg)) {
+        char pline[320];
+        bool finish = false;
+        if (fg >= 0 && fg != grid && BoardPromptLine(def, fg, pline, sizeof pline, &finish)) {
             if (g_boardPrompt != fg) {
                 g_boardPrompt = fg;
-                g_boardStigmaSeen = (fg == def->stigmaGrid);
-                char line[192];
-                BoardPromptLine(def, fg, line, sizeof line);
-                if (line[0]) SayBoard(line, oga::Priority::Normal);
+                g_boardStigmaSeen = finish;
+                SayBoard(pline, oga::Priority::Normal);
             }
         } else if (fg == grid) {
             g_boardPrompt = -1;
@@ -1950,7 +2042,7 @@ static bool BoardFrame(void)
         if (sg >= 0) {
             if (sg != g_boardScan) {
                 g_boardScan = sg;
-                char line[192];
+                char line[320];
                 BoardScanLine(def, sg, line, sizeof line);
                 if (line[0]) SayBoard(line, oga::Priority::Normal);
             }

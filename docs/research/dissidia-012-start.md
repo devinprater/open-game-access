@@ -16447,3 +16447,79 @@ Tests: scripts/dissidia012-adapter-test.sh = 765 passed, 0 failed (758
 after addendum 83). Sabotage: dropping the board runner, its alignment
 check, the controller's RAM check, or moving +0x70 each fail at least
 one check.
+
+## Addendum 85: board pieces from the game's own data
+
+Until now a board's pieces were named only from the tables of the 21
+boards measured by hand (Chapters 1 to 6); any other board was read as
+bare discs. The game keeps its pieces in a list of 0x24-byte records
+right after the 70 disc records, from 0x08B82C60 (32 slots). In a
+record: u16 +2 is 1 while the piece is on the board and 3 once it is
+used up, u16 +4 is 2 for a live piece (1 in an empty slot, 0 once used
+up), +0x1C counts engagements and +0x20 points at the piece's
+definition (0x095CE710 on, 0xF0 bytes apart). In a definition: the
+model name at +0 ("tbox01", "step", "asist", "gimick_0"), s16 +0x12
+the type, s16 +0x18 the disc it stands on, s16 +0x3A its description
+line and s16 +0x3C its name line.
+
+Prologue board, read on the disc:
+
+| Slot | Model    | Type | Disc   | Name line      | Description line |
+|------|----------|------|--------|----------------|------------------|
+| 0    | tbox01   | 6    | 23 (D) | 1, Treasure Chest | 1, Contains helpful items. |
+| 1    | gimick_0 | 0xC  | 26     | -1             | -1               |
+| 2    | step     | 7    | 27 (H) | 6, Stigma of Chaos | 9, Engaging this piece finishes the level. |
+| 3    | asist    | 9    | 34 (J) | 45 (table 2), Kain | 0, Assist Character |
+| 4, 5 | area_ini, area_sta | 1, 2 | none | -1 | -1 |
+
+The decorative manikin on E is not in the list. Looting the chest
+turned slot 0 from 1/2 to 3/0 and its +0x1C to 4; talking to Kain left
+his record live (+0x1C 1).
+
+The Scan panel's builder (0x08B408E0, a0 the board's UI object, a1 the
+piece) chooses the text by type: type 9 (an assist character) takes its
+name from the board pak's table 2 (character names), the types from 6
+up take it from table 5 (piece names), both with the description from
+table 4, and nothing is drawn when either line is -1. Types below 6
+take another branch (0x08923114, 0x08922800) that was not read, so
+battle pieces are still named only by the hand tables. The pak handle
+comes from the UI object: *(UI + 0xC8) is a block whose first word is
+the handle (0x099FB5C0, the same handle the field uses, now holding the
+board pak with 14 tables against the field pak's 10). The UI object is
+held at 0x08B41CC0 in the board overlay's data (0x09AE3D2C in every
+prologue state); nothing outside the overlay points at it. On the board
+the field pak's own holder (0x08B834F4) is 0.
+
+What the reader does now: on a board with no table, a disc's live piece
+of type 6 and up is named from that text in the arrival line, the
+neighbour lines, the Engage prompt and Scan ("Right: Treasure Chest on
+disc 23", "Kain — Assist Character. Engage / Cancel"); a live type-7
+piece (the Stigma of Chaos) counts as the level's finish for the exit
+line. On a table's disc with no piece the same live text fills in. On
+any board a table's piece is dropped when the list shows that disc's
+piece used up and nothing live there, so a looted chest is no longer
+named.
+
+On the disc (prologue board): after looting, "On C. Left: B, the entry
+disc. Right: D, empty." (it said "chest on D" before). With the board
+table switched off in a rig-only build, the game's text gave "Right:
+Treasure Chest on disc 23", "Treasure Chest — Contains helpful items.
+Engage / Cancel", "Right: Kain on disc 34", "Kain — Assist Character.
+Engage / Cancel", "Scan: disc 23. Treasure Chest — Contains helpful
+items.", "Right: Stigma of Chaos on disc 27" and its prompt, and disc 26
+(the gimmick) stayed empty, matching the table word for word but for
+the shorter "chest".
+
+Not checked: any board but the prologue (this save has no later
+chapter), battle pieces, and whether a beaten foe's record turns used
+the way the chest's did. Also seen: engaging the prologue's Stigma
+leads straight into a story scene and the reader says neither "Level
+finished" nor "Exited the gateway" there, with or without the table
+(not changed here).
+
+Tests: scripts/dissidia012-adapter-test.sh = 799 passed, 0 failed (765
+after addendum 84). Sabotage: dropping the 14-table check, the live
+check on u16 +4, the used-up check, the type floor, the description
+check, any of the three alignment checks, the last slot, the assist's
+name table, the trailing-stop trim, or letting a used record outweigh a
+live one each fail at least one check.
