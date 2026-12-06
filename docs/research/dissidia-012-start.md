@@ -16523,3 +16523,41 @@ check on u16 +4, the used-up check, the type floor, the description
 check, any of the three alignment checks, the last slot, the assist's
 name table, the trailing-stop trim, or letting a used record outweigh a
 live one each fail at least one check.
+
+## Addendum 86: the gateway's title card and the map screen
+
+Title card. Cross at the gate takes the controller (*(0x089D83D8)) +0x68
+from 2 through 5 (about 130 frames) and 19 to 20, and "Gateway to
+Departure" shows on black at state 20 before the board settles. Its
+text is not read while it shows: the board pak is loaded after Cross
+(the board pak's tables are parsed at 0x0887A6A0, called from
+0x0887B388, which is the only time the line's characters are read), and
+by state 20 the field's gate records, its pak holder (0x08B834F4) and
+the player object are all gone. The board pak's table 10 lists the same
+gateway names in the same order as the field pak's table 4 (line 1,
+"Gateway to Departure"), but no word naming the entered gateway was
+found. So the reader keeps the name of the gate she stands at (within
+the panel's 4 units, read from the gate's record as the panel does),
+drops it when she walks past 6 units or the name can't be read, and
+speaks it when state 20 comes up with no player loaded within 300
+frames of the last frame she stood there. On the disc: "Gateway to
+Departure." at frame 342 after Cross at frame about 200, then "On A..."
+when the board settles. A state-21 board (entered from the story shell)
+is not a gate's card and stays silent.
+
+Map screen. Select on the field opens the map: state 14, the player
+object still loaded. The screen is a picture with the player's marker
+and one label, "Back" with the Circle icon, which is the field pak's
+table 7 line 1. That table's other lines are "Destination",
+"Teleport?" and place names (Castle Cornelia, Pravoka, Crescent Lake
+...), for a teleport not offered on this save. The reader says "Map.
+Back Circle." on opening (once per visit) and for Where Am I there.
+Circle returns to state 2. Not checked: the teleport list, and whether
+state 14 means anything else.
+
+Tests: scripts/dissidia012-adapter-test.sh = 821 passed, 0 failed (799
+after addendum 85). Sabotage: widening the 300-frame window, keeping the
+name after walking away, speaking with the player still loaded or at
+state 21, speaking twice, dropping the map's state or player check, not
+re-arming the map line, or dropping the map's Where Am I each fail at
+least one check.
