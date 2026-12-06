@@ -16597,3 +16597,47 @@ after addendum 86). Sabotage: speaking the table's disc as the entry
 (on the disc's own line or a neighbour's), not taking the landing disc
 when the board goes live, or keeping it after the board ends each fail
 at least one check.
+
+## Addendum 88: the talk prompt on the field
+
+A blind player walking up to a companion on the field got no sign that
+Cross would start a conversation. The Cross icon that floats over the
+companion is the field controller's sprite pointer at 0x08B833A0
+(nonzero while it shows; its screen position is at sprite+0x10/+0x14),
+and 0x08B833A4 points at the companion's object. Both read 0 at a
+gateway and while a talk box is up. The prompt appears at about 2.8
+units.
+
+Who it is. The object's model name is the string at +0x4CC:
+"p_for110_w" over Kain, "p_eht110_w" over Laguna, "p_ten110_w" for
+Yuna; Lightning, the player, is "p_gst130". The field pak's table 1
+holds the character names (0 Warrior of Light ... 22 Gabranth, 45
+Kain, 46 Tifa, 47 Laguna, 48 Yuna, 50 Lightning, 52 Gilgamesh). The
+codes follow the series (one = I ... ten = X, gst = the guests, org =
+Chaos) with 100 and 200 the hero and the villain, and the static model
+table at 0x089CAD40 lists for110, fiv210, sev110, eht110, ten110,
+gst110, gst120, gst130, org210 after them. The reader names for110,
+eht110 and gst130 as read on the disc, the 100/200 codes and sev110,
+ten110 and fiv210 by that pattern; gst110, gst120 and org210 stay
+unnamed and get "Talk: Cross.".
+
+The line. "Talk to Kain: Cross." when the prompt comes up over someone
+new; Where Am I adds it to the field line. A talk box clears the
+prompt, so the person is kept while one is up: on the disc the prompt
+went 8 frames before the box opened and came back 2 frames after it
+shut, so only half a second (30 frames) with neither prompt nor box
+lets the next approach speak again.
+
+On the disc: from beside Kain, "Talk to Kain: Cross."; Cross reads
+"I'll follow once Laguna and Vaan are through." and the prompt that
+returns is quiet; walking about 5 units off and back gives "Talk to
+Kain: Cross." again; Where Am I gives "On the field. Position 83, 67.
+Gateway: Gateway to Departure, 9 units behind left. Talk to Kain:
+Cross.". Beside Laguna: "Talk to Laguna: Cross.". Yuna stands across
+water at (93, -2) and could not be reached, so her line is checked on
+the host only.
+
+Tests: scripts/dissidia012-adapter-test.sh = 854 passed, 0 failed (827
+after addendum 87). Sabotage: dropping the box hold, the half-second
+re-arm (29 or 31 frames), the code's end check, the player check or
+the target's alignment check each fail at least one check.

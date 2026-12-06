@@ -850,6 +850,71 @@ static void MapFrame(void)
     SayLine(line, oga::Priority::Normal);
 }
 
+// The talk prompt (addendum 88): while the Cross icon floats over someone she can talk to,
+// the controller's 0x08B833A0 holds the icon's sprite and 0x08B833A4 the person's object;
+// both read 0 at a gateway and while a talk box is up. The object's model name is the
+// string at +0x4CC ("p_for110_w" is Kain), and the field pak's table 1 holds the names.
+// Codes run by series (one = I .. ten = X, gst = guests, org = Chaos) with 100 and 200 the
+// first game's hero and villain; the 012 newcomers are 110 and fiv210. Only codes whose
+// name was read beside the model on the disc or follows the series pattern are named.
+static const uint32_t TALK_ICON = 0x08B833A0u, TALK_TARGET = 0x08B833A4u, NPC_MODEL = 0x4CCu;
+static const int PAK_NAMES = 1;
+struct ModelName { const char code[7]; int line; };
+static const ModelName kModelNames[] = {
+    {"one100", 0}, {"one200", 1}, {"two100", 2}, {"two200", 3}, {"thr100", 4}, {"thr200", 5},
+    {"for100", 6}, {"for200", 7}, {"fiv100", 8}, {"fiv200", 9}, {"six100", 10}, {"six200", 11},
+    {"sev100", 12}, {"sev200", 13}, {"eht100", 14}, {"eht200", 15}, {"nin100", 16}, {"nin200", 17},
+    {"ten100", 18}, {"ten200", 19}, {"org200", 20}, {"gst100", 21}, {"gst200", 22},
+    {"for110", 45}, {"sev110", 46}, {"eht110", 47}, {"ten110", 48}, {"gst130", 50}, {"fiv210", 52},
+};
+static uint32_t TalkTarget(void)   // the object the Cross prompt is over, 0 if none
+{
+    if (!FieldPlayer() || !RamPtr(u32(TALK_ICON))) return 0;
+    uint32_t t = u32(TALK_TARGET);
+    return RamPtr(t) && !(t & 3u) ? t : 0;
+}
+static bool TalkName(uint32_t obj, char* out, size_t cap)
+{
+    char s[12];
+    for (uint32_t i = 0; i < sizeof s; i++) s[i] = (char) g_host->read8(g_host->ctx, obj + NPC_MODEL + i);
+    if (s[0] != 'p' || s[1] != '_' || (s[8] != 0 && s[8] != '_')) return false;
+    for (const ModelName& m : kModelNames) {
+        if (memcmp(s + 2, m.code, 6)) continue;
+        size_t shown;
+        return MsgLine(PakTable(u32(FIELD_PAK), PAK_NAMES), m.line, out, cap, &shown) && out[0];
+    }
+    return false;
+}
+static bool TalkPromptLine(char* out, size_t cap)
+{
+    uint32_t t = TalkTarget();
+    if (!t) return false;
+    char name[64];
+    if (TalkName(t, name, sizeof name)) snprintf(out, cap, "Talk to %s: Cross.", name);
+    else snprintf(out, cap, "Talk: Cross.");
+    return true;
+}
+// Spoken when the prompt comes up over someone new. A talk box clears the prompt, so the
+// person is kept while one is up and the prompt that comes back after it stays quiet. On the
+// disc the prompt went 8 frames before the box opened and came back 2 frames after it shut,
+// so only half a second with neither (she walked away) lets the next approach speak again.
+static const uint32_t TALK_REARM = 30u;
+static uint32_t g_talkSaid = 0, g_talkGone = 0;
+static void TalkPromptFrame(void)
+{
+    uint32_t t = TalkTarget();
+    if (!t) {
+        if (TalkLive()) g_talkGone = 0;
+        else if (++g_talkGone >= TALK_REARM) g_talkSaid = 0;
+        return;
+    }
+    g_talkGone = 0;
+    char line[96];
+    if (t == g_talkSaid || !TalkPromptLine(line, sizeof line)) return;
+    g_talkSaid = t;
+    SayLine(line, oga::Priority::Normal);
+}
+
 static void SayField(bool high)
 {
     float x, y, z; int cx, cy;
@@ -870,6 +935,9 @@ static void SayField(bool high)
         len += snprintf(line + len, sizeof line - (size_t) len, "%s%s%s%d units%s%s", i ? (named ? "; " : ", ") : n > 1 ? " Gateways: " : " Gateway: ",
                         names[i], names[i][0] ? ", " : "", (int) (g[i].dist + 0.5f), dir ? " " : "", dir ? FieldSide(g[i].ang - cam) : "");
     if (n && len > 0 && (size_t) len < sizeof line - 1) { line[len++] = '.'; line[len] = 0; }
+    char talk[96];
+    if (len > 0 && (size_t) len < sizeof line && TalkPromptLine(talk, sizeof talk))
+        snprintf(line + len, sizeof line - (size_t) len, " %s", talk);
     SayLine(line, high ? oga::Priority::High : oga::Priority::Normal);
     (void) cx; (void) cy;   // +0x38/+0x40 are NOT map cells (never changed over a wide roam) - not spoken
 }
@@ -4285,6 +4353,7 @@ static void OnFrame(void)
     CustFrame();
     g_frameNo++;
     TitleCardFrame();
+    TalkPromptFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
