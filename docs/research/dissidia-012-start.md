@@ -16641,3 +16641,60 @@ Tests: scripts/dissidia012-adapter-test.sh = 854 passed, 0 failed (827
 after addendum 87). Sabotage: dropping the box hold, the half-second
 re-arm (29 or 31 frames), the code's end check, the player check or
 the target's alignment check each fail at least one check.
+
+## Addendum 90: the gateway pause and the pauses' Yes or No boxes
+
+(Addendum 89, wall bumps, is on its own branch.)
+
+The gap. Start on a gateway board opens a pause menu (Return to Game,
+Quicksave, Exit Gateway, Help Manual) that said nothing, and so did its
+two Yes or No boxes. The menu is the same cursor widget as the story,
+fight and field pauses (addenda 73 and 79), but it is built on the
+board's heap, so its address moves from gateway to gateway.
+
+Finding it. 0x089D7810 points at the open pause's help bar in every
+pause seen: the fight's 0x08B876D4, the field's 0x08B83AD4 and, on the
+prologue board, 0x0972BE6C. The bar's +0x18 is its kind word 0x089C9D30
+and its +0x2C the { count, table } of its help lines (board lines 0x46
+to 0x4A, "Close the pause menu." and so on). On the board the cursor
+widget sits at the bar - 0x258 and the Yes or No box at the bar -
+0x30C. The fixed pauses sit at other offsets from their bars (the
+field's widget is its bar - 0x2FC, its box the bar - 0x90), so these
+two offsets are used for the board's bar alone. A bar that
+is one of the fixed pauses' own is left to those pauses. The rows'
+labels are the pause table's lines 36 Return to Game, 37 Quicksave, 38
+Exit Gateway and 40 Help Manual.
+
+The boxes. Each pause has one box with the field box's layout (+4 open,
++0xC cursor 0 Yes 1 No, three parts pointing back to it, +0x7C the
+question's text object whose +4 is its drawn length): the fight's at
+0x08B87764, the field's at 0x08B83A44 and the board's at the bar -
+0x30C. The box keeps no line number, so the question is the pause
+table's line that has a "?" and draws exactly that many characters,
+not counting line breaks, colour codes (0x10 and its two units) or the
+closing 0x1B. Line 41 "Save current progress and return to title
+screen?" draws 49 and line 42 "Exit gateway? *KP gained in gateway
+will be lost." draws 48 (a break, a colour code and 0x1B in its 52
+units), so the two never mix. The question lines' drawn lengths are
+unique in the 66-line table except 61 and 63, whose text is the same.
+When one box shuts and another opens, the new question is read whole.
+
+On the disc (prologue board, from the board after Kain's talk): Start
+gives "Paused. Return to Game. Close the pause menu."; Down reads
+"Quicksave", "Exit Gateway" and "Help Manual" with their help lines;
+Exit Gateway's Cross gives "Exit gateway? *KP gained in gateway will
+be lost. No.", and moving reads "Yes" and "No"; shutting it reads the
+menu again, starting "Paused."; Quicksave's box gives "Save
+current progress and return to title screen? No."; Yes on Exit Gateway
+leaves the board ("Exited the gateway.", then the field); the Help
+Manual row opens the manual, read as before ("Help Manual, Gateways.
+About Saving, 1 of 8."). The fight's Forfeit or Flee box could not be
+opened on this save (the prologue has no gateway fights), so it is
+checked on the host only; the story pause has no box (Skip Cutscene
+acts at once).
+
+Tests: scripts/dissidia012-adapter-test.sh = 881 passed, 0 failed (854
+after addendum 88). Sabotage: counting the colour code's units, taking
+a line with no "?", dropping the kind word check, letting a fixed
+pause's bar stand for a board's, or not reading a new box whole when
+the cursor matches each fail at least one check.

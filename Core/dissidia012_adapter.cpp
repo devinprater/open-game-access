@@ -3138,12 +3138,30 @@ static void SubtitleReset(void) { g_subPrimed = false; g_subSaidText = 0; g_subS
 // the highlighted row's help line ("Close the pause menu.") from the fight's own table at
 // 0x08B87700 -> { count, table }. The field's pause (Return to Game, Save and Quit, Help Manual)
 // is a third copy of the widget at 0x08B837D8, its help lines from 0x08B83B00 (addendum 79).
-struct PauseDef { uint32_t cursor, help; };
+// A gateway board's pause (Return to Game, Quicksave, Exit Gateway, Help Manual) is a fourth
+// copy, built on the board's heap (addendum 90): 0x089D7810 points at the pause's help bar in
+// every pause seen (the fight's 0x08B876D4, the field's 0x08B83AD4), whose +0x18 is the bar's
+// kind word 0x089C9D30 and +0x2C its { count, table } of help lines; on the board the widget
+// is the bar - 0x258 and its Yes or No box the bar - 0x30C. Each pause has one such box (the
+// fight's at 0x08B87764, the field's at 0x08B83A44), its question one of the pause table's.
+struct PauseDef { uint32_t cursor, help, box; };
 static const PauseDef kPauses[] = {
-    { 0x08B869A8u, 0 },                // story scenes
-    { 0x08B878BCu, 0x08B87700u },      // fights
-    { 0x08B837D8u, 0x08B83B00u },      // the field (addendum 79)
+    { 0x08B869A8u, 0, 0 },                        // story scenes
+    { 0x08B878BCu, 0x08B87700u, 0x08B87764u },    // fights
+    { 0x08B837D8u, 0x08B83B00u, 0x08B83A44u },    // the field (addendum 79)
 };
+static const int PAUSE_KINDS = (int) (sizeof kPauses / sizeof kPauses[0]) + 1;   // + the board's
+static const uint32_t HELP_BAR = 0x089D7810u, HELP_KIND = 0x089C9D30u, HELP_LINES = 0x2Cu;
+static const uint32_t BOARD_PAUSE_WIDGET = 0x258u, BOARD_PAUSE_BOX = 0x30Cu;
+static bool PauseAt(int w, PauseDef* d)
+{
+    if (w < PAUSE_KINDS - 1) { *d = kPauses[w]; return true; }
+    uint32_t bar = u32(HELP_BAR);
+    if (!PdmHeap(bar) || bar < 0x08800000u + BOARD_PAUSE_BOX || u32(bar + 0x18u) != HELP_KIND) return false;
+    for (const PauseDef& k : kPauses) if (k.help == bar + HELP_LINES) return false;   // a fixed pause's own bar
+    d->cursor = bar - BOARD_PAUSE_WIDGET; d->help = bar + HELP_LINES; d->box = bar - BOARD_PAUSE_BOX;
+    return true;
+}
 static const uint32_t PAUSE_TABLES = 0x089D69F0u, PAUSE_ROWS = 0x3Cu, PAUSE_ROW = 0x44u;
 static const char* const kGroupPause = "pause";
 static int g_pauseSaid = -1, g_pauseRow = -1;
@@ -3241,8 +3259,10 @@ static int PauseRow(int* which, char* out, size_t cap)
     uint32_t holder = u32(PAUSE_TABLES);
     if (!PdmHeap(holder)) return -1;
     holder += 0x10u;
-    for (int w = 0; w < (int) (sizeof kPauses / sizeof kPauses[0]); w++) {
-        uint32_t co = kPauses[w].cursor;
+    for (int w = 0; w < PAUSE_KINDS; w++) {
+        PauseDef pd;
+        if (!PauseAt(w, &pd)) continue;
+        uint32_t co = pd.cursor;
         uint32_t count = u32(co + 0x1Cu), cur = u32(co + 0x14u);
         if (u32(co + 0x0Cu) != 1u || !count || count > 7u || cur >= count) continue;
         uint32_t row = co + PAUSE_ROWS + PAUSE_ROW * cur;
@@ -3254,7 +3274,7 @@ static int PauseRow(int* which, char* out, size_t cap)
         if (!TableLine(holder, (int32_t) u32(row + 0x18u), label, sizeof label, &shown) || u32(t + 4u) != shown) continue;
         char help[320];
         help[0] = 0;
-        if (kPauses[w].help) TableLine(kPauses[w].help, (int32_t) u32(row + 0x1Cu), help, sizeof help, &shown);
+        if (pd.help) TableLine(pd.help, (int32_t) u32(row + 0x1Cu), help, sizeof help, &shown);
         snprintf(out, cap, "%s%s%s%s", label, help[0] ? ". " : "", help, help[0] && help[strlen(help) - 1] != '.' ? "." : "");
         *which = w;
         return (int) cur;
@@ -3278,30 +3298,66 @@ static void PauseFrame(void)
     if (key != g_pauseSaid) { g_pauseSaid = key; g_pauseRow = r; if (r >= 0) SayPause(true, oga::Priority::Normal); return; }
     if (r != g_pauseRow) { g_pauseRow = r; if (r >= 0) SayPause(false, oga::Priority::Normal); }
 }
-// The field pause's Yes or No box (addendum 79): Save and Quit asks "Save and return to the
+// The pauses' Yes or No boxes (addendum 79): Save and Quit asks "Save and return to the
 // Start Menu?" (the pause table's line 0x3E) in a box object at 0x08B83A44. Its +0x04 is 1
 // while it is open, +0x0C the cursor (0 Yes, 1 No, -1 closed), and its three parts (the two
 // buttons and the question) point back to it at +0x28, +0x40 and +0x5C; the question's text
 // object is at +0x7C, +4 its length. While the box is up the pause cursor takes no input.
-static const uint32_t FBOX = 0x08B83A44u;
-static const int FBOX_QUESTION = 0x3E;
-static int g_fboxCur = -1;
-static int FieldBox(char* q, size_t cap)
+// The box holds no line number, so its question is the pause table's question (a line with
+// "?") of that length, counting what the box draws: on the board "Exit gateway? *KP gained
+// in gateway will be lost." is 48, its line's closing control code not drawn (addendum 90).
+static uint32_t MsgDrawn(uint32_t tbl, int msg)   // characters a box draws for one line
+{
+    if (!RamPtr(tbl) || msg < 0) return 0;
+    uint32_t n = g_host->read16(g_host->ctx, tbl);
+    if ((uint32_t) msg >= n) return 0;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) msg);
+    if (off <= n) return 0;
+    uint32_t a = tbl + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u, drawn = 0;
+    if (units > 1024u) return 0;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
+        if (ch == 0) break;
+        if (ch == 0x10) { k += 2; continue; }
+        if (ch == 0x11 || ch == 0x1E || ch == 0x15) { k += 1; continue; }
+        if (ch >= 0x20 && ch != 0x7F) drawn++;
+    }
+    return drawn;
+}
+static int g_boxCur = -1;
+static uint32_t g_boxAt = 0;
+static int PauseBox(char* q, size_t cap, uint32_t* at)
 {
     q[0] = 0;
-    uint32_t cur = u32(FBOX + 0x0Cu);
-    if (u32(FBOX + 0x04u) != 1u || cur > 1u) return -1;
-    if (u32(FBOX + 0x28u) != FBOX || u32(FBOX + 0x40u) != FBOX || u32(FBOX + 0x5Cu) != FBOX) return -1;
-    uint32_t t = u32(FBOX + 0x7Cu), holder = u32(PAUSE_TABLES);
-    if (!PdmHeap(t) || !PdmHeap(holder)) return -1;
-    size_t shown;
-    if (!TableLine(holder + 0x10u, FBOX_QUESTION, q, cap, &shown) || u32(t + 4u) != shown) return -1;
-    return (int) cur;
+    uint32_t holder = u32(PAUSE_TABLES);
+    if (!PdmHeap(holder)) return -1;
+    holder += 0x10u;
+    uint32_t count = u32(holder), tbl = u32(holder + 4u);
+    if (!RamPtr(tbl) || count > 0x400u) return -1;
+    for (int w = 0; w < PAUSE_KINDS; w++) {
+        PauseDef pd;
+        if (!PauseAt(w, &pd) || !pd.box) continue;
+        uint32_t b = pd.box, cur = u32(b + 0x0Cu);
+        if (u32(b + 0x04u) != 1u || cur > 1u) continue;
+        if (u32(b + 0x28u) != b || u32(b + 0x40u) != b || u32(b + 0x5Cu) != b) continue;
+        uint32_t t = u32(b + 0x7Cu);
+        if (!PdmHeap(t)) continue;
+        uint32_t len = u32(t + 4u);
+        for (uint32_t m = 0; len && m < count; m++) {
+            size_t shown;
+            if (MsgDrawn(tbl, (int) m) != len || !MsgLine(tbl, (int) m, q, cap, &shown) || !strchr(q, '?')) continue;
+            *at = b;
+            return (int) cur;
+        }
+        q[0] = 0;
+    }
+    return -1;
 }
 static bool SayFieldBox(bool where, oga::Priority pri)
 {
     char q[256], line[300];
-    int cur = FieldBox(q, sizeof q);
+    uint32_t at;
+    int cur = PauseBox(q, sizeof q, &at);
     if (cur < 0) return false;
     snprintf(line, sizeof line, "%s%s %s.", where ? "Paused. " : "", q, cur == 0 ? "Yes" : "No");
     SayGrouped(line, kGroupPause, pri);
@@ -3310,15 +3366,17 @@ static bool SayFieldBox(bool where, oga::Priority pri)
 static void FieldBoxFrame(void)
 {
     char q[256];
-    int cur = FieldBox(q, sizeof q);
-    if (cur == g_fboxCur) return;
-    int was = g_fboxCur;
-    g_fboxCur = cur;
+    uint32_t at = 0;
+    int cur = PauseBox(q, sizeof q, &at);
+    if (cur < 0) at = 0;
+    if (cur == g_boxCur && at == g_boxAt) return;
+    bool fresh = g_boxCur < 0 || at != g_boxAt;
+    g_boxCur = cur; g_boxAt = at;
     if (cur < 0) return;
-    if (was < 0) SayFieldBox(false, oga::Priority::Normal);
+    if (fresh) SayFieldBox(false, oga::Priority::Normal);
     else SayGrouped(cur == 0 ? "Yes" : "No", kGroupPause, oga::Priority::Normal);
 }
-static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; g_fboxCur = -1; }
+static void PauseReset(void) { g_pauseSaid = -1; g_pauseRow = -1; g_boxCur = -1; g_boxAt = 0; }
 
 // ---- The Help Manual (addendum 80) ----
 // The field pause's Help Manual row opens a list of topics ("World Map": The Basics, Saves,

@@ -1225,6 +1225,58 @@ int main(){
       ram[FB+4]=0; ram[FB+0xc]=0xffffffffu; ram[FC+0xc]=1; a->on_frame(); CHECK(said.back()=="Paused. "+sq,"field box: No closes back to the pause menu, read as an arrival");
       for(auto it=ram.begin(); it!=ram.end();){ if((it->first>=FC && it->first<FC+0x200) || (it->first>=FB && it->first<FB+0x80) || it->first==FH || it->first==FH+4) it=ram.erase(it); else ++it; }
       a->on_frame(); }
+    // A gateway board's pause (addendum 90): built on the board's heap and found from the help bar
+    // pointer 0x089D7810; the widget is the bar - 0x258, its Yes or No box the bar - 0x30C. The
+    // box's question is the pause table's "?" line of the drawn length: line 42 draws 48 (its line
+    // break, colour code and closing control not drawn), line 41 draws 49.
+    { const uint32_t HB=0x089d7810, BAR=0x0972be6c, WC=BAR-0x258, BX=BAR-0x30c, BH=0x09a03400, QB=0x09a03700, FX=0x08b87764, QF=0x09a03740, FBAR=0x08b876d4;
+      uint32_t boff=0x80;
+      const std::string ex="Exit gateway? *KP gained in gateway will be lost.", qs="Save current progress and return to title screen?", fq="Save and return to the Start Menu?";
+      auto cat=[&](std::vector<uint32_t> u,const char* t){ for(uint32_t c: txt(t)) u.push_back(c); return u; };
+      put(PT,poff,37,txt("Quicksave")); put(PT,poff,38,txt("Exit Gateway")); put(PT,poff,40,txt("Help Manual"));
+      put(PT,poff,41,cat(cat(txt("Save current progress and "),"\n"),"return to title screen?"));
+      { std::vector<uint32_t> u=cat(txt("Exit gateway?"),"\n"); u.push_back(0x10); u.push_back(0x101); u.push_back(0xff81);
+        u=cat(u,"*KP gained in gateway will be lost."); u.push_back(0x1b); put(PT,poff,42,u); }
+      ram[BH]=0x50; put(BH,boff,0x46,txt("Close the pause menu.")); put(BH,boff,0x48,txt("Leave the gateway."));
+      ram[BAR+0x2c]=0x50; ram[BAR+0x30]=BH; ram[BAR+0x18]=0x089c9d30;
+      row(WC,0,36,0x46,0x09a03800,14); row(WC,1,37,0x47,0x09a03840,9); row(WC,2,38,0x48,0x09a03880,12); row(WC,3,40,-1,0x09a038c0,11);
+      ram[WC+0x1c]=4; ram[WC+0x14]=0; ram[WC+0xc]=1;
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"board pause: no help bar pointer, silent");
+      ram[HB]=BAR; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Return to Game. Close the pause menu.","board pause: arrival with its help line");
+      ram[WC+0x14]=2; a->on_frame(); CHECK(said.back()=="Exit Gateway. Leave the gateway.","board pause: Exit Gateway with its help line");
+      ram[WC+0x14]=1; a->on_frame(); CHECK(said.back()=="Quicksave","board pause: a row with no help line reads its label");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. Quicksave","board pause: query reads the menu");
+      struct BG { uint32_t at, bad; const char* name; };
+      const BG bg[]={ {BAR+0x18,0x089c9d34,"board pause: bar's kind word wrong, silent"}, {HB,BAR+2,"board pause: bar pointer unaligned, silent"},
+        {HB,0x08800100,"board pause: bar pointer too low for its widget, silent"} };
+      for(const BG& g: bg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+        a->command(oga::Command::WhereAmI); CHECK(quiet && !paused(),g.name);
+        ram[g.at]=keep; a->on_frame(); CHECK(said.back()=="Paused. Quicksave",g.name); }
+      // A fixed pause's own bar is never taken for a board's: the fight's bar, its widget copied
+      // to where a board's would sit, stays silent while the fight's own cursor is shut.
+      for(uint32_t o=0; o<0x140; o+=4) if(ram.count(WC+o)) ram[FBAR-0x258+o]=ram[WC+o]==WC?FBAR-0x258:ram[WC+o];
+      ram[FBAR+0x18]=0x089c9d30; ram[HB]=FBAR; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); CHECK(quiet && !paused(),"board pause: a fixed pause's bar is not a board's");
+      ram[HB]=BAR; a->on_frame(); CHECK(said.back()=="Paused. Quicksave","board pause: back on the board's bar");
+      // The box: Exit gateway's question by its drawn length, then Quicksave's.
+      ram[BX+0x28]=BX; ram[BX+0x40]=BX; ram[BX+0x5c]=BX; ram[BX+0x7c]=QB; ram[QB+4]=48; ram[BX+0xc]=0xffffffffu;
+      ram[WC+0xc]=0; ram[BX+4]=1; ram[BX+0xc]=1; k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1 && said.back()==ex+" No.","board box: Exit gateway, its break, colour code and closing control not counted");
+      ram[BX+0xc]=0; a->on_frame(); CHECK(said.back()=="Yes","board box: Yes");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. "+ex+" Yes.","board box: query repeats the question");
+      ram[BX+4]=0; ram[BX+0xc]=0xffffffffu; ram[WC+0xc]=1; a->on_frame(); CHECK(said.back()=="Paused. Quicksave","board box: closing reads the menu again");
+      ram[WC+0xc]=0; ram[QB+4]=49; ram[BX+4]=1; ram[BX+0xc]=1; a->on_frame(); CHECK(said.back()==qs+" No.","board box: Quicksave's question by its length");
+      const BG bb[]={ {QB+4,12,"board box: a length only a line without ? has, silent"}, {QB+4,0,"board box: empty question, silent"},
+        {QB+4,47,"board box: a length no line has, silent"}, {BX+0x5c,0,"board box: the question not its own, silent"} };
+      for(const BG& g: bb){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool q2=said.size()==k;
+        a->command(oga::Command::WhereAmI); CHECK(q2 && said.back().find('?')==std::string::npos,g.name);
+        ram[g.at]=keep; a->on_frame(); CHECK(said.back()==qs+" No.",g.name); }
+      // Another box opening as this one shuts, its cursor the same, reads its own question whole.
+      ram[FX+0x28]=FX; ram[FX+0x40]=FX; ram[FX+0x5c]=FX; ram[FX+0x7c]=QF; ram[QF+4]=34; ram[FX+0xc]=1; ram[FX+4]=1;
+      ram[BX+4]=0; ram[BX+0xc]=0xffffffffu; a->on_frame(); CHECK(said.back()==fq+" No.","fight box: a new box at the same cursor reads its question");
+      ram[FX+4]=0; ram[FX+0xc]=0xffffffffu; ram[HB]=0; a->on_frame();
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HB || (f>=BX && f<BAR+0x40) || (f>=FBAR-0x258 && f<FBAR+0x40) || (f>=FX && f<FX+0x80)) it=ram.erase(it); else ++it; }
+      a->on_frame(); }
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==PH || (it->first>=P && it->first<P+0x4000) || (it->first>=SC && it->first<SC+0x200) || (it->first>=BC && it->first<BC+0x200) || it->first==HH || it->first==HH+4) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"pause: cleared, silent"); }
   // The Help Manual (addendum 80): its block at *(0x08B84B4C), the topic records, the list and
