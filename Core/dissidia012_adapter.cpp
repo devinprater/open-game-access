@@ -1932,13 +1932,18 @@ static bool NeighbourDisc(const BoardDef* def, int grid, int dx, int dz, int* ou
     return false;
 }
 
+// The disc she stood on when this board went live. A table's entryGrid only
+// fingerprints the board: the prologue lands her on A from the field (addendum 87)
+// where session 9 saw B, so the disc spoken as "the entry disc" is the one seen.
+static int g_boardEntry = -1;
+
 static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
 {
     buf[0] = 0;
     char name[32];
     DiscName(def, grid, name, sizeof name);
     size_t off = 0;
-    if (def && grid == def->entryGrid) Appendf(buf, n, &off, "On %s, the entry disc.", name);
+    if (grid == g_boardEntry) Appendf(buf, n, &off, "On %s, the entry disc.", name);
     else Appendf(buf, n, &off, "On %s.", name);
     DiscPiece here;
     if (PieceOnDisc(def, grid, &here))
@@ -1957,7 +1962,7 @@ static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
         DiscPiece m;
         if (PieceOnDisc(def, ng, &m))
             Appendf(buf, n, &off, " %s: %s on %s.", dir.label, m.clause, nname);
-        else if (def && ng == def->entryGrid)
+        else if (ng == g_boardEntry)
             Appendf(buf, n, &off, " %s: %s, the entry disc.", dir.label, nname);
         else
             Appendf(buf, n, &off, " %s: %s, empty.", dir.label, nname);
@@ -2003,6 +2008,7 @@ static void BoardReset(void)
 {
     g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
     g_boardState = -1; g_boardDef = nullptr; g_boardKP = -1; g_boardGil = -1;
+    g_boardEntry = -1;
 }
 
 // KP/Gil change announcements: change-triggered only, spoken at Normal priority.
@@ -2064,6 +2070,7 @@ static bool BoardFrame(void)
             g_boardDef = def;
             g_boardState = st;
             g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
+            g_boardEntry = grid;
         }
         if (grid != g_boardGrid) {
             g_boardGrid = grid;
