@@ -238,15 +238,17 @@ int main(){
     // at *(0x08B82520 + 0xC) (mode word 1, records from +0x90); the record's +6 keys the KP
     // table at *(0x089D7384) (count at *(0x089D7380)+8), its +8 is the name in the field pak's
     // table 4, its +0xA bits turn Rules (2) and Skills (1) off. The pak's handle is at 0x08B834F4.
-    { const uint32_t PK=0x09610000u, HD=0x09618000u, GC=0x08b82520u, GT=0x09640000u, KC=0x09641000u, KT=0x09641100u, PL=0x0976b250u;
+    { const uint32_t PK=0x09610000u, HD=0x09630000u, GC=0x08b82520u, GT=0x09640000u, KC=0x09641000u, KT=0x09641100u, PL=0x0976b250u;
       ram[PK]=0x7373656d; ram[PK+4]=0x6b617020; ram[PK+0xa]=10;
       auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PK+0x1000*(t+1); ram[PK+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
         for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; std::vector<uint32_t> u; for(const char* q=lines[m];*q;q++) u.push_back((uint8_t)*q);
           if(t==2 && (m==21||m==22)){ u.insert(u.begin(),'P'); u.insert(u.begin(),0x11); u.push_back(0x11); u.push_back('d'); }
+          if(t==7 && m==1){ u.push_back(' '); u.push_back(0x1E); u.push_back(0x2F01); }
           ram[a2]=2*(uint32_t)(u.size()+1); for(size_t i=0;i<u.size();i++) ram[a2+2+2*(uint32_t)i]=u[i]; ram[a2+2+2*(uint32_t)u.size()]=0; off+=(uint32_t)u.size()+2; } };
       { std::vector<const char*> k0(36,"x"); k0[14]="Win battle"; k0[35]="None"; tab(0,k0); }
       { std::vector<const char*> w2(23,"x"); w2[21]="Enabled"; w2[22]="Disabled"; tab(2,w2); }
       tab(4,{"Forsaken Kingdom","Gateway to Departure"});
+      tab(7,{"Destination","Back"});
       ram[0x08b834f4]=HD; ram[HD]=PK;
       auto rec=[&](int i,int key,int kp,int name,int bits){ uint32_t r=GT+0x90+0x14*i; ram[r]=(uint16_t)key; ram[r+6]=(uint16_t)kp; ram[r+8]=(uint16_t)name; ram[r+0xa]=(uint16_t)bits; };
       ram[GC]=1; ram[GC+0xc]=GT; ram[GT]=2; rec(0,3,40,0,0); rec(1,7,24,1,2);
@@ -273,6 +275,32 @@ int main(){
         a->command(oga::Command::WhereAmI); CHECK(said.back().find("Gateway to Departure")==std::string::npos,b.m); ram[b.a]=keep; }
       ram[GT]=1024; ram[GT+0x90+0x14*1023]=7; ram[GT+0x90+0x14*1023+6]=24; ram[GT+0x90+0x14*1023+8]=0; ram[GT+0x90+0x14+0]=6;
       at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Forsaken Kingdom. KP Chance: Win battle. Rules: Enabled. Skills: Enabled.","1024 gateway records searched");
+      // Addendum 86: the map screen (ctrl state 14, the player still loaded) reads its one line,
+      // "Back" and the Circle icon from the field pak's table 7.
+      { const uint32_t ST=0x08b83714+0x68, PO=0x08b83714+0x6d0;
+        ram[ST]=14; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Map. Back Circle.","map screen read");
+        a->on_frame(); CHECK(said.size()==k+1,"map no repeat");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Map. Back Circle.","map query");
+        ram[ST]=2; a->on_frame(); ram[ST]=14; a->on_frame(); CHECK(said.size()==k+3 && said.back()=="Map. Back Circle.","map again after leaving it");
+        struct MB { uint32_t a, v; const char* m; } mbs[] = { {ST,13,"map: another state"}, {PO,0,"map: no player"}, {PK+0xa,7,"map: no table 7"}, {0x08b834f4,0,"map: no pak"} };
+        for (const MB& b : mbs) { uint32_t keep=ram[b.a]; ram[b.a]=b.v; ram[ST]=b.a==ST?13:14; ram[ST]=(b.a==ST)?b.v:14; k=said.size(); a->on_frame(); CHECK(said.size()==k,b.m);
+          a->command(oga::Command::WhereAmI); CHECK(said.back().find("Map.")==std::string::npos,b.m); ram[b.a]=keep; ram[ST]=2; a->on_frame(); }
+        ram[ST]=0; a->on_frame();
+        // The title card: the gate she stood at is named when the board's state 20 comes up
+        // (2 -> 5 -> 19 -> 20 on the disc), the field records being gone by then.
+        auto enter=[&](int wait){ ram[PO]=0; ram[ST]=5; for(int i=0;i<wait;i++) a->on_frame(); ram[ST]=19; a->on_frame(); ram[ST]=20; };
+        auto back=[&](){ ram[ST]=0; ram[PO]=PL; };
+        at(30); a->on_frame(); at(21); a->on_frame(); k=said.size(); enter(60); CHECK(said.size()==k,"entering: silent until the card");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Forsaken Kingdom.","title card names the gate");
+        a->on_frame(); CHECK(said.size()==k+1,"title card no repeat");
+        back(); at(21); a->on_frame(); k=said.size(); enter(298); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Forsaken Kingdom.","title card inside the window");
+        back(); at(21); a->on_frame(); k=said.size(); enter(299); a->on_frame(); CHECK(said.size()==k,"title card too long after the gate: silent");
+        back(); at(21); a->on_frame(); at(30); a->on_frame(); k=said.size(); enter(5); a->on_frame(); CHECK(said.size()==k,"walked away from the gate: silent");
+        back(); at(21); a->on_frame(); at(23.5f); a->on_frame(); k=said.size(); enter(5); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Forsaken Kingdom.","between 4 and 6 units the name is kept");
+        back(); at(21); a->on_frame(); k=said.size(); enter(5); ram[ST]=21; a->on_frame(); CHECK(said.size()==k,"state 21: not a gate's card");
+        ram[PO]=PL; ram[ST]=20; a->on_frame(); { bool bare=false; for(size_t i=k;i<said.size();i++) if(said[i]=="Forsaken Kingdom.") bare=true; CHECK(!bare,"player still loaded: not the card"); }
+        back(); at(21); a->on_frame(); ram[GT+0x90+0x14*1023+8]=50; a->on_frame(); ram[GT+0x90+0x14*1023+8]=0; k=said.size(); enter(5); a->on_frame(); CHECK(said.size()==k,"name unreadable at the gate: the older name is dropped");
+        back(); a->on_frame(); }
       ram[GT]=2; ram[GT+0x90+0x14]=7;
       ram[KC+8]=1; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","KP count read");
       ram[KC+8]=2; ram[0x089d7384]=KT+2; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","unaligned KP table");

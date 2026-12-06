@@ -791,15 +791,62 @@ static bool GatePanel(int key, char* out, size_t cap)
 // again only after walking past GW_FAR or reaching another gate.
 static const float GW_NEAR = 4.0f, GW_FAR = 6.0f;
 static int g_gwSaid = -1;
+// The gateway's title card ("Gateway to Departure" on black, addendum 86) is drawn from
+// text the board pak had already laid out, and the field's gate records are gone by the
+// time it shows (ctrl state 2 -> 5 -> 19 -> 20 on Cross at the gate). So the name of the
+// gate the player stands at is kept while she is within GW_NEAR of it, and spoken when
+// the board's state 20 comes up within GW_ENTRY_FRAMES of the last time she stood there.
+static int BoardCtrlState(void);
+static const uint32_t GW_ENTRY_FRAMES = 300u;
+static uint32_t g_frameNo = 0, g_gwNearAt = 0;
+static char g_gwNearName[96] = "";
 static void GatePanelFrame(void)
 {
     float x, y, z; int cx, cy;
     FieldGate g;
-    if (!FieldPose(&x, &y, &z, &cx, &cy) || FieldGates(x, z, &g, 1) < 1 || g.dist > GW_FAR) { g_gwSaid = -1; return; }
+    if (!FieldPose(&x, &y, &z, &cx, &cy)) { g_gwSaid = -1; return; }
+    if (FieldGates(x, z, &g, 1) < 1 || g.dist > GW_FAR) { g_gwSaid = -1; g_gwNearName[0] = 0; return; }
+    if (g.dist <= GW_NEAR) {
+        if (GateName(g.key, g_gwNearName, sizeof g_gwNearName)) g_gwNearAt = g_frameNo;   // a miss empties it
+    }
     if (g.dist > GW_NEAR || g.key == g_gwSaid) return;
     char line[320];
     if (!GatePanel(g.key, line, sizeof line)) return;
     g_gwSaid = g.key;
+    SayLine(line, oga::Priority::Normal);
+}
+
+static void TitleCardFrame(void)
+{
+    if (!g_gwNearName[0]) return;
+    if (g_frameNo - g_gwNearAt > GW_ENTRY_FRAMES) { g_gwNearName[0] = 0; return; }
+    if (FieldPlayer() || BoardCtrlState() != 20) return;
+    char line[112];
+    snprintf(line, sizeof line, "%s.", g_gwNearName);
+    g_gwNearName[0] = 0;
+    SayLine(line, oga::Priority::Normal);
+}
+
+// The map screen (Select on the field) is ctrl state 14 with the player still loaded; its
+// only words are the field pak's table 7 line 1, "Back" and the Circle icon (the table's
+// other lines are the destinations of a later teleport, not seen on this save).
+static const int CTRL_MAP = 14, PAK_MAP = 7, MAP_BACK = 1;
+static bool g_mapSaid = false;
+static bool MapLine(char* out, size_t cap)
+{
+    char back[64];
+    size_t shown;
+    if (BoardCtrlState() != CTRL_MAP || !FieldPlayer()) return false;
+    if (!MsgLine(PakTable(u32(FIELD_PAK), PAK_MAP), MAP_BACK, back, sizeof back, &shown) || !back[0]) return false;
+    snprintf(out, cap, "Map. %s.", back);
+    return true;
+}
+static void MapFrame(void)
+{
+    char line[96];
+    if (!MapLine(line, sizeof line)) { g_mapSaid = false; return; }
+    if (g_mapSaid) return;
+    g_mapSaid = true;
     SayLine(line, oga::Priority::Normal);
 }
 
@@ -4229,9 +4276,11 @@ static void OnFrame(void)
     FieldBoxFrame();
     ManualFrame();
     CustFrame();
+    g_frameNo++;
+    TitleCardFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
-    if (FieldPlayer()) { GatePanelFrame(); return; }   // on the field no menu watch applies
+    if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
     g_gwSaid = -1;
     int t = TitleIndex();
     if (t != g_lastTitle) {
@@ -4352,6 +4401,8 @@ static void Command(oga::Command cmd)
             SayLine(line, oga::Priority::High);
             return;
         }
+        char ml[96];
+        if (MapLine(ml, sizeof ml)) { SayLine(ml, oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
         int m = MainIndex();
         if (m >= 0) { if (MainShowing(m)) SayLine(kMainEntries[m], oga::Priority::High); return; }
