@@ -16561,3 +16561,39 @@ name after walking away, speaking with the player still loaded or at
 state 21, speaking twice, dropping the map's state or player check, not
 re-arming the map line, or dropping the map's Where Am I each fail at
 least one check.
+
+## Addendum 87: the prologue's Stigma exit, and the disc she lands on
+
+The Stigma exit is spoken. Addendum 85 said engaging the prologue's
+Stigma led into a story scene with neither "Level finished" nor
+"Exited the gateway"; that came from replaying the run in two pieces,
+where the second piece loaded a saved state and the reader started
+fresh mid-scene. Played through in one run from the board (on G,
+Right, Cross on Engage): the controller stays at 20 while the scene's
+lines are read ("We've arrived." ... "Come on."), goes to 0 at frame
+2518, where the reader says "Level finished.", then to 21 for the
+movie that follows. Start during the movie pauses it ("Paused.
+Resume", then "Skip Cutscene"), and skipping leads to narrated story
+text ("You must defeat the god of discord. ..."), which is read.
+Nothing was changed for the exit.
+
+The entry disc. Entering the prologue gateway from the field lands
+her on A, not B: the reader said "On A. ... Right: B, the entry
+disc.", Up and Left from there do not move her, and Right moves to B
+with T1 above it. Session 9 saw the lightning land on B; that entry
+was not the field's. So the disc the reader calls "the entry disc" is
+now the one she stood on when the board went live, kept until the
+board ends; a table's entryGrid only fingerprints the board. Unknown
+boards get the same mention. A reader attached mid-board would call
+the disc it first sees the entry disc.
+
+On the disc: Cross at the gate gives "Gateway to Departure." then "On
+A, the entry disc. Left: nothing. Right: B, empty. Up: nothing.
+Down: nothing."; walking right gives "On B. Left: A, the entry disc.
+..." and "On C. Left: B, empty. Right: chest on D. ...".
+
+Tests: scripts/dissidia012-adapter-test.sh = 827 passed, 0 failed (821
+after addendum 86). Sabotage: speaking the table's disc as the entry
+(on the disc's own line or a neighbour's), not taking the landing disc
+when the board goes live, or keeping it after the board ends each fail
+at least one check.

@@ -360,7 +360,7 @@ int main(){
   a->on_frame(); CHECK(said.size()==k,"disagreement silent");
   // Session 14: KP/Gil change announcements on the board (change-triggered only).
   ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u;   // settled on C again, focus at rest
-  a->on_frame(); CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","board re-settles on C");
+  a->on_frame(); CHECK(said.back()=="On C, the entry disc. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.","board re-settles on C");
   ram[0x08bbfa00]=50; ram[0x08bbfa28]=50; a->on_frame(); CHECK(said.back()=="Gil: 50.","gil change speaks");
   ram[0x089d65a8]=0x09ae3b04u; ram[0x089d85bc]=0x09ae3b04u; ram[0x09ae3d64]=0;
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"kp baseline silent");
@@ -399,11 +399,32 @@ int main(){
   ram[0x095cd570+0x40*41]=0x40800000u;   // disc 41 at (4,0); disc 40 at (0,0), disc 50 at (0,4)
   ram[0x095cd570+0x40*50+8]=0x40800000u;
   ram[0x08b83714+0x68]=21; ram[0x08b82a24]=40; ram[0x095d123c]=0x08b82a30u+8u*40u; ram[0x095cd410]=0x08b82a30u+8u*40u; ram[0x095cd41c]=0xFFFFFFFFu;
-  a->on_frame(); CHECK(said.back()=="On disc 40. Left: nothing. Right: disc 41, empty. Up: nothing. Down: disc 50, empty.","generic board arrival");
+  a->on_frame(); CHECK(said.back()=="On disc 40, the entry disc. Left: nothing. Right: disc 41, empty. Up: nothing. Down: disc 50, empty.","generic board arrival");
   ram[0x095cd41c]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Scan: disc 41.","generic scan");
   ram[0x095cd41c]=0xFFFFFFFFu; ram[0x095cd410]=0x08b82a30u+8u*41u;
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"generic prompt silent");
   ram[0x08b83714+0x68]=2; a->on_frame(); CHECK(said.back()=="Exited the gateway.","generic exit");
+  // Addendum 87: the entry disc is the one she lands on. From the field the prologue
+  // lands her on A, though the table's fingerprint disc is B.
+  for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {1,11,20,21,22,23,24,25,26,27,33,34,43,53}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;
+  ram[0x095cd570+0x40*27]=0x41200000u; ram[0x095cd570+0x40*27+8]=0xC0800000u;
+  ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82ad0u; ram[0x095cd410]=0x08b82ad0u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame();
+  CHECK(said.back()=="On A, the entry disc. Left: nothing. Right: B, empty. Up: nothing. Down: nothing.","field entry lands on A");
+  ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82ad8u; ram[0x095cd410]=0x08b82ad8u; a->on_frame();
+  CHECK(said.back()=="On B. Left: A, the entry disc. Right: C, empty. Up: T1, empty. Down: nothing.","B is not the entry when she landed on A");
+  a->command(oga::Command::WhereAmI);
+  CHECK(said.back()=="On B. Left: A, the entry disc. Right: C, empty. Up: T1, empty. Down: nothing.","Where Am I keeps the landing disc");
+  ram[0x08b83714+0x68]=2; a->on_frame(); CHECK(said.back()=="Exited the gateway.","prologue exit from B");
+  ram[0x08b83714+0x68]=20; a->command(oga::Command::WhereAmI);
+  CHECK(said.back()=="On B. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","the last visit's landing disc is forgotten on exit");
+  a->on_frame();
+  CHECK(said.back()=="On B, the entry disc. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","a new visit takes its own landing disc");
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
+  ram[0x08b82a30+8*40]=1; ram[0x08b82a30+8*41]=1; ram[0x08b82a30+8*50]=1;   // the generic board again
   // Addendum 85: pieces named from the game's own data on a board with no table. The piece
   // list (0x24-byte records from 0x08B82C60: u16 +2 1 on the board / 3 used up, u16 +4 2 live,
   // +0x20 the definition: s16 +0x12 type, +0x18 disc, +0x3A description line, +0x3C name line)
@@ -423,7 +444,7 @@ int main(){
     for (int i=5;i<32;i++) piece(i,-1,-1,-1,-1,1,1);
     ram[0x08b82a30+8*30]=1; ram[0x095cd570+0x40*30+8]=0xC0800000u;   // disc 30 at (0,-4)
     ram[0x08b83714+0x68]=21; ram[0x08b82a24]=40; ram[0x095d123c]=0x08b82a30u+8u*40u; ram[0x095cd410]=0x08b82a30u+8u*40u; ram[0x095cd41c]=0xFFFFFFFFu;
-    const char* full="On disc 40. Left: nothing. Right: Treasure Chest on disc 41. Up: Kain on disc 30. Down: Stigma of Chaos on disc 50.";
+    const char* full="On disc 40, the entry disc. Left: nothing. Right: Treasure Chest on disc 41. Up: Kain on disc 30. Down: Stigma of Chaos on disc 50.";
     a->on_frame(); CHECK(said.back()==full,"live pieces named on an untabled board (battle and gimmick pieces left out)");
     ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Treasure Chest — Contains helpful items. Engage / Cancel","live chest prompt");
     ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Kain — Assist Character. Engage / Cancel","live assist prompt from the character names");
@@ -457,14 +478,14 @@ int main(){
     for (int g : {1,11,20,21,22,23,24,25,26,27,33,34,43,53}) ram[0x08b82a30+8*g]=1;
     for (int i=0;i<5;i++) piece(i,-1,-1,-1,-1,1,1);
     ram[0x08b83714+0x68]=20; ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u; a->on_frame();
-    CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","tabled chest named while no record says otherwise");
+    CHECK(said.back()=="On C, the entry disc. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.","tabled chest named while no record says otherwise");
     piece(0,6,23,1,1,3,0); a->command(oga::Command::WhereAmI);
-    CHECK(said.back()=="On C. Left: B, the entry disc. Right: D, empty. Up: nothing. Down: nothing.","looted tabled chest not named");
+    CHECK(said.back()=="On C, the entry disc. Left: B, empty. Right: D, empty. Up: nothing. Down: nothing.","looted tabled chest not named");
     ram[0x095cd410]=0x08b82ae8u; k=said.size(); a->on_frame(); CHECK(said.size()==k,"looted chest: no prompt");
     ram[0x095cd410]=0x08b82ae0u; ram[0x095cd41c]=0x08b82ae8u; a->on_frame(); CHECK(said.back()=="Scan: D.","looted chest: scan reads the disc alone");
     ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
     piece(1,6,23,1,1,1,2); a->command(oga::Command::WhereAmI);
-    CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","a live record on the disc keeps the table's piece");
+    CHECK(said.back()=="On C, the entry disc. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.","a live record on the disc keeps the table's piece");
     piece(1,-1,-1,-1,-1,1,1); piece(0,6,23,1,1,1,1); a->command(oga::Command::WhereAmI);
     CHECK(said.back().find("chest on D")!=std::string::npos,"an empty-state record does not hide the piece");
     piece(0,-1,-1,-1,-1,1,1);
@@ -676,7 +697,7 @@ int main(){
   ram[0x095cd570+0x40*13]=0xC0C00000u; ram[0x095cd570+0x40*13+8]=0xC1000000u;
   ram[0x095cd570+0x40*33]=0xC0C00000u; ram[0x095cd570+0x40*33+8]=0x00000000u;
   ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82a30u+8u*23u; ram[0x095cd410]=0x08b82a30u+8u*23u; ram[0x095cd41c]=0xFFFFFFFFu;
-  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 23. Left: disc 22, empty. Right: disc 24, empty. Up: disc 13, empty. Down: disc 33, empty.","hidden darkness stays generic");
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 23, the entry disc. Left: disc 22, empty. Right: disc 24, empty. Up: disc 13, empty. Down: disc 33, empty.","hidden darkness stays generic");
   // Addendum 58: battle HUD reader. The container sits in the heap (found by its class word,
   // a bounded slice per frame); offsets as measured on the tutorial fights.
   ram[0x08b83714+0x68]=2; a->on_frame();   // off the board
