@@ -16642,9 +16642,45 @@ after addendum 87). Sabotage: dropping the box hold, the half-second
 re-arm (29 or 31 frames), the code's end check, the player check or
 the target's alignment check each fail at least one check.
 
-## Addendum 90: the gateway pause and the pauses' Yes or No boxes
+## Addendum 89: a thud when she walks into a wall
 
-(Addendum 89, wall bumps, is on its own branch.)
+On the field nothing told a blind player that she had walked into a
+cliff or the water's edge: the stick stayed pushed and she stood
+still in silence. The adapter now raises the shared wall-bump cue
+(CueSnapshot::wall_bump, the thud the Chrono Trigger adapter already
+uses; the Android and iOS hosts sound it), once when the push starts
+and again each half second it lasts.
+
+The game's stick reading. Four floats at 0x08C15BB0 (a copy at
+0x08C15C70): x, y (up is +1), then at +0xC how hard the stick is
+pushed. Held right on the disc they read (1, 0, 0, 1); centred, all 0.
+At 0.9 tilt +0xC read 0.564 and she walked; at 0.7 and below the
+reading stayed 0 and she did not move. The D-pad does not move her on
+the field and leaves the reading at 0.
+
+When she can walk. The field controller's state (ctrl+0x68) is 2 while
+she walks freely, 3 while a talk box is up and 14 on the map; the
+stick reading stays set in 3 and 14 while she stands still, so only
+state 2 counts, and never while a talk runs.
+
+What a wall is. Her position moves every other frame, 0.28 units at
+full tilt. Pushed down into the water's edge from (99, 13) she stopped
+at about (101.9, 6.2) and then crept 0.0098 a move. So a push that
+moves her under 0.1 units over 4 frames is a wall; a walk covers about
+0.56 in that time.
+
+On the disc: from (99, 13) pushing down, she reaches the edge and the
+bump sounds at frame 64 and again at 94, then stops when the stick is
+let go; walking the other way for 60 frames gives none. Pushing the
+stick through a talk box with Kain, or on the map, gives none.
+
+Tests: scripts/dissidia012-adapter-test.sh = 876 passed, 0 failed (854
+after addendum 88). Sabotage: dropping the state-2 or talk check,
+a move limit of 0.01 or 0.3, a repeat of 29 frames, a window of 3, no
+wait for the window to fill, or not clearing the cue once taken each
+fail at least one check.
+
+## Addendum 90: the gateway pause and the pauses' Yes or No boxes
 
 The gap. Start on a gateway board opens a pause menu (Return to Game,
 Quicksave, Exit Gateway, Help Manual) that said nothing, and so did its
@@ -16693,8 +16729,8 @@ opened on this save (the prologue has no gateway fights), so it is
 checked on the host only; the story pause has no box (Skip Cutscene
 acts at once).
 
-Tests: scripts/dissidia012-adapter-test.sh = 881 passed, 0 failed (854
-after addendum 88). Sabotage: counting the colour code's units, taking
+Tests: scripts/dissidia012-adapter-test.sh = 903 passed, 0 failed (876
+after addendum 89). Sabotage: counting the colour code's units, taking
 a line with no "?", dropping the kind word check, letting a fixed
 pause's bar stand for a board's, or not reading a new box whole when
 the cursor matches each fail at least one check.

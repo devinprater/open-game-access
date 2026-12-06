@@ -915,6 +915,40 @@ static void TalkPromptFrame(void)
     SayLine(line, oga::Priority::Normal);
 }
 
+// Wall bumps (addendum 89): the game's stick reading on the field is four floats at
+// 0x08C15BB0 (x, y, then at +0xC how hard it is pushed, 0 when centred: 1.0 at full tilt,
+// 0.564 at 0.9, nothing under that on the disc). She only walks in ctrl state 2: a talk box
+// is 3 and the map 14, and both leave the reading set while she stands still. Her position
+// moves every other frame, 0.28 units at full tilt; pushed into the water's edge it crept
+// 0.0098. So a push that moves her less than 0.1 units over 4 frames is a wall, sounded
+// (CueSnapshot::wall_bump) when it starts and each half second it lasts.
+static const uint32_t FIELD_STICK = 0x08C15BB0u, STICK_PUSH = 0x0Cu;
+static const int CTRL_WALK = 2, BUMP_WINDOW = 4, BUMP_REPEAT = 30;
+static const float BUMP_MOVE = 0.1f, STICK_MIN = 0.1f;
+static float g_bumpX[BUMP_WINDOW], g_bumpZ[BUMP_WINDOW];
+static int g_bumpPush = 0, g_bumpStuck = 0;
+static bool g_pendBump = false;
+static void WallBumpFrame(void)
+{
+    uint32_t pl = FieldPlayer();
+    float push = f32at(FIELD_STICK + STICK_PUSH);
+    if (!pl || BoardCtrlState() != CTRL_WALK || TalkLive() || !(push >= STICK_MIN && push <= 2.0f)) {
+        g_bumpPush = g_bumpStuck = 0;
+        return;
+    }
+    float x = f32at(pl + PL_OFF_X), z = f32at(pl + PL_OFF_Z);
+    if (!(x == x && z == z && fabsf(x) < 1e5f && fabsf(z) < 1e5f)) { g_bumpPush = g_bumpStuck = 0; return; }
+    int slot = g_bumpPush % BUMP_WINDOW;
+    bool full = g_bumpPush >= BUMP_WINDOW;   // the slot holds her position 4 frames ago
+    float dx = x - g_bumpX[slot], dz = z - g_bumpZ[slot];
+    g_bumpX[slot] = x; g_bumpZ[slot] = z;
+    if (g_bumpPush < 1000000) g_bumpPush++;
+    if (!full) return;
+    if (dx * dx + dz * dz >= BUMP_MOVE * BUMP_MOVE) { g_bumpStuck = 0; return; }
+    if (g_bumpStuck == 0) g_pendBump = true;
+    if (++g_bumpStuck >= BUMP_REPEAT) g_bumpStuck = 0;
+}
+
 static void SayField(bool high)
 {
     float x, y, z; int cx, cy;
@@ -4228,7 +4262,9 @@ static bool CueSnapshotFill(oga::CueSnapshot* out)
 {
     if (!out) return false;
     *out = oga::CueSnapshot{};
-    if (!g_host || !g_battleLive) return false;
+    out->wall_bump = g_pendBump;   // field navigation: taken in or out of a fight
+    g_pendBump = false;
+    if (!g_host || !g_battleLive) return out->wall_bump;
     out->battle = true;
     { float d; if (BeaconDist(&d)) { out->locked = true; out->dist = d; } }
     out->foe_beep = g_pendFoeBeep;
@@ -4412,6 +4448,7 @@ static void OnFrame(void)
     g_frameNo++;
     TitleCardFrame();
     TalkPromptFrame();
+    WallBumpFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
