@@ -301,6 +301,41 @@ int main(){
         ram[PO]=PL; ram[ST]=20; a->on_frame(); { bool bare=false; for(size_t i=k;i<said.size();i++) if(said[i]=="Forsaken Kingdom.") bare=true; CHECK(!bare,"player still loaded: not the card"); }
         back(); at(21); a->on_frame(); ram[GT+0x90+0x14*1023+8]=50; a->on_frame(); ram[GT+0x90+0x14*1023+8]=0; k=said.size(); enter(5); a->on_frame(); CHECK(said.size()==k,"name unreadable at the gate: the older name is dropped");
         back(); a->on_frame(); }
+      // Addendum 88: the talk prompt. 0x08B833A0 holds the Cross icon's sprite while it shows,
+      // 0x08B833A4 the person it is over; the model name at +0x4CC picks the field pak's
+      // table 1 line ("p_for110_w" is Kain, "p_eht110_w" Laguna).
+      { const uint32_t IC=0x08b833a0u, TG=0x08b833a4u, KA=0x097890a0u, LA=0x097a7dc0u, YU=0x097c58e0u, V=0x09b30e50u;
+        { std::vector<const char*> n1(54,"x"); n1[6]="Cecil"; n1[45]="Kain"; n1[47]="Laguna"; n1[48]="Yuna"; tab(1,n1); }
+        auto model=[&](uint32_t o,const char* m){ for(uint32_t i=0;i<12;i++) ram[o+0x4cc+i]=0; for(uint32_t i=0;m[i];i++) ram[o+0x4cc+i]=(uint8_t)m[i]; };
+        model(KA,"p_for110_w"); model(LA,"p_eht110_w"); model(YU,"p_ten110_w");
+        auto prompt=[&](uint32_t o){ ram[IC]=o?0x09700000u:0; ram[TG]=o; };
+        auto box=[&](bool up){ ram[C+0x744]=up?V:0; ram[V+0x5bc]=V; ram[V+8]=0x09b40000u; };
+        auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
+        auto away=[&](){ prompt(0); frames(30); };
+        at(58); a->on_frame();
+        k=said.size(); prompt(KA); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Talk to Kain: Cross.","talk prompt names Kain");
+        a->on_frame(); CHECK(said.size()==k+1,"talk prompt no repeat");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: Forsaken Kingdom, 40 units left; Forsaken Kingdom, 60 units ahead. Talk to Kain: Cross.","Where Am I adds the prompt");
+        // On the disc: the prompt goes 8 frames before the box, and is back 2 frames after it.
+        k=said.size(); prompt(0); frames(8); box(true); frames(100); box(false); frames(2); prompt(KA); a->on_frame(); CHECK(said.size()==k,"prompt back after a talk box: quiet");
+        prompt(0); frames(29); box(true); frames(5); box(false); frames(29); prompt(KA); a->on_frame(); CHECK(said.size()==k,"a box restarts the half second");
+        prompt(0); frames(29); prompt(KA); a->on_frame(); CHECK(said.size()==k,"back inside half a second: quiet");
+        away(); prompt(KA); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Talk to Kain: Cross.","walked away and back: spoken again");
+        prompt(LA); a->on_frame(); CHECK(said.size()==k+2 && said.back()=="Talk to Laguna: Cross.","another person: Laguna");
+        prompt(YU); a->on_frame(); CHECK(said.size()==k+3 && said.back()=="Talk to Yuna: Cross.","Yuna");
+        away(); model(KA,"p_gst110_w"); prompt(KA); a->on_frame(); CHECK(said.back()=="Talk: Cross.","unnamed model: generic line");
+        away(); model(KA,"p_for110"); prompt(KA); a->on_frame(); CHECK(said.back()=="Talk to Kain: Cross.","model with no suffix");
+        away(); model(KA,"x_for110_w"); prompt(KA); a->on_frame(); CHECK(said.back()=="Talk: Cross.","not a model name: generic");
+        away(); model(KA,"p_for1100"); prompt(KA); a->on_frame(); CHECK(said.back()=="Talk: Cross.","longer code: generic");
+        away(); model(KA,"p_for110_w"); ram[PK+0xa]=1; prompt(KA); a->on_frame(); CHECK(said.back()=="Talk: Cross.","no names table: generic"); ram[PK+0xa]=10;
+        prompt(0); a->on_frame();
+        struct TB { uint32_t a, v; const char* m; } tbs[] = { {TG,0,"no target: silent"}, {TG,KA+2,"unaligned target: silent"}, {TG,0x07000000u,"target out of RAM: silent"},
+          {IC,0,"no icon: silent"}, {IC,0x07000000u,"icon out of RAM: silent"}, {0x08b83714u+0x6d0,0,"no player: silent"} };
+        away();
+        for (const TB& b : tbs) { prompt(KA); uint32_t keep=ram[b.a]; ram[b.a]=b.v; k=said.size(); a->on_frame(); CHECK(said.size()==k,b.m);
+          a->command(oga::Command::WhereAmI); CHECK(said.back().find("Talk")==std::string::npos,b.m); ram[b.a]=keep; away(); }
+        prompt(KA); a->on_frame(); ram[0x08b83714u+0x6d0]=0; frames(30); ram[0x08b83714u+0x6d0]=PL; k=said.size(); a->on_frame(); CHECK(said.size()==k+1,"off the field and back: spoken again");
+        away(); }
       ram[GT]=2; ram[GT+0x90+0x14]=7;
       ram[KC+8]=1; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","KP count read");
       ram[KC+8]=2; ram[0x089d7384]=KT+2; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","unaligned KP table");
