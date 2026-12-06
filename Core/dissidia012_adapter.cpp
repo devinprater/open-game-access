@@ -320,6 +320,7 @@ static void SayXfer(int xi, bool withPrompt, oga::Priority pri)
 // the addresses below follow it.
 static const uint32_t TALK_VM = 0x08B851A0u;                  // the menus' and story scenes' runner
 static const uint32_t FIELD_TALK = 0x744u;                    // field controller + this -> field runner
+static const uint32_t BOARD_OF_CTRL = 0x84u, BOARD_TALK = 0x70u; // controller -> board -> board runner
 static uint32_t g_talkVm = TALK_VM;
 // The runner's layout: +0x08 the script file, +0x14 the track states (+ i * 0x2C; +0x10 the s16
 // command index), +0x5BC its context, whose first word points back at the runner; in the
@@ -344,6 +345,11 @@ static bool TalkLive(void)
     if (TalkRunner(TALK_VM)) { g_talkVm = TALK_VM; return true; }
     uint32_t ctrl = u32(TALK_FIELD_HOLDER);
     uint32_t vm = RamPtr(ctrl) ? u32(ctrl + FIELD_TALK) : 0;
+    if (vm != TALK_VM && TalkRunner(vm)) { g_talkVm = vm; return true; }
+    // On a gateway board the controller points at the board at +0x84 and the board at its
+    // own runner at +0x70 (addendum 84); on the field that word is not a runner.
+    uint32_t board = RamPtr(ctrl) ? u32(ctrl + BOARD_OF_CTRL) : 0;
+    vm = RamPtr(board) && !(board & 3u) ? u32(board + BOARD_TALK) : 0;
     if (vm != TALK_VM && TalkRunner(vm)) { g_talkVm = vm; return true; }
     return false;
 }

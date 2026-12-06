@@ -16407,3 +16407,43 @@ moving the near or far distance, not resetting on leaving the field,
 speaking with an unreadable KP line, reading one record past the cap,
 swapping the Rules and Skills bits, and taking any non-zero mode as the
 field each fail at least one check.
+
+## Addendum 84: dialogue on a gateway board
+
+Inside a gateway, the board plays its own story conversation (on the
+prologue board, Tifa, Laguna, Vaan and others talk before the first
+move, one box per Cross). None of it was spoken: the board's event
+runner is neither the story runner at 0x08B851A0 nor the field's
+(controller +0x744, which is not a runner on the board).
+
+The field controller *(0x089D83D8) points at the board object at +0x84
+(0x095CD080 on the prologue board; the board's fixed cells such as
+0x095CD410 sit inside it), and the board points at its runner at +0x70
+(0x0973FD90, a runner whose context points back at it, with the event
+name "talkevent/UP_r2d/T_UP00_D_001" just after). On the field that
+word is not a runner (it read "_000" text), so the check that the
+context points back keeps the field silent there. TalkLive now tries
+this runner after the story and field runners, and its boxes read the
+same way.
+
+On the disc (prologue board): "If we make it through here, we'll be in
+Sanctuary. Hang in there, everyone!", "Okay then. Shall we?", "What do
+you mean, "Shall we"? You want to get us lost and get chewed out by
+Light?", and on to "I know we can count on you, Light." and the hint
+"Move using either analog stick or button. Head towards the red
+symbol.", each once, then the board's own lines again. Speakers are
+shown only as portraits, so no names are read.
+
+Not checked: any other board's conversation (the chain is the same
+controller and board object the board reader already uses on 21
+boards, but only the prologue board's runner was seen), and talk
+started from a piece mid-board.
+
+Also seen, not read yet: the gateway's title card ("Gateway to
+Departure" on black, after Cross at the gate) and the world map screen
+(Select on the field) are both silent.
+
+Tests: scripts/dissidia012-adapter-test.sh = 765 passed, 0 failed (758
+after addendum 83). Sabotage: dropping the board runner, its alignment
+check, the controller's RAM check, or moving +0x70 each fail at least
+one check.

@@ -1488,6 +1488,21 @@ int main(){
       cmd(35,0xcd,8); ram[TBL]=10;
       for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=V2 && it->first<V2+0x1000) it=ram.erase(it); else ++it; }
       ram[FH]=keepFH; ram[FC+0x744]=keepFC; ram[TBL]=8; a->on_frame(); }
+    // A gateway board's runner (addendum 84): the controller points at the board at +0x84 and
+    // the board at its runner at +0x70; its boxes read like the field's.
+    { const uint32_t FH=0x089d83d8, FC=0x08b83714, BD=0x095cd080, V3=0x0973fd90, C3=V3+0x5bc;
+      const uint32_t keepFH=ram[FH], keepFB=ram[FC+0x84], keepBT=ram[BD+0x70];
+      ram[TBL]=10; msg(8,txt("If we make it through here, we'll be in Sanctuary."));
+      ram[V3+8]=S; ram[C3+0x390]=H; cmd(35,0xcd,8); cmd(36,0xcf,0); cmd(37,0xce,0); ram[V3+0x14+0x10]=37; ram[C3+0x684]=0; ram[C3+0x5fc]=0x08bf6000;
+      ram[FH]=FC; ram[FC+0x84]=BD; ram[BD+0x70]=V3; k=said.size(); a->on_frame(); CHECK(said.size()==k,"board talk: runner not pointing back, silent");
+      ram[C3]=V3; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="If we make it through here, we'll be in Sanctuary.","board talk: box read");
+      a->on_frame(); CHECK(said.size()==k+1,"board talk: no repeat");
+      ram[C3+0x684]=1; ram[C3+0x600]=0x08bf6058; ram[FC+0x84]=BD+2; ram[BD+2+0x70]=V3; a->on_frame(); CHECK(said.size()==k+1,"board talk: unaligned board, silent"); ram[BD+2+0x70]=0;
+      ram[FC+0x84]=BD; ram[BD+0x70]=V3+4; a->on_frame(); CHECK(said.size()==k+1,"board talk: board not pointing at a runner, silent");
+      ram[BD+0x70]=V3; ram[FH]=0x10; ram[0x10+0x84]=BD; a->on_frame(); CHECK(said.size()==k+1,"board talk: controller outside RAM, silent"); ram.erase(0x10+0x84);
+      ram[FH]=FC; a->on_frame(); CHECK(said.size()==k+2 && said.back()=="If we make it through here, we'll be in Sanctuary.","board talk: new box handle read");
+      for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=V3 && it->first<V3+0x1000) it=ram.erase(it); else ++it; }
+      ram[FH]=keepFH; ram[FC+0x84]=keepFB; ram[BD+0x70]=keepBT; ram[TBL]=8; a->on_frame(); }
     // Through the real queue at production timing (no done reports, default estimates): a
     // dialogue line waiting behind a long one must still be heard, a box the player skipped
     // past before it spoke is dropped for the newer one, and an answer chosen while its question
