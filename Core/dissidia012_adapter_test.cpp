@@ -336,6 +336,34 @@ int main(){
           a->command(oga::Command::WhereAmI); CHECK(said.back().find("Talk")==std::string::npos,b.m); ram[b.a]=keep; away(); }
         prompt(KA); a->on_frame(); ram[0x08b83714u+0x6d0]=0; frames(30); ram[0x08b83714u+0x6d0]=PL; k=said.size(); a->on_frame(); CHECK(said.size()==k+1,"off the field and back: spoken again");
         away(); }
+      // Addendum 89: wall bumps. The stick's push is the float at 0x08C15BBC; she walks in ctrl
+      // state 2, moving every other frame. Pushing while moving under 0.1 units in 4 frames is
+      // a wall: one bump as it starts, then one each 30 frames.
+      { const uint32_t SP=0x08c15bbcu, ST=0x08b83714u+0x68, V=0x09b30e50u;
+        int got=0; bool ret=false;
+        auto take=[&](){ oga::CueSnapshot cs; cs.wall_bump=true; ret=a->cue_snapshot(&cs); if(cs.wall_bump) got++; return cs.wall_bump; };
+        float px=40; int ph=0;   // she moves on every other frame, as on the disc
+        auto run=[&](int n,float step){ for(int i=0;i<n;i++){ if((ph++&1) && step!=0){ px+=step; at(px); } a->on_frame(); take(); } };
+        ram[ST]=2; ram[SP]=F(1.0f); at(px); got=0;
+        run(40,0.28f); CHECK(got==0,"walking: no bump");
+        run(4,0); CHECK(got==1,"stopped by a wall: one bump within 4 frames");
+        run(29,0); CHECK(got==1,"no second bump inside half a second");
+        run(1,0); CHECK(got==2,"another bump each half second");
+        got=0; run(60,0.0098f); CHECK(got==2,"creeping along the edge is still a wall");
+        got=0; run(6,0.28f); run(3,0); CHECK(got==0,"a short hitch is not a wall"); run(1,0); CHECK(got==1,"four frames still is");
+        got=0; ram[SP]=0; run(10,0); CHECK(got==0,"stick centred: no bump");
+        ram[SP]=F(0.05f); run(10,0); CHECK(got==0,"stick barely pushed: no bump");
+        ram[SP]=F(0.564f); run(4,0); CHECK(got==0,"a fresh push waits for 4 frames"); run(1,0); CHECK(got==1,"then bumps");
+        struct WB { uint32_t a, v; const char* m; } wbs[] = { {ST,3,"talk box state: no bump"}, {ST,14,"map: no bump"}, {ST,0,"other state: no bump"},
+          {PL+0x30,0x7fc00000u,"NaN position: no bump"}, {SP,0x7fc00000u,"NaN push: no bump"}, {SP,F(3.0f),"push out of range: no bump"} };
+        for (const WB& b : wbs) { uint32_t keep=ram[b.a]; ram[b.a]=b.v; got=0; run(40,0); CHECK(got==0,b.m); ram[b.a]=keep; ram[SP]=0; run(1,0); ram[SP]=F(1.0f); }
+        got=0; ram[C+0x744]=V; ram[V+0x5bc]=V; ram[V+8]=0x09b40000u; run(40,0); CHECK(got==0,"talk running: no bump"); ram[C+0x744]=0;
+        got=0; ram[0x08b83714u+0x6d0]=0; run(40,0); CHECK(got==0,"no player: no bump"); ram[0x08b83714u+0x6d0]=PL;
+        ram[SP]=0; run(1,0); ram[SP]=F(1.0f); run(5,0); got=0; ret=false;
+        run(30,0); run(1,0); CHECK(got==1 && !ret,"pending bump taken out of a fight, then nothing to take");
+        { run(28,0); oga::CueSnapshot cs; bool r1=(a->on_frame(), a->cue_snapshot(&cs)); CHECK(r1 && cs.wall_bump && !cs.battle,"a bump outside a fight is a snapshot without a battle");
+          bool r2=a->cue_snapshot(&cs); CHECK(!r2 && !cs.wall_bump,"taken once"); }
+        ram[SP]=0; ram[ST]=0; at(58); a->on_frame(); take(); }
       ram[GT]=2; ram[GT+0x90+0x14]=7;
       ram[KC+8]=1; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","KP count read");
       ram[KC+8]=2; ram[0x089d7384]=KT+2; at(30); a->on_frame(); at(21); a->on_frame(); CHECK(said.back()=="Gateway to Departure. KP Chance: None. Rules: Disabled. Skills: Enabled.","unaligned KP table");
