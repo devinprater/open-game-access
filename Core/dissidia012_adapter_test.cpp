@@ -143,17 +143,82 @@ int main(){
   ram[0x096aea6c]=0; ram[0x096aea78]=0;
   // Main menu
   ram[0x096aec1c]=0; ram[0x096aea70]=0; ram[0x096aea6c]=0; ram[0x096aebe8]=8;
-  ram[0x096aebec]=0; ram[0x096aec14]=0; a->on_frame(); CHECK(said.back()=="Story Mode","main row 0");
+  ram[0x096aebec]=0; ram[0x096aec14]=0; k=said.size(); for(int i=0;i<23;i++) a->on_frame();
+  CHECK(said.size()==k,"main menu arrival waits for a submenu");
+  a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Story Mode","main row 0");
   k=said.size(); ram[0x096aebec]=3; ram[0x096aec14]=3; a->on_frame(); CHECK(said.size()==k,"greyed PP Catalog silent");
   ram[0x096aebec]=6; ram[0x096aec14]=6; a->on_frame(); CHECK(said.back()=="Options","main row 6");
   k=said.size(); ram[0x096aec14]=2; a->on_frame(); CHECK(said.size()==k,"mirror mismatch silent");
   ram[0x096aec14]=6; ram[0x096aebec]=6; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Options","main query");
   // Back from Save and Quit (addendum 79) the setup id's word holds picture bytes; the row bound
   // after the cursor (6) then has to hold, and a small id is still a setup screen.
-  ram[0x096aec1c]=0xc6cdccc7u; ram[0x096aebf4]=6; ram[0x096aebec]=1; ram[0x096aec14]=1; a->on_frame(); CHECK(said.back()=="Battle Mode","main menu read with picture bytes in the setup id");
+  ram[0x096aec1c]=0xc6cdccc7u; ram[0x096aebf4]=6; ram[0x096aebec]=1; ram[0x096aec14]=1; for(int i=0;i<24;i++) a->on_frame(); CHECK(said.back()=="Battle Mode","main menu read with picture bytes in the setup id");
   k=said.size(); ram[0x096aebf4]=5; ram[0x096aebec]=2; ram[0x096aec14]=2; a->on_frame(); CHECK(said.size()==k,"main menu with picture bytes and the wrong bound silent");
   ram[0x096aebf4]=6; ram[0x096aec1c]=16; a->on_frame(); CHECK(said.size()==k,"main menu under a setup id silent");
-  ram[0x096aec1c]=0; ram[0x096aebf4]=0; a->on_frame(); CHECK(said.back()=="Communications Mode","main menu with the setup id clear needs no bound");
+  ram[0x096aec1c]=0; ram[0x096aebf4]=0; for(int i=0;i<24;i++) a->on_frame(); CHECK(said.back()=="Communications Mode","main menu with the setup id clear needs no bound");
+  // The start menu's help lines, submenus, greyed PP Catalog and Save and Quit box (addendum 95):
+  // the menu's text objects at 0x096aea78 + 4 * i, its pak's handle just before them.
+  { auto saved=ram;
+    const uint32_t SL=0x096aea78, PH=0x099fb5c0, P=0x096af1c0, TB=P+0x1000, TO=0x08bef000;
+    uint32_t off=0x80;
+    auto put=[&](int m,const char* t){ ram[TB+2+2*m]=off; uint32_t ad=TB+2*off; uint32_t n0=(uint32_t)strlen(t); ram[ad]=2*(n0+1);
+      for(uint32_t i=0;i<n0;i++) ram[ad+2+2*i]=(uint8_t)t[i]; ram[ad+2+2*n0]=0; off+=n0+2; };
+    auto slot=[&](int i,uint32_t len,uint32_t alpha){ ram[SL+4*i]=TO+0x60*i; ram[TO+0x60*i+4]=len; ram[TO+0x60*i+0xc]=alpha<<24|0x201413u; };
+    auto lit=[&](int i,uint32_t alpha){ ram[TO+0x60*i+0xc]=alpha<<24|0x201413u; };
+    ram[0x096aea74]=PH; ram[PH]=P; ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=2; ram[P+0x10]=0x1000; ram[TB]=80;
+    const std::string sh="Story Mode. Unlock gateways around the world map to progress through the story.";
+    const std::string bh="Battle Mode. Engage in various types of battles.";
+    const std::string q1="Quick Battle (1-on-1). Engage in customizable one-on-one battles against the computer.";
+    const std::string qp="Quick Battle (Party). Engage in customizable party battles against the computer.";
+    put(17,"Unlock gateways around the world map to progress through the story."); put(67,"Engage in various types of battles.");
+    put(20,"Engage in customizable one-on-one battles against the computer."); put(73,"Engage in customizable party battles against the computer.");
+    put(18,"Use preset or custom characters to run a gauntlet of battles."); put(34,"You cannot select this yet.");
+    put(58,"Save and return to the title screen?");
+    const uint32_t ml[7]={10,11,11,19,10,10,7}; for(int i=0;i<7;i++) slot(i,ml[i],0xfd); lit(5,0x7e);
+    ram[0x096aebec]=0; ram[0x096aec14]=0; a->on_frame(); CHECK(said.back()==sh,"start menu: row with its help line");
+    ram[0x096aebec]=3; ram[0x096aec14]=3; a->on_frame(); CHECK(said.back()=="PP Catalog. You cannot select this yet.","start menu: greyed PP Catalog says it cannot be picked");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="PP Catalog. You cannot select this yet.","start menu: greyed PP Catalog query");
+    lit(5,0); ram[0x096aebec]=4; ram[0x096aec14]=4; a->on_frame(); size_t k=said.size(); ram[0x096aebec]=3; ram[0x096aec14]=3; a->on_frame();
+    CHECK(said.size()==k,"start menu: PP Catalog not drawn, silent"); lit(5,0x7e);
+    slot(1,12,0xfd); ram[0x096aebec]=1; ram[0x096aec14]=1; a->on_frame(); CHECK(said.back()=="Battle Mode","start menu: slot not the name's length, name alone");
+    slot(1,11,0xfd); a->command(oga::Command::WhereAmI); CHECK(said.back()==bh,"start menu: query with the help line");
+    // Battle Mode's submenu: rows 21 to 23 drawn, the cursor's row again at 32 + k.
+    for(int i=2;i<7;i++) lit(i,0);
+    ram[0x096aec18]=8; ram[0x096aec1c]=0; ram[0x096aec24]=2; ram[0x096aec44]=0;
+    slot(21,21,0xfd); slot(22,20,0xfd); slot(23,11,0xfd); slot(32,21,0xfc); slot(33,20,0); slot(34,11,0);
+    k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()==q1,"submenu: opens on its first row with its help line");
+    ram[0x096aec1c]=1; ram[0x096aec44]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"submenu: cursor ahead of the drawn row, silent");
+    lit(32,0); lit(33,0xfc); a->on_frame(); CHECK(said.size()==k+1 && said.back()==qp,"submenu: next row once drawn");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==qp,"submenu: query reads the submenu's row");
+    ram[0x096aec1c]=2; ram[0x096aec44]=2; lit(33,0); lit(32,0xfc); k=said.size(); a->on_frame();
+    CHECK(said.size()==k,"submenu: drawn row not the cursor's, silent"); lit(32,0); lit(33,0xfc); ram[0x096aec1c]=1; ram[0x096aec44]=1; a->on_frame();
+    ram[0x096aec24]=3; k=said.size(); ram[0x096aec1c]=2; ram[0x096aec44]=2; lit(33,0); lit(34,0xfc); a->on_frame();
+    CHECK(said.size()==k,"submenu: rows drawn not the bound's count, silent");
+    ram[0x096aec24]=2; a->on_frame(); CHECK(said.back()=="Arcade Mode. Use preset or custom characters to run a gauntlet of battles.","submenu: third row");
+    // Circle: the submenu's rows go, the cursor words stay; the parent row is said again.
+    for(int i=21;i<35;i++) lit(i,0);
+    a->on_frame(); CHECK(said.back()==bh,"submenu closed: parent row again");
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"submenu closed: once");
+    ram[0x096aebec]=0; ram[0x096aec14]=0; a->on_frame(); CHECK(said.back()==sh,"main menu read with the submenu's cursor left in the setup id");
+    ram[0x096aec18]=0; ram[0x096aebec]=1; ram[0x096aec14]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"setup id with no submenu words, silent");
+    ram[0x096aec18]=8; a->on_frame();
+    // A submenu's screen hides the whole menu; back from it, the menu's rows come before the
+    // submenu's and the parent row waits for them.
+    ram[0x096aec1c]=0; ram[0x096aec44]=0; for(int i=21;i<24;i++) lit(i,0xfd); lit(32,0xfc); a->on_frame();
+    for(int i=0;i<35;i++) lit(i,0); k=said.size(); for(int i=0;i<5;i++) a->on_frame(); CHECK(said.size()==k,"submenu's screen: silent");
+    lit(0,0xfd); lit(1,0xfd); for(int i=0;i<14;i++) a->on_frame(); CHECK(said.size()==k,"back from the submenu's screen: main row waits");
+    for(int i=21;i<24;i++) lit(i,0xfd); lit(32,0xfc); a->on_frame(); CHECK(said.size()==k+1 && said.back()==q1,"back from the submenu's screen: submenu row alone");
+    for(int i=21;i<35;i++) lit(i,0); a->on_frame(); CHECK(said.back()==bh,"closed again");
+    // Save and Quit: the box at slot 81, its cursor at 0x096aecec (tag 9, bound 1).
+    ram[0x096aece8]=9; ram[0x096aecec]=1; ram[0x096aecf4]=1; slot(81,36,0xfd);
+    a->on_frame(); CHECK(said.back()=="Save and return to the title screen? No","quit box arrival on No");
+    ram[0x096aecec]=0; a->on_frame(); CHECK(said.back()=="Yes","quit box Yes");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Save and return to the title screen? Yes","quit box query");
+    ram[0x096aecec]=1; ram[0x096aec14]=1; ram[0x096aebec]=1; ram[SL+4*81]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"quit box closed: the row under it not said again");
+    slot(81,30,0xfd); a->on_frame(); CHECK(said.size()==k,"quit box: text not the question's length, silent");
+    slot(81,36,0xfd); ram[0x096aece8]=8; a->on_frame(); CHECK(said.size()==k,"quit box: cursor tag not 9, silent");
+    ram[0x096aece8]=9; ram[0x096aecf4]=2; a->on_frame(); CHECK(said.size()==k,"quit box: bound not 1, silent");
+    ram=saved; a->on_frame(); }
   // Field reader (static chain 0x089D83D8 -> controller -> +0x6D0)
   ram[0x096aebe8]=0; ram[0x096aebec]=0; ram[0x096aec14]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0;
   ram[0x089d83d8]=0; k=said.size();
