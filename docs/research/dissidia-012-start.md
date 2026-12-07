@@ -17338,3 +17338,86 @@ cursors, the item's place, gear names on Equipment and item names on
 the others, a music name outside RAM or empty, the stat rows' stride,
 each part said on its own move, the Next prompt kept off Opponent
 Info, Where Am I on both screens, and both read again after attaching.
+
+## Addendum 99: the EX gauge and EX Mode in a fight
+
+Neither the EX gauge nor EX Mode was spoken: the gauge is a purple
+bar beside each portrait, and EX Mode only turns it orange. The game
+puts up "R + Square: Enter EX Mode" when the player's own gauge
+fills, which the battle line reader (addendum 63) already speaks, but
+nothing told the player that the foe's gauge was full, that either
+side had entered EX Mode, or when it ran out.
+
+A. THE LIVE STATS. Each fighter (the two listed at *(0x089D6A10) +
+0x38, addendum 64) points at its live stats at fighter+0x52C. In the
+Quick Battle (Bartz against Vaan) they sat at 0x09762250 (player) and
+0x09763070 (foe), 0xE20 apart:
+- +0x08 u16 HP damage taken (557 after Vaan's HP attack took Bartz
+  from 1000 to 443);
+- +0x0C u16 max HP (1000; Vaan 1428);
+- +0x14 u16 Bravery, +0x16 u16 base Bravery (95);
+- +0x18 float, the EX gauge. Bravery attacks raised it 90, 330, 420,
+  1020 over four snapshots; after 120 attacks the foe's read 4700 and
+  the player's 700 (the Where Am I line gave 47 and 7 percent).
+The same block shape as the first game (stats at fighter+0x51C there,
+EX gauge float at +0x14, full at 10000).
+
+B. FULL IS 10000. Writing 10000.0 to the player's gauge brought up
+the game's own "R + Square: Enter EX Mode" within a frame, and
+holding R and pressing Square then entered EX Mode: the gauge turned
+orange and drained 10000, 8894, 6717 ... 520, 0 over about 1400
+frames, with "Opponent's Assist Gauge depleted!" on entry. Writing
+10000.0 to the foe's gauge had the CPU enter EX Mode by itself about
+70 frames later, draining the same way.
+
+C. EX MODE. A fighter's word at fighter+0x5B0 has bit 0x40000 set for
+as long as it is in EX Mode: Bartz 0x10035 -> 0x50035 -> back to
+0x10035 when the gauge ran out; Vaan 0x10031 -> 0x50031 (0x200D1031
+and 0x20051031 during his moves, the bit still set) -> 0x50031 ...
+and clear again after. The word at fighter+0x788 went 0 -> 3 alongside
+(5 for a moment during an attack); the bit is what is read.
+
+D. THE CHECK. The stats are read only while max HP less damage is the
+HP the battle HUD shows for that side (addendum 58), the pointer is
+in RAM and aligned, and the gauge is a number from 0 to 10000.
+
+E. WHAT IT SAYS. On arrival nothing (both sides primed). Then "EX
+Mode." and "EX Mode over." for the player, "Foe EX Mode." and "Foe EX
+Mode over." for the foe, and "Foe EX gauge full." when the foe's
+gauge fills outside EX Mode. The player's own full gauge is left to
+the game's hint. Where Am I in a fight adds each side's gauge: "Your
+HP 1000, Bravery 33, EX gauge full. Foe HP 1428, Bravery 157, EX
+gauge 2 percent." or ", EX Mode, 89 percent left".
+
+ON THE DISC (copy memstick, Quick Battle, Bartz against Vaan, from a
+save state just after the fight started): Where Am I "Your HP 1000,
+Bravery 33, EX gauge 1 percent. Foe HP 1428, Bravery 157, EX gauge 1
+percent. Stage Bravery 242."; gauge set full: "R + Square: Enter EX
+Mode" (the game's line) and Where Am I "... EX gauge full ..."; R and
+Square: "EX Mode.", then Where Am I "Your HP 800, Bravery 30, EX Mode,
+89 percent left."; about 1300 frames later "EX Mode over."; the foe's
+gauge set full: "Foe EX gauge full.", then "Foe EX Mode." when the CPU
+entered it, and Where Am I "... Foe HP 1428, Bravery 44, EX Mode, 84
+percent left." A two-minute fight with no writes read the gauges
+rising on their own (7 and 47 percent).
+
+Not read yet: a gauge filled in play rather than by a write (the foe's
+reached 47 percent before Bartz lost), EX Revenge (it may set the same
+bit; its banner, "EX Revenge!", is already read), EX Burst's own
+prompt beyond the battle line, and the Assist gauge (the foe's stats
++0x1C float looked like it, 2990 to 4415 and down to 81 after an
+assist, but its full value and bars were not settled).
+
+Also seen: "accessory created!" in the middle of a fight is the
+game's own line (a star with a letter, picture 0x0D to 0x11, lines
+143 to 151 of the battle table, a Battlegen item made in the fight).
+The letter on the star is not read.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1259 passed, 0 failed
+(1215 after addendum 98). Sabotage: each of 20 broken guards fails at
+least one check: each stats field's offset and the stats pointer, the
+EX Mode bit, the full mark, the HUD match, the stats pointer's range
+and alignment, both ends of the gauge's range, the foe-only full line
+and its EX Mode exception, the reset between fights, the silent first
+read, which side is the foe, the latch kept while unreadable, and
+each part of the Where Am I text.
