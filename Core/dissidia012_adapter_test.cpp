@@ -1390,6 +1390,121 @@ int main(){
     ram[0x08B86C64]=O; off(); run(3); CHECK(said.size()==k,"next prompt: overlay gone is silent");
     on(); run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","next prompt: overlay back, said");
     ram[0x08B86C64]=0; ram[O]=0; ram[O+0x5C]=0; off(); run(2); }
+  // Addendum 98: the VS screen (loading phase 2, no tutorial page) and Opponent Info (phase 3,
+  // L+0x24 its object). Names and stages come from the screen's pak at L+0x88; the battle setup
+  // G=0x09AFB8A0 (side x 0x1060) holds each side's enemy key at +0xF3C and the stage at +0x25AC.
+  { const uint32_t L=0x09FFE5C0u, R0=0x09FFE6A0u, R1=0x09FFEE18u, P=0x08CC0000u, G=0x09AFB8A0u, NL=0x08AFB6E8u;
+    const uint32_t SH=0x08CC4000u, ST=0x08CC4100u, EH=0x08CC5000u, ET=0x08CC5100u, O=0x095D1C50u;
+    const uint32_t GD=0x08CC6000u, GC=0x08CC6800u, GN=0x08CC7000u, ID=0x08CC8000u, IC=0x08CC8800u, IN=0x08CC9000u, M0=0x08CCA000u, M1=0x08CCA100u;
+    std::vector<uint32_t> keys;
+    auto W=[&](uint32_t ad,uint32_t v){ ram[ad]=v; keys.push_back(ad); };
+    auto table=[&](uint32_t at,const std::vector<std::u16string>& ls){ uint32_t nl=(uint32_t)ls.size(); W(at,nl); uint32_t off=1+nl;
+      for(uint32_t i=0;i<nl;i++){ W(at+2+2*i,off); uint32_t a2=at+2*off; W(a2,2*(uint32_t)(ls[i].size()+1)); for(size_t c=0;c<ls[i].size();c++) W(a2+2+2*(uint32_t)c,ls[i][c]); W(a2+2+2*(uint32_t)ls[i].size(),0); off+=2+(uint32_t)ls[i].size(); } };
+    auto u16s=[&](uint32_t at,const std::u16string& s){ for(size_t c=0;c<s.size();c++) W(at+2*(uint32_t)c,s[c]); W(at+2*(uint32_t)s.size(),0); };
+    auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+    auto on=[&](){ ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; };
+    auto off=[&](){ ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; };
+    // The pak: table 1 names, table 3 stages.
+    W(P,0x7373656Du); W(P+4,0x6B617020u); W(P+0xA,4); W(P+0x10+8,0x1000); W(P+0x10+24,0x2000);
+    table(P+0x1000,{u"Bartz",u"Vaan",u"Fallacious Wanderer",u"Idle Sky Pirate"}); table(P+0x2000,{u"Pandaemonium",u"Old Chaos Shrine"});
+    W(NL+8*9,0); W(NL+8*9+4,2); W(NL+8*30,1); W(NL+8*30+4,3); W(NL+8*12,9); W(NL+8*12+4,9);
+    W(G,9); W(G+0xF3C,0xFFFF); W(G+0x1060,30); W(G+0x1060+0xF3C,0xFFFF); W(G+0x25AC,21);
+    W(0x089D6C10,SH); W(SH,ST); W(ST+4,3); W(ST+8,4); W(ST+8+0x4A,0); W(ST+8+0x5C,21); W(ST+8+0x5C+0x4A,1); W(ST+8+0xB8,22); W(ST+8+0xB8+0x4A,0xFFFF);
+    W(0x089D73A8,EH); W(EH,ET); W(ET+4,2); W(ET+8,0x47); W(ET+8+3,1); W(ET+8+0x24,0x4A); W(ET+8+0x24+3,0);
+    W(0x08B86C64,L); W(L,0x08AFB520u); W(L+0x5C,2); W(L+0x34,R0); W(L+0x38,R1); W(L+0x88,P); W(L+0x24,0); W(L+0x28,0);
+    W(R0,9); W(R0+1,1); W(R1,30); W(R1+1,1);
+    const std::string VS="Bartz, level 1, versus Vaan, level 1. Stage: Old Chaos Shrine. Cross for next.";
+    k=said.size(); off(); run(3); CHECK(said.size()==k,"vs: overlay gone, silent");
+    on(); run(1); CHECK(said.size()==k+1 && said.back()==VS,"vs: the VS screen is read");
+    run(5); CHECK(said.size()==k+1,"vs: read once while it stays");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && said.back()==VS,"vs: Where Am I repeats it");
+    // A tutorial page in this phase: no VS screen (its own reader speaks for it).
+    k=said.size(); W(L+0x28,0x08CCB000u); W(0x08CCB044u,1); run(2); a->command(oga::Command::WhereAmI); CHECK(said.empty() || said.back()!=VS,"vs: a tutorial page, not the VS screen");
+    k=said.size(); W(0x08CCB044u,0); run(1); CHECK(said.size()==k+1 && said.back()==VS,"vs: a page set with no page up, the VS screen again");
+    W(L+0x28,0); run(2);
+    // Each part missing.
+    struct { uint32_t ad, v; const char* m; } bad[] = {
+      {L,0x08AFB524u,"vs: another class, silent"}, {L+0x5C,1,"vs: loading phase, silent"}, {L+0x5C,4,"vs: Cross pressed, silent"},
+      {R0,0,"vs: no fighter, silent"}, {R0,35,"vs: fighter past the list, silent"}, {R1,0xFF,"vs: negative fighter, silent"}, {R1+1,0,"vs: level 0, silent"},
+      {R0+1,101,"vs: level past 100, silent"}, {L+0x34,R0+2,"vs: unaligned record, silent"}, {L+0x38,0,"vs: no foe record, silent"},
+      {NL+8*30,7,"vs: name line past the table, silent"}, {P,0,"vs: not a mess pak, silent"}, {0x08B86C64,0x0A000000u,"vs: screen outside RAM, silent"} };
+    for(auto& b: bad){ uint32_t keep=ram[b.ad]; W(L+0x5C,4); run(2); k=said.size(); ram[b.ad]=b.v; if(b.ad!=L+0x5C) ram[L+0x5C]=2; run(2); CHECK(said.size()==k,b.m); ram[b.ad]=keep; ram[L+0x5C]=2; run(1); CHECK(said.size()==k+1 && said.back()==VS,"vs: back once whole"); }
+    // The stage: missing, no name, or out of the table.
+    auto vsAgain=[&](){ W(L+0x5C,4); run(1); W(L+0x5C,2); k=said.size(); run(1); };
+    W(G+0x25AC,22); vsAgain(); CHECK(said.size()==k+1 && said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: a stage with no name");
+    W(G+0x25AC,23); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: a stage not in the table");
+    W(G+0x25AC,4); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Stage: Pandaemonium. Cross for next.","vs: the first stage");
+    W(G+0x25AC,22); W(ST+8+0xB8+0x4A,5); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: a stage line past the table");
+    W(ST+4,2000); W(ST+8+0x5C*1000,21); W(ST+8+0x5C*1000+0x4A,1); W(G+0x25AC,21); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: a stage table too long");
+    W(ST+4,3); W(SH,0); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: no stage table");
+    W(SH,ST); W(0x089D6C10,0); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: no stage holder");
+    W(0x089D6C10,SH); W(ST+8+0xB8,0x10016); W(ST+8+0xB8+0x4A,0); W(G+0x25AC,22); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: a stage key is a whole word"); W(ST+8+0xB8,22); W(ST+8+0xB8+0x4A,0xFFFF); W(G+0x25AC,21);
+    W(R0+1,12); W(R1+1,100); vsAgain(); CHECK(said.back()=="Bartz, level 12, versus Vaan, level 100. Stage: Old Chaos Shrine. Cross for next.","vs: two- and three-digit levels");
+    W(R0+1,1); W(R1+1,1);
+    // A manikin: the side's enemy record has byte 3 clear.
+    W(ET+8+0x24,0x1E01004A); W(G+0x1060+0xF3C,0x4A); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Idle Sky Pirate, level 1. Stage: Old Chaos Shrine. Cross for next.","vs: a manikin foe");
+    W(G+0x1060+0xF3C,0x47); vsAgain(); CHECK(said.back()==VS,"vs: an enemy record with byte 3 set, the fighter");
+    W(G+0x1060+0xF3C,0x48); vsAgain(); CHECK(said.back()==VS,"vs: an enemy not in the table, the fighter");
+    W(G+0x1060+0xF3C,0x4A); W(G+0x1060,12); vsAgain(); CHECK(said.back()==VS,"vs: the setup's fighter not the record's, the fighter");
+    W(G+0x1060,30); W(ET+4,5000); W(ET+8+0x24*2500,0x4A); W(ET+8+0x24*2500+3,0); vsAgain(); CHECK(said.back()==VS,"vs: an enemy table too long, the fighter");
+    W(ET+4,2); W(G+0xF3C,0x4A); W(G,9); W(G+0x1060+0xF3C,0xFFFF); vsAgain(); CHECK(said.back()=="Fallacious Wanderer, level 1, versus Vaan, level 1. Stage: Old Chaos Shrine. Cross for next.","vs: a manikin on the player's side");
+    W(G+0xF3C,0xFFFF);
+    k=said.size(); a->detach(); setfp(); a->attach(&h); on(); run(1); CHECK(said.size()==k+1 && said.back()==VS,"vs: read again after attaching");
+    // Opponent Info: phase 3 and the object at L+0x24.
+    W(O+0x38,O+0x50); W(O+0x3C,O+0xB0); W(O+0x40,O+0x144); W(O+0xF3C,0); W(O+0xF44,R1);
+    W(O+0x50+4,2); W(O+0x50+8,0); W(O+0x50+0x18,0x39); W(O+0x50+0x24,0x65);
+    W(O+0xB0+4,1); W(O+0xB0+8,0); W(O+0xB0+0x18,0);
+    W(O+0x144+4,1); W(O+0x144+8,0); W(O+0x144+0x18,0x143);
+    const int stats[6]={1428,330,95,10,16,10}; for(uint32_t r=0;r<6;r++) W(O+0x3B0+0x14*r,(uint32_t)stats[r]);
+    u16s(M0,u"FFXII - Esper Battle"); u16s(M1,u"FFXIII - Blinded by Light"); W(O+0xAC4,M0); W(O+0xAC8,M1); W(O+0xEC4,2); W(O+0xEC8,0);
+    W(0x089D740C,GD); W(0x089D7408,GC); W(GC+8,2); W(GD,0x39); W(GD+2,0); W(GD+0x68,0x65); W(GD+0x6A,1);
+    table(GN,{u"Buckler",u"Leather Armor"}); W(0x09B4E828,2); W(0x09B4E82C,GN);
+    W(0x089D72BC,ID); W(0x089D72B8,IC); W(IC+8,2); W(ID,0); W(ID+2,0); W(ID+0x44,0x143); W(ID+0x46,1);
+    table(IN,{u"Power Ring",u"Sky Pirate's Desire"}); W(0x09B49118,2); W(0x09B4911C,IN);
+    const std::string OI="Opponent Info. Vaan, level 1. HP 1428, CP 330, Bravery 95, Attack 10, Defense 16, Luck 10. Equipment: Buckler, 1 of 2. Battle BGM: FFXII - Esper Battle. Cross to start.";
+    k=said.size(); W(L+0x5C,3); run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","oi: no object, the Next prompt");
+    W(L+0x24,O); W(L+0x5C,4); run(1); k=said.size(); W(L+0x5C,3); run(1); CHECK(said.size()==k+1 && said.back()==OI,"oi: Opponent Info is read, not the Next prompt");
+    run(5); CHECK(said.size()==k+1,"oi: read once while it stays");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && said.back()==OI,"oi: Where Am I repeats it");
+    k=said.size(); W(O+0x50+8,1); run(1); CHECK(said.size()==k+1 && said.back()=="Leather Armor, 2 of 2.","oi: Down, the next item");
+    run(3); CHECK(said.size()==k+1,"oi: the item read once");
+    W(O+0xF3C,1); run(1); CHECK(said.size()==k+2 && said.back()=="Accessories: Power Ring, 1 of 1.","oi: R, the Accessories page");
+    W(O+0xF3C,2); run(1); CHECK(said.back()=="Battlegen: Sky Pirate's Desire, 1 of 1.","oi: R, the Battlegen page");
+    W(O+0x144+4,0); W(O+0xF3C,0); run(1); W(O+0xF3C,2); run(1); CHECK(said.back()=="Battlegen: none.","oi: an empty page");
+    W(O+0x144+4,1); W(O+0xF3C,0); run(1); CHECK(said.back()=="Equipment: Leather Armor, 2 of 2.","oi: back to Equipment, its cursor kept");
+    k=said.size(); W(O+0xEC8,1); run(1); CHECK(said.size()==k+1 && said.back()=="Battle BGM: FFXIII - Blinded by Light.","oi: Right, the next music");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Opponent Info. Vaan, level 1. HP 1428, CP 330, Bravery 95, Attack 10, Defense 16, Luck 10. Equipment: Leather Armor, 2 of 2. Battle BGM: FFXIII - Blinded by Light. Cross to start.","oi: Where Am I with the moves");
+    W(O+0xACC,M1); k=said.size(); W(O+0xEC8,2); run(2); CHECK(said.size()==k,"oi: music past the list, silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Opponent Info. Vaan, level 1. HP 1428, CP 330, Bravery 95, Attack 10, Defense 16, Luck 10. Equipment: Leather Armor, 2 of 2. Cross to start.","oi: Where Am I without the music");
+    W(O+0xEC8,0); W(O+0xEC4,300); k=said.size(); run(2); CHECK(said.size()==k,"oi: too much music, silent");
+    W(O+0xEC4,2); run(1); CHECK(said.back()=="Battle BGM: FFXII - Esper Battle.","oi: the music back");
+    W(O+0xAC4,0); W(O+0xEC8,1); run(1); k=said.size(); W(O+0xEC8,0); run(2); CHECK(said.size()==k,"oi: music with no name, silent"); W(O+0xAC4,M0);
+    W(O+0xAC4,0x0A000000u); W(0x0A000000u,u'X'); W(O+0xEC8,1); run(1); k=said.size(); W(O+0xEC8,0); run(2); CHECK(said.size()==k,"oi: music name outside RAM, silent"); W(O+0xAC4,M0);
+    W(M0,0); W(O+0xEC8,1); run(1); k=said.size(); W(O+0xEC8,0); run(2); CHECK(said.size()==k,"oi: an empty music name, silent"); W(M0,u'F');
+    W(O+0xEC8,0); run(1);
+    W(O+0x50+0x30,0x39); k=said.size(); W(O+0x50+8,2); run(2); CHECK(said.size()==k,"oi: cursor past the list, silent");
+    W(O+0x50+8,0); run(1); CHECK(said.back()=="Buckler, 1 of 2.","oi: cursor back");
+    W(O+0x50+4,65); W(O+0x50+8,1); k=said.size(); run(2); CHECK(said.size()==k,"oi: a list too long, silent");
+    W(O+0x50+4,2); run(1); CHECK(said.back()=="Leather Armor, 2 of 2.","oi: the list back");
+    W(O+0x50+0x24,0x66); W(O+0x50+8,0); run(1); k=said.size(); W(O+0x50+8,1); run(2); CHECK(said.size()==k,"oi: an item with no name, silent"); W(O+0x50+0x24,0x65); run(1);
+    W(O+0xF3C,1); W(O+0xB0+0x18,0x39); run(1); CHECK(said.back()!="Accessories: Buckler, 1 of 1.","oi: Accessories name items, not gear"); W(O+0xB0+0x18,0); W(O+0xF3C,0); run(2);
+    // The object's checks: each one off falls back to the Next prompt.
+    struct { uint32_t ad, v; const char* m; } obad[] = {
+      {O+0x38,O+0x54,"oi: first list pointer off, the Next prompt"}, {O+0x3C,0,"oi: second list pointer off, the Next prompt"},
+      {O+0x40,O+0x148,"oi: third list pointer off, the Next prompt"}, {O+0xF3C,3,"oi: a fourth page, the Next prompt"}, {L+0x24,O+2,"oi: unaligned object, the Next prompt"} };
+    for(auto& b: obad){ uint32_t keep=ram[b.ad]; W(L+0x5C,4); run(1); k=said.size(); ram[b.ad]=b.v; W(L+0x5C,3); run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.",b.m); ram[b.ad]=keep; }
+    W(L+0x5C,4); run(1); k=said.size(); W(L+0x5C,3); run(1); CHECK(said.size()==k+1 && said.back()=="Opponent Info. Vaan, level 1. HP 1428, CP 330, Bravery 95, Attack 10, Defense 16, Luck 10. Equipment: Leather Armor, 2 of 2. Battle BGM: FFXII - Esper Battle. Cross to start.","oi: whole again");
+    // The foe's name out of reach: nothing, and no Next prompt over it.
+    W(L+0x5C,4); run(1); k=said.size(); W(O+0xF44,0); W(L+0x5C,3); run(3); CHECK(said.size()==k,"oi: no foe record, silent");
+    W(O+0xF44,R1); run(1); CHECK(said.size()==k+1 && said.back().rfind("Opponent Info. Vaan",0)==0,"oi: foe record back, read");
+    W(G+0x1060+0xF3C,0x4A); W(L+0x5C,4); run(1); W(L+0x5C,3); run(1); CHECK(said.back().rfind("Opponent Info. Idle Sky Pirate, level 1.",0)==0,"oi: a manikin foe");
+    W(G+0x1060+0xF3C,0xFFFF);
+    k=said.size(); a->detach(); setfp(); a->attach(&h); on(); run(1); CHECK(said.size()==k+1 && said.back().rfind("Opponent Info. Vaan, level 1.",0)==0,"oi: read again after attaching");
+    k=said.size(); W(L+0x5C,4); run(2); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back().rfind("Opponent Info",0)!=0,"oi: after Cross, Where Am I moves on");
+    W(L+0x5C,3); off(); k=said.size(); run(2); a->command(oga::Command::WhereAmI); CHECK(said.size()<=k+1 && (said.size()==k || said.back().rfind("Opponent Info",0)!=0),"oi: overlay gone, not read");
+    on(); W(L+0x5C,0); run(1);
+    for(uint32_t ad: keys) ram.erase(ad);
+    off(); run(2); }
   // Addendum 71: story subtitles. S=0x08B8575C: +0x680 count, +0x67C index, +0x524 keys (s16),
   // +0x394 text objects (+4 length without line breaks), +0x5EC sprite, +0x66C table (u16 count,
   // u16 offset in halfwords at 2+2k, there a u16 byte length and UTF-16).

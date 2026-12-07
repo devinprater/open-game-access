@@ -17248,3 +17248,93 @@ Left and Right only on a Yes and No box, the Load screen's Cross only
 once and not while loading, the query on either screen, either screen
 covering the title, the title said again after Circle, the mute after
 a load and its end, and each of the title's new fingerprint words.
+
+## Addendum 98: the VS screen and Opponent Info before a fight
+
+Quick Battle shows two screens while a fight loads, both on the
+loading screen of addendum 70 (L = *(0x08B86C64), class 0x08AFB520).
+Both were silent; Opponent Info said only "Loaded. Cross to start."
+
+A. THE PHASES. L+0x5C is 2 on the VS screen and 3 on Opponent Info
+(Cross moves from one to the other). Story fights also sit in phase 2,
+but show tutorial pages there: L+0x28 holds the page set with +0x44
+set to 1 (addendum 67). The VS screen counts only with no page up;
+a Quick Battle on Pandaemonium shows one tutorial page first, then
+the VS screen.
+
+B. THE SIDES. L+0x34 and L+0x38 point to the two sides' records
+{ fighter number, level, ? }. The third byte is not the assist (it
+was 0x28 for two different assist faces). L+0x88 is the "mess pak"
+the screens draw from: table 1 the fighters' names (63 lines), 3 the
+stages (75), 4 the judgments, 6 the jobs. The name's line is the word
+at 0x08AFB6E8 + 8 x fighter in the battle overlay; the next word is
+the manikin's name (fighter 9: 8 Bartz, 27 Fallacious Wanderer). The
+code at 0x08AF90A4 picks the manikin when the side's battle setup
+names an enemy and that enemy's record has byte +3 clear. The battle
+setup is the fixed block G = 0x09AFB8A0 (the overlay's own constant),
+one side every 0x1060 bytes, starting with the same three bytes; s16
++0xF3C is the enemy's key (-1 in Quick Battle). The enemies are in
+the table at *(*(0x089D73A8)): +4 count (1267), 0x24-byte records
+from +8 sorted by u16 +0, byte +2 the fighter.
+
+C. THE STAGE. s16 G+0x25AC is the stage number (0x15 for Old Chaos
+Shrine, 4 for Pandaemonium). 0x0889716C looks it up in the table at
+*(*(0x089D6C10)): +4 count (168), 0x5C-byte records from +8 sorted
+by u32 +0, the stage's short name at +8 and its file name at +0xC,
+and s16 +0x4A the name's line in table 3 (-1 for none, which the VS
+screen leaves blank; 0x08AFA81C).
+
+D. OPPONENT INFO. L+0x24 is its object O. +0xF3C the page (0
+Equipment, 1 Accessories, 2 Battlegen; R and L turn it, wrapping).
++0x38, +0x3C and +0x40 point to the pages' lists at O+0x50, O+0xB0
+and O+0x144; these three self-pointers are the screen's fingerprint.
+A list: +4 count, +8 cursor (Up and Down, wrapping), 12-byte entries
+from +0x14 with the id at +4: gear numbers on Equipment, item numbers
+on the other two. +0xF44 the foe's record (as L+0x38). +0x3B0 six
+stat rows of 0x14 bytes, total first: HP, CP, BRV, ATK, DEF, LUK
+(1428 = 1000 + 428). +0xAC4 the battle music's names (UTF-16
+pointers), +0xEC4 their count (38) and +0xEC8 the one picked (Left
+and Right).
+
+E. THE READER. The VS screen says "Bartz, level 1, versus Vaan,
+level 1. Stage: Old Chaos Shrine. Cross for next." (the stage left
+out when it has no name). Opponent Info says "Opponent Info. Vaan,
+level 1. HP 1428, CP 330, Bravery 95, Attack 10, Defense 16, Luck
+10. Equipment: Buckler, 1 of 2. Battle BGM: FFXII - Esper Battle.
+Cross to start." in place of the Next prompt; Up and Down say the
+item and its place, L and R the page and its item ("Battlegen:
+none." on an empty page), Left and Right the music. Where Am I
+repeats whichever screen is up.
+
+ON THE DISC (copy memstick save, Quick Battle, Bartz against Vaan):
+the VS screen line above, then on Cross the Opponent Info line;
+Down "Leather Armor, 2 of 2." and "Buckler, 1 of 2."; R "Accessories:
+Power Ring, 1 of 1.", "Battlegen: Sky Pirate's Desire, 1 of 1.",
+"Equipment: Buckler, 1 of 2."; L back to Battlegen; Right "Battle
+BGM: FFXIII - Blinded by Light."; Left back; Cross "I'm getting
+fired up!" with no "Loaded. Cross to start.". Two more boots gave
+other stats and gear (Bronze Helm; Oaken Pole, HP 914) and music.
+With the stage set to Pandaemonium: the tutorial page, then "...
+Stage: Pandaemonium. Cross for next." A story fight still reads its
+tutorial pages with no VS line.
+
+Not read yet: the assist (only a face on the VS screen; its number
+was not found), the judgment (blank in these fights), the panel under
+the stats ("Shield Equip Level 1 + DEF+3", built from the gear's
+definition, not kept as text), the Battlegen percent, and the
+manikin name on the disc (host tests only).
+
+Tests: scripts/dissidia012-adapter-test.sh = 1215 passed, 0 failed
+(1130 after addendum 97). Sabotage: each of 55 broken guards fails
+at least one check: the phase test and the overlay, each table's
+length cap (with the key where the search would look), the stage's
+whole-word key and the enemies' halfword key, the search's direction,
+the fighter and level ranges, the manikin's byte, the setup side and
+its fighter check, the name's second word, the tutorial page check,
+the foe's record, the stage's line field, the VS line said once and
+said again after leaving, Opponent Info's page range and each of its
+three list pointers, an empty page, the list and music caps and
+cursors, the item's place, gear names on Equipment and item names on
+the others, a music name outside RAM or empty, the stat rows' stride,
+each part said on its own move, the Next prompt kept off Opponent
+Info, Where Am I on both screens, and both read again after attaching.

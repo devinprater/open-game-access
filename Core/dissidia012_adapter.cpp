@@ -3406,11 +3406,12 @@ static const uint32_t LOAD_SLOT = 0x08B86C64u, LOAD_CLASS = 0x08AFB520u, LOAD_PH
 static const uint32_t LOAD_PHASE_NEXT = 3u;
 static const char* const kNextPrompt = "Loaded. Cross to start.";
 static bool g_nextSaid = false;
+static uint32_t OiObj(void);
 static bool NextShown(void)
 {
     if (!BattleOverlay()) return false;
     uint32_t o = u32(LOAD_SLOT);
-    return PdmHeap(o) && u32(o) == LOAD_CLASS && u32(o + LOAD_PHASE) == LOAD_PHASE_NEXT;
+    return PdmHeap(o) && u32(o) == LOAD_CLASS && u32(o + LOAD_PHASE) == LOAD_PHASE_NEXT && !OiObj();   // Opponent Info reads its own
 }
 static void NextFrame(void)
 {
@@ -3426,6 +3427,226 @@ static bool SayNextPrompt(oga::Priority pri)
     return true;
 }
 static void NextReset(void) { g_nextSaid = false; }
+
+// ---- The VS screen and Opponent Info before a fight (addendum 98) ----
+// Quick Battle (and the other modes that show them) put up two screens while a fight loads,
+// both on the loading screen above (*(0x08B86C64), class 0x08AFB520):
+//   phase 2  the VS screen: both fighters with their levels, the stage and the judgment, and
+//            Cross for Next. Story fights show tutorial pages in this phase instead (L+0x28
+//            holds the page set, +0x44 set), so the screen counts only with no page set up.
+//   phase 3  Opponent Info, when L+0x24 holds its object O (the Next prompt alone otherwise).
+// L+0x34 and L+0x38 point to the two sides' records { fighter number, level, assist }, and
+// L+0x88 is the "mess pak" the screens draw from: table 1 the fighters' names, 3 the stages.
+// A fighter's name line is the word at 0x08AFB6E8 + 8 x fighter (battle overlay); the word
+// after it is the manikin's name, used when that side's battle setup (G = 0x09AFB8A0 +
+// side x 0x1060, the block the battle reads) names an enemy at s16 +0xF3C (-1 none) whose
+// record, in the table at *(*(0x089D73A8)) { ?, count, 0x24-byte records from +8, sorted by
+// u16 +0 }, has byte +3 clear (0x08AF90A4). The stage is s16 at G+0x25AC; its record in the
+// table at *(*(0x089D6C10)) { ?, count, 0x5C-byte records from +8, sorted by u32 +0 } has its
+// name's line at s16 +0x4A, -1 for none (0x08AFA81C).
+// In O: +0xF3C the page (0 Equipment, 1 Accessories, 2 Battlegen; L and R turn it), +0x38,
+// +0x3C and +0x40 point to the pages' lists at O+0x50, O+0xB0 and O+0x144 (a list: +4 count,
+// +8 cursor, Up and Down move it; 12-byte entries from +0x14 with the id at +4: gear numbers
+// on Equipment, item numbers on the other two), +0xF44 the foe's record, +0x3B0 six stat rows
+// of 0x14 bytes (total first: HP, CP, BRV, ATK, DEF, LUK), +0xAC4 the battle music's names
+// (UTF-16 pointers), +0xEC4 their count and +0xEC8 the one picked (Left and Right).
+static const uint32_t LOAD_OI = 0x24u, LOAD_SIDE0 = 0x34u, LOAD_SIDE1 = 0x38u, LOAD_PAK = 0x88u;
+static const uint32_t LOAD_PHASE_VS = 2u;
+static const int PAK_VS_NAMES = 1, PAK_VS_STAGES = 3;
+static const uint32_t VS_NAME_LINES = 0x08AFB6E8u, VS_SETUP = 0x09AFB8A0u, VS_SIDE = 0x1060u;
+static const uint32_t VS_SIDE_ENEMY = 0xF3Cu, VS_STAGE = 0x25ACu;
+static const uint32_t VS_ENEMIES = 0x089D73A8u, VS_ENEMY_SIZE = 0x24u, VS_STAGES = 0x089D6C10u, VS_STAGE_SIZE = 0x5Cu;
+static const uint32_t OI_PAGE = 0xF3Cu, OI_LISTS = 0x38u, OI_FOE = 0xF44u, OI_STATS = 0x3B0u;
+static const uint32_t OI_BGM = 0xAC4u, OI_BGM_COUNT = 0xEC4u, OI_BGM_PICK = 0xEC8u, OI_BGM_MAX = 256u;
+static const uint32_t OI_LIST_AT[3] = { 0x50u, 0xB0u, 0x144u };
+static const uint32_t OI_LIST_MAX = 64u;
+static const char* const kOiPages[3] = { "Equipment", "Accessories", "Battlegen" };
+static const char* const kOiStats[6] = { "HP", "CP", "Bravery", "Attack", "Defense", "Luck" };
+static const char* const kGroupVs = "versus";
+static bool g_vsSaid = false;
+static uint32_t g_oiSaid = 0;                    // the Opponent Info object spoken, 0 none
+static int g_oiPage = -1, g_oiCursor = -1, g_oiBgm = -1;
+static bool Cat(char* out, size_t* n, size_t cap, const char* s)
+{
+    for (; *s; s++) if (!PutUtf8(out, n, cap, (uint8_t) *s)) return false;
+    return true;
+}
+// The running loading screen in the given phase, else 0.
+static uint32_t LoadScreen(uint32_t phase)
+{
+    if (!BattleOverlay()) return 0;
+    uint32_t o = u32(LOAD_SLOT);
+    return PdmHeap(o) && u32(o) == LOAD_CLASS && u32(o + LOAD_PHASE) == phase ? o : 0;
+}
+// A sorted table { ?, count, records from +8 } behind holder: the record keyed k, else 0.
+static uint32_t VsLookup(uint32_t holder, uint32_t size, int32_t k, bool half, uint32_t max)
+{
+    uint32_t h = u32(holder), t = PdmHeap(h) ? u32(h) : 0;
+    if (!PdmHeap(t)) return 0;
+    uint32_t cnt = u32(t + 4u), lo = 0, hi = cnt;
+    if (cnt > max) return 0;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2u, r = t + 8u + size * mid;
+        int32_t key = half ? (int32_t) g_host->read16(g_host->ctx, r) : (int32_t) u32(r);
+        if (key == k) return r;
+        if (key < k) lo = mid + 1u; else hi = mid;
+    }
+    return 0;
+}
+// A side's record: its fighter (1 to 34) and level (1 to 100); false when it is not one.
+static bool VsSide(uint32_t rec, int* fighter, int* level)
+{
+    if (!PdmHeap(rec)) return false;
+    *fighter = (int8_t) g_host->read8(g_host->ctx, rec);
+    *level = g_host->read8(g_host->ctx, rec + 1u);
+    return *fighter >= 1 && *fighter < RES_FIGHTERS && *level >= 1 && *level <= 100;
+}
+// "Vaan, level 1": side 0 or 1 of the battle setup, its record rec, names from pak.
+static bool VsFighter(uint32_t pak, int side, uint32_t rec, char* out, size_t* n, size_t cap)
+{
+    int f, lv;
+    if (!VsSide(rec, &f, &lv)) return false;
+    uint32_t g = VS_SETUP + VS_SIDE * (uint32_t) side, alt = 0;
+    int16_t key = s16(g + VS_SIDE_ENEMY);
+    if (key >= 0 && (int8_t) g_host->read8(g_host->ctx, g) == f) {
+        uint32_t e = VsLookup(VS_ENEMIES, VS_ENEMY_SIZE, key, true, 4096u);
+        if (e && g_host->read8(g_host->ctx, e + 3u) == 0) alt = 1;
+    }
+    int32_t line = (int32_t) u32(VS_NAME_LINES + 8u * (uint32_t) f + 4u * alt);
+    char name[96];
+    size_t shown;
+    if (!MsgLine(PakTable(pak, PAK_VS_NAMES), line, name, sizeof name, &shown) || !name[0]) return false;
+    char lvl[24];
+    snprintf(lvl, sizeof lvl, ", level %d", lv);
+    return Cat(out, n, cap, name) && Cat(out, n, cap, lvl);
+}
+// "Bartz, level 1, versus Vaan, level 1. Stage: Old Chaos Shrine. Cross for next."
+static bool VsLine(char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t l = LoadScreen(LOAD_PHASE_VS);
+    if (!l) return false;
+    uint32_t t = u32(l + TUT_SET);
+    if (PdmHeap(t) && g_host->read8(g_host->ctx, t + 0x44u) == 1u) return false;   // a tutorial page
+    uint32_t pak = l + LOAD_PAK;
+    size_t n = 0;
+    if (!VsFighter(pak, 0, u32(l + LOAD_SIDE0), out, &n, cap) || !Cat(out, &n, cap, ", versus ")
+        || !VsFighter(pak, 1, u32(l + LOAD_SIDE1), out, &n, cap) || !Cat(out, &n, cap, ".")) { out[0] = 0; return false; }
+    uint32_t st = VsLookup(VS_STAGES, VS_STAGE_SIZE, s16(VS_SETUP + VS_STAGE), false, 1024u);
+    char stage[96];
+    size_t shown;
+    if (st && MsgLine(PakTable(pak, PAK_VS_STAGES), s16(st + 0x4Au), stage, sizeof stage, &shown) && stage[0]
+        && !(Cat(out, &n, cap, " Stage: ") && Cat(out, &n, cap, stage) && Cat(out, &n, cap, "."))) { out[0] = 0; return false; }
+    if (!Cat(out, &n, cap, " Cross for next.")) { out[0] = 0; return false; }
+    out[n] = 0;
+    return true;
+}
+static void VsFrame(void)
+{
+    char line[320];
+    if (!VsLine(line, sizeof line)) { g_vsSaid = false; return; }
+    if (g_vsSaid) return;
+    g_vsSaid = true;
+    SayGrouped(line, kGroupVs, oga::Priority::Normal);
+}
+static bool SayVs(oga::Priority pri)
+{
+    char line[320];
+    if (!VsLine(line, sizeof line)) return false;
+    SayGrouped(line, kGroupVs, pri);
+    return true;
+}
+// The Opponent Info object on show, else 0.
+static uint32_t OiObj(void)
+{
+    uint32_t l = LoadScreen(LOAD_PHASE_NEXT);
+    uint32_t o = l ? u32(l + LOAD_OI) : 0;
+    if (!PdmHeap(o) || u32(o + OI_PAGE) > 2u) return 0;
+    for (uint32_t p = 0; p < 3; p++) if (u32(o + OI_LISTS + 4u * p) != o + OI_LIST_AT[p]) return 0;
+    return o;
+}
+static uint32_t OiList(uint32_t o) { return o + OI_LIST_AT[u32(o + OI_PAGE)]; }
+// The page's highlighted entry: "Buckler, 1 of 2", or "none" on an empty page.
+static bool OiEntry(uint32_t o, char* out, size_t* n, size_t cap)
+{
+    uint32_t page = u32(o + OI_PAGE), list = OiList(o), cnt = u32(list + 4u), cur = u32(list + 8u);
+    if (cnt == 0) return Cat(out, n, cap, "none");
+    if (cnt > OI_LIST_MAX || cur >= cnt) return false;
+    int32_t id = (int32_t) u32(list + 0x18u + 12u * cur);
+    if (!ResNamed(page == 0 ? kResGear : kResItem, id, out, n, cap)) return false;
+    char pos[32];
+    snprintf(pos, sizeof pos, ", %u of %u", cur + 1u, cnt);
+    return Cat(out, n, cap, pos);
+}
+// "Battle BGM: FFXII - Esper Battle"
+static bool OiBgm(uint32_t o, char* out, size_t* n, size_t cap)
+{
+    uint32_t cnt = u32(o + OI_BGM_COUNT), i = u32(o + OI_BGM_PICK);
+    if (cnt > OI_BGM_MAX || i >= cnt) return false;
+    uint32_t s = u32(o + OI_BGM + 4u * i);
+    if (!PdmHeap(s & ~3u) || !Cat(out, n, cap, "Battle BGM: ")) return false;
+    size_t before = *n;
+    for (uint32_t k = 0; k < 64u; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, s + 2u * k);
+        if (!ch) break;
+        if (!ResPut(out, n, cap, ch)) return false;
+    }
+    return *n > before;
+}
+// The whole screen (arrival and Where Am I) or one part of it.
+enum { OI_ALL, OI_ITEM, OI_PAGE_ITEM, OI_MUSIC };
+static bool OiLine(uint32_t o, int part, char* out, size_t cap)
+{
+    size_t n = 0;
+    bool ok = true;
+    out[0] = 0;
+    if (part == OI_ALL) {
+        uint32_t l = u32(LOAD_SLOT);
+        ok = Cat(out, &n, cap, "Opponent Info. ") && VsFighter(l + LOAD_PAK, 1, u32(o + OI_FOE), out, &n, cap);
+        for (uint32_t r = 0; ok && r < 6; r++) {
+            char v[48];
+            snprintf(v, sizeof v, "%s %s %d", r ? "," : ".", kOiStats[r], (int) (int32_t) u32(o + OI_STATS + 0x14u * r));
+            ok = Cat(out, &n, cap, v);
+        }
+        ok = ok && Cat(out, &n, cap, ". ");
+    }
+    if (ok && part != OI_ITEM && part != OI_MUSIC) ok = Cat(out, &n, cap, kOiPages[u32(o + OI_PAGE)]) && Cat(out, &n, cap, ": ");
+    if (ok && part != OI_MUSIC) ok = OiEntry(o, out, &n, cap) && Cat(out, &n, cap, ".");
+    if (ok && (part == OI_ALL || part == OI_MUSIC)) {
+        size_t keep = n;
+        if (part == OI_ALL && !Cat(out, &n, cap, " ")) ok = false;
+        else if (!OiBgm(o, out, &n, cap) || !Cat(out, &n, cap, ".")) { if (part == OI_MUSIC) ok = false; else n = keep; }
+    }
+    if (ok && part == OI_ALL) ok = Cat(out, &n, cap, " Cross to start.");
+    if (!ok) { out[0] = 0; return false; }
+    out[n] = 0;
+    return true;
+}
+static void OiFrame(void)
+{
+    uint32_t o = OiObj();
+    if (!o) { g_oiSaid = 0; g_oiPage = g_oiCursor = g_oiBgm = -1; return; }
+    int page = (int) u32(o + OI_PAGE), cur = (int) u32(OiList(o) + 8u), bgm = (int) u32(o + OI_BGM_PICK);
+    int part = -1;
+    if (o != g_oiSaid) part = OI_ALL;
+    else if (page != g_oiPage) part = OI_PAGE_ITEM;
+    else if (cur != g_oiCursor) part = OI_ITEM;
+    else if (bgm != g_oiBgm) part = OI_MUSIC;
+    if (part < 0) return;
+    char line[512];
+    if (!OiLine(o, part, line, sizeof line)) return;   // tried again next frame
+    g_oiSaid = o; g_oiPage = page; g_oiCursor = cur; g_oiBgm = bgm;
+    SayGrouped(line, kGroupVs, part == OI_ALL ? oga::Priority::Normal : oga::Priority::High);
+}
+static bool SayOi(oga::Priority pri)
+{
+    uint32_t o = OiObj();
+    char line[512];
+    if (!o || !OiLine(o, OI_ALL, line, sizeof line)) return false;
+    SayGrouped(line, kGroupVs, pri);
+    return true;
+}
+static void VsReset(void) { g_vsSaid = false; g_oiSaid = 0; g_oiPage = g_oiCursor = g_oiBgm = -1; }
 
 // ---- Story subtitles (addendum 71) ----
 // Story scenes, the opening movie among them, show their subtitles through one static object
@@ -5611,6 +5832,8 @@ static void OnFrame(void)
     TutFrame();
     EndFrame();
     PreFrame();
+    VsFrame();
+    OiFrame();
     NextFrame();
     SubtitleFrame();
     PauseFrame();
@@ -5763,6 +5986,7 @@ static void Command(oga::Command cmd)
             BoardArrival(bdef, bg, bl, sizeof bl);
             if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
         }
+        if (SayOi(oga::Priority::High) || SayVs(oga::Priority::High)) return;
         if (SayNextPrompt(oga::Priority::High)) return;
         if (SayTutorial(oga::Priority::High)) return;
         if (SayPreLine(oga::Priority::High)) return;
@@ -5809,7 +6033,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); DlgReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); DlgReset(); }
 
 } // namespace dissidia012
 
