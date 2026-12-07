@@ -17421,3 +17421,82 @@ and alignment, both ends of the gauge's range, the foe-only full line
 and its EX Mode exception, the reset between fights, the silent first
 read, which side is the foe, the latch kept while unreadable, and
 each part of the Where Am I text.
+
+## Addendum 100: the Assist gauge in a fight
+
+The Assist gauge, two bars under each portrait, was not spoken. The
+game says "L + Circle: Use Assist" when the player can call one (the
+battle line reader already reads it), but nothing told the player
+how full their gauge was, that the foe's assist was ready, or which
+side had brought an assist at all.
+
+A. THE GAUGE. It is a float at +0x1C of the same live stats as the
+EX gauge (addendum 99): one bar at 5000, full at 10000. In a story
+fight (Lightning, with an assist, against Fleeting Flash, from a save
+state after the "Call forth an Assist Character!" tutorial pages) 40
+Bravery attacks read 2330, 4830, 7330, 9990 and then 10000 every ten
+hits, about 250 a hit; it stops at 10000. Writing 10000.0 to the
+Quick Battle foe's gauge showed both bars full, 5000.0 one (the
+screenshots from addendum 99's work). The tutorial says it drains
+slowly. In the Quick Battle the CPU foe's gauge, set to 6000, read
+750 a few seconds later, and set to 10000 it read 5000 after the foe
+called its assist: a call spends a bar.
+
+B. WHICH SIDES HAVE ONE. The fighter list (addendum 64) keeps each
+fighter's assist two words after the pair: list+0x40 is the assist of
+the fighter at list+0x38 and list+0x44 that of the one at list+0x3C.
+Quick Battle (Bartz with no assist, Vaan with one): +0x40 = 0, +0x44
+= 0x0978CCE0. Story fight (Lightning with one, the foe without):
++0x40 = 0x0978A5E0, +0x44 = 0. Bartz's gauge stayed 0 for the whole
+fight. A side whose word is 0 (or not a RAM address) has no assist
+and nothing is said about its gauge.
+
+C. THE CHECK. As addendum 99: the stats are read only while max HP
+less damage is the HUD's HP for that side, the pointer is in RAM and
+aligned, and the gauge is a number from 0 to 10000.
+
+D. WHAT IT SAYS. On arrival nothing (both sides primed). Then "Foe
+Assist ready." when the foe's first bar fills and "Foe Assist gauge
+full." when both do; "Assist gauge full." when the player's does. The
+player's first bar is left to the game: "L + Circle: Use Assist" came
+up on the same frame both times it was measured. A bar already said
+is said again only after the gauge has fallen 1000 below it (a fifth
+of a bar), so the slow drain round a bar's edge doesn't repeat it;
+calling an assist spends a whole bar. Where Am I adds each side's
+gauge after its EX gauge: ", Assist gauge 23 percent", ", Assist
+gauge 56 percent, 1 bar ready" or ", Assist gauge full".
+
+ON THE DISC (copy memstick): story fight, Where Am I "Your HP 926,
+Bravery 72, EX gauge 6 percent, Assist gauge 0 percent. Foe HP 399,
+Bravery 106, EX gauge 0 percent. Stage Bravery 139. Paradigm Commando.
+Foe Paradigm Ravager." (no foe assist part); after 25 Bravery
+attacks "L + Circle: Use Assist" and Where Am I "... Assist gauge 56
+percent, 1 bar ready ..."; after 40, "Assist gauge full.". Quick
+Battle: Where Am I "Your HP 1000, Bravery 33, EX gauge 1 percent. Foe
+HP 1428, Bravery 157, EX gauge 1 percent, Assist gauge 29 percent.
+Stage Bravery 242." (no player assist part); the foe's gauge set to
+4900, then "Foe Assist ready." when its next hit landed; set to 10000,
+"Foe Assist gauge full.", and Where Am I after the CPU called its
+assist "... Foe HP 1428, Bravery 107, EX gauge 4 percent, Assist gauge
+50 percent, 1 bar ready ...".
+
+Not read yet: which character the assist is (the assist's own
+fighter is at the list word, but its name was not looked for);
+"Assist Gauge has been locked!", "Opponent's Assist Gauge depleted!"
+and "Harmony guards the Assist Gauge!" (lines 158, 164 and 165 of the
+battle table; the reader speaks them when the game shows them, but
+the locked state itself is not read into Where Am I); a player listed
+second with an assist (the tests cover it; no fight on the disc had
+one).
+
+Tests: scripts/dissidia012-adapter-test.sh = 1298 passed, 0 failed
+(1259 after addendum 99). Sabotage: each of 29 broken guards fails at
+least one check: the gauge's offset, the assist words' offset and
+which word goes with which fighter, the assist word's range check and
+the no-assist check, the HUD match, both ends of the gauge's range,
+the bar and full marks and the margin (both ways), the silent first
+read, the latch kept while unreadable, the player's first bar left to
+the game, the reset between fights, the per-frame watch, which side
+is the foe, each HP the reads are checked against, and each part of
+the Where Am I text. A thirtieth, a "fallen below" test that was
+already implied by the margin, was dropped from the code.
