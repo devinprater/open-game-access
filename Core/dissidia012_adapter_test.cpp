@@ -219,6 +219,111 @@ int main(){
     slot(81,36,0xfd); ram[0x096aece8]=8; a->on_frame(); CHECK(said.size()==k,"quit box: cursor tag not 9, silent");
     ram[0x096aece8]=9; ram[0x096aecf4]=2; a->on_frame(); CHECK(said.size()==k,"quit box: bound not 1, silent");
     ram=saved; a->on_frame(); }
+  // Quick Battle's Player Select, CPU Select and battle setup (addendum 96): the select
+  // screen's manager at 0x096aeae8 (twice), the setup's at 0x096aeb34, one pak for both.
+  { auto saved=ram;
+    const uint32_t PH=0x099fb5c0, P=0x096b75c0, S=0x09705540, O=0x097055c0, TO=0x08bf0000, T=0x08a864d0, SV=0x08baed38;
+    std::map<int,uint32_t> toff={{0,0x1000},{1,0x3000},{2,0x5000},{3,0x7000},{6,0x9000},{7,0xb000},{12,0xd000}};
+    std::map<int,uint32_t> next;
+    ram[PH]=P; ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13;
+    for(auto& t:toff){ ram[P+0x10+8*t.first]=t.second; ram[P+t.second]=130; next[t.first]=0x100; }
+    auto put=[&](int t,int m,const char* s){ uint32_t tb=P+toff[t], off=next[t]; ram[tb+2+2*m]=off; uint32_t ad=tb+2*off, n0=(uint32_t)strlen(s); ram[ad]=2*(n0+1);
+      for(uint32_t i=0;i<n0;i++) ram[ad+2+2*i]= s[i]=='~'?0x3000u:(uint8_t)s[i]; ram[ad+2+2*n0]=0; next[t]=off+n0+2; };
+    auto drawn=[](const char* s){ uint32_t d=0; for(;*s;s++) if(*s!='\n') d++; return d; };
+    auto text=[&](uint32_t at,int i,uint32_t len,bool on){ uint32_t o=TO+0x60*i; ram[at]=o; ram[o+4]=len; ram[o+0x10]=on?0x864au:0x824au; };
+    const char* dB="[Mimic]\n~Mimes the attacks of his companions,\n~adding his own special touches.";
+    const char* dL="[Paradigm Commando]\n~Uses one of three roles to adapt to\n~the pace of battle.";
+    const char* dV="[Adroit Attacker] \n~Keeps opponents on their toes by\n~switching weapons quickly.";
+    put(0,0,"Play as this character?"); put(0,1,"Fight against this character?"); put(0,30,"Random"); put(0,29,"Enter Battle");
+    put(0,53,"A selectable character is chosen at random."); put(0,15,"Bartz Klauser"); put(0,62,"Lightning"); put(0,61,"Vaan");
+    put(2,9,dB); put(2,29,dL); put(2,28,dV); put(6,0,"Normal"); put(7,0,"Set A"); put(7,1,"Set B");
+    // The overlay's character table and the save's looks.
+    auto ch=[&](int i,int d,int id,int place){ ram[T+12*i+6]=d; ram[T+12*i+8]=id; ram[0x089cbc98+place]=id; ram[SV+0xf58+1912*place+0x774]=1; };
+    ch(0,29,31,29); ch(1,28,30,28); ch(10,9,9,8); ram[0x089d712c]=SV; ram[0x08a85b92+2]=0;
+    // The screen: its cells (used, key, index), cursor, key, box cursor and state words.
+    auto cell=[&](int c,int key,int idx){ uint32_t r=O+0x678+8*c; ram[r]=1; ram[r+2]=key; ram[r+4]=idx; };
+    for(int c=0;c<40;c++){ uint32_t r=O+0x678+8*c; ram[r]=0; ram[r+2]=0xffff; ram[r+4]=0xffff; }
+    cell(2,0,0); cell(3,1,1); cell(14,10,10); cell(24,20,0xfffe);
+    auto st=[&](uint32_t f){ ram[O+0x5ec]=f; ram[O+0x5f0]=f; };
+    auto at=[&](uint32_t cur,uint32_t key){ ram[O+0x5fc]=cur; ram[O+0x600]=key; };
+    auto sl=[&](int i,uint32_t len,bool on){ text(O+0x594+4*i,i,len,on); };
+    ram[0x096aeae8]=S; ram[0x096aeaec]=S; ram[S+0x1c]=0x096aeaf0; ram[S+0x28]=O; ram[0x096aeaf8]=PH; ram[O+0x590]=PH; ram[S+4]=2;
+    for(int i=0;i<20;i++) sl(i,5,false);
+    sl(0,23,false); sl(2,43,false); sl(4,6,true); sl(5,6,true); sl(6,5,true); sl(7,5,true);
+    st(0x2bf1); at(10,10); size_t k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Player Select. Bartz Klauser. Look: Normal. Set A.","quick battle: Player Select arrival with the look and set");
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: no repeat");
+    at(0,0); a->on_frame(); CHECK(said.back()=="Lightning. Look: Normal. Set A.","quick battle: next character");
+    at(1,0); k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: cursor and highlighted cell apart, silent");
+    at(1,1); a->on_frame(); CHECK(said.back()=="Vaan. Look: Normal. Set A.","quick battle: cell and cursor agree");
+    sl(6,5,false); sl(8,4,true); k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: set not the drawn length, silent");
+    sl(8,5,true); a->on_frame(); CHECK(said.back()=="Set B.","quick battle: Select changes the set");
+    sl(4,5,true); k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: look not the drawn length, silent");
+    a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="Player Select. Vaan. Set B. Adroit Attacker. Keeps opponents on their toes by switching weapons quickly.","quick battle: query adds the description, drops the unmatched look");
+    sl(4,6,true); a->on_frame();
+    { uint32_t m0=ram[0x096aebe8], m1=ram[0x096aebec], m2=ram[0x096aec14]; ram[0x096aebe8]=8; ram[0x096aebec]=6; ram[0x096aec14]=6; k=said.size();
+      for(int i=0;i<30;i++) a->on_frame(); CHECK(said.size()==k,"quick battle: main menu words under the screen, silent"); ram[0x096aebe8]=m0; ram[0x096aebec]=m1; ram[0x096aec14]=m2; }
+    // The "?" cell: its key moves first, its line follows.
+    st(0x6800); at(0xfffffffeu,20); sl(4,6,false); sl(5,6,false); sl(8,5,false); k=said.size(); a->on_frame();
+    CHECK(said.size()==k,"quick battle: random cell before its line, silent");
+    sl(2,43,true); a->on_frame(); CHECK(said.back()=="Random. A selectable character is chosen at random.","quick battle: random cell");
+    // Cross: the box with the random pick (cursor 0, key still the "?").
+    st(0x113f4); at(0,20); sl(2,43,false); sl(0,23,true); sl(1,drawn(dL),true); sl(4,6,true); sl(6,5,true);
+    a->on_frame(); CHECK(said.back()=="Lightning. Paradigm Commando. Uses one of three roles to adapt to the pace of battle. Play as this character? Yes","quick battle: box names the pick");
+    ram[O+0x604]=1; a->on_frame(); CHECK(said.back()=="No","quick battle: box No");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Lightning. Paradigm Commando. Uses one of three roles to adapt to the pace of battle. Play as this character? No","quick battle: box query");
+    ram[O+0x604]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: box cursor out of range, silent"); ram[O+0x604]=1; a->on_frame();
+    sl(1,drawn(dL)+1,true); ram[O+0x604]=0; a->on_frame(); CHECK(said.size()==k,"quick battle: description not the drawn length, silent"); sl(1,drawn(dL),true); ram[O+0x604]=1; a->on_frame();
+    sl(0,23,false); ram[O+0x604]=0; a->on_frame(); CHECK(said.size()==k,"quick battle: box state without its text, silent"); sl(0,23,true); ram[O+0x604]=1; a->on_frame();
+    // Circle: back on the "?" cell, the cursor word keeping the pick.
+    st(0x6800); sl(0,23,false); sl(1,drawn(dL),false); sl(4,6,false); sl(6,5,false); sl(2,43,true);
+    a->on_frame(); CHECK(said.back()=="Random. A selectable character is chosen at random.","quick battle: box closed, the cell by its key");
+    st(0); at(10,10); sl(2,43,false); sl(4,6,true); sl(6,5,true); k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: state word 0 between states, silent");
+    // CPU Select (manager +4 = 6): no look or set; its box asks the other question.
+    ram[S+4]=6; st(0x2b11); at(1,1); sl(4,6,false); sl(6,5,false); a->on_frame(); CHECK(said.back()=="CPU Select. Vaan.","quick battle: CPU Select arrival");
+    st(0x11314); sl(0,29,true); sl(1,drawn(dV),true); ram[O+0x604]=0; a->on_frame();
+    CHECK(said.back()=="Vaan. Adroit Attacker. Keeps opponents on their toes by switching weapons quickly. Fight against this character? Yes","quick battle: CPU box");
+    st(0x2b11); sl(0,29,false); sl(1,drawn(dV),false); a->on_frame(); CHECK(said.back()=="Vaan.","quick battle: CPU box closed");
+    ram[O+0x590]=PH+4; at(0,0); k=said.size(); a->on_frame(); CHECK(said.size()==k,"quick battle: another pak, silent"); ram[O+0x590]=PH;
+    ram[S+0x1c]=0; a->on_frame(); CHECK(said.size()==k,"quick battle: manager list not its own, silent"); ram[S+0x1c]=0x096aeaf0;
+    ram[0x096aeaec]=S+8; a->on_frame(); CHECK(said.size()==k,"quick battle: manager words apart, silent"); ram[0x096aeaec]=S;
+    ram[S+4]=3; a->on_frame(); CHECK(said.size()==k,"quick battle: another manager state, silent"); ram[S+4]=6;
+    ram[T+6]=40; a->on_frame(); CHECK(said.size()==k,"quick battle: character number out of range, silent"); ram[T+6]=29;
+    a->on_frame(); CHECK(said.back()=="CPU Select. Lightning.","quick battle: back from a state that is not the screen, an arrival");
+    // Battle setup: the select manager gone, the setup object at 0x096aeb34.
+    ram[0x096aeae8]=0; ram[0x096aeaec]=0;
+    const uint32_t S2=0x09705540, D=S2+0x710, OPT=0x08ab2344, OT=0x08ab2000;
+    put(1,12,"Old Chaos Shrine"); put(3,0,"Auto"); put(3,17,"Average"); put(3,26,"None");
+    ram[0x096aeb34]=S2; ram[0x096aeb38]=S2; ram[0x096aeb44]=PH; ram[S2+0x564]=PH;
+    { const uint32_t tm[5]={0,3,1,9,12}; for(int t=0;t<5;t++) ram[0x096aeb3c+0xc+4*t]=tm[t]; }
+    ram[S2+0x1df0]=8; ram[S2+0x1df4]=0; ram[S2+0x1e10]=0; ram[S2+0x1e14]=5;
+    // Rows by data index: 0 stage, 1 level, 2 type, 3 strength, 5 rules.
+    auto opt=[&](int r,int b,int line,int which){ uint32_t t=OT+0x100*r; ram[OPT+8*r]=t; ram[OPT+8*r+4]=8; ram[t+12*b+4]=line; ram[t+12*b+8]=which; };
+    auto val=[&](int r,int v,int n,int b,uint32_t len){ ram[D+r]=v; ram[D+6+r]=n; ram[D+0x11+64*r+v]=b; text(S2+0x4d8+4*r,40+r,len,true); };
+    opt(0,0,30,0); opt(0,1,12,2); opt(1,0,0,1); opt(3,4,17,1); opt(5,0,26,1);
+    val(0,0,15,0,6); val(1,0,2,0,4); val(3,4,9,4,7); val(5,0,6,0,4);
+    { const char* rn="Official"; for(int i=0;rn[i];i++) ram[D+0x194+2*i]=(uint8_t)rn[i]; ram[D+0x194+16]=0; }
+    a->on_frame(); CHECK(said.back()=="Enter Battle.","battle setup: arrival on Enter Battle");
+    ram[S2+0x1df4]=1; a->on_frame(); CHECK(said.back()=="Stage: Random, 1 of 15.","battle setup: stage row");
+    val(0,1,15,1,15); k=said.size(); a->on_frame(); CHECK(said.size()==k,"battle setup: value not the drawn length, silent");
+    val(0,1,15,1,16); a->on_frame(); CHECK(said.back()=="Old Chaos Shrine, 2 of 15.","battle setup: value change");
+    ram[S2+0x1df4]=2; a->on_frame(); CHECK(said.back()=="Strength (CPU): Average, 5 of 9.","battle setup: strength row");
+    ram[S2+0x1df4]=3; a->on_frame(); CHECK(said.back()=="Level (CPU): Auto, 1 of 2.","battle setup: level row");
+    val(1,1,2,1,2); k=said.size(); a->on_frame(); CHECK(said.size()==k,"battle setup: level number not the drawn length, silent");
+    val(1,1,2,1,1); a->on_frame(); CHECK(said.back()=="1, 2 of 2.","battle setup: level past Auto is its number");
+    ram[S2+0x1df4]=5; a->on_frame(); CHECK(said.back()=="Rules: None, 1 of 6.","battle setup: rules row");
+    val(5,1,6,1,8); a->on_frame(); CHECK(said.back()=="Official, 2 of 6.","battle setup: a rule set's own name");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Rules: Official, 2 of 6.","battle setup: query");
+    val(5,0,6,0,4); a->on_frame(); CHECK(said.back()=="None, 1 of 6.","battle setup: back to no rules");
+    val(5,1,6,1,9); k=said.size(); a->on_frame(); CHECK(said.size()==k,"battle setup: rule set name not the drawn length, silent");
+    val(5,1,6,1,8); a->on_frame(); CHECK(said.back()=="Official, 2 of 6.","battle setup: rule set name once drawn"); k=said.size();
+    val(5,6,6,1,8); a->on_frame(); CHECK(said.size()==k,"battle setup: value past the count, silent"); val(5,1,6,1,8);
+    ram[S2+0x1e14]=4; ram[S2+0x1df4]=1; a->on_frame(); CHECK(said.size()==k,"battle setup: row widget not 6 rows, silent"); ram[S2+0x1e14]=5; ram[S2+0x1df4]=5;
+    ram[0x096aeb38]=S2+8; ram[S2+0x1df4]=1; a->on_frame(); CHECK(said.size()==k,"battle setup: manager words apart, silent"); ram[0x096aeb38]=S2; ram[S2+0x1df4]=5;
+    ram[S2+0x564]=0; ram[S2+0x1df4]=1; a->on_frame(); CHECK(said.size()==k,"battle setup: object without the pak, silent"); ram[S2+0x564]=PH;
+    a->on_frame(); CHECK(said.back()=="Stage: Old Chaos Shrine, 2 of 15.","battle setup: back on the stage row");
+    ram=saved; a->on_frame(); }
   // Field reader (static chain 0x089D83D8 -> controller -> +0x6D0)
   ram[0x096aebe8]=0; ram[0x096aebec]=0; ram[0x096aec14]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0;
   ram[0x089d83d8]=0; k=said.size();

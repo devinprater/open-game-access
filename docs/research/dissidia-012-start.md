@@ -17052,3 +17052,112 @@ Tests: scripts/dissidia012-adapter-test.sh = 1025 passed, 0 failed
 from the main menu's check, the arrival wait, the greyed test, the
 highlight agreement, the drawn-row count, the label-length check, or
 the box's tag, bound or question length each fail at least one check.
+
+## Addendum 96: Quick Battle's Player Select, CPU Select and battle setup
+
+A. THE GAP. Quick Battle (1-on-1) opens on Player Select, a grid of
+character portraits with a "?" cell for a random pick. Nothing was
+read there: not the character under the cursor, not the look or the
+set Select cycles through, not the "Play as this character?" box that
+Cross opens with the character's role and description. CPU Select,
+with its "Fight against this character?" box, was silent too, and so
+was the battle setup screen after it (Enter Battle, Stage, Strength,
+Level, Type and Rules for the CPU). A blind player could not tell who
+they were picking or what the fight would be.
+
+B. THE SELECT SCREEN. A manager pointer is stored twice, at 0x096AEAE8
+and 0x096AEAEC (0x09705540 on this boot); its +0x1C holds 0x096AEAF0,
+the address just past the pair, and +4 is 2 on Player Select and 6 on
+CPU Select. The screen object is at manager +0x28. Its mess pak's
+handle is at 0x096AEAF8 and again at object +0x590. Table 0 of that
+pak holds "Play as this character?" (0), "Fight against this
+character?" (1), "Enter Battle" (29), "Random" (30) and "A selectable
+character is chosen at random." (53), and every name; table 2 holds
+the descriptions ("[Role]" on the first line), table 6 the looks and
+table 7 "Set A" to "Set E".
+
+The object's text objects are at +0x594 + 4 * i (+4 the drawn length,
+bit 0x400 of +0x10 set while drawn): 0 the question, 1 the
+description, 2 the random help line (43 characters), 4 and 5 the look,
+6 + 2k the set (k = 0 for Set A).
+
+C. CELLS AND CURSOR. The state word at +0x5EC (copy at +0x5F0) read
+0x2BF1 on the player grid, 0x6800 on the "?" cell, 0x113F4 with the
+box up, 0x2B11 on the CPU grid and 0x11314 with its box up; it reads
+0 between states, and bit 0x10000 is the box. +0x5FC is the select
+index under the cursor (0xFFFFFFFE on "?"; after a random box it keeps
+the pick). +0x600 is the highlighted cell's key. The cells are 8-byte
+records at +0x678 {used, key, index}; "?" is the cell whose index is
+0xFFFE. The character table at 0x08A864D0 (12-byte entries, one per
+select index) gives the pak number at +6 and the save id at +8. The
+name's line in table 0 is 6 + d for d up to 22, 65 for 23, 33 + d up
+to 31 and 121 for 32; the description is line d of table 2.
+
+The look: the save id's place p in the 31-byte order at 0x089CBC98;
+the look byte is at *(0x089D712C) + 0xF58 + 1912 * p + 0x774 and the
+halfword at 0x08A85B92 + 2 * look is its line in table 6. Only
+"Normal" was seen.
+
+D. THE BOX. +0x604 is the box's cursor, 0 Yes (it opens there) and 1
+No. On a random cell the box names the pick; the cell's key stays on
+"?" until it closes.
+
+E. BATTLE SETUP. The setup object's pointer is stored twice at
+0x096AEB34 and 0x096AEB38; its pak handle is at 0x096AEB44 and again
+at object +0x564, and the list of pak tables starts at 0x096AEB3C
+(table for option source w at +0xC + 4w: 0, 3, 1, 9, 12). The row
+widget at object +0x1DF0 has the cursor at +4 and the first and last
+rows at +0x20 (0) and +0x24 (5). Rows on screen: 0 Enter Battle, 1
+Stage, 2 Strength, 3 Level, 4 Type, 5 Rules. The data at object
++0x710 holds row r's value at +r and its count at +6 + r (r: 0 stage,
+1 level, 2 type, 3 strength, 5 rules) and its option list at +0x11 +
+64r. The option record (12 bytes, table at *(0x08AB2344 + 8r)) gives
+the line at +4 and the option source at +8. Level above Auto is drawn
+as its number; a Rules entry above None is a saved rule set whose
+UTF-16 name is at +0x194 + 340 * (b - 1). Each value's text object is
+at object +0x4D8 + 4r.
+
+F. THE READER. Arriving on Player Select says "Player Select." with
+the cell; a cell is its name, then "Look: X." and "Set A." on Player
+Select, or "Random. A selectable character is chosen at random." on
+the "?" cell once its line is drawn. Select says the new set or look
+alone. Cross says the whole box, "Name. Role. Description. Play as
+this character? Yes", then Yes or No as the cursor moves; closing it
+says the cell again. CPU Select works the same way with "Fight against
+this character?". Nothing is said while the state word is 0 or its
+copy differs, while the highlighted cell and the cursor disagree, or
+when a drawn length does not match the line it should be. On the setup
+screen each row is "Label: Value, p of n." and a value change is
+"Value, p of n."; row 0 is "Enter Battle.". The start menu is not read
+while either screen is up. Where Am I reads whichever screen is up,
+with the description on the grid.
+
+ON THE DISC (copy memstick save): "Player Select. Lightning. Look:
+Normal. Set A."; Select, "Set B."; "Random. A selectable character is
+chosen at random."; Cross on it, "Lightning. Paradigm Commando. Uses
+one of three roles to adapt to the pace of battle. Play as this
+character? Yes"; "No", "Yes"; Yes, "CPU Select. Lightning."; on Vaan
+and Cross, "Vaan. Adroit Attacker. Keeps opponents on their toes by
+switching weapons quickly. Fight against this character? Yes"; Yes,
+"Enter Battle."; "Stage: Random, 1 of 15.", "Old Chaos Shrine, 2 of
+15."; "Strength (CPU): Average, 5 of 9.", "Low (Equipment), 4 of 9.";
+"Level (CPU): Auto, 1 of 2.", "1, 2 of 2."; "Type (CPU): Random, 1 of
+9.", "Tactician, 2 of 9."; "Rules: None, 1 of 6.", "Official, 2 of
+6.", "Off. (Skill), 3 of 6.". Circle back: "CPU Select. Vaan.", then
+"Player Select. Bartz Klauser. ...", then the Battle Mode submenu row.
+Customization from Player Select is still read by the existing reader.
+
+Not read yet: the VS screen after Enter Battle (matchup, stage and
+Judgment, about 900 frames later) and the Opponent Info screen after
+it (stats and equipment); the character's level in the side panel;
+looks other than Normal; Quick Battle (Party).
+
+Tests: scripts/dissidia012-adapter-test.sh = 1073 passed, 0 failed
+(1025 after addendum 95). Sabotage: each of 22 broken guards fails at
+least one check: the manager pair and its self-pointer, the pak on the
+object, the manager state, the state word and its copy, the cursor
+against the highlighted cell, the random line's wait, the box text
+against the box bit, the description, set and look lengths, the box
+cursor, the character range, the setup's manager pair, pak, row bound,
+value count, level, rule name and line lengths, and keeping the start
+menu quiet under the screen.

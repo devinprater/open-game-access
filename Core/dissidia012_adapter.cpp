@@ -3962,6 +3962,378 @@ static void SaySub(int s, oga::Priority pri)
     SayLine(line, pri);
 }
 
+// ---- Quick Battle's Player Select and CPU Select (addendum 96) ----
+// Quick Battle (1-on-1) puts its select screen's manager at 0x096AEAE8, in the menu arena the
+// start menu used: the same pointer twice, then the manager's list head 0x096AEAF0 (its +0x1C
+// points back there) and the screen's pak handle at 0x096AEAF8. The manager's +4 is 2 on
+// Player Select (its box included) and 6 on CPU Select; its +0x28 is the screen object, whose
+// +0x590 holds that pak handle again. Measured on the disc 2026-12-07; leaving the screen the
+// start menu writes its text pointers over all of these.
+static const uint32_t QB_MGR = 0x096AEAE8u;
+static const uint32_t QB_PAK = 0x590u, QB_SLOTS = 0x594u, QB_CURSOR = 0x5FCu, QB_KEY = 0x600u, QB_BOX = 0x604u;
+// +0x5FC holds the select index (-2 on the "?" cell, the pick once a random box is up) and
+// +0x600 the highlighted cell's key, the second halfword of the cells' 8-byte records (10 to
+// a row: {used, key, index, ...}).
+static const uint32_t QB_CELLS = 0x678u, QB_CELL_COUNT = 40u;
+static const uint32_t QB_ON = 0x400u;                           // a text slot's +0x10 bit while it is drawn
+static const uint32_t QB_RANDOM_INDEX = 0xFFFEu;                // the "?" cell
+static const int QB_PLAYER = 2, QB_CPU = 6;
+// The screen's own state word, +0x5EC with a copy at +0x5F0: 0x2BF1 on Player Select's grid,
+// 0x6800 on its "?" cell, 0x113F4 with its box up, 0x2B11 and 0x11314 on CPU Select's. It
+// reads 0 for the frames between (a box closing on Yes), when the manager's +4 already names
+// the next state. Only its zero and its box bit are used.
+static const uint32_t QB_STATE = 0x5ECu, QB_STATE_BOX = 0x10000u;
+// The overlay's character table: 12-byte entries, the select index first; +6 is the
+// character's number in the screen's pak (its description line in table 2), +8 its id in the
+// save. Its values were checked against every panel and description shown on the disc.
+static const uint32_t QB_CHARS = 0x08A864D0u, QB_CHAR_MAX = 32u;
+static const int QB_T_LABELS = 0, QB_T_DESC = 2, QB_T_LOOKS = 6, QB_T_SETS = 7;
+static const int QB_ASK_PLAY = 0, QB_ASK_FIGHT = 1, QB_LINE_RANDOM = 30, QB_LINE_RANDOM_HELP = 53;
+static const int QB_SETS = 5, QB_SET_SLOT = 6, QB_LOOK_SLOT = 4, QB_ASK_SLOT = 0, QB_DESC_SLOT = 1, QB_HELP_SLOT = 2;
+// The save's character records: the id's place in the byte list 0x089CBC98 (31 entries) picks
+// the record *(0x089D712C) + 0xF58 + 1912 * place, whose byte +0x774 is the look shown; the
+// overlay turns it into a line of pak table 6 through the halfwords at 0x08A85B92.
+static const uint32_t QB_SAVE = 0x089D712Cu, QB_ORDER = 0x089CBC98u, QB_ORDER_LEN = 31u;
+static const uint32_t QB_REC_FIRST = 0xF58u, QB_REC_SIZE = 1912u, QB_REC_LOOK = 0x774u, QB_LOOK_LINES = 0x08A85B92u, QB_LOOK_MAX = 16u;
+
+static uint32_t QbObj(int* mode, uint32_t* pakOut)
+{
+    uint32_t s = u32(QB_MGR);
+    if (!PdmHeap(s) || s != u32(QB_MGR + 4u) || u32(s + 0x1Cu) != QB_MGR + 8u) return 0;
+    uint32_t o = u32(s + 0x28u), pak = u32(QB_MGR + 0x10u);
+    if (!PdmHeap(o) || !pak || u32(o + QB_PAK) != pak) return 0;
+    uint32_t tbl = PakTable(pak, QB_T_LABELS);
+    if (PakDrawn(tbl, QB_ASK_PLAY) <= 0 || PakDrawn(tbl, QB_ASK_FIGHT) <= 0) return 0;
+    int st = (int) u32(s + 4u);
+    if (st != QB_PLAYER && st != QB_CPU) return 0;
+    *mode = st; *pakOut = pak;
+    return o;
+}
+static uint32_t QbSlot(uint32_t o, int i) { uint32_t t = u32(o + QB_SLOTS + 4u * (uint32_t) i); return PdmHeap(t) ? t : 0; }
+static bool QbShown(uint32_t o, int i) { uint32_t t = QbSlot(o, i); return t && (u32(t + 0x10u) & QB_ON); }
+static int QbLen(uint32_t o, int i) { uint32_t t = QbSlot(o, i); return t ? (int) u32(t + 4u) : -1; }
+// The character table entry for a select index, or 0 when its numbers are out of range.
+static uint32_t QbChar(uint32_t idx)
+{
+    if (idx >= QB_CHAR_MAX) return 0;
+    uint32_t e = QB_CHARS + 12u * idx;
+    int d = s16(e + 6u), id = s16(e + 8u);
+    return d >= 1 && d <= (int) QB_CHAR_MAX && id >= 1 && id <= (int) QB_CHAR_MAX ? e : 0;
+}
+// The name's line in table 0: the original cast follow "Customization" (6 + d), Chaos stands
+// apart, the 012 cast follow the Party lines (33 + d) and Feral Chaos comes last.
+static int QbNameLine(int d) { return d <= 22 ? 6 + d : d == 23 ? 65 : d <= 31 ? 33 + d : 121; }
+
+struct QbView {
+    int mode = -1;          // QB_PLAYER or QB_CPU, -1 off the screen
+    bool box = false;       // the "Play as / Fight against this character?" box is up
+    int ask = -1, yes = -1; // its line and cursor (0 Yes, 1 No)
+    int cell = -1;          // select index under the cursor, -2 the random cell
+    int d = -1;             // the character's pak number
+    int look = -1, set = -1;
+    uint32_t o = 0, pak = 0;
+};
+static int QbLook(uint32_t o, uint32_t e, uint32_t pak)
+{
+    if (!QbShown(o, QB_LOOK_SLOT)) return -1;
+    uint32_t base = u32(QB_SAVE);
+    if (!PdmHeap(base)) return -1;
+    int id = s16(e + 8u);
+    for (uint32_t p = 0; p < QB_ORDER_LEN; p++) {
+        if (g_host->read8(g_host->ctx, QB_ORDER + p) != (uint32_t) id) continue;
+        uint32_t v = g_host->read8(g_host->ctx, base + QB_REC_FIRST + QB_REC_SIZE * p + QB_REC_LOOK);
+        if (v >= QB_LOOK_MAX) return -1;
+        int line = s16(QB_LOOK_LINES + 2u * v);
+        return PakDrawn(PakTable(pak, QB_T_LOOKS), line) == QbLen(o, QB_LOOK_SLOT) ? line : -1;
+    }
+    return -1;
+}
+static int QbSet(uint32_t o, uint32_t pak)
+{
+    uint32_t tbl = PakTable(pak, QB_T_SETS);
+    for (int k = 0; k < QB_SETS; k++)
+        if (QbShown(o, QB_SET_SLOT + 2 * k)) return PakDrawn(tbl, k) == QbLen(o, QB_SET_SLOT + 2 * k) ? k : -1;
+    return -1;
+}
+// False while the screen is between states (a cursor half-moved, the box's text not laid out).
+static bool QbRead(QbView* v)
+{
+    *v = QbView();
+    int mode = -1;
+    uint32_t pak = 0;
+    uint32_t o = QbObj(&mode, &pak);
+    if (!o) return true;
+    uint32_t f = u32(o + QB_STATE);
+    if (!f || f != u32(o + QB_STATE + 4u)) return false;
+    // On the grid the cell under the hand is the one whose key matches +0x600 (the cursor
+    // word keeps a random pick's index after its box is closed); in the box it is the cursor.
+    uint32_t cur = u32(o + QB_CURSOR), key = u32(o + QB_KEY), want = cur;
+    if (!(f & QB_STATE_BOX)) {
+        uint32_t c = 0;
+        for (; c < QB_CELL_COUNT; c++) {
+            uint32_t r = o + QB_CELLS + 8u * c;
+            if (g_host->read16(g_host->ctx, r) == 1u && g_host->read16(g_host->ctx, r + 2u) == key) break;
+        }
+        if (c == QB_CELL_COUNT) return false;
+        want = g_host->read16(g_host->ctx, o + QB_CELLS + 8u * c + 4u);
+        if (want != QB_RANDOM_INDEX && want != cur) return false;
+    }
+    v->o = o; v->pak = pak; v->mode = mode;
+    if (want == QB_RANDOM_INDEX) {
+        // The "?" cell's key moves a frame or two before its line is drawn (measured on the disc).
+        if (PakDrawn(PakTable(v->pak, QB_T_LABELS), QB_LINE_RANDOM_HELP) != QbLen(o, QB_HELP_SLOT) || !QbShown(o, QB_HELP_SLOT)) return false;
+        v->cell = -2;
+    } else {
+        uint32_t e = QbChar(cur);
+        if (!e) return false;
+        v->cell = (int) cur; v->d = s16(e + 6u);
+        if (mode == QB_PLAYER) { v->look = QbLook(o, e, v->pak); v->set = QbSet(o, v->pak); }
+    }
+    if (QbShown(o, QB_ASK_SLOT) != ((f & QB_STATE_BOX) != 0)) return false;
+    if (f & QB_STATE_BOX) {
+        uint32_t tbl = PakTable(v->pak, QB_T_LABELS), yes = u32(o + QB_BOX);
+        int n = QbLen(o, QB_ASK_SLOT);
+        int ask = PakDrawn(tbl, QB_ASK_PLAY) == n ? QB_ASK_PLAY : PakDrawn(tbl, QB_ASK_FIGHT) == n ? QB_ASK_FIGHT : -1;
+        if (ask < 0 || yes > 1u || v->d < 0 || !QbShown(o, QB_DESC_SLOT)) return false;
+        if (PakDrawn(PakTable(v->pak, QB_T_DESC), v->d) != QbLen(o, QB_DESC_SLOT)) return false;
+        v->box = true; v->ask = ask; v->yes = (int) yes;
+    }
+    return true;
+}
+static void QbAdd(char* out, size_t cap, const char* s)
+{
+    if (!s || !*s) return;
+    size_t n = strlen(out);
+    snprintf(out + n, n < cap ? cap - n : 0, "%s%s", n ? " " : "", s);
+}
+static void QbPak(const QbView& v, int t, int line, char* out, size_t cap)
+{
+    size_t shown;
+    if (!MsgLine(PakTable(v.pak, (uint32_t) t), line, out, cap, &shown)) out[0] = 0;
+}
+// "[Mimic] Mimes the attacks..." as "Mimic. Mimes the attacks...".
+static void QbDesc(const QbView& v, char* out, size_t cap)
+{
+    char raw[256];
+    QbPak(v, QB_T_DESC, v.d, raw, sizeof raw);
+    const char* close = raw[0] == '[' ? strchr(raw, ']') : nullptr;
+    if (!close) { snprintf(out, cap, "%s", raw); return; }
+    int n = (int) (close - raw - 1);
+    while (n > 0 && raw[n] == ' ') n--;
+    const char* rest = close + 1;
+    while (*rest == ' ') rest++;
+    snprintf(out, cap, "%.*s.%s%s", n, raw + 1, *rest ? " " : "", rest);
+}
+static void QbName(const QbView& v, char* out, size_t cap)
+{
+    if (v.cell == -2) QbPak(v, QB_T_LABELS, QB_LINE_RANDOM, out, cap);
+    else QbPak(v, QB_T_LABELS, QbNameLine(v.d), out, cap);
+}
+static void QbLookLine(const QbView& v, char* out, size_t cap)
+{
+    char s[48];
+    out[0] = 0;
+    if (v.look < 0) return;
+    QbPak(v, QB_T_LOOKS, v.look, s, sizeof s);
+    if (s[0]) snprintf(out, cap, "Look: %s.", s);
+}
+static void QbSetLine(const QbView& v, char* out, size_t cap)
+{
+    char s[48];
+    out[0] = 0;
+    if (v.set < 0) return;
+    QbPak(v, QB_T_SETS, v.set, s, sizeof s);
+    if (s[0]) snprintf(out, cap, "%s.", s);
+}
+// The cell: "Bartz Klauser. Look: Normal. Set A." on Player Select, the name alone on CPU
+// Select, "Random. A selectable character is chosen at random." on the "?". With full, the
+// character's description follows.
+static void QbCellLine(const QbView& v, bool full, char* out, size_t cap)
+{
+    char s[256];
+    out[0] = 0;
+    QbName(v, s, sizeof s);
+    if (!s[0]) return;
+    snprintf(out, cap, "%s.", s);
+    if (v.cell == -2) {
+        QbPak(v, QB_T_LABELS, QB_LINE_RANDOM_HELP, s, sizeof s);
+        QbAdd(out, cap, s);
+        return;
+    }
+    QbLookLine(v, s, sizeof s); QbAdd(out, cap, s);
+    QbSetLine(v, s, sizeof s); QbAdd(out, cap, s);
+    if (full) { QbDesc(v, s, sizeof s); QbAdd(out, cap, s); }
+}
+static void QbBoxLine(const QbView& v, bool whole, char* out, size_t cap)
+{
+    char s[256];
+    out[0] = 0;
+    if (whole) {
+        QbName(v, s, sizeof s);
+        if (s[0]) { snprintf(out, cap, "%s.", s); }
+        QbDesc(v, s, sizeof s); QbAdd(out, cap, s);
+        QbPak(v, QB_T_LABELS, v.ask, s, sizeof s); QbAdd(out, cap, s);
+    }
+    QbAdd(out, cap, v.yes == 0 ? "Yes" : "No");
+}
+static const char* QbTitle(int mode) { return mode == QB_PLAYER ? "Player Select." : "CPU Select."; }
+static QbView g_qb;
+static void QbReset(void) { g_qb = QbView(); }
+// True while the select screen is up.
+static bool QbFrame(void)
+{
+    QbView v;
+    if (!QbRead(&v)) return true;
+    const QbView& p = g_qb;
+    char line[640], s[512];
+    line[0] = 0;
+    if (v.mode < 0) { g_qb = v; return false; }
+    if (v.box) {
+        if (!p.box || p.mode != v.mode) QbBoxLine(v, true, line, sizeof line);
+        else if (v.yes != p.yes) QbBoxLine(v, false, line, sizeof line);
+    } else if (v.mode != p.mode || p.box) {
+        if (v.mode != p.mode) snprintf(line, sizeof line, "%s", QbTitle(v.mode));
+        QbCellLine(v, false, s, sizeof s);
+        QbAdd(line, sizeof line, s);
+    } else if (v.cell != p.cell) {
+        QbCellLine(v, false, line, sizeof line);
+    } else {
+        if (v.look != p.look) QbLookLine(v, line, sizeof line);
+        if (v.set != p.set) { QbSetLine(v, s, sizeof s); QbAdd(line, sizeof line, s); }
+    }
+    g_qb = v;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+static bool SayQb(oga::Priority pri)
+{
+    QbView v;
+    if (!QbRead(&v) || v.mode < 0) return false;
+    char line[640], s[512];
+    if (v.box) QbBoxLine(v, true, line, sizeof line);
+    else {
+        snprintf(line, sizeof line, "%s", QbTitle(v.mode));
+        QbCellLine(v, true, s, sizeof s);
+        QbAdd(line, sizeof line, s);
+    }
+    SayLine(line, pri);
+    return true;
+}
+
+// ---- Quick Battle's battle setup (addendum 96) ----
+// After CPU Select the setup screen (Enter Battle, Stage, Strength, Level, Type, Rules) hangs
+// its object at 0x096AEB34 (twice), with its list head at 0x096AEB3C and the pak handle at
+// 0x096AEB44, which the object keeps again at +0x564. Its row list is the usual menu widget at
+// +0x1DF0 (cursor +4, first row +0x20, last +0x24: 0..5). The settings sit at +0x710 as bytes,
+// in their own order (0 stage, 1 level, 2 type, 3 strength, 5 rules): the value at +r, the
+// option count at +6+r, and the option list at +0x11+64r. An option b names a 12-byte record
+// in the overlay's table *(0x08AB2344 + 8r) (its count after it): +4 the line, +8 which of the
+// list head's tables (+0xC + 4t) holds it. Level shows its number past Auto, and Rules a rule
+// set's own name (UTF-16, +0x194 + 340 (b - 1)) where its list entry is not 0. Each value is
+// drawn by the object's text slot +0x4D8 + 4r. Measured on the disc 2026-12-07.
+static const uint32_t QS_MGR = 0x096AEB34u, QS_LIST = 0x096AEB3Cu, QS_PAK = 0x096AEB44u;
+static const uint32_t QS_OBJ_PAK = 0x564u, QS_ROWS = 0x1DF0u, QS_DATA = 0x710u, QS_SLOTS = 0x4D8u;
+static const uint32_t QS_OPTIONS = 0x08AB2344u, QS_RULE_NAMES = 0x194u, QS_RULE_SIZE = 340u, QS_RULE_SETS = 15u;
+static const int QS_LAST_ROW = 5, QS_LEVEL = 1, QS_RULES = 5, QS_ENTER = 29;
+struct QsRow { int data; const char* label; };
+static const QsRow kQsRows[6] = {
+    { -1, nullptr }, { 0, "Stage" }, { 3, "Strength (CPU)" }, { 1, "Level (CPU)" }, { 2, "Type (CPU)" }, { 5, "Rules" },
+};
+static uint32_t QsObj(void)
+{
+    uint32_t s = u32(QS_MGR), pak = u32(QS_PAK);
+    if (!PdmHeap(s) || s != u32(QS_MGR + 4u) || !pak || u32(s + QS_OBJ_PAK) != pak) return 0;
+    uint32_t w = s + QS_ROWS;
+    if (u32(w + 0x20u) != 0u || u32(w + 0x24u) != (uint32_t) QS_LAST_ROW || u32(w + 4u) > (uint32_t) QS_LAST_ROW) return 0;
+    return s;
+}
+static int s8at(uint32_t a) { return (int8_t) g_host->read8(g_host->ctx, a); }
+// The value shown on a settings row, its place and the option count; false when the drawn
+// text's length does not match.
+static bool QsValue(uint32_t s, int r, char* out, size_t cap, int* place, int* count)
+{
+    uint32_t d = s + QS_DATA;
+    int v = s8at(d + (uint32_t) r), n = s8at(d + 6u + (uint32_t) r);
+    if (n <= 0 || v < 0 || v >= n) return false;
+    *place = v + 1; *count = n;
+    uint32_t slot = u32(s + QS_SLOTS + 4u * (uint32_t) r);
+    if (!PdmHeap(slot)) return false;
+    int drawn = (int) u32(slot + 4u);
+    int b = s8at(d + 0x11u + 64u * (uint32_t) r + (uint32_t) v);
+    out[0] = 0;
+    if (r == QS_LEVEL && v > 0) {
+        snprintf(out, cap, "%d", v);
+        return (int) strlen(out) == drawn;
+    }
+    if (r == QS_RULES && b > 0 && (uint32_t) (b - 1) < QS_RULE_SETS) {
+        uint32_t a = d + QS_RULE_NAMES + QS_RULE_SIZE * (uint32_t) (b - 1);
+        size_t len = 0;
+        int k = 0;
+        for (; k < 32; k++) {
+            uint32_t ch = g_host->read16(g_host->ctx, a + 2u * (uint32_t) k);
+            if (ch < 0x20u || (ch >= 0xD800u && ch <= 0xDFFFu) || !PutUtf8(out, &len, cap, ch)) break;
+        }
+        out[len] = 0;
+        return k == drawn && g_host->read16(g_host->ctx, a + 2u * (uint32_t) k) == 0 && out[0];
+    }
+    uint32_t t = u32(QS_OPTIONS + 8u * (uint32_t) r), cnt = u32(QS_OPTIONS + 8u * (uint32_t) r + 4u);
+    if (b < 0 || (uint32_t) b >= cnt || cnt > 256u || !RamPtr(t)) return false;
+    uint32_t rec = t + 12u * (uint32_t) b, which = u32(rec + 8u);
+    if (which > 4u) return false;
+    uint32_t tbl = PakTable(u32(QS_PAK), u32(QS_LIST + 0xCu + 4u * which));
+    int line = (int) g_host->read16(g_host->ctx, rec + 4u);
+    size_t shown;
+    if (PakDrawn(tbl, line) != drawn || !MsgLine(tbl, line, out, cap, &shown)) return false;
+    return out[0] != 0;
+}
+// "Stage: Old Chaos Shrine, 2 of 15." or with label false "Old Chaos Shrine, 2 of 15.";
+// row 0 is "Enter Battle."
+static bool QsRowLine(uint32_t s, int k, bool label, char* out, size_t cap)
+{
+    if (k == 0) {
+        size_t shown;
+        if (!MsgLine(PakTable(u32(QS_PAK), 0), QS_ENTER, out, cap, &shown) || !out[0]) return false;
+        size_t n = strlen(out);
+        snprintf(out + n, cap - n, ".");
+        return true;
+    }
+    char v[96];
+    int place = 0, count = 0;
+    if (!QsValue(s, kQsRows[k].data, v, sizeof v, &place, &count)) return false;
+    if (label) snprintf(out, cap, "%s: %s, %d of %d.", kQsRows[k].label, v, place, count);
+    else snprintf(out, cap, "%s, %d of %d.", v, place, count);
+    return true;
+}
+static int g_qsRow = -1;
+static char g_qsValue[160] = "";
+static void QsReset(void) { g_qsRow = -1; g_qsValue[0] = 0; }
+// True while the setup screen is up.
+static bool QsFrame(void)
+{
+    uint32_t s = QsObj();
+    if (!s) { QsReset(); return false; }
+    int k = (int) u32(s + QS_ROWS + 4u);
+    char line[160];
+    if (!QsRowLine(s, k, true, line, sizeof line)) return true;   // a value being redrawn
+    if (k != g_qsRow) SayLine(line, oga::Priority::Normal);
+    else if (strcmp(line, g_qsValue) != 0) {
+        char v[160];
+        if (QsRowLine(s, k, false, v, sizeof v)) SayLine(v, oga::Priority::Normal);
+    }
+    g_qsRow = k;
+    snprintf(g_qsValue, sizeof g_qsValue, "%s", line);
+    return true;
+}
+static bool SayQs(oga::Priority pri)
+{
+    uint32_t s = QsObj();
+    if (!s) return false;
+    char line[160];
+    if (!QsRowLine(s, (int) u32(s + QS_ROWS + 4u), true, line, sizeof line)) return false;
+    SayLine(line, pri);
+    return true;
+}
+
 // ---- Story Mode's screens before a chapter (addendum 94) ----
 // Story Mode's own menu object hangs off the board's UI holder: *(0x08B41CC0) + 0x4F8 (0
 // outside Story Mode), its working block at +8, which is the object + 0x80. In the block:
@@ -5116,6 +5488,8 @@ static void OnFrame(void)
     if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
     g_gwSaid = -1;
     StoryFrame();
+    bool qb = QbFrame();             // Quick Battle's screens write over the start menu's arena
+    qb = QsFrame() || qb;
     int t = TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -5184,7 +5558,7 @@ static void OnFrame(void)
             g_promptQueued = withPrompt;
         }
     }
-    int m = sc ? -1 : MainIndex();
+    int m = (sc || qb) ? -1 : MainIndex();
     int quit = m >= 0 ? QuitIndex() : -1;
     if (quit != g_lastQuit) {
         if (quit >= 0) SayQuit(quit, g_lastQuit < 0, oga::Priority::Normal);
@@ -5275,6 +5649,7 @@ static void Command(oga::Command cmd)
         if (MapLine(ml, sizeof ml)) { SayLine(ml, oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
+        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -5293,7 +5668,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); }
 
 } // namespace dissidia012
 
