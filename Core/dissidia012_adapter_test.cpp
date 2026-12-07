@@ -1785,4 +1785,60 @@ int main(){
       h.announce_q=nullptr; oga::announce_destroy(Q); }
     for(auto it=ram.begin(); it!=ram.end();){ if((it->first>=VM && it->first<VM+0x1000) || (it->first>=S && it->first<S+0x2000) || (it->first>=TBL && it->first<TBL+0x400) || it->first==H || it->first==H+4) it=ram.erase(it); else ++it; }
     a->on_frame(); before.insert(before.end(),said.begin(),said.end()); said=before; }
+  // Results after a win (addendum 92): the queue's showing record is built into its words.
+  { const uint32_t R=0x09aee89c, TPL=0x09698750, Q=0x0960dea0, ITEMS=0x09a82638, ICNT=0x09a82628, INAMES=0x09a8cdc8;
+    const uint32_t SKILLS=0x09a707b8, SCNT=0x09a707a8, SNAMES=0x09a78608, FNH=0x09aee8c0, FNT=0x09698fa0, JH=0x09aee8d0, JT=0x096996e0;
+    const uint32_t GEAR=0x09a99e00, GCNT=0x09a99df0, GNAMES=0x09aabe5c, SUM=0x08b99000, SUMT=0x09acb7d4, SUMN=0x09ace128;
+    auto table=[&](uint32_t at,const std::vector<std::u16string>& ls){ uint32_t nl=(uint32_t)ls.size(); ram[at]=nl; uint32_t off=1+nl;
+      for(uint32_t i=0;i<nl;i++){ ram[at+2+2*i]=off; uint32_t a2=at+2*off; ram[a2]=2*(uint32_t)(ls[i].size()+1); for(size_t c=0;c<ls[i].size();c++) ram[a2+2+2*(uint32_t)c]=ls[i][c]; ram[a2+2+2*(uint32_t)ls[i].size()]=0; off+=2+(uint32_t)ls[i].size(); } };
+    std::vector<std::u16string> tl(39,u"-");
+    tl[3]=u"Learned \x10\x8141\xff81\x19\x1b!"; tl[7]=u"\x10\x8641\xff01\x1a\x13\x13\x1b created!"; tl[8]=u"Received \x10\x8141\xff01\x13\x13 AP\x1b.";
+    tl[11]=u"Obtained \x10\x8641\xff01\x13\x13 gil\x1b."; tl[12]=u"Received \x10\x8141\xff81\x13\x13 PP\x1b."; tl[13]=u"Charging \x1d...";
+    tl[16]=u"Obtained material for \x1e\x1601: \x10\x8641\xff01\x1a\x1b"; tl[21]=u"Obtained material for \x1e\x1601: \x10\x8641\xff01\x18\x1b";
+    tl[28]=u"\xd7"; tl[29]=u"Bonus:"; tl[30]=u"\x13 obtained \x13 EXP."; tl[0]=u"\x10\x8641\xff01Level increased by \x13! (\x13\x2192\x13)";
+    tl[34]=u"\x13 and power of \x13 produced \x10\x8141\xff81\x13\x1b.";
+    table(TPL,tl);
+    std::vector<std::u16string> items(330,u"?"); items[326]=u"Flash's Desire"; table(INAMES,items);
+    table(SNAMES,{u"TEST_00",u"Ground Evasion",u"Midair Evasion"}); table(FNT,{u"Warrior of Light",u"Garland",u"Lightning"}); table(JT,{u"Freelancer",u"Warrior",u"Monk",u"Thief"});
+    table(GNAMES,{u"Bronze Sword",u"Iron Sword"}); table(SUMN,{u"Auto Berserk",u"Ifrit"});
+    ram[0x089D72BC]=ITEMS; ram[0x089D72B8]=ICNT; ram[ICNT+8]=590; for(uint32_t i=0;i<590;i++){ ram[ITEMS+0x44*i]=i; ram[ITEMS+0x44*i+2]=i; }
+    ram[0x09B49118]=601; ram[0x09B4911C]=INAMES;
+    ram[0x089D7294]=SKILLS; ram[0x089D7290]=SCNT; ram[SCNT+8]=3; for(uint32_t i=0;i<3;i++){ ram[SKILLS+0x28*i]=256+i; ram[SKILLS+0x28*i+2]=i; }
+    ram[0x09B49108]=3; ram[0x09B4910C]=SNAMES;
+    ram[0x089D740C]=GEAR; ram[0x089D7408]=GCNT; ram[GCNT+8]=2; ram[GEAR]=0; ram[GEAR+2]=0; ram[GEAR+0x68]=5; ram[GEAR+0x6A]=1;
+    ram[0x09B4E828]=2; ram[0x09B4E82C]=GNAMES;
+    ram[0x089D773C]=SUM; ram[SUM+0x14]=SUMT; ram[SUMT+4]=1; ram[SUMT+8]=7; ram[SUMT+0xC]=1; ram[SUM+0x18]=2; ram[SUM+0x1C]=SUMN;
+    for(uint32_t i=0;i<35;i++) ram[0x089CC020+4*i]=i==0?0xFFFFFFFFu:(i==31?2:0);
+    ram[FNH]=3; ram[FNH+4]=FNT; ram[JH]=4; ram[JH+4]=JT;
+    auto rec=[&](int i){ return Q+0x24+0x40*(uint32_t)i; };
+    auto put=[&](int i,uint32_t state,uint32_t kind,uint32_t v,uint32_t x,uint32_t drawn){ uint32_t r=rec(i); ram[r]=0xdde32f01; ram[r+4]=state; ram[r+0xC]=kind; ram[r+0x10]=v; ram[r+0x14]=x;
+      ram[r+0x28]=drawn; ram[r+0x30]=R+0x14; ram[r+0x34]=FNH; ram[r+0x38]=JH; };
+    ram[0x089D6854]=R; ram[R+0x14]=39; ram[R+0x18]=TPL;
+    size_t k=said.size(); put(0,2,9,326,1,0x08bf2c94); a->on_frame(); CHECK(said.size()==k,"results: no queue yet, silent");
+    ram[R+0x68]=Q; a->on_frame(); CHECK(said.back()=="Flash's Desire x1 created!","results: item created with its count");
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"results: spoken once");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Flash's Desire x1 created!","results: Where Am I repeats it");
+    put(0,0,0xFFFFFFFFu,0,0,0); put(1,2,20,1,0,0x08bf2cec); a->on_frame(); CHECK(said.back()=="Received 1 AP.","results: AP");
+    put(1,0,0xFFFFFFFFu,0,0,0); put(2,2,24,14,1,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Obtained Bonus: 14 gil.","results: gil, with the bonus mark");
+    put(2,1,24,14,1,0x08bf2c00); put(3,2,25,10,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Received 10 PP.","results: PP, a waiting record skipped");
+    put(3,2,25,10,0,0x08bf2cec); a->on_frame(); CHECK(said.back()=="Received 10 PP." && said.size()==k+4+1,"results: a new drawing speaks again");
+    put(3,0,0,0,0,0); put(2,0,0,0,0,0); k=said.size(); a->on_frame(); CHECK(said.size()==k,"results: none showing, silent");
+    put(4,2,9,326,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Flash's Desire created!","results: no count, no times sign");
+    put(4,2,31,31,241,0x08bf2cec); a->on_frame(); CHECK(said.back()=="Lightning obtained 241 EXP.","results: a fighter's EXP");
+    put(4,2,23,257,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Learned Ground Evasion!","results: an ability by its number");
+    put(4,2,11,326,0,0x08bf2cec); a->on_frame(); CHECK(said.back()=="Obtained material for: Flash's Desire","results: material, its icon left out");
+    put(4,2,10,5,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Obtained material for: Iron Sword","results: equipment by its number");
+    put(4,2,26,7,0,0x08bf2cec); a->on_frame(); CHECK(said.back()=="Charging Ifrit...","results: a summon by its number");
+    put(4,2,2,2,0,0x08bf2c94); ram[rec(4)+0x18]=1; ram[rec(4)+0x14]=3; a->on_frame(); CHECK(said.back()=="Monk and power of Thief produced Warrior.","results: three jobs");
+    k=said.size(); put(4,2,9,999,1,0x08bf2cec); a->on_frame(); CHECK(said.size()==k,"results: an unknown item stays silent");
+    put(4,2,33,1,1,0x08bf2c94); a->on_frame(); CHECK(said.size()==k,"results: a kind past the table stays silent");
+    put(4,2,20,1,0,0x08bf2cec); ram[rec(4)+0x30]=0x09aee8b4; a->on_frame(); CHECK(said.size()==k,"results: a record of another table stays silent");
+    ram[0x09aee8f0]=39; ram[0x09aee8f4]=TPL; ram[rec(4)+0x30]=0x09aee8f0; ram[rec(4)+0x28]=0x08bf2d00; a->on_frame(); CHECK(said.size()==k,"results: a record naming a copy of the table stays silent");
+    ram[0x09aee8f0]=0; ram[0x09aee8f4]=0;
+    ram[rec(4)+0x30]=R+0x14; ram[R+0x14]=38; a->on_frame(); CHECK(said.size()==k,"results: a line table of another size stays silent");
+    ram[R+0x14]=39; a->on_frame(); CHECK(said.back()=="Received 1 AP.","results: speaks once the table checks out");
+    put(4,2,20,-5,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Received -5 AP.","results: a value read signed");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=ad==0x089D6854||ad==0x089D72BC||ad==0x089D72B8||ad==0x089D7294||ad==0x089D7290||ad==0x089D740C||ad==0x089D7408||ad==0x089D773C||(ad>=0x089CC020&&ad<0x089CC0B0)||(ad>=0x09B49108&&ad<0x09B49120)||ad==0x09B4E828||ad==0x09B4E82C||(ad>=Q&&ad<Q+0x2100)||(ad>=R&&ad<R+0x80);
+      it=drop?ram.erase(it):std::next(it); }
+    a->on_frame(); }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
