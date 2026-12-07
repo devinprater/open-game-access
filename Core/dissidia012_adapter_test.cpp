@@ -844,6 +844,7 @@ int main(){
     { auto v=start(); glyphs(v,"Received "); icon(v,0x21); v.push_back(0x13); v.push_back(0); glyphs(v,"!"); v.push_back(0); lines.push_back(v); } // 6
     { std::vector<uint8_t> v{0x50,0x5A,0x4F,0x02}; lines.push_back(v); }                                    // 7: not a line
     { auto v=start(); icon(v,0x01); glyphs(v,"Auto-chase initialized"); v.push_back(0); lines.push_back(v); } // 8
+    { auto v=start(); icon(v,0x21); v.push_back(0x13); v.push_back(0); glyphs(v," bonus!"); v.push_back(0); lines.push_back(v); } // 9
     const uint32_t count=(uint32_t)lines.size();
     ram[T]=count; uint32_t off=0x80;  // strings from T+0x100 (offsets count halfwords)
     for(uint32_t i=0;i<count;i++){ ram[T+2+2*i]=off; uint32_t a=T+2*off; ram[a]=(uint32_t)lines[i].size();
@@ -860,13 +861,19 @@ int main(){
     slot(1,-1); run(3); slot(1,2); run(1); CHECK(said.size()==k+3 && said.back()=="Cross: Aerial Recovery","battle line: shown again after its slot freed");
     slot(2,3); slot(5,4); run(1); CHECK(said.back()=="R + Square: Enter EX Mode Bravery reduced by 1000!","battle line: two at once go as one line; colour and status picture skipped");
     slot(6,5); run(1); CHECK(said.back()=="Foe can't see bravery!","battle line: apostrophe");
-    slot(7,6); run(1); CHECK(said.back()=="Received!","battle line: filled-in value dropped, no stray space");
+    // Addendum 91: the value the game fills in is the slot's +0x54, and picture 0x21 is the EXP badge.
+    ram[M+0x9C+0x78u*7u+0x54]=147; slot(7,6); run(1); CHECK(said.back()=="Received EXP 147!","battle line: EXP badge and the slot's value read");
+    slot(7,-1); run(1); ram[M+0x9C+0x78u*12u+0x54]=1326; slot(12,9); run(1); CHECK(said.back()=="EXP 1326 bonus!","battle line: value before a word");
+    slot(12,-1); run(1); ram[M+0x9C+0x78u*12u+0x54]=0xFFFFFFF6u; slot(12,9); run(1); CHECK(said.back()=="EXP -10 bonus!","battle line: value read signed");
+    slot(12,-1); ram[M+0x9C+0x78u*12u+0x54]=0; run(1);
     slot(8,8); run(1); CHECK(said.back()=="Auto-chase initialized","battle line: dash");
     k=said.size(); slot(9,7); slot(10,count+3); run(2); CHECK(said.size()==k,"battle line: a non-line and an out-of-range number stay silent");
     { uint32_t s=M+0x9C+0x78u*11u; ram[s+0x3C]=M+4; ram[s+0x08]=1; ram[s+0x48]=0; run(2); CHECK(said.size()==k,"battle line: slot not pointing back at the manager"); }
     hud(1000,73,338,117,133); run(140);
     a->command(oga::Command::WhereAmI);
     CHECK(said.back().rfind("Your HP 1000, Bravery 73. Foe HP 338, Bravery 117. Stage Bravery 133. Press R while holding L to Change Paradigms!",0)==0,"battle where: lines on screen follow the status");
+    ram[M+0x9C+0x78u*13u+0x54]=147; slot(13,6); run(1); a->command(oga::Command::WhereAmI);
+    CHECK(said.back().find("initialized Received EXP 147!")!=std::string::npos,"battle where: a line's value read too"); slot(13,-1); run(1);
     for(int i=1;i<16;i++) slot(i,-1);
     ram[0x08ABE9F4]=0; ram[0x08ABE9F8]=0; run(2);
     k=said.size(); ram[0x08ABE9F4]=0xAFB3002Cu; ram[0x08ABE9F8]=0x00809825u; run(140);
