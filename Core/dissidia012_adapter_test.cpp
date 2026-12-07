@@ -1383,6 +1383,80 @@ int main(){
     ram[B]=6; ram[MB]=B; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Help Manual, World Map. The Basics, 1 of 2.","manual: reopening reads the header again");
     for(auto it=ram.begin(); it!=ram.end();){ if(it->first==MB || it->first==MH || it->first==H || (it->first>=B && it->first<B+0x1200) || (it->first>=P && it->first<P+0x7000) || it->first==TO+4) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"manual: cleared, silent"); }
+  // Story Mode's screens before a chapter (addendum 94): the menu object through the board's
+  // UI holder, its block's state, cursors and chapter lists, the lines from its "mess pak"
+  // (table 2, stages table 11), each checked against its slot's drawn length.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, SV=0x09ae422c, PH=0x099fb5c0, P=0x096b5080,
+      TB=P+0x2000, TS=P+0x3000, TO=0x08bf0000, R0=0x08a93a32, R1=0x08a93a7a;
+    uint32_t off=0x80, offs=0x80;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13; ram[P+0x10+16]=0x2000; ram[P+0x10+88]=0x3000; ram[TB]=90; ram[TS]=80;
+    const char* syn0="In the midst of battle, Cosmos recalls her warriors to Sanctuary.";
+    const char* syn1="Cosmos entrusts her warriors with a special \"power\" at Sanctuary.";
+    put(TB,off,0,txt({},"The Twelfth Cycle")); put(TB,off,1,txt({},"The Final Battle"));
+    put(TB,off,4,txt({},"Prologue - Path to Sanctuary")); put(TB,off,5,txt({},"Chapter 1 - A New Threat"));
+    put(TB,off,13,txt({},"Prologue - A Final Hope")); put(TB,off,25,txt({},syn0)); put(TB,off,26,txt({},syn1));
+    { std::vector<uint32_t> u=txt({},"Difficulty: "); u.push_back(0x2605); for(int i=0;i<4;i++) u.push_back(0x2606); put(TB,off,34,u); }
+    { std::vector<uint32_t> u=txt({},"Play this story?\n"); u.push_back(0x10); u.push_back(0x101); u.push_back(0xff81); u.push_back(0x1e); u.push_back(0x2e01);
+      u=txt(u,": Open the Customization menu."); u.push_back(0x1b); put(TB,off,55,u); }
+    put(TB,off,56,txt({},"Depart on a journey?")); put(TB,off,57,txt({},"There is a story in progress."));
+    put(TB,off,58,txt({},"Continue")); put(TB,off,59,txt({},"Return to story selection menu.")); put(TB,off,60,txt({},"Continue this story?"));
+    put(TB,off,62,txt({},"Do you wish to abandon the\ncurrent story in progress?"));
+    put(TS,offs,69,txt({},"Ancient Volcano Ring - Gulg"));
+    ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R0+8]=5; ram[R0+10]=26; ram[R0+12]=55; ram[R0+14]=86;
+    ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[OBJ+0x20]=SV; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[SV+0x2a]=69; ram[SV+0x2c]=2;
+    ram[BLK+0x2b8]=1; ram[BLK+0x2b4]=0; ram[BLK+0x308]=0; ram[BLK+0x30c]=1;
+    ram[BLK+0x628]=0; ram[BLK+0x62c]=1; ram[BLK+0x628+0x30]=2; ram[BLK+0x628+0x2cc]=0; ram[BLK+0x628+0x2cc+0x30]=1;
+    slot(0,17); slot(1,29); slot(6,8); slot(8,31); slot(2,20); slot(3,52); slot(5,20); slot(4,47); slot(10,28); slot(11,65); slot(13,27);
+    const std::string pro=std::string("Prologue - Path to Sanctuary, 1 of 2. ")+syn0;
+    const std::string pan="Chapter 1 - A New Threat, Ancient Volcano Ring - Gulg.";
+    ram[BLK+0x2ac]=0x69; size_t k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="The Twelfth Cycle","story menu: scenario arrival");
+    a->on_frame(); CHECK(said.size()==k+1,"story menu: no repeat");
+    ram[BLK+0x2ac]=0x6e; a->on_frame(); CHECK(said.back()=="There is a story in progress. Continue","story menu: progress box with its first row");
+    ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="Return to story selection menu.","story menu: progress box row alone");
+    ram[BLK+0x2c4]=0; ram[BLK+0x2ac]=0x73; slot(10,24); a->on_frame();
+    CHECK(said.back()=="Continue this story? "+pan+" Yes","story menu: continue box with the story in progress");
+    ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","story menu: continue box No");
+    // The panel is drawn after its box: the box waits for it, then reads without it.
+    ram[BLK+0x2c4]=0; slot(13,5); ram[BLK+0x2ac]=0xd7; k=said.size();
+    for(int i=0;i<19;i++) a->on_frame();
+    CHECK(said.size()==k,"story menu: abandon box waits for its panel");
+    slot(13,27); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Do you wish to abandon the current story in progress? "+pan+" Yes","story menu: abandon box once its panel is drawn");
+    ram[BLK+0x2ac]=0x73; slot(13,5); k=said.size(); for(int i=0;i<21;i++) a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Continue this story? Yes","story menu: a panel never drawn is left out");
+    slot(13,27); slot(10,28); ram[BLK+0x2ac]=0xcd; a->on_frame(); CHECK(said.back()==pro,"story menu: chapter with its place and synopsis");
+    ram[BLK+0x2bc]=1; k=said.size(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"story menu: next chapter waits for its title");
+    slot(10,24); slot(11,65); a->on_frame(); CHECK(said.back()==std::string("Chapter 1 - A New Threat, 2 of 2. ")+syn1,"story menu: carousel move");
+    ram[BLK+0x2bc]=0; slot(10,28); a->on_frame(); CHECK(said.back()==pro,"story menu: carousel back");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==pro,"story menu: query reads the chapter");
+    ram[BLK+0x2ac]=0xd2; a->on_frame(); CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. Yes","story menu: play box, its icon counted in the drawn length");
+    ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","story menu: play box No");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. No","story menu: query reads the box");
+    a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back().rfind("Prologue - Path to Sanctuary. Play",0)==0,"story menu: open box read after attaching");
+    ram[BLK+0x2c4]=0; ram[BLK+0x2ac]=0x19a; a->on_frame(); CHECK(said.back()=="Depart on a journey? Yes","story menu: depart box");
+    // A second scenario: its own carousel, its chapter rows from the second table, stars counted.
+    ram[BLK+0x2b8]=2; ram[BLK+0x2b4]=1; ram[BLK+0x2ac]=0x69; k=said.size(); a->on_frame(); CHECK(said.size()==k,"story menu: a name not the drawn length, silent");
+    slot(0,16); a->on_frame(); CHECK(said.back()=="The Final Battle, 2 of 2","story menu: second scenario by its drawn length");
+    ram[BLK+0x2ac]=0xcd; slot(10,23); slot(11,17); a->on_frame(); CHECK(said.back()=="Prologue - A Final Hope. Difficulty: 1 of 5","story menu: one chapter, its difficulty in stars");
+    // Each guard silences the screen.
+    struct SG{uint32_t at,bad; const char* name;};
+    const SG sg[]={ {OBJ+8,BLK+4,"story menu: block not the object's, silent"}, {BLK+0x2ac,0x70,"story menu: another state, silent"},
+      {R1,12,"story menu: the game's chapter table not as measured, silent"}, {BLK+0x2b4,2,"story menu: pick past the scenarios, silent"},
+      {BLK+0x30c,4,"story menu: no such scenario, silent"}, {BLK+0x2bc+4,1,"story menu: carousel past the list, silent"},
+      {BLK+0x628+0x2cc,12,"story menu: chapter id past the table, silent"}, {TO+0x20*10+4,22,"story menu: drawn title length mismatch, silent"},
+      {PH,0,"story menu: no pak, silent"}, {H0+0x4f8,0,"story menu: no menu object, silent"} };
+    const std::string q3="Prologue - A Final Hope. Difficulty: 1 of 5";
+    for(const SG& g: sg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); CHECK(quiet && said.back()!=q3,g.name);
+      ram[g.at]=keep; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()==q3,g.name); }
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || (f>=SV && f<SV+0x100) || f==PH || (f>=P && f<P+0x4000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80)) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"story menu: cleared, silent"); }
   // Customization menu (addendum 75): the overlay's menu object, its working block in the menu
   // arena, the top list's cursor, the help and labels "mess pak" files and the introduction page.
   { const uint32_t MP=0x08b01cf8, AR=0x08b84b28, M=0x09ae6c40, A=0x0968ca40, B=A+0x80, C=B+0xb84, FW=0x089d726c, F=0x08bcccc0;

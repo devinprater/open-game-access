@@ -3814,6 +3814,215 @@ static void ManualFrame(void)
 }
 static void ManualReset(void) { g_manKey = -1; g_manRow = -1; g_manPage = -1; }
 
+// ---- Story Mode's screens before a chapter (addendum 94) ----
+// Story Mode's own menu object hangs off the board's UI holder: *(0x08B41CC0) + 0x4F8 (0
+// outside Story Mode), its working block at +8, which is the object + 0x80. In the block:
+// +0x228 the handle of the "mess pak" it reads (table 2 its lines, table 11 the stage names),
+// +0x22C one text object a slot (+4 the drawn length), +0x2A8 flags, +0x2AC the screen's state,
+// +0x2B4 the highlighted scenario (+0x2B8 how many are offered, their ids from +0x308),
+// +0x2BC a carousel position per scenario, +0x2C4 the box cursor (0 Yes or the first row), and
+// from +0x628 a list of chapter ids per scenario, 0x2CC apart, its count at +0x30. A chapter
+// id is a row of the game's own table (0x08A93A32 for scenario 0, 0x08A93A7A for the others),
+// 8 bytes: the title line, the synopsis (or difficulty) line and the two "Play this story?"
+// lines (flag 0x20 picks the second for scenario 0, the first for the others). The story in
+// progress is the object's +0x20 record + 20 * scenario: +0x2A its stage line, +0x2C its
+// chapter (1-based; scenario 1 maps it through 0x08A93ADA). Measured on the disc 2026-12-07.
+static const uint32_t SM_HOLDER = 0x08B41CC0u, SM_OBJ = 0x4F8u, SM_BLOCK = 0x80u, SM_SAVE = 0x20u;
+static const uint32_t SM_PAK = 0x228u, SM_SLOTS = 0x22Cu, SM_FLAGS = 0x2A8u, SM_STATE = 0x2ACu;
+static const uint32_t SM_PICK = 0x2B4u, SM_PICKS = 0x2B8u, SM_CAROUSEL = 0x2BCu, SM_ROW = 0x2C4u, SM_SCENS = 0x308u;
+static const uint32_t SM_LIST = 0x628u, SM_LIST_SIZE = 0x2CCu, SM_LIST_COUNT = 0x30u;
+static const uint32_t SM_ROWS0 = 0x08A93A32u, SM_ROWS1 = 0x08A93A7Au, SM_ORDER1 = 0x08A93ADAu;
+static const uint32_t SM_SCENARIO = 0x69u, SM_PROGRESS = 0x6Eu, SM_CONTINUE = 0x73u, SM_CHAPTERS = 0xCDu;
+static const uint32_t SM_PLAY = 0xD2u, SM_ABANDON = 0xD7u, SM_DEPART = 0x19Au;
+static const int SM_TEXT = 2, SM_STAGES = 11;
+static const int SM_LINE_HEAD = 57, SM_LINE_CONTINUE = 58, SM_LINE_RETURN = 59, SM_LINE_ASK_CONTINUE = 60;
+static const int SM_LINE_ABANDON = 62, SM_LINE_DEPART = 56;
+static uint32_t g_smKey = 0xFFFFFFFFu;
+static int g_smRow = -1, g_smChapter = -1;
+static int16_t SmH(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
+// The drawn length of a slot's text, or -1.
+static int SmSlotLen(uint32_t blk, int slot)
+{
+    uint32_t t = u32(blk + SM_SLOTS + 4u * (uint32_t) slot);
+    if (!PdmHeap(t)) return -1;
+    uint32_t n = u32(t + 4u);
+    return n > 512u ? -1 : (int) n;
+}
+// A line of the pak, when the slot shows it. The slot's length counts each character and
+// button icon, not line breaks, colour codes or the code that ends a colour.
+static bool SmLine(uint32_t tbl, int line, uint32_t blk, int slot, char* out, size_t cap)
+{
+    size_t shown;
+    if (!MsgLine(tbl, line, out, cap, &shown)) return false;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) line), a = tbl + 2u * off;
+    uint32_t units = g_host->read16(g_host->ctx, a) / 2u, drawn = 0;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
+        if (ch == 0) break;
+        if (ch == 0x10) { k += 2; continue; }
+        if (ch == 0x1E) { drawn++; k++; continue; }
+        if (ch == '\n' || ch < 0x20) continue;
+        drawn++;
+    }
+    if (slot >= 0 && SmSlotLen(blk, slot) != (int) drawn) { out[0] = 0; return false; }
+    return true;
+}
+// "Difficulty: ★★☆☆☆" reads as "Difficulty: 2 of 5".
+static void SmStars(char* s, size_t cap)
+{
+    static const char kOn[] = "\xE2\x98\x85", kOff[] = "\xE2\x98\x86";
+    char* p = strstr(s, kOn);
+    if (!p) return;
+    int on = 0, all = 0;
+    char* e = p;
+    for (;;) {
+        if (!strncmp(e, kOn, 3)) { on++; all++; e += 3; }
+        else if (!strncmp(e, kOff, 3)) { all++; e += 3; }
+        else break;
+    }
+    char tail[256];
+    snprintf(tail, sizeof tail, "%s", e);
+    snprintf(p, cap - (size_t) (p - s), "%d of %d%s", on, all, tail);
+}
+struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row; };
+static uint32_t SmRowAddr(int scen, int id) { return (scen == 0 ? SM_ROWS0 : SM_ROWS1) + 8u * (uint32_t) id; }
+// The open Story Mode screen; false when none (or it fails a check).
+static bool SmNow(SmView* v)
+{
+    uint32_t hold = u32(SM_HOLDER);
+    if (!PdmHeap(hold)) return false;
+    uint32_t obj = u32(hold + SM_OBJ);
+    if (!PdmHeap(obj) || u32(obj + 8u) != obj + SM_BLOCK) return false;
+    v->blk = obj + SM_BLOCK;
+    v->state = u32(v->blk + SM_STATE);
+    uint32_t s = v->state;
+    if (s != SM_SCENARIO && s != SM_PROGRESS && s != SM_CONTINUE && s != SM_CHAPTERS && s != SM_PLAY && s != SM_ABANDON && s != SM_DEPART) return false;
+    uint32_t h = u32(v->blk + SM_PAK);
+    v->text = PakTable(h, SM_TEXT);
+    v->stages = PakTable(h, SM_STAGES);
+    if (!v->text) return false;
+    // The game's chapter table, by its first rows (a build check).
+    if (SmH(SM_ROWS0) != 4 || SmH(SM_ROWS0 + 2u) != 25 || SmH(SM_ROWS1) != 13 || SmH(SM_ROWS1 + 2u) != 34) return false;
+    uint32_t picks = u32(v->blk + SM_PICKS), pick = u32(v->blk + SM_PICK);
+    if (picks < 1u || picks > 4u || pick >= picks) return false;
+    uint32_t scen = u32(v->blk + SM_SCENS + 4u * pick);
+    if (scen > 3u) return false;
+    v->scen = (int) scen; v->pick = (int) pick; v->picks = (int) picks;
+    v->row = (int) u32(v->blk + SM_ROW);
+    v->chapter = v->chapters = v->id = -1;
+    if (scen <= 1u) {
+        uint32_t list = v->blk + SM_LIST + SM_LIST_SIZE * scen;
+        uint32_t n = u32(list + SM_LIST_COUNT), c = u32(v->blk + SM_CAROUSEL + 4u * scen);
+        uint32_t ids = scen == 0 ? 9u : 12u;
+        if (n >= 1u && n <= ids && c < n) {
+            uint32_t id = u32(list + 4u * c);
+            if (id < ids) { v->chapter = (int) c; v->chapters = (int) n; v->id = (int) id; }
+        }
+    }
+    if ((s == SM_CHAPTERS || s == SM_PLAY) && v->id < 0) return false;
+    if (s != SM_SCENARIO && s != SM_CHAPTERS && v->row != 0 && v->row != 1) return false;
+    return true;
+}
+// The story in progress: its title and stage, as the box's panel shows them.
+static bool SmProgress(const SmView& v, char* out, size_t cap)
+{
+    if (v.scen > 1 || !v.stages) return false;
+    uint32_t rec = u32(v.blk - SM_BLOCK + SM_SAVE);
+    if (!PdmHeap(rec)) return false;
+    rec += 20u * (uint32_t) v.scen;
+    int ch = SmH(rec + 0x2Cu) - 1;
+    if (ch < 0) ch = 0;
+    int id = ch;
+    if (v.scen == 1) {
+        id = -1;
+        for (int k = 0; k < 12; k++) if (SmH(SM_ORDER1 + 2u * (uint32_t) k) == ch) id = k;
+    }
+    if (id < 0 || id >= (v.scen == 0 ? 9 : 12)) return false;
+    char title[128], stage[96];
+    if (!SmLine(v.text, SmH(SmRowAddr(v.scen, id)), v.blk, 10, title, sizeof title)) return false;
+    if (!SmLine(v.stages, (int) g_host->read16(g_host->ctx, rec + 0x2Au), v.blk, 13, stage, sizeof stage)) return false;
+    snprintf(out, cap, "%s, %s.", title, stage);
+    return true;
+}
+// The chapter under the carousel: "Title, 1 of 2. Synopsis".
+static bool SmChapter(const SmView& v, bool strict, char* out, size_t cap)
+{
+    char title[128], more[192];
+    uint32_t r = SmRowAddr(v.scen, v.id);
+    if (!SmLine(v.text, SmH(r), v.blk, 10, title, sizeof title)) return false;
+    if (!SmLine(v.text, SmH(r + 2u), v.blk, 11, more, sizeof more)) { if (strict) return false; more[0] = 0; }
+    SmStars(more, sizeof more);
+    if (v.chapters > 1) snprintf(out, cap, "%s, %d of %d.%s%s", title, v.chapter + 1, v.chapters, more[0] ? " " : "", more);
+    else snprintf(out, cap, "%s.%s%s", title, more[0] ? " " : "", more);
+    return true;
+}
+// The screen's line: whole (its question, then the row) or the row alone. A panel is drawn a
+// few frames after its screen: strict waits for all of it (false until then).
+static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
+{
+    char line[640], a[256], b[256];
+    const char* yn = v.row == 0 ? "Yes" : "No";
+    switch (v.state) {
+    case SM_SCENARIO:
+        if (!SmLine(v.text, v.scen, v.blk, 0, a, sizeof a)) return false;
+        if (v.picks > 1) snprintf(line, sizeof line, "%s, %d of %d", a, v.pick + 1, v.picks);
+        else snprintf(line, sizeof line, "%s", a);
+        break;
+    case SM_PROGRESS:
+        if (!SmLine(v.text, v.row == 0 ? SM_LINE_CONTINUE : SM_LINE_RETURN, v.blk, v.row == 0 ? 6 : 8, b, sizeof b)) return false;
+        if (!whole) { snprintf(line, sizeof line, "%s", b); break; }
+        if (!SmLine(v.text, SM_LINE_HEAD, v.blk, 1, a, sizeof a)) return false;
+        snprintf(line, sizeof line, "%s %s", a, b);
+        break;
+    case SM_CHAPTERS:
+        if (!SmChapter(v, strict, line, sizeof line)) return false;
+        break;
+    case SM_CONTINUE: case SM_ABANDON: case SM_DEPART: case SM_PLAY: {
+        if (!whole) { snprintf(line, sizeof line, "%s", yn); break; }
+        if (v.state == SM_PLAY) {
+            uint32_t r = SmRowAddr(v.scen, v.id);
+            bool second = (u32(v.blk + SM_FLAGS) & 0x20u) != 0;
+            if (v.scen != 0) second = !second;
+            if (!SmLine(v.text, SmH(r), v.blk, 10, b, sizeof b)) return false;
+            if (!SmLine(v.text, SmH(r + (second ? 6u : 4u)), v.blk, 4, a, sizeof a)) return false;
+            snprintf(line, sizeof line, "%s. %s %s", b, a, yn);
+            break;
+        }
+        int q = v.state == SM_CONTINUE ? SM_LINE_ASK_CONTINUE : v.state == SM_ABANDON ? SM_LINE_ABANDON : SM_LINE_DEPART;
+        int slot = v.state == SM_CONTINUE ? 2 : v.state == SM_ABANDON ? 3 : 5;
+        if (!SmLine(v.text, q, v.blk, slot, a, sizeof a)) return false;
+        if (v.state != SM_DEPART && SmProgress(v, b, sizeof b)) snprintf(line, sizeof line, "%s %s %s", a, b, yn);
+        else if (strict && v.state != SM_DEPART) return false;
+        else snprintf(line, sizeof line, "%s %s", a, yn);
+        break; }
+    default: return false;
+    }
+    SayLine(line, pri);
+    return true;
+}
+static const int SM_WAIT = 20;   // frames a new screen or chapter waits for its panel
+static int g_smWait = 0;
+static void StoryFrame(void)
+{
+    SmView v;
+    if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; return; }
+    uint32_t key = v.state | ((uint32_t) v.scen << 16) | ((uint32_t) v.pick << 20);
+    bool arrive = key != g_smKey;
+    bool moved = !arrive && (v.state == SM_CHAPTERS ? v.chapter != g_smChapter : v.state != SM_SCENARIO && v.row != g_smRow);
+    if (!arrive && !moved) { g_smWait = 0; return; }
+    bool strict = g_smWait < SM_WAIT;
+    g_smWait++;
+    if (SmSay(v, arrive || v.state == SM_CHAPTERS, strict, oga::Priority::Normal)) {
+        g_smKey = key; g_smRow = v.row; g_smChapter = v.chapter; g_smWait = 0;
+    }
+}
+static bool SayStory(oga::Priority pri)
+{
+    SmView v;
+    return SmNow(&v) && SmSay(v, true, false, pri);
+}
+static void StoryReset(void) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; }
+
 // ---- Customization menu (addendum 75) ----
 // Triangle on the field opens Customization: Abilities, Equipment, Accessories, Summons,
 // Assist, Adjust Level, Shop, with the highlighted row's help line along the bottom. Its menu
@@ -4767,6 +4976,7 @@ static void OnFrame(void)
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
     g_gwSaid = -1;
+    StoryFrame();
     int t = TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -4890,6 +5100,7 @@ static void Command(oga::Command cmd)
         char ml[96];
         if (MapLine(ml, sizeof ml)) { SayLine(ml, oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
+        if (SayStory(oga::Priority::High)) return;
         int m = MainIndex();
         if (m >= 0) { if (MainShowing(m)) SayLine(kMainEntries[m], oga::Priority::High); return; }
         int c = ConfigIndex();
@@ -4904,7 +5115,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); }
 
 } // namespace dissidia012
 

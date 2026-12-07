@@ -16866,3 +16866,80 @@ dropping the handle check, the block check, either in-use check or
 the drawn check, letting line 5 through, speaking a drawn line again
 every frame, Where Am I in the wrong order, one speech group for all
 lines, or the default wait each fail at least one check.
+
+## Addendum 94: Story Mode's screens before a chapter
+
+The gap. Picking Story Mode on the main menu said "Story Mode" and
+then nothing until a chapter's opening scene: the scenario screen
+("The Twelfth Cycle"), the "There is a story in progress." box with
+Continue and Return to story selection menu., the "Continue this
+story?" box, the chapter carousel (title, synopsis), the "Do you wish
+to abandon the current story in progress?" box and the "Play this
+story?" box were all silent. Without them a blind player cannot
+choose a chapter or tell continuing from abandoning.
+
+Finding it. Story Mode's menu object hangs off the board's UI holder:
+*(0x08B41CC0) + 0x4F8 (0 outside Story Mode; 0x096C8780 on the disc),
+its working block at +8, which is the object + 0x80. In the block:
+
+- +0x228 the handle of the "mess pak" it reads (0x099FB5C0); table 2
+  holds its lines (0 to 3 the scenario names, 4 to 24 the chapter
+  titles, 25 to 33 the synopses, 34 to 45 the difficulty lines, 55
+  "Play this story?", 56 "Depart on a journey?", 57 to 62 the boxes),
+  table 11 the stage names;
+- +0x22C one text object a slot (+4 its drawn length: characters and
+  button icons, not line breaks or colour codes), set by 0x08A8DB4C
+  through 0x0887B3EC;
+- +0x2A8 flags, +0x2AC the state: 0x69 scenario, 0x6E story in
+  progress, 0x73 continue, 0xCD chapters, 0xD2 play, 0xD7 abandon,
+  0x19A depart (set at 0x08A932F4; not seen on the disc);
+- +0x2B4 the highlighted scenario, +0x2B8 how many are offered, their
+  ids from +0x308;
+- +0x2BC a carousel position per scenario, +0x2C4 the box cursor (0
+  Yes or the first row);
+- from +0x628 the chapter ids offered, per scenario, 0x2CC apart, the
+  count at +0x30.
+
+A chapter id is a row of the game's own table, 0x08A93A32 for
+scenario 0 and 0x08A93A7A for the others, 8 bytes: title line, the
+synopsis or difficulty line, and two "Play this story?" lines, the
+second picked by flag 0x20 for scenario 0 (the first for the others;
+0x08A8DA70). The story in progress is the object's +0x20 record plus
+20 times the scenario: +0x2A its stage line, +0x2C its chapter
+(1-based; scenario 1 maps it through the order table at 0x08A93ADA),
+read by 0x08A92188 for the boxes' panel. Slots used: 0 the scenario
+name, 1 the progress box's heading, 6 and 8 its rows, 2 "Continue this
+story?", 3 the abandon question, 4 "Play this story?", 5 "Depart on a
+journey?", 10 the chapter title, 11 its synopsis, 13 the stage.
+
+The adapter reads the state and speaks each line only when its slot's
+drawn length matches, so a stale slot stays quiet. A box's panel is
+drawn a few frames after the box: the line waits up to 20 frames for
+it and is then read without it. Difficulty stars read as "Difficulty:
+1 of 5". Yes and No are drawn as pictures and spoken as the words.
+
+On the disc (save with Chapter 1 in progress, quicksaved in a copy):
+"The Twelfth Cycle"; "There is a story in progress. Continue";
+"Return to story selection menu."; "Continue this story? Chapter 1 -
+A New Threat, Ancient Volcano Ring - Gulg. Yes", "No"; "Prologue -
+Path to Sanctuary, 1 of 2. In the midst of battle, Cosmos recalls her
+warriors to Sanctuary."; "Chapter 1 - A New Threat, 2 of 2. Cosmos
+entrusts her warriors with a special "power" at Sanctuary."; "Do you
+wish to abandon the current story in progress? Chapter 1 - A New
+Threat, Ancient Volcano Ring - Gulg. Yes"; "Prologue - Path to
+Sanctuary. Play this story? Triangle: Open the Customization menu.
+Yes". Where Am I repeats the screen with its row. Yes on the play box
+went to the chapter's opening scene with nothing more from the menu.
+Triangle there opened Customization, already read (addendum 75).
+
+Not read yet: the lead character and level under the chapter title
+("Lightning Lv 1") are not in the pak's text and stay silent; the
+second scenario, its difficulty lines, the Bonus Line variant and
+"Depart on a journey?" are checked on the host only. Also seen, still
+silent: "Story Mode Quicksave data was detected. Resume from Quicksave
+data?" after Load Game.
+
+Tests: scripts/dissidia012-adapter-test.sh = 996 passed, 0 failed (953
+after addendum 93). Sabotage: no panel wait, dropping the drawn-length
+check, not counting button icons, or a position on a one-chapter list
+each fail at least one check.
