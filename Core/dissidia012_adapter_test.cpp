@@ -1796,6 +1796,7 @@ int main(){
     tl[11]=u"Obtained \x10\x8641\xff01\x13\x13 gil\x1b."; tl[12]=u"Received \x10\x8141\xff81\x13\x13 PP\x1b."; tl[13]=u"Charging \x1d...";
     tl[16]=u"Obtained material for \x1e\x1601: \x10\x8641\xff01\x1a\x1b"; tl[21]=u"Obtained material for \x1e\x1601: \x10\x8641\xff01\x18\x1b";
     tl[28]=u"\xd7"; tl[29]=u"Bonus:"; tl[30]=u"\x13 obtained \x13 EXP."; tl[0]=u"\x10\x8641\xff01Level increased by \x13! (\x13\x2192\x13)";
+    tl[1]=u"Basic stats up!"; tl[2]=u"\x10\x8141\xff81" u"Accessory Slots\x1b increased by \x13."; tl[4]=u"Learned \x10\x8141\xff81\x13\x1b abilities!";
     tl[34]=u"\x13 and power of \x13 produced \x10\x8141\xff81\x13\x1b.";
     table(TPL,tl);
     std::vector<std::u16string> items(330,u"?"); items[326]=u"Flash's Desire"; table(INAMES,items);
@@ -1838,6 +1839,47 @@ int main(){
     ram[rec(4)+0x30]=R+0x14; ram[R+0x14]=38; a->on_frame(); CHECK(said.size()==k,"results: a line table of another size stays silent");
     ram[R+0x14]=39; a->on_frame(); CHECK(said.back()=="Received 1 AP.","results: speaks once the table checks out");
     put(4,2,20,-5,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Received -5 AP.","results: a value read signed");
+    // The growth lines in the corner (level ups and the like) beside the banners.
+    { const uint32_t C=0x0960d7d0; auto ob=[&](int i){ return C+0x1C+0x44*(uint32_t)i; };
+      auto gput=[&](int i,uint32_t line,uint32_t v,uint32_t w,uint32_t drawn){ uint32_t o=ob(i); ram[o]=0x000b0201; ram[o+8]=line; ram[o+0xC]=v; ram[o+0x10]=w;
+        ram[o+0x28]=drawn; ram[o+0x38]=R+0x14; ram[o+0x3C]=C+0xC; };
+      put(4,0,0,0,0,0); ram[C]=0x1efe0001; for(int i=0;i<9;i++) gput(i,0xFFFFFFFFu,0,0,0);
+      k=said.size(); gput(1,0,1,2,0x08bf55d4); a->on_frame(); CHECK(said.size()==k,"growth: no block yet, silent");
+      ram[R+0x64]=C; a->on_frame(); CHECK(said.back()=="Level increased by 1! (1 to 2)","growth: level up with the old and new level");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"growth: spoken once");
+      gput(0,1,0,0,0x08bf5630); a->on_frame(); CHECK(said.back()=="Basic stats up!" && said.size()==k+1,"growth: the next line alone");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Level increased by 1! (1 to 2) Basic stats up!","growth: Where Am I in the order they came up");
+      put(4,2,20,1,0,0x08bf2c94); a->on_frame(); CHECK(said.back()=="Received 1 AP.","growth: a banner beside them");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Received 1 AP. Level increased by 1! (1 to 2) Basic stats up!","growth: Where Am I gives the banner first");
+      put(4,0,0,0,0,0);
+      gput(2,2,1,0,0x08bf5700); a->on_frame(); CHECK(said.back()=="Accessory Slots increased by 1.","growth: accessory slots");
+      gput(3,3,257,0,0x08bf5750); a->on_frame(); CHECK(said.back()=="Learned Ground Evasion!","growth: an ability learned");
+      gput(4,4,3,0,0x08bf57a0); a->on_frame(); CHECK(said.back()=="Learned 3 abilities!","growth: abilities learned");
+      { size_t k2=said.size(); gput(4,4,3,0,0); a->on_frame(); CHECK(said.size()==k2,"growth: a line taken down stays silent"); }
+      gput(5,0,3,5,0x08bf57f0); a->on_frame(); CHECK(said.back()=="Level increased by 2! (3 to 5)","growth: the gain is the difference");
+      gput(5,0,3,5,0x08bf5840); a->on_frame(); { size_t k2=said.size(); gput(5,0,3,5,0x08bf5890); a->on_frame(); CHECK(said.back()=="Level increased by 2! (3 to 5)" && said.size()==k2+1,"growth: a new drawing speaks again"); }
+      for(int i=0;i<6;i++) gput(i,0xFFFFFFFFu,0,0,0); a->on_frame();
+      k=said.size(); gput(6,5,1,0,0x08bf58a0); a->on_frame(); CHECK(said.size()==k,"growth: a line past the five stays silent");
+      gput(6,1,0,0,0); a->on_frame(); CHECK(said.size()==k,"growth: not drawn, silent");
+      gput(6,1,0,0,0x08bf58e0); ram[ob(6)+0x38]=0x09aee8b4; a->on_frame(); CHECK(said.size()==k,"growth: another line handle, silent");
+      ram[ob(6)+0x38]=R+0x14; ram[ob(6)+0x3C]=C+0x10; a->on_frame(); CHECK(said.size()==k,"growth: another block, silent");
+      ram[ob(6)+0x3C]=C+0xC; ram[ob(6)]=0x000b0200; a->on_frame(); CHECK(said.size()==k,"growth: an object not in use, silent");
+      ram[ob(6)]=0x000b0201; ram[C]=0x1efe0000; a->on_frame(); CHECK(said.size()==k,"growth: a block not in use, silent");
+      ram[C]=0x1efe0001; a->on_frame(); CHECK(said.back()=="Basic stats up!" && said.size()==k+1,"growth: speaks once all checks pass");
+      gput(6,0xFFFFFFFFu,0,0,0); a->on_frame(); ram[R+0x14]=38; k=said.size(); gput(7,2,2,0,0x08bf5930); a->on_frame(); CHECK(said.size()==k,"growth: a line table of another size, silent");
+      ram[R+0x14]=39; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Accessory Slots increased by 2.","growth: heard once the table checks out");
+      // Lines that come up together are all heard through the speech queue.
+      for(int i=0;i<9;i++) gput(i,0xFFFFFFFFu,0,0,0); a->on_frame();
+      { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false;
+        oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* AQ=oga::announce_create(sink,cfg);
+        h.announce_q=AQ; h.now_ms=0; qsaid.clear();
+        gput(0,0,4,5,0x08bf6000); gput(1,1,0,0,0x08bf6050); gput(2,2,1,0,0x08bf60a0);
+        for(int i=0;i<400;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(AQ,h.now_ms); }
+        auto qh=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+        CHECK(qh("Level increased by 1! (4 to 5)") && qh("Basic stats up!") && qh("Accessory Slots increased by 1."),"growth: lines up together are all heard");
+        h.announce_q=nullptr; oga::announce_destroy(AQ); }
+      ram[R+0x64]=0; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Level increased")==std::string::npos,"growth: gone, Where Am I leaves them out");
+      for(auto it=ram.begin(); it!=ram.end();){ it=(it->first>=C && it->first<C+0x2A0)?ram.erase(it):std::next(it); } }
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=ad==0x089D6854||ad==0x089D72BC||ad==0x089D72B8||ad==0x089D7294||ad==0x089D7290||ad==0x089D740C||ad==0x089D7408||ad==0x089D773C||(ad>=0x089CC020&&ad<0x089CC0B0)||(ad>=0x09B49108&&ad<0x09B49120)||ad==0x09B4E828||ad==0x09B4E82C||(ad>=Q&&ad<Q+0x2100)||(ad>=R&&ad<R+0x80);
       it=drop?ram.erase(it):std::next(it); }
     a->on_frame(); }
