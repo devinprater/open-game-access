@@ -2481,6 +2481,80 @@ static void PdmShown(char* out, size_t cap)
     if (f >= 0) snprintf(out + n, cap - n, "%sFoe Paradigm %s.", n ? " " : "", kParadigms[f]);
 }
 
+// ---- The EX gauge and EX Mode (addendum 99) ----
+// Each fighter points at its live stats at fighter+0x52C (the player's at 0x09762250 and the
+// foe's at 0x09763070 in a Quick Battle, read on the disc): u16 HP damage taken at +0x08, u16 max
+// HP at +0x0C, u16 Bravery at +0x14 and the EX gauge, a float, at +0x18. The gauge is full at
+// 10000: writing 10000 there brought up the game's own "R + Square: Enter EX Mode", and R+Square
+// then entered EX Mode, with the gauge draining to 0 over about 20 seconds. While a fighter is in
+// EX Mode its word at fighter+0x5B0 has bit 0x40000 set (both sides, player and CPU, measured on
+// entry and after the gauge ran out). The stats are trusted only while max HP less damage is the
+// HP the battle HUD draws for that side.
+static const uint32_t EX_STATS = 0x52Cu, EX_DMG = 0x08u, EX_MAXHP = 0x0Cu, EX_GAUGE = 0x18u;
+static const uint32_t EX_FLAGS = 0x5B0u, EX_MODE_BIT = 0x40000u;
+static const float EX_FULL = 10000.0f;
+static const char* const kGroupExOwn = "ex-own";
+static const char* const kGroupExFoe = "ex-foe";
+struct ExSide { float gauge; bool mode; };
+struct ExTrack { bool primed = false, full = false, mode = false; };
+static ExTrack g_exOwn, g_exFoe;
+// One fighter's gauge and mode; false when its stats don't read or don't match the HUD's HP.
+static bool ExRead(uint32_t f, int hudHP, ExSide* s)
+{
+    if (!PdmHeap(f)) return false;
+    uint32_t t = u32(f + EX_STATS);
+    if (!PdmHeap(t)) return false;
+    int maxHP = g_host->read16(g_host->ctx, t + EX_MAXHP), dmg = g_host->read16(g_host->ctx, t + EX_DMG);
+    if (maxHP - dmg != hudHP) return false;   // the HUD HP is above 0 in a live fight
+    float g = f32at(t + EX_GAUGE);
+    if (!(g >= 0.0f && g <= EX_FULL)) return false;   // also refuses NaN
+    s->gauge = g;
+    s->mode = (u32(f + EX_FLAGS) & EX_MODE_BIT) != 0;
+    return true;
+}
+static void ExReset(void) { g_exOwn = ExTrack{}; g_exFoe = ExTrack{}; }
+// One side's frame. The first read primes silently; then entering and leaving EX Mode speak, and
+// so does the foe's gauge filling (the player's own full gauge brings up the game's hint, which
+// the battle line reader already speaks).
+static void ExStep(ExTrack& t, const ExSide* s, bool foe)
+{
+    if (!s) return;   // unreadable this frame: keep the latch as it was
+    bool full = s->gauge >= EX_FULL;
+    if (!t.primed) { t.primed = true; t.full = full; t.mode = s->mode; return; }
+    const char* group = foe ? kGroupExFoe : kGroupExOwn;
+    if (s->mode != t.mode) {
+        t.mode = s->mode;
+        t.full = full;
+        if (foe) SayBattle(s->mode ? "Foe EX Mode." : "Foe EX Mode over.", group, oga::Priority::Normal);
+        else SayBattle(s->mode ? "EX Mode." : "EX Mode over.", group, oga::Priority::Normal);
+        return;
+    }
+    if (full != t.full) {
+        t.full = full;
+        if (full && foe && !s->mode) SayBattle("Foe EX gauge full.", group, oga::Priority::Normal);
+    }
+}
+static void ExFrame(const BattleHud& b)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    ExSide o, f;
+    bool oo = ExRead(own, b.ownHP, &o), fo = ExRead(foe, b.foeHP, &f);
+    ExStep(g_exOwn, oo ? &o : nullptr, false);
+    ExStep(g_exFoe, fo ? &f : nullptr, true);
+}
+// ", EX gauge 45 percent", ", EX gauge full" or ", EX Mode, 60 percent left"; empty when unread.
+static void ExPart(uint32_t f, int hudHP, char* out, size_t cap)
+{
+    out[0] = 0;
+    ExSide s;
+    if (!ExRead(f, hudHP, &s)) return;
+    int pc = (int) (s.gauge * 100.0f / EX_FULL);
+    if (s.mode) snprintf(out, cap, ", EX Mode, %d percent left", pc);
+    else if (s.gauge >= EX_FULL) snprintf(out, cap, ", EX gauge full");
+    else snprintf(out, cap, ", EX gauge %d percent", pc);
+}
+
 // Frames left in which a BREAK the banner already announced keeps the stage-pool line quiet
 // (the banner is drawn about a second before the pool empties; addendum 65).
 static int g_banBreakQuiet = 0;
@@ -2493,6 +2567,7 @@ static void BattleReset(void)
     g_pendFoeBeep = g_pendOwnBeep = false; g_pendFoeHz = g_pendOwnHz = 0.0f;
     g_battleLive = false; g_lastPool = -1;
     PdmReset();
+    ExReset();
 }
 
 // Returns true while a fight is live (the menu and field watches stay out of it).
@@ -2512,9 +2587,11 @@ static bool BattleFrame(void)
         HealthPrime(g_foeTrack, b.foeHP);
         g_lastPool = b.pool;
         PdmFrame();
+        ExFrame(b);
         return true;
     }
     PdmFrame();
+    ExFrame(b);
     HealthWatch(g_foeTrack, b.foeHP, true);
     HealthWatch(g_ownTrack, b.ownHP, false);
     // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
@@ -5442,9 +5519,14 @@ static bool SayBattleStatus(void)
     MsgShown(shown, sizeof shown);
     char pdm[64];
     PdmShown(pdm, sizeof pdm);
-    char line[160 + sizeof pdm + sizeof shown];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d. Foe HP %d, Bravery %d. Stage Bravery %d.%s%s%s%s",
-             b.ownHP, b.ownBRV, b.foeHP, b.foeBRV, b.pool, pdm[0] ? " " : "", pdm, shown[0] ? " " : "", shown);
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    char exo[48], exf[48];
+    ExPart(own, b.ownHP, exo, sizeof exo);
+    ExPart(foe, b.foeHP, exf, sizeof exf);
+    char line[160 + sizeof exo + sizeof exf + sizeof pdm + sizeof shown];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s. Foe HP %d, Bravery %d%s. Stage Bravery %d.%s%s%s%s",
+             b.ownHP, b.ownBRV, exo, b.foeHP, b.foeBRV, exf, b.pool, pdm[0] ? " " : "", pdm, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }

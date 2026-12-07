@@ -1180,6 +1180,61 @@ int main(){
       auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
       CHECK(heard("Foe broken.") && heard("Ravager") && heard("Foe Commando"),"queue: stances heard behind a long line");
       h.announce_q=nullptr; oga::announce_destroy(Q); }
+    // Addendum 99: the EX gauge and EX Mode. Each fighter's live stats at *(fighter+0x52C): u16
+    // damage +0x08, u16 max HP +0x0C, float gauge +0x18 (full 10000); EX Mode is bit 0x40000 of
+    // fighter+0x5B0. Read only while max HP less damage is the HUD's HP for that side.
+    { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
+      const uint32_t SA=0x09762250u, SB=0x09763070u;
+      const std::string ws="Your HP 1000, Bravery 73, EX gauge 10 percent. Foe HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.";
+      off(); run(2); ram[A+0xD5C]=0; ram[B+0xD5C]=0; ram[P+0x14]=A;
+      ram[A+0x52C]=SA; ram[SA+0x0C]=1000; ram[SA+0x08]=0; fl(SA+0x18,1000.0f); ram[A+0x5B0]=0x10035u;
+      ram[B+0x52C]=SB; ram[SB+0x0C]=1428; ram[SB+0x08]=1090; fl(SB+0x18,4567.0f); ram[B+0x5B0]=0x10031u;
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"ex: fight joined, primed silently");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==ws,"ex: where gives both gauges");
+      k=said.size(); fl(SB+0x18,10000.0f); run(2); CHECK(said.size()==k+1 && said.back()=="Foe EX gauge full.","ex: foe gauge full");
+      run(20); CHECK(said.size()==k+1,"ex: full gauge not repeated");
+      fl(SA+0x18,10000.0f); run(5); CHECK(said.size()==k+1,"ex: own full gauge left to the game's hint");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Your HP 1000, Bravery 73, EX gauge full. Foe HP 338, Bravery 117, EX gauge full. Stage Bravery 133.","ex: where says full");
+      k=said.size(); ram[A+0x5B0]=0x50035u; run(2); CHECK(said.size()==k+1 && said.back()=="EX Mode.","ex: own EX Mode");
+      fl(SA+0x18,6050.0f); run(5); CHECK(said.size()==k+1,"ex: draining gauge is silent");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP 1000, Bravery 73, EX Mode, 60 percent left. Foe",0)==0,"ex: where gives EX Mode and what is left");
+      k=said.size(); fl(SA+0x18,0.0f); ram[A+0x5B0]=0x10035u; run(2); CHECK(said.size()==k+1 && said.back()=="EX Mode over.","ex: own EX Mode over");
+      k=said.size(); ram[B+0x5B0]=0x200D1031u; fl(SB+0x18,9990.0f); run(2); CHECK(said.size()==k+1 && said.back()=="Foe EX Mode.","ex: foe EX Mode, not a gauge line");
+      fl(SB+0x18,10000.0f); run(2); CHECK(said.size()==k+1,"ex: foe gauge at the top in EX Mode is not a full gauge");
+      fl(SB+0x18,0.0f); ram[B+0x5B0]=0x10031u; run(2); CHECK(said.size()==k+2 && said.back()=="Foe EX Mode over.","ex: foe EX Mode over");
+      fl(SB+0x18,9999.0f); run(2); CHECK(said.size()==k+2,"ex: almost full is silent");
+      fl(SB+0x18,10000.0f); run(2); CHECK(said.size()==k+3 && said.back()=="Foe EX gauge full.","ex: foe full again after emptying");
+      // The stats are trusted only while they agree with the HUD.
+      fl(SA+0x18,2500.0f); fl(SB+0x18,4567.0f); run(2);
+      k=said.size(); ram[SA+0x08]=1; run(2); ram[A+0x5B0]=0x50035u; run(5); CHECK(said.size()==k,"ex: HP not matching the HUD, silent");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Your HP 1000, Bravery 73. Foe HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.","ex: where leaves out a side that doesn't match");
+      ram[SA+0x08]=0; run(2); CHECK(said.size()==k+2 && said.back()=="EX Mode.","ex: a change made while unreadable is said once readable");
+      ram[A+0x5B0]=0x10035u; run(2); k=said.size();
+      auto quiet=[&](const char* m){ ram[A+0x5B0]=0x50035u; run(3); CHECK(said.size()==k,m); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP 1000, Bravery 73. Foe",0)==0,m); k=said.size(); ram[A+0x5B0]=0x10035u; run(3); CHECK(said.size()==k,m); };
+      fl(SA+0x18,std::nanf("")); quiet("ex: NaN gauge unread"); fl(SA+0x18,10000.5f); quiet("ex: gauge past full unread");
+      fl(SA+0x18,-1.0f); quiet("ex: negative gauge unread"); fl(SA+0x18,2500.0f);
+      auto fake=[&](uint32_t t){ ram[t+0x0C]=1000; ram[t+0x08]=0; fl(t+0x18,2500.0f); ram[A+0x52C]=t; };
+      fake(0x01000000u); quiet("ex: stats outside RAM unread"); fake(SA+2); quiet("ex: stats pointer misaligned unread"); ram[A+0x52C]=SA;
+      ram[SA+0x0C]=0; quiet("ex: max HP 0 unread"); ram[SA+0x0C]=1000; ram[SA+0x08]=1200; quiet("ex: damage past max HP unread"); ram[SA+0x08]=0;
+      run(2); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Your HP 1000, Bravery 73, EX gauge 25 percent. Foe HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.","ex: readable again");
+      // The player is whichever fighter the player word names.
+      ram[SA+0x08]=1090; ram[SA+0x0C]=1428; ram[SB+0x08]=0; ram[SB+0x0C]=1000; ram[P+0x14]=B; run(2);
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Your HP 1000, Bravery 73, EX gauge 45 percent. Foe HP 338, Bravery 117, EX gauge 25 percent. Stage Bravery 133.","ex: player is the second listed fighter");
+      ram[SA+0x08]=0; ram[SA+0x0C]=1000; ram[SB+0x08]=1090; ram[SB+0x0C]=1428; ram[P+0x14]=A; run(2);
+      // A new fight primes again: EX Mode already on is not announced.
+      off(); run(2); a->command(oga::Command::WhereAmI); CHECK(said.back().find("EX")==std::string::npos,"ex: overlay gone, no gauge");
+      k=said.size(); ram[A+0x5B0]=0x50035u; fl(SB+0x18,10000.0f); on(); run(140); CHECK(said.size()==k,"ex: next fight primes silently");
+      // Through the real queue: both sides entering EX Mode together are both heard.
+      { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+        oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+        h.announce_q=Q; h.now_ms=0;
+        auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+        ram[A+0x5B0]=0x10035u; qrun(10); qsaid.clear();
+        ram[A+0x5B0]=0x50035u; ram[B+0x5B0]=0x50031u; qrun(200);
+        auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+        CHECK(heard("EX Mode.") && heard("Foe EX Mode."),"queue: both EX Modes heard");
+        h.announce_q=nullptr; oga::announce_destroy(Q); }
+      ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
     // Addendum 66: the lock-on beacon. The player's target word (fighter+0x1114) names the foe;
     // positions at fighter+0x80/+0x84/+0x88 give the distance the host beacon beeps by.
     { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
