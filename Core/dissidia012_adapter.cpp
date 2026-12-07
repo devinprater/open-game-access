@@ -2797,8 +2797,27 @@ static const uint32_t RES_FIGHTER_MAP = 0x089CC020u; // 35 words: a fighter numb
 static const int RES_FIGHTERS = 35;
 static uint32_t g_resSaid = 0;    // record address of the result spoken, 0 = none
 static uint32_t g_resDrawn = 0;   // its drawn-text word
+// The growth lines that stay up in the corner beside the banners ("Level increased by 1! (1→2)",
+// "Basic stats up!", accessory slots, learned abilities) are a second set: R+0x64 is a block C
+// (+0 in use) with 9 objects of 0x44 bytes from C+0x1C. In an object: +0 in use (byte), +8 the
+// line, 0 to 4 (-1 empty), +0xC and +0x10 its values, +0x28 the drawn text, +0x38 the line handle
+// (R+0x14) and +0x3C C+0xC. Its show routine (0x08B19D2C) fills line 0 with the gain, the old
+// and the new level ("%d" each), lines 2 and 4 with +0xC, line 3 with ability +0xC.
+static const uint32_t RES_GROWTH = 0x64u, RES_GROWTH_OBJS = 0x1Cu, RES_GROWTH_SIZE = 0x44u;
+static const int RES_GROWTH_COUNT = 9, RES_GROWTH_LINES = 5;
+static const uint32_t RES_GROWTH_WAIT_MS = 10000u;   // how long a growth line may wait behind the others
+static const char* const kGroupGrowth[RES_GROWTH_COUNT] = { "growth0", "growth1", "growth2", "growth3",
+    "growth4", "growth5", "growth6", "growth7", "growth8" };
+static uint32_t g_growDrawn[RES_GROWTH_COUNT];   // drawn word last spoken per object, 0 = none
+static uint32_t g_growSeq[RES_GROWTH_COUNT];     // when it was spoken, for Where Am I's order
+static uint32_t g_growNext = 1;
 
 static void ResultReset(void) { g_resSaid = 0; g_resDrawn = 0; }
+static void GrowthReset(void)
+{
+    for (int k = 0; k < RES_GROWTH_COUNT; k++) { g_growDrawn[k] = 0; g_growSeq[k] = 0; }
+    g_growNext = 1;
+}
 static int16_t s16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
 // Line idx of a handle's table: the address of its first unit and how many units it has.
 static bool ResLineAt(uint32_t handle, int idx, uint32_t* at, uint32_t* units)
@@ -2881,6 +2900,7 @@ static bool ResArgText(const ResArg& g, char* out, size_t* n, size_t cap)
     for (const char* c = v; *c; c++) if (!ResPut(out, n, cap, (uint8_t) *c)) return false;
     return true;
 }
+static bool ResRender(uint32_t lines, int line, const ResArg* a, int na, char* out, size_t cap);
 // The words of the result in record r, as the game draws them; false when any part is missing.
 static bool ResText(uint32_t r, char* out, size_t cap)
 {
@@ -2908,8 +2928,14 @@ static bool ResText(uint32_t r, char* out, size_t cap)
     }
     default: break;
     }
+    return ResRender(lines, k.line, a, na, out, cap);
+}
+// The game's line `line` of the results table with its arguments filled in.
+static bool ResRender(uint32_t lines, int line, const ResArg* a, int na, char* out, size_t cap)
+{
+    out[0] = 0;
     uint32_t at, units;
-    if (!ResLineAt(lines, k.line, &at, &units)) return false;
+    if (!ResLineAt(lines, line, &at, &units)) return false;
     size_t n = 0;
     int next = 0;
     for (uint32_t i = 0; i < units; i++) {
@@ -2960,12 +2986,73 @@ static void ResultFrame(void)
     char t[192];
     if (ResText(r, t, sizeof t)) SayGrouped(t, kGroupResult, oga::Priority::Normal);
 }
+// Growth object k when it is up and checks out, else 0; *lines gets the line handle.
+static uint32_t GrowthObj(int k, uint32_t* lines)
+{
+    uint32_t root = u32(RES_ROOT);
+    if (!RamPtr(root)) return 0;
+    *lines = root + RES_LINES;
+    uint32_t c = u32(root + RES_GROWTH);
+    if (!RamPtr(c) || !(u32(c) & 0xFFu)) return 0;
+    if (u32(*lines) != (uint32_t) RES_LINE_COUNT || !RamPtr(u32(*lines + 4u))) return 0;
+    uint32_t o = c + RES_GROWTH_OBJS + RES_GROWTH_SIZE * (uint32_t) k;
+    if (!(u32(o) & 0xFFu) || u32(o + 8u) >= (uint32_t) RES_GROWTH_LINES || !u32(o + 0x28u)) return 0;
+    if (u32(o + 0x38u) != *lines || u32(o + 0x3Cu) != c + 0xCu) return 0;
+    return o;
+}
+static bool GrowthText(uint32_t o, uint32_t lines, char* out, size_t cap)
+{
+    int line = (int) u32(o + 8u);
+    int32_t v = (int32_t) u32(o + 0xCu), w = (int32_t) u32(o + 0x10u);
+    ResArg a[3];
+    int na = 0;
+    switch (line) {
+    case 0: a[na++] = { 0, w - v, 0 }; a[na++] = { 0, v, 0 }; a[na++] = { 0, w, 0 }; break;
+    case 2: case 4: a[na++] = { 0, v, 0 }; break;
+    case 3: a[na++] = { 1, v, 0 }; break;
+    default: break;
+    }
+    return ResRender(lines, line, a, na, out, cap);
+}
+static void GrowthFrame(void)
+{
+    for (int k = 0; k < RES_GROWTH_COUNT; k++) {
+        uint32_t lines, o = GrowthObj(k, &lines);
+        if (!o) { g_growDrawn[k] = 0; g_growSeq[k] = 0; continue; }
+        uint32_t drawn = u32(o + 0x28u);
+        if (drawn == g_growDrawn[k]) continue;
+        g_growDrawn[k] = drawn;
+        g_growSeq[k] = g_growNext++;
+        char t[160];
+        if (!GrowthText(o, lines, t, sizeof t)) continue;
+        // They come up a few frames apart and stay up, so each waits its turn behind the others.
+        if (g_host->announce_q)
+            oga::announce(g_host->announce_q, oga::Announcement{t, oga::Priority::Normal, kGroupGrowth[k], nullptr, RES_GROWTH_WAIT_MS, 0, -1}, g_host->now_ms);
+        else SayGrouped(t, kGroupGrowth[k], oga::Priority::Normal);
+    }
+}
+// Where Am I: the banner on show, then the growth lines in the order they came up.
 static bool SayResult(oga::Priority pri)
 {
+    char all[640];
+    size_t n = 0;
+    all[0] = 0;
     uint32_t r = ResShowing();
     char t[192];
-    if (!r || !ResText(r, t, sizeof t)) return false;
-    SayGrouped(t, kGroupResult, pri);
+    if (r && ResText(r, t, sizeof t)) n += (size_t) snprintf(all + n, sizeof all - n, "%s", t);
+    bool used[RES_GROWTH_COUNT] = {};
+    for (;;) {
+        int best = -1;
+        for (int k = 0; k < RES_GROWTH_COUNT; k++)
+            if (!used[k] && g_growSeq[k] && (best < 0 || g_growSeq[k] < g_growSeq[best])) best = k;
+        if (best < 0) break;
+        used[best] = true;
+        uint32_t lines, o = GrowthObj(best, &lines);
+        if (!o || !GrowthText(o, lines, t, sizeof t)) continue;
+        if (n < sizeof all) n += (size_t) snprintf(all + n, sizeof all - n, "%s%s", n ? " " : "", t);
+    }
+    if (!all[0]) return false;
+    SayGrouped(all, kGroupResult, pri);
     return true;
 }
 
@@ -4662,6 +4749,7 @@ static void OnFrame(void)
     MsgFrame();                       // battle lines speak whatever else owns the frame
     BannerFrame();
     ResultFrame();
+    GrowthFrame();
     TutFrame();
     EndFrame();
     PreFrame();
@@ -4816,7 +4904,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); }
 
 } // namespace dissidia012
 
@@ -4832,7 +4920,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP), the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -4862,7 +4950,8 @@ const Adapter kDissidia012 = {
     "decided, Victory! or Defeat. is spoken, then the winner's voiced line from its "
     "subtitle (What'd you expect?); Where Am I repeats both. The results after a win "
     "(Flash's Desire x1 created!, Received 1 AP., Obtained 14 gil.) are read one by one "
-    "as they show, and Where Am I repeats the one on show. The voiced line before a "
+    "as they show, as are the level ups beside them (Level increased by 1! (1 to 2), "
+    "Basic stats up!), and Where Am I repeats what is on show. The voiced line before a "
     "fight (Some things in life you just do.) is read as its subtitle appears. Story "
     "scenes read their subtitles and the narration over the scenery as each line "
     "appears, and Where Am I repeats the narration on show. Start's pause menu says "

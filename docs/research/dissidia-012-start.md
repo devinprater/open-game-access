@@ -16814,3 +16814,55 @@ condition, the count condition, reading values unsigned, the space
 after a colon, the line-count check, using the ability table for
 items, the wrong gear size, the wrong fighter map and two job lines
 instead of three each fail at least one check.
+
+## Addendum 93: level ups after a win, and the board line after a fight
+
+The gap. When a win levels Lightning up, two lines come up in the
+lower right beside the results banners and stay there: "Level
+increased by 1! (1→2)" and "Basic stats up!". They were silent.
+
+Finding it. They are not in the results queue of addendum 92. The
+results root R (*(0x089D6854)) holds a second block at R+0x64: +0 in
+use, then 9 objects of 0x44 bytes from +0x1C. In an object: +0 in use
+(byte), +8 the line of the results table (0 to 4, -1 empty), +0xC and
++0x10 its values, +0x28 the drawn text, +0x38 the line handle (R+0x14)
+and +0x3C the block's +0xC. The show routine 0x08B19D2C picks the line
+from +8: line 0 "Level increased by <13>! (<13>→<13>)" with the gain
+(+0x10 minus +0xC), the old level (+0xC) and the new (+0x10), each
+printed with "%d"; line 1 "Basic stats up!"; line 2 "Accessory Slots
+increased by <13>." and line 4 "Learned <13> abilities!" with +0xC;
+line 3 "Learned <ability>!" with ability +0xC.
+
+The adapter speaks each object once when it is drawn, each in its own
+speech group with a 10-second wait, since they come up a few frames
+apart and stay up. Where Am I now gives the banner on show and then
+these lines in the order they came up.
+
+On the disc (chapter 1, Lake board, Capricious Reaper on disc 22, the
+fight that took Lightning from level 1 to 2): "Level increased by 1!
+(1 to 2)" and "Basic stats up!" came up ten frames apart before
+"Received 1 AP."; Where Am I during the gil banner gave "Obtained 14
+gil. Level increased by 1! (1 to 2) Basic stats up!". Accessory slots
+and learned abilities are checked on the host only.
+
+The board line after a fight. Addendum 92 noted that the arrival line
+after a win still named the beaten foe ("Right: Fleeting Flash on disc
+31"). That only happens when the reader starts during the fight: the
+board then counts as new on its return and reads its arrival line
+before the game marks the foe beaten (about 23 frames later, through
+the board's message queue at *(0x089D8528), posted by 0x08B366B4 and
+handled by 0x08B38EF8, which sets the piece's +2 to 3). In play from
+the board, the board stays live through the fight and nothing is
+re-read on return: engaging Fleeting Flash on disc 33 from disc 32 and
+winning gave no stale line, and Where Am I afterwards gave "Right:
+disc 33, empty". Not changed.
+
+Also seen, still silent: the board's "? KP × ? BATTLES" banner on the
+return from a chain of fights.
+
+Tests: scripts/dissidia012-adapter-test.sh = 953 passed, 0 failed (929
+after addendum 92). Sabotage: the level gain read as the new level,
+dropping the handle check, the block check, either in-use check or
+the drawn check, letting line 5 through, speaking a drawn line again
+every frame, Where Am I in the wrong order, one speech group for all
+lines, or the default wait each fail at least one check.
