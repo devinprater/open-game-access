@@ -16943,3 +16943,112 @@ Tests: scripts/dissidia012-adapter-test.sh = 996 passed, 0 failed (953
 after addendum 93). Sabotage: no panel wait, dropping the drawn-length
 check, not counting button icons, or a position on a one-chapter list
 each fail at least one check.
+
+## Addendum 95: the start menu's help lines, submenus and Save and Quit box
+
+A. THE GAP. The start menu (Story Mode, Battle Mode, Communications
+Mode, PP Catalog, Collection, Data Config, Options) read its seven
+labels and nothing else. The help line under each row was not read.
+Inside Battle Mode, Communications Mode and Collection the submenu
+rows (Quick Battle (1-on-1), Quick Battle (Party), Arcade Mode,
+Online Lobby, Group Battle, Friend Cards, Artifacts, Communications,
+Creation) were silent. Worse, the submenu's cursor lives in the word
+the adapter used as the setup screen's id (0x096AEC1C), so after Circle
+closed a submenu with its cursor past its first row, the whole start
+menu went silent until the game was restarted. PP Catalog, greyed out,
+was silent by design, and the "Save and return to the title screen?"
+box that Circle opens on the start menu was silent too.
+
+B. THE LIST. The start menu draws every label from one list of text
+objects at 0x096AEA78 + 4 * i (+4 the drawn length in characters, +0xC
+the colour with alpha in the top byte, 0 when hidden). The handle of
+its "mess pak" is the word just before the list, 0x096AEA74 (0x099FB5C0
+on this boot, the file at 0x096AF1C0); table 0 of that pak holds every
+label and help line:
+
+    Story Mode 0 / 17        Arcade Mode 1 / 18      Labyrinth 2 / 19
+    Quick Battle (1-on-1) 3 / 20                     Online Lobby 5 / 22
+    Friend Cards 6 / 23      Artifacts 8 / 25        Communications 9 / 26
+    PP Catalog 10 / 27       Collection 11 / 28      Data Config 12 / 29
+    Options 13 / 30          Battle Mode 64 / 67     Museum 65 / 68
+    Creation 66 / 69         Group Battle 70 / 71    Quick Battle (Party) 72 / 73
+    "You cannot select this yet." 34 and 35
+    "Save and return to the title screen?" 58, "Saving..." 59
+
+Slots 0 to 6 are the main rows in screen order (Story Mode, Battle
+Mode, Data Config, Communications Mode, Collection, PP Catalog,
+Options; lengths 10, 11, 11, 19, 10, 10, 7). PP Catalog's slot is
+drawn at alpha 0x7E while it is greyed, against 0xFD for the others.
+Slots 21 to 31 are the submenu rows, one per entry wherever it is
+offered: 21 Quick Battle (1-on-1), 22 Quick Battle (Party), 23 Arcade
+Mode, 24 Labyrinth, 25 Online Lobby, 26 Group Battle, 27 Friend Cards,
+28 Artifacts, 29 Communications, 30 Museum, 31 Creation (lengths 21,
+20, 11, 9, 12, 12, 12, 9, 14, 6, 8). Only the rows on offer are drawn:
+Battle Mode showed 21, 22 and 23 (Labyrinth not yet unlocked),
+Communications Mode 25 to 29 (screenshot: Online Lobby, Group Battle,
+Friend Cards, Artifacts, Communications), Collection 31 alone (Museum
+locked; screenshot: Creation only). The row under the cursor is drawn
+again at slot 32 + k and 43 + k. Slots 54 to 71 hold every help line
+at once, all at full alpha, so which help line is on the bar is not
+read from them.
+
+C. THE SUBMENU CURSOR. 0x096AEC1C is the cursor (0 the first row
+drawn), with tag 8 at 0x096AEC18, the last index at 0x096AEC24 and a
+mirror at 0x096AEC44. Battle Mode: last index 2, Down read 1 then 2.
+Communications Mode: last index 4. Collection: last index 0. After
+Circle the four words keep their values (Communications Mode closed
+at row 1 read 8, 1, 4, 1) while no submenu row is drawn.
+
+D. THE BOX. Circle on the start menu opens the Save and Quit box. Its
+question is a text object at slot 81, which holds nothing while the
+box is down. The cursor is 0x096AECEC, tag 9 at 0x096AECE8, last index
+1 at 0x096AECF4: 1 No (it opens there), 0 Yes. Left read 0, Right 1.
+
+E. THE READER. A start menu row is "Label. Help line." The help line
+is added only when the row's own slot draws the label's length, so a
+different list or pak adds nothing and the label alone is said. The
+start menu is still read when the setup id holds a submenu's cursor
+(the tag, mirror and bound above agree). A submenu is read when its
+drawn rows number the last index plus one and the cursor's k-th drawn
+row is the one drawn again at 32 + k; while a submenu fades or its
+cursor is ahead of the highlight nothing is said. When Circle closes a
+submenu, the parent row is said again. Leaving for a submenu's own
+screen hides every main row; on the way back the main rows are drawn
+14 frames before the submenu's, so arriving on the start menu waits
+up to 24 frames for a submenu before saying the main row. Greyed PP
+Catalog says "PP Catalog. You cannot select this yet."; when its slot
+is not drawn at all it stays silent. The box reads "Save and return
+to the title screen? No" on arrival and Yes or No after, when the
+slot's drawn length matches line 58; the row under the box is not said
+again when it closes. Where Am I reads whichever is up.
+
+F. ON THE DISC (copy memstick save, start menu): "Story Mode. Unlock
+gateways around the world map to progress through the story."; "Battle
+Mode. Engage in various types of battles."; "Quick Battle (1-on-1).
+Engage in customizable one-on-one battles against the computer.";
+"Quick Battle (Party). Engage in customizable party battles against the
+computer."; "Arcade Mode. Use preset or custom characters to run a
+gauntlet of battles."; back with Circle, "Battle Mode. ..."; "Online
+Lobby. Enter a room and engage in battles against friends."; "Group
+Battle. Team up with friends to take part in party battles."; "Friend
+Cards. View your Friend Cards and battle against ghost opponents.";
+"PP Catalog. You cannot select this yet."; "Collection. View or add
+new items to your collection."; "Creation. Create and view battle
+replay data or original quests."; "Data Config. Change various player
+settings like player name, Play Plan, or Bonus Day."; "Save and return
+to the title screen? No", "Yes". Into Quick Battle and back: only
+"Quick Battle (1-on-1). ..." on the return, not Battle Mode first.
+Yes on the box saved and left the menu with nothing more said.
+
+Not read yet: Quick Battle's character select and its "Play as this
+character?" box; Quick Battle (Party)'s party list; the Data Config
+screen behind the start menu's Data Config (Player Name, Play Plan,
+Bonus Day, Battle Mode, Story Mode, Party, Friend Card, Original
+Rules); "Saving..." after Yes. Options, Labyrinth, Museum and the
+Communications rows past their labels were not opened.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1025 passed, 0 failed
+(996 after addendum 94). Sabotage: dropping the submenu-cursor case
+from the main menu's check, the arrival wait, the greyed test, the
+highlight agreement, the drawn-row count, the label-length check, or
+the box's tag, bound or question length each fail at least one check.

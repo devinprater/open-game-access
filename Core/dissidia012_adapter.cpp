@@ -19,7 +19,8 @@
  * paradigms, the lists of abilities to enable and the List of all known abilities are read
  * (addendum 77), and Adjust Level and its Yes or No box are read (addendum 78), and the field's
  * pause menu, its Save and Quit box and the Start Menu after it are read (addendum 79), and the
- * Help Manual's topics and pages (addendum 80).
+ * Help Manual's topics and pages (addendum 80), and the start menu's help lines, its submenus
+ * and its Save and Quit box (addendum 95).
  * Every address below is STATIC (decrypted EBOOT, Ghidra project oga-ghidra-dissidia012)
  * and is NOT runtime-confirmed. Do not carry an address from dissidia_adapter.cpp
  * (ULUS10437) into this file: 012 loads at 0x08804040, has three overlays linked at
@@ -594,25 +595,37 @@ static bool TalkFrame(void)
 }
 
 static const uint32_t MAIN_CURSOR = 0x096AEBECu, MAIN_MIRROR = 0x096AEC14u;
-static const char* kMainEntries[7] = { "Story Mode", "Battle Mode", "Communications Mode",
-                                       "PP Catalog", "Collection", "Data Config", "Options" };
+// The start menu's submenus (addendum 95) keep their cursor in the setup id's word, 0x096AEC1C,
+// with tag 8 at 0x096AEC18, the last row's index at 0x096AEC24 and a mirror at 0x096AEC44. The
+// words stay set after Circle closes the submenu, so the main menu is still the main menu when
+// the setup id holds that cursor (measured on the disc 2026-12-07: back from Communications Mode
+// at its row 1 the main menu went silent before this).
+static const uint32_t MSUB_TAG = 0x096AEC18u, MSUB_MAX = 0x096AEC24u, MSUB_MIRROR = 0x096AEC44u;
+static const uint32_t MSUB_ROWS = 11u;
+static bool SubWords(uint32_t cur)
+{
+    uint32_t mx = u32(MSUB_MAX);
+    return u32(MSUB_TAG) == 8u && u32(MSUB_MIRROR) == cur && mx < MSUB_ROWS && cur <= mx;
+}
 static int MainIndex(void)
 {
     if (!g_host || TitleIndex() >= 0) return -1;
     // Back from Save and Quit (addendum 79) the setup id's word holds a picture's bytes, not 0:
     // then the row bound after the cursor (6) has to hold too. A setup screen's id is small.
     uint32_t sid = u32(SETUP_ID);
-    if (u32(MAIN_CURSOR - 4) != 8u || (sid != 0u && (sid < 0x100u || u32(MAIN_CURSOR + 8) != 6u))) return -1;
+    if (u32(MAIN_CURSOR - 4) != 8u || (sid != 0u && !SubWords(sid) && (sid < 0x100u || u32(MAIN_CURSOR + 8) != 6u))) return -1;
     uint32_t i = u32(MAIN_CURSOR);
     if (i > 6 || u32(MAIN_MIRROR) != i) return -1;
     return (int) i;
 }
-static int g_lastMain = -1;
+static int g_lastMain = -1, g_lastSub = -2, g_lastQuit = -1, g_mainWait = -1;
+static const int MAIN_WAIT = 24;   // frames a main menu arrival waits for a submenu
 static int g_lastLang = -2, g_lastXfer = -1;
 static int g_langWait = -1;   // frames waited for the language value on arrival; -1 not waiting
 static const int LANG_WAIT_FRAMES = 30;
-// Only speak a row that is actually available. PP Catalog (row 3) is greyed out on a fresh save and the
-// cursor still lands on it; the flag that enables it is NOT found yet, so it stays silent. Fail quiet.
+// PP Catalog (row 3) is greyed out on a fresh save and the cursor still lands on it. The flag that
+// enables it is not found; its slot's alpha tells (addendum 95, SayMain), and without the slot the
+// row stays silent.
 static bool MainShowing(int row) { return row != 3; }
 
 
@@ -3814,6 +3827,141 @@ static void ManualFrame(void)
 }
 static void ManualReset(void) { g_manKey = -1; g_manRow = -1; g_manPage = -1; }
 
+// ---- The start menu's help lines and submenus (addendum 95) ----
+// The start menu draws from one list of text objects, 0x096AEA78 + 4 * i (+4 the drawn length,
+// +0xC the colour, alpha in the top byte: 0 hidden), with the handle of its "mess pak" just
+// before it at 0x096AEA74; table 0 of that pak holds every label and help line. The main rows
+// are slots 0 to 6 in screen order (Story Mode, Battle Mode, Data Config, Communications Mode,
+// Collection, PP Catalog, Options; slot 5 is half alpha while PP Catalog is greyed). The
+// submenu rows are slots 21 to 31, one per entry wherever it is listed, and only the rows on
+// offer are drawn: Battle Mode showed 21, 22 and 23, Communications Mode 25 to 29, Collection
+// 31 alone while Museum is locked. The row under the cursor is drawn again at slot 32 + k (and
+// 43 + k), so the submenu's cursor (the k-th row drawn) has to agree with that copy before a
+// row is read. Measured on the disc 2026-12-07 with the copy memstick's save.
+static const uint32_t MENU_PAK = 0x096AEA74u, MENU_SLOTS = 0x096AEA78u;
+static const int MSUB_FIRST = 21, MSUB_LIT = 32;
+struct MenuRow { int slot, help; const char* name; };
+static const MenuRow kMainRows[7] = {
+    { 0, 17, "Story Mode" }, { 1, 67, "Battle Mode" }, { 3, 21, "Communications Mode" },
+    { 5, 27, "PP Catalog" }, { 4, 28, "Collection" }, { 2, 29, "Data Config" }, { 6, 30, "Options" },
+};
+static const MenuRow kSubRows[11] = {
+    { 21, 20, "Quick Battle (1-on-1)" }, { 22, 73, "Quick Battle (Party)" }, { 23, 18, "Arcade Mode" },
+    { 24, 19, "Labyrinth" }, { 25, 22, "Online Lobby" }, { 26, 71, "Group Battle" },
+    { 27, 23, "Friend Cards" }, { 28, 25, "Artifacts" }, { 29, 26, "Communications" },
+    { 30, 68, "Museum" }, { 31, 69, "Creation" },
+};
+static uint32_t MenuSlot(int i)
+{
+    uint32_t t = u32(MENU_SLOTS + 4u * (uint32_t) i);
+    return PdmHeap(t) ? t : 0;
+}
+static bool MenuLit(int i) { uint32_t t = MenuSlot(i); return t && (u32(t + 0xCu) >> 24) != 0; }
+// The characters and icons a pak line draws (not line breaks, colour codes or the code that
+// ends a colour), or -1 when the line is out of reach.
+static int PakDrawn(uint32_t tbl, int line)
+{
+    if (!RamPtr(tbl) || line < 0) return -1;
+    uint32_t n = g_host->read16(g_host->ctx, tbl);
+    if ((uint32_t) line >= n) return -1;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) line);
+    if (off <= n) return -1;
+    uint32_t a = tbl + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u;
+    if (units > 1024u) return -1;
+    int drawn = 0;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
+        if (ch == 0) break;
+        if (ch == 0x10) { k += 2; continue; }
+        if (ch == 0x1E) { drawn++; k++; continue; }
+        if (ch == '\n' || ch < 0x20) continue;
+        drawn++;
+    }
+    return drawn;
+}
+// "Name. Help line." The help line comes only when the row's own slot draws the name's length,
+// so a pak or a list that is not the start menu's adds nothing; the name alone otherwise.
+static void MenuRowLine(const MenuRow& r, char* out, size_t cap)
+{
+    snprintf(out, cap, "%s", r.name);
+    uint32_t t = MenuSlot(r.slot);
+    if (!t || u32(t + 4u) != (uint32_t) strlen(r.name)) return;
+    uint32_t tbl = PakTable(u32(MENU_PAK), 0);
+    char help[256];
+    size_t shown;
+    if (!tbl || !MsgLine(tbl, r.help, help, sizeof help, &shown) || !help[0]) return;
+    snprintf(out, cap, "%s. %s", r.name, help);
+}
+// PP Catalog (main row 3) takes a cursor step while it is greyed out. Its slot is then drawn at
+// half alpha (0x7E against 0xFD for the others, measured on the disc 2026-12-07) and the help
+// bar says line 34, "You cannot select this yet." Without its slot the row stays silent.
+static const int MAIN_GREYED = 3, LINE_LOCKED = 34;
+static bool SayMain(int m, oga::Priority pri)
+{
+    char line[320];
+    if (m == MAIN_GREYED) {
+        uint32_t t = MenuSlot(kMainRows[m].slot);
+        uint32_t alpha = t ? u32(t + 0xCu) >> 24 : 0;
+        if (!alpha) return false;
+        if (alpha < 0xC0u) {
+            char help[128];
+            size_t shown;
+            uint32_t tbl = PakTable(u32(MENU_PAK), 0);
+            if (!tbl || !MsgLine(tbl, LINE_LOCKED, help, sizeof help, &shown) || !help[0])
+                snprintf(help, sizeof help, "You cannot select this yet.");
+            snprintf(line, sizeof line, "%s. %s", kMainRows[m].name, help);
+            SayLine(line, pri);
+            return true;
+        }
+    }
+    MenuRowLine(kMainRows[m], line, sizeof line);
+    SayLine(line, pri);
+    return true;
+}
+// Circle on the main menu asks "Save and return to the title screen?" (line 58) in a box drawn
+// at slot 81, which only holds a text object while the box is up. Its cursor is 0x096AECEC
+// (tag 9 before it, the last index 1 two words after): 0 Yes, 1 No; it opens on No.
+static const uint32_t QUIT_CURSOR = 0x096AECECu;
+static const int QUIT_SLOT = 81, QUIT_LINE = 58;
+static int QuitIndex(void)
+{
+    if (MainIndex() < 0 || !MenuLit(QUIT_SLOT)) return -1;
+    if (u32(QUIT_CURSOR - 4u) != 9u || u32(QUIT_CURSOR + 8u) != 1u) return -1;
+    uint32_t i = u32(QUIT_CURSOR), tbl = PakTable(u32(MENU_PAK), 0);
+    if (i > 1u || !tbl || PakDrawn(tbl, QUIT_LINE) != (int) u32(MenuSlot(QUIT_SLOT) + 4u)) return -1;
+    return (int) i;
+}
+static void SayQuit(int q, bool whole, oga::Priority pri)
+{
+    const char* row = q == 0 ? "Yes" : "No";
+    char ask[128], line[192];
+    size_t shown;
+    if (!whole || !MsgLine(PakTable(u32(MENU_PAK), 0), QUIT_LINE, ask, sizeof ask, &shown) || !ask[0]) { SayLine(row, pri); return; }
+    snprintf(line, sizeof line, "%s %s", ask, row);
+    SayLine(line, pri);
+}
+// -2 no submenu drawn, -1 one is opening, closing or moving, else the kSubRows index of the row
+// under the cursor.
+static int SubIndex(void)
+{
+    if (MainIndex() < 0) return -2;
+    int vis[11], n = 0, lit = -1, lits = 0;
+    for (int k = 0; k < (int) MSUB_ROWS; k++) {
+        if (MenuLit(MSUB_FIRST + k)) vis[n++] = k;
+        if (MenuLit(MSUB_LIT + k)) { lit = k; lits++; }
+    }
+    if (n == 0) return -2;
+    uint32_t cur = u32(SETUP_ID);
+    if (!SubWords(cur) || n != (int) u32(MSUB_MAX) + 1 || lits != 1 || vis[cur] != lit) return -1;
+    return lit;
+}
+static void SaySub(int s, oga::Priority pri)
+{
+    char line[320];
+    MenuRowLine(kSubRows[s], line, sizeof line);
+    SayLine(line, pri);
+}
+
 // ---- Story Mode's screens before a chapter (addendum 94) ----
 // Story Mode's own menu object hangs off the board's UI holder: *(0x08B41CC0) + 0x4F8 (0
 // outside Story Mode), its working block at +8, which is the object + 0x80. In the block:
@@ -3854,17 +4002,8 @@ static bool SmLine(uint32_t tbl, int line, uint32_t blk, int slot, char* out, si
 {
     size_t shown;
     if (!MsgLine(tbl, line, out, cap, &shown)) return false;
-    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) line), a = tbl + 2u * off;
-    uint32_t units = g_host->read16(g_host->ctx, a) / 2u, drawn = 0;
-    for (uint32_t k = 0; k < units; k++) {
-        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
-        if (ch == 0) break;
-        if (ch == 0x10) { k += 2; continue; }
-        if (ch == 0x1E) { drawn++; k++; continue; }
-        if (ch == '\n' || ch < 0x20) continue;
-        drawn++;
-    }
-    if (slot >= 0 && SmSlotLen(blk, slot) != (int) drawn) { out[0] = 0; return false; }
+    int drawn = PakDrawn(tbl, line);
+    if (slot >= 0 && SmSlotLen(blk, slot) != drawn) { out[0] = 0; return false; }
     return true;
 }
 // "Difficulty: ★★☆☆☆" reads as "Difficulty: 2 of 5".
@@ -5046,9 +5185,44 @@ static void OnFrame(void)
         }
     }
     int m = sc ? -1 : MainIndex();
-    if (m != g_lastMain) {
+    int quit = m >= 0 ? QuitIndex() : -1;
+    if (quit != g_lastQuit) {
+        if (quit >= 0) SayQuit(quit, g_lastQuit < 0, oga::Priority::Normal);
+        g_lastQuit = quit;
+    }
+    int sub = m >= 0 ? SubIndex() : -2;
+    if (quit >= 0) {
+        g_lastMain = m;                       // the main row under the box is not said again
+        g_mainWait = -1;
+    } else if (sub >= 0) {
+        if (sub != g_lastSub) SaySub(sub, oga::Priority::Normal);
+        g_lastSub = sub;
         g_lastMain = m;
-        if (m >= 0 && MainShowing(m)) SayLine(kMainEntries[m], oga::Priority::Normal);
+        g_mainWait = -1;
+    } else if (sub == -1) {
+        g_lastMain = m;                       // a submenu fading in or out, or its cursor between rows
+        g_mainWait = -1;
+    } else {
+        // Back from a submenu the main row is said again, once the main rows are drawn.
+        // A submenu's own screen (Quick Battle) hides the whole menu: that is leaving, and the
+        // menu's return is an arrival.
+        bool hidden = m >= 0 && MenuSlot(kMainRows[m].slot);
+        for (int i = 0; hidden && i < 7; i++) hidden = !MenuLit(i);
+        if (hidden) { g_lastSub = -2; g_lastMain = -1; g_mainWait = -1; }
+        bool back = g_lastSub >= 0 && m >= 0 && MenuLit(kMainRows[m].slot);
+        if (g_lastSub < 0 || back || m < 0) g_lastSub = -2;
+        // Back from a submenu's screen (Quick Battle) the main rows are drawn 14 frames before
+        // the submenu's (measured on the disc), so on arrival the main row waits for a submenu.
+        bool wait = false;
+        if (m >= 0 && g_lastMain < 0 && !back) {
+            if (g_mainWait < 0) g_mainWait = 0;
+            wait = ++g_mainWait < MAIN_WAIT;
+        }
+        if (!wait && (m != g_lastMain || back)) {
+            g_lastMain = m;
+            g_mainWait = -1;
+            if (m >= 0 && (MainShowing(m) || MenuSlot(kMainRows[m].slot))) SayMain(m, oga::Priority::Normal);
+        }
     }
     int c = (sc || m >= 0) ? -1 : ConfigIndex();
     if (c != g_lastCfg) {
@@ -5102,7 +5276,11 @@ static void Command(oga::Command cmd)
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
         int m = MainIndex();
-        if (m >= 0) { if (MainShowing(m)) SayLine(kMainEntries[m], oga::Priority::High); return; }
+        int quit = m >= 0 ? QuitIndex() : -1;
+        if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
+        int sub = m >= 0 ? SubIndex() : -2;
+        if (sub >= 0) { SaySub(sub, oga::Priority::High); return; }
+        if (m >= 0) { if (MainShowing(m) || MenuSlot(kMainRows[m].slot)) SayMain(m, oga::Priority::High); return; }
         int c = ConfigIndex();
         if (c >= 0) { SayLine(kCfgEntries[c], oga::Priority::High); return; }
         SayLine("Not on the field.", oga::Priority::High);
@@ -5115,7 +5293,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); }
 
 } // namespace dissidia012
 
