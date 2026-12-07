@@ -88,16 +88,20 @@ static bool Attach(const Host* host)
 // New Game / Load Game / Extras. Cursor u32 0..2 at 0x096AE20C: stepped Down x3 read
 // 0,1,2,0 and Up read 2; Cross on 2 opened the Extras screen (screenshot). The neighbours
 // below fingerprint the struct so a stale heap word is never spoken. Heap address, so a
-// mismatch fails closed.
+// mismatch fails closed. Addendum 97: the words at -4 and +4 are not fixed (0x00010101 and
+// 0x403F on a fresh boot, 0x711A0001 and 0xF8DED263 on the title the pause menu's Quicksave
+// returns to), so the fingerprint is the low byte 1 at -4, -1 at +8, the 0 at -8, and the
+// title's two files at +0xC and +0x14 with their sizes beside them, alike on both.
 static const uint32_t TITLE_CURSOR = 0x096AE20Cu;
 static const char* kTitleEntries[3] = { "New Game", "Load Game", "Extras" };
 
 static int TitleIndex(void)
 {
     if (!g_host) return -1;
-    if (u32(TITLE_CURSOR - 4) != 65793u) return -1;
-    if (u32(TITLE_CURSOR + 4) != 16447u) return -1;
+    if ((u32(TITLE_CURSOR - 4) & 0xFFu) != 1u || u32(TITLE_CURSOR - 8) != 0u) return -1;
     if (u32(TITLE_CURSOR + 8) != 0xFFFFFFFFu) return -1;
+    if (u32(TITLE_CURSOR + 0xC) != 0x096EDCC0u || u32(TITLE_CURSOR + 0x10) != 0xBE43u) return -1;
+    if (u32(TITLE_CURSOR + 0x14) != 0x096F9B80u || u32(TITLE_CURSOR + 0x18) != 0x5482u) return -1;
     uint32_t i = u32(TITLE_CURSOR);
     return i <= 2 ? (int) i : -1;
 }
@@ -5463,6 +5467,140 @@ static void SayTitle(int i, oga::Priority pri)
         g_host->speak(g_host->ctx, s, pri == oga::Priority::High);
 }
 
+// ---- The PSP's own Load screen and message boxes (addendum 97) ----
+// Load Game on the title opens the firmware's savedata dialog and, with a Story Mode quicksave
+// on the card, the next screen is the firmware's message box "Story Mode Quicksave data was
+// detected. Resume from Quicksave data?" with Yes and No. The emulator draws both itself, so
+// their cursors and sub-screens never reach guest memory; what does is the game's request block
+// for each. The savedata request sits at 0x08BAEF18 (size 0x600, "ULUS10566" at +0x3C): +0x30 is
+// 4 (list load) and +0x4C "GameData*" while the Load screen is up, +0x1C turns 1 when Circle backs
+// out and +0x4C becomes "GameData00" once a load has finished. The message box's request sits at
+// 0x08B84B54 (size 0x2C4): +0x34 1 for a message, +0x3C its text, +0x23C the options (0x10 Yes
+// and No, 0x100 No first, 0x20 a lone OK) and +0x240 the button answered, which the game clears to 0 when it
+// opens the box. Each screen ignores the pad while it fades in, so the reader follows the pad's
+// echoes only once that many frames have passed (measured on the disc: 37 and 44).
+static const uint32_t SD_PARAM = 0x08BAEF18u, SD_SIZE = 0x600u, SD_RESULT = 0x1Cu, SD_MODE = 0x30u, SD_NAME = 0x4Cu;
+static const uint32_t SD_LISTLOAD = 4u;
+static const int SD_FADE = 37;
+static const uint32_t MD_PARAM = 0x08B84B54u, MD_SIZE = 0x2C4u, MD_TYPE = 0x34u, MD_TEXT = 0x3Cu, MD_TEXT_MAX = 512u;
+static const uint32_t MD_OPTIONS = 0x23Cu, MD_PRESSED = 0x240u, MD_YESNO = 0x10u, MD_OK = 0x20u, MD_DEFAULT_NO = 0x100u;
+static const int MD_FADE = 44;
+static bool AsciiAt(uint32_t a, const char* s, bool terminated)
+{
+    size_t i = 0;
+    for (; s[i]; i++)
+        if (g_host->read8(g_host->ctx, a + (uint32_t) i) != (uint8_t) s[i]) return false;
+    return !terminated || g_host->read8(g_host->ctx, a + (uint32_t) i) == 0;
+}
+static bool SdLoadUp(void)
+{
+    return g_host && u32(SD_PARAM) == SD_SIZE && AsciiAt(SD_PARAM + 0x3Cu, "ULUS10566", true)
+        && u32(SD_PARAM + SD_MODE) == SD_LISTLOAD && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)
+        && u32(SD_PARAM + SD_RESULT) == 0u;
+}
+// The box's text with its line breaks as spaces; false unless it is printable UTF-8 ending in a 0.
+static bool MdText(char* out, size_t cap)
+{
+    size_t n = 0;
+    bool space = false;
+    for (uint32_t i = 0; i < MD_TEXT_MAX; i++) {
+        uint32_t c = g_host->read8(g_host->ctx, MD_PARAM + MD_TEXT + i);
+        if (c == 0) { out[n] = 0; while (n && out[n - 1] == ' ') out[--n] = 0; return n > 0; }
+        if (c == '\n' || c == ' ') { space = n > 0; continue; }
+        if (c < 0x20u || c == 0x7Fu || c > 0xF4u) return false;   // UTF-8 passes through ("Memory Stick™")
+        if (space && n + 1 < cap) out[n++] = ' ';
+        space = false;
+        if (n + 1 < cap) out[n++] = (char) c;
+    }
+    return false;
+}
+static bool MdUp(void)
+{
+    if (!g_host || u32(MD_PARAM) != MD_SIZE || u32(MD_PARAM + MD_TYPE) != 1u || u32(MD_PARAM + MD_PRESSED) != 0u) return false;
+    char t[8];
+    return MdText(t, sizeof t);
+}
+static bool g_titleMute = false;   // after a load, until the title struct is gone
+static bool g_sdUp = false, g_sdLoading = false, g_mdUp = false, g_mdYes = true, g_mdYesNo = false, g_mdOk = false;
+static int g_sdFrames = 0, g_mdFrames = 0;
+static void SdLine(char* out, size_t cap)
+{
+    snprintf(out, cap, "%s", g_sdLoading ? "Loading. Cross again to continue." : "Load. Cross to load your save, Circle to go back.");
+}
+static void MdLine(bool whole, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (whole && !MdText(out, cap)) out[0] = 0;
+    if (!g_mdYesNo && !g_mdOk) return;
+    size_t n = strlen(out);
+    snprintf(out + n, cap - n, "%s%s", n ? " " : "", g_mdYesNo ? (g_mdYes ? "Yes" : "No") : "OK");
+}
+// True while either screen is up: it covers everything else.
+static bool DlgFrame(void)
+{
+    char line[640];
+    bool md = MdUp();
+    if (md && !g_mdUp) {
+        uint32_t opt = u32(MD_PARAM + MD_OPTIONS);
+        g_mdYesNo = (opt & MD_YESNO) != 0;
+        g_mdOk = (opt & MD_OK) != 0;   // Yes and No win over OK (MdLine)
+        g_mdYes = !(opt & MD_DEFAULT_NO);
+        g_mdFrames = 0;
+        MdLine(true, line, sizeof line);
+        SayLine(line, oga::Priority::Normal);
+    } else if (md) {
+        g_mdFrames++;
+    }
+    bool sd = SdLoadUp();
+    if (sd && !g_sdUp) {
+        g_sdLoading = false;
+        g_sdFrames = 0;
+        SdLine(line, sizeof line);
+        SayLine(line, oga::Priority::Normal);
+    } else if (sd) {
+        g_sdFrames++;
+    }
+    bool cancel = g_sdUp && !sd && u32(SD_PARAM + SD_RESULT) == 1u;
+    bool closed = (g_sdUp || g_mdUp) && !sd && !md;
+    g_sdUp = sd;
+    g_mdUp = md;
+    // Backed out of the Load screen, the title's row is said again. After a load the game
+    // leaves the title, but its struct comes back for about 20 frames on the way (the byte
+    // before the cursor reads 0 under the screens, then 1): the title stays quiet until its
+    // struct is gone.
+    if (cancel) { g_lastTitle = -1; g_titleMute = false; }
+    else if (closed) g_titleMute = true;
+    if (g_titleMute && u32(TITLE_CURSOR + 0x10) != 0xBE43u) g_titleMute = false;
+    return md || sd;
+}
+// The pad's echoes: Left and Right move the box's Yes and No (it stops at each end), Cross on
+// the Load screen starts the load.
+static bool DlgCommand(oga::Command cmd)
+{
+    char line[64];
+    if (g_mdUp && g_mdYesNo && (cmd == oga::Command::MenuLeft || cmd == oga::Command::MenuRight)) {
+        if (g_mdFrames >= MD_FADE) g_mdYes = cmd == oga::Command::MenuLeft;
+        MdLine(false, line, sizeof line);
+        SayGrouped(line, "menu", oga::Priority::High);
+        return true;
+    }
+    if (g_sdUp && !g_mdUp && cmd == oga::Command::OskType && !g_sdLoading && g_sdFrames >= SD_FADE) {
+        g_sdLoading = true;
+        SdLine(line, sizeof line);
+        SayGrouped(line, "menu", oga::Priority::High);
+        return true;
+    }
+    return false;
+}
+static bool SayDlg(oga::Priority pri)
+{
+    char line[640];
+    if (g_mdUp) { MdLine(true, line, sizeof line); SayLine(line, pri); return true; }
+    if (g_sdUp) { SdLine(line, sizeof line); SayLine(line, pri); return true; }
+    return false;
+}
+static void DlgReset(void) { g_sdUp = g_sdLoading = g_mdUp = false; g_mdYes = true; g_mdYesNo = g_mdOk = false; g_sdFrames = g_mdFrames = 0; g_titleMute = false; }
+
 static void OnFrame(void)
 {
     TalkFrame();
@@ -5480,6 +5618,7 @@ static void OnFrame(void)
     ManualFrame();
     CustFrame();
     g_frameNo++;
+    if (DlgFrame()) return;         // the PSP's own Load screen or message box covers the game
     TitleCardFrame();
     TalkPromptFrame();
     WallBumpFrame();
@@ -5490,7 +5629,7 @@ static void OnFrame(void)
     StoryFrame();
     bool qb = QbFrame();             // Quick Battle's screens write over the start menu's arena
     qb = QsFrame() || qb;
-    int t = TitleIndex();
+    int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
         if (t >= 0) SayTitle(t, oga::Priority::Normal);
@@ -5608,7 +5747,9 @@ static void OnFrame(void)
 static void Command(oga::Command cmd)
 {
     if (KbdCommand(cmd)) return;
+    if (DlgCommand(cmd)) return;
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
+        if (SayDlg(oga::Priority::High)) return;
         if (SayPause(true, oga::Priority::High)) return;
         if (SayFieldBox(true, oga::Priority::High)) return;
         if (SayManual(true, true, oga::Priority::High)) return;
@@ -5628,7 +5769,7 @@ static void Command(oga::Command cmd)
         if (SayBattleStatus()) return;
         if (TalkLive() && (SayNarration(oga::Priority::High) || SayTalkMenuRow(oga::Priority::High) || SayTalkBox(oga::Priority::High))) return;
         if (SayFightEnd(oga::Priority::High)) return;
-        int t = TitleIndex();
+        int t = g_titleMute ? -1 : TitleIndex();
         if (t >= 0) { SayTitle(t, oga::Priority::High); return; }
         int si = -1;
         const SetupScreen* sc = SetupNow(&si);
@@ -5668,7 +5809,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); DlgReset(); }
 
 } // namespace dissidia012
 

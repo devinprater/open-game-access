@@ -17161,3 +17161,90 @@ against the box bit, the description, set and look lengths, the box
 cursor, the character range, the setup's manager pair, pak, row bound,
 value count, level, rule name and line lengths, and keeping the start
 menu quiet under the screen.
+
+## Addendum 97: the Load screen, the quicksave box and the title after a quicksave
+
+A. THE GAP. Load Game on the title opens the PSP's own savedata
+screen, and with a Story Mode quicksave on the card the next screen
+is the PSP's own message box, "Story Mode Quicksave data was
+detected. Resume from Quicksave data?" with Yes and No. The emulator
+draws both itself, so nothing was read: the player heard "Load Game"
+and then silence until the board or the Story Mode menu. The same
+box asks "Save and return to the title screen?" from Save and Quit,
+and a fresh boot shows an autosave notice with a lone OK. On top of
+that, the title went quiet after a quicksave (its row was not said
+again), and after a load the title's row was said once more on the
+way out ("Load Game") although the game had left the title.
+
+B. THE LOAD SCREEN. The screens' cursors never reach guest memory;
+the game's request block does. The savedata request sits at
+0x08BAEF18: +0 its size (0x600), +0x3C "ULUS10566", +0x30 the mode
+(8 at the title, 0xB for a moment, 4 for list load while the Load
+screen is up), +0x4C "GameData*" while it is up and "GameData00"
+once a load has finished, +0x1C the result (0 while up, 1 after
+Circle). There is one save slot, so Cross on the list loads it at
+once and a second Cross takes the "loaded" notice away.
+
+C. THE MESSAGE BOX. Its request sits at 0x08B84B54: +0 its size
+(0x2C4), +0x34 the type (1 for a message), +0x3C the text (UTF-8, up
+to 512 bytes, line breaks as "\n"), +0x23C the options and +0x240 the
+button answered. The game clears +0x240 to 0 when it opens the box,
+and it reads 1 for Yes and 2 for No once answered. Options seen: 0x93
+on the quicksave box and Save and Quit (0x10 Yes and No, Yes first),
+0xA3 on the autosave notice (0x20 a lone OK); 0x100 would put No
+first. Left goes to Yes and Right to No, stopping at each end.
+
+D. FADE TIMING. Both screens ignore the pad while they fade in. On
+the disc Right first moved the box's cursor 44 frames after +0x240
+went to 0, and Cross on the Load screen first loaded 37 frames after
+its request block rose. The reader follows the pad's echoes only
+after those counts, so an early press does not move what it says.
+
+E. THE TITLE AFTER A QUICKSAVE. The words beside the title's cursor
+at 0x096AE20C are not fixed: on a fresh boot -4 is 0x00010101 and +4
+is 0x403F, after the pause menu's Quicksave -4 is 0x711A0001 and +4
+0xF8DED263. Stable on both: the low byte of -4 is 1, -8 is 0, +8 is
+-1, and +0xC/+0x10 and +0x14/+0x18 hold the two files 0x096EDCC0
+(size 0xBE43) and 0x096F9B80 (size 0x5482). The title now goes by
+those. While a PSP screen is up the low byte of -4 reads 0; after a
+load it reads 1 again for about 20 frames as the game leaves the
+title, so the title stays quiet after a load until the struct's
++0x10 no longer reads 0xBE43. Backing out with Circle says the
+title's row again.
+
+F. THE READER. The Load screen says "Load. Cross to load your save,
+Circle to go back."; Cross says "Loading. Cross again to continue."
+The box says its text with line breaks as spaces, then "Yes" or "No"
+(or "OK" on a lone OK box); Left and Right say "Yes" or "No". Where
+Am I repeats whichever screen is up. Nothing else is read while
+either screen is up. A box is not read unless its size, type, cleared
+answer and text all fit (printable UTF-8 ending in a 0).
+
+ON THE DISC (copy memstick save): a fresh boot, "This game has an
+autosave function. Do not remove the storage media or turn off the
+power while the Memory Stick™ access indicator is flashing. OK"; Load Game, Cross, "Load. Cross to load
+your save, Circle to go back."; Circle, "Load Game"; Cross again,
+"Loading. Cross again to continue."; Cross, "Story Mode Quicksave data
+was detected. Resume from Quicksave data? Yes"; Right, "No" (and "No"
+again at the end); Left, "Yes"; Where Am I repeats the box; No leads
+to "Story Mode. ..." with no "Load Game" on the way. Yes resumes on
+the board, "On disc 20, the entry disc. ...". From the pause menu,
+Save and Quit, "Save and return to the title screen? Yes", then the
+title says "Load Game" and Down "Extras".
+
+Not read yet: "Load failed" and "There is no data" on the Load screen
+(the request block looks the same as the list), the VS screen and
+Opponent Info after Enter Battle, Quick Battle (Party). On a fresh
+boot the title says "Load Game" during the boot credits because its
+struct is live early; that was so before this change.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1130 passed, 0 failed
+(1073 after addendum 96). Sabotage: each of 44 broken guards fails at
+least one check: the two fade counts either side and their resets,
+each piece of the savedata request (size, game code and its end,
+mode, file mask, result), the box's size, type, cleared answer, text
+end, line breaks and each rejected byte, No first, OK and Yes and No,
+Left and Right only on a Yes and No box, the Load screen's Cross only
+once and not while loading, the query on either screen, either screen
+covering the title, the title said again after Circle, the mute after
+a load and its end, and each of the title's new fingerprint words.

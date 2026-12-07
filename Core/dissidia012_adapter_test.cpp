@@ -31,6 +31,7 @@ int main(){
   CHECK(!a->attach(&h),"wrong build refused");
   setfp(); CHECK(a->attach(&h),"right build attaches"); CHECK(a->ready(),"ready");
   ram[0x096ae208]=65793; ram[0x096ae210]=16447; ram[0x096ae214]=0xFFFFFFFFu;
+  ram[0x096ae218]=0x096edcc0u; ram[0x096ae21c]=0xbe43; ram[0x096ae220]=0x096f9b80u; ram[0x096ae224]=0x5482;
   ram[0x096ae20c]=0; a->on_frame(); CHECK(said.size()==1&&said[0]=="New Game","speaks New Game");
   a->on_frame(); CHECK(said.size()==1,"no repeat");
   ram[0x096ae20c]=1; a->on_frame(); CHECK(said.back()=="Load Game","Load Game");
@@ -38,6 +39,81 @@ int main(){
   size_t k=said.size(); ram[0x096ae214]=0; a->on_frame(); CHECK(said.size()==k,"stale struct silent");
   ram[0x096ae214]=0xFFFFFFFFu; ram[0x096ae20c]=7; a->on_frame(); CHECK(said.size()==k,"out of range silent");
   ram[0x096ae20c]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Load Game","query speaks");
+  // Back from Quicksave the words beside the cursor hold other values (addendum 97).
+  ram[0x096ae208]=0x711a0001u; ram[0x096ae210]=0xf8ded263u; ram[0x096ae20c]=0; a->on_frame(); CHECK(said.back()=="New Game","title after Quicksave");
+  k=said.size(); ram[0x096ae224]=0x5483; ram[0x096ae20c]=1; a->on_frame(); CHECK(said.size()==k,"title: other file size, silent"); ram[0x096ae224]=0x5482;
+  ram[0x096ae218]=0x096edcc4u; ram[0x096ae20c]=2; a->on_frame(); CHECK(said.size()==k,"title: other file, silent"); ram[0x096ae218]=0x096edcc0u;
+  ram[0x096ae21c]=0xbe44; ram[0x096ae20c]=1; a->on_frame(); CHECK(said.size()==k,"title: other first size, silent"); ram[0x096ae21c]=0xbe43;
+  ram[0x096ae220]=0x096f9b84u; ram[0x096ae20c]=2; a->on_frame(); CHECK(said.size()==k,"title: other second file, silent"); ram[0x096ae220]=0x096f9b80u;
+  ram[0x096ae208]=0x711a0002u; ram[0x096ae20c]=1; a->on_frame(); CHECK(said.size()==k,"title: byte before the cursor not 1, silent"); ram[0x096ae208]=0x711a0001u;
+  ram[0x096ae204]=5; ram[0x096ae20c]=2; a->on_frame(); CHECK(said.size()==k,"title: word before not 0, silent"); ram[0x096ae204]=0;
+  ram[0x096ae20c]=1; a->on_frame(); CHECK(said.back()=="Load Game","title again");
+  // The PSP's own Load screen and message box (addendum 97).
+  { auto put=[](uint32_t ad,const char*s){ size_t i=0; for(;s[i];i++) ram[ad+i]=(uint8_t)s[i]; ram[ad+i]=0; };
+    auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+    const uint32_t SD=0x08BAEF18u, MD=0x08B84B54u;
+    const std::string LOAD="Load. Cross to load your save, Circle to go back.", LOADING="Loading. Cross again to continue.";
+    auto sdUp=[&](){ ram[SD]=0x600; put(SD+0x3C,"ULUS10566"); ram[SD+0x30]=4; put(SD+0x4C,"GameData*"); ram[SD+0x1C]=0; };
+    // Each piece of the request block missing: no Load screen.
+    sdUp(); ram[SD]=0x5FC; k=said.size(); a->on_frame(); CHECK(said.size()==k,"load: other size, silent");
+    sdUp(); put(SD+0x3C,"ULUS10567"); a->on_frame(); CHECK(said.size()==k,"load: other game, silent");
+    sdUp(); ram[SD+0x3C+9]='X'; a->on_frame(); CHECK(said.size()==k,"load: game code not ended, silent");
+    sdUp(); ram[SD+0x30]=8; a->on_frame(); CHECK(said.size()==k,"load: not list load, silent");
+    sdUp(); put(SD+0x4C,"GameData00"); a->on_frame(); CHECK(said.size()==k,"load: one file, silent");
+    sdUp(); ram[SD+0x1C]=1; a->on_frame(); CHECK(said.size()==k,"load: answered, silent");
+    sdUp(); a->on_frame(); CHECK(said.size()==k+1&&said.back()==LOAD,"load screen arrives");
+    a->on_frame(); CHECK(said.size()==k+1,"load screen no repeat");
+    ram[0x096ae20c]=2; a->on_frame(); CHECK(said.size()==k+1,"load screen covers the title");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==LOAD,"load screen query");
+    k=said.size(); run(34); a->command(oga::Command::OskType); CHECK(said.size()==k,"load: Cross while it fades, silent");
+    a->on_frame(); a->command(oga::Command::OskType); CHECK(said.size()==k+1&&said.back()==LOADING,"load: Cross loads");
+    a->command(oga::Command::OskType); CHECK(said.size()==k+1,"load: second Cross silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==LOADING,"loading query");
+    // Circle backs out: the title's row again.
+    ram[SD+0x1C]=1; a->on_frame(); CHECK(said.back()=="Extras","load: Circle, title again");
+    sdUp(); a->on_frame(); k=said.size(); ram[SD+0x1C]=1; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Extras","load: Circle on the same row, said again");
+    // Up again, and this time it loads: the title stays quiet until its struct goes.
+    sdUp(); a->on_frame(); CHECK(said.back()==LOAD,"load screen again, not loading");
+    k=said.size(); a->command(oga::Command::OskType); CHECK(said.size()==k,"load again: Cross while it fades, silent");
+    run(37); a->command(oga::Command::OskType); CHECK(said.back()==LOADING,"load: Cross at the end of the fade");
+    k=said.size(); put(SD+0x4C,"GameData00"); a->on_frame(); CHECK(said.size()==k,"load done, silent");
+    ram[0x096ae20c]=1; run(3); CHECK(said.size()==k,"title struct on the way out, silent");
+    ram[0x096ae20c]=0; a->command(oga::Command::WhereAmI); CHECK(said.size()==k||said.back()!="New Game","title quiet to the query");
+    k=said.size(); ram[0x096ae21c]=0; a->on_frame(); ram[0x096ae21c]=0xbe43; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="New Game","title back after its struct went");
+    ram[SD+0x30]=8; ram[0x096ae20c]=9; a->on_frame();
+    // The message box.
+    auto mdUp=[&](const char*t,uint32_t opt){ ram[MD]=0x2C4; ram[MD+0x34]=1; put(MD+0x3C,t); ram[MD+0x23C]=opt; ram[MD+0x240]=0; };
+    auto mdClose=[&](){ ram[MD+0x240]=1; a->on_frame(); ram[0x096ae21c]=0; a->on_frame(); ram[0x096ae21c]=0xbe43; };
+    const char* QS="Story Mode Quicksave data was detected.\nResume from Quicksave data?";
+    const std::string QSL="Story Mode Quicksave data was detected. Resume from Quicksave data?";
+    k=said.size(); mdUp(QS,0x93); ram[MD]=0x2C0; a->on_frame(); CHECK(said.size()==k,"box: other size, silent");
+    mdUp(QS,0x93); ram[MD+0x34]=2; a->on_frame(); CHECK(said.size()==k,"box: not a message, silent");
+    mdUp(QS,0x93); ram[MD+0x240]=1; a->on_frame(); CHECK(said.size()==k,"box: answered, silent");
+    mdUp("\n \n",0x93); a->on_frame(); CHECK(said.size()==k,"box: blank, silent");
+    mdUp("Bad\x07text",0x93); a->on_frame(); CHECK(said.size()==k,"box: control byte, silent");
+    mdUp("Bad\x7ftext",0x93); a->on_frame(); CHECK(said.size()==k,"box: delete byte, silent");
+    mdUp("Bad\xf5text",0x93); a->on_frame(); CHECK(said.size()==k,"box: not UTF-8, silent");
+    mdUp(QS,0x93); for(uint32_t i=0;i<512;i++) ram[MD+0x3C+i]='a'; a->on_frame(); CHECK(said.size()==k,"box: no end, silent");
+    mdUp(QS,0x93); a->on_frame(); CHECK(said.size()==k+1&&said.back()==QSL+" Yes","box arrives with Yes");
+    ram[0x096ae20c]=1; a->on_frame(); CHECK(said.size()==k+1,"box no repeat, covers the title"); ram[0x096ae20c]=9;
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==QSL+" Yes","box query");
+    k=said.size(); run(41); a->command(oga::Command::MenuRight); CHECK(said.size()==k+1&&said.back()=="Yes","box: Right while it fades stays on Yes");
+    a->on_frame(); a->command(oga::Command::MenuRight); CHECK(said.back()=="Yes","box: Right one frame early stays on Yes");
+    a->on_frame(); a->command(oga::Command::MenuRight); CHECK(said.back()=="No","box: Right to No");
+    a->command(oga::Command::MenuRight); CHECK(said.back()=="No","box: Right stops at No");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==QSL+" No","box query on No");
+    a->command(oga::Command::MenuLeft); CHECK(said.back()=="Yes","box: Left to Yes");
+    a->command(oga::Command::MenuLeft); CHECK(said.back()=="Yes","box: Left stops at Yes");
+    k=said.size(); mdClose(); CHECK(said.size()==k,"box closed, silent");
+    mdUp("Save and return to the title screen?",0x193); a->on_frame(); CHECK(said.back()=="Save and return to the title screen? No","box with No first");
+    a->command(oga::Command::MenuLeft); CHECK(said.back()=="No","No first: Left while it fades stays on No");
+    run(44); a->command(oga::Command::MenuLeft); CHECK(said.back()=="Yes","No first: Left to Yes"); mdClose();
+    mdUp("The Memory Stick\xe2\x84\xa2 is\nready.",0xA3); a->on_frame(); CHECK(said.back()=="The Memory Stick\xe2\x84\xa2 is ready. OK","OK box with UTF-8");
+    k=said.size(); run(44); a->command(oga::Command::MenuRight); CHECK(said.size()==k,"OK box: Right says nothing");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="The Memory Stick\xe2\x84\xa2 is ready. OK","OK box query"); mdClose();
+    mdUp("Saving.",0x80); a->on_frame(); CHECK(said.back()=="Saving.","box with no buttons"); mdClose();
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=MD&&ad<MD+0x2C4); it=drop?ram.erase(it):std::next(it); }
+    a->on_frame(); }
   // Data Config
   ram[0x096ae20c]=9; a->on_frame();  // title cursor out of range: title off
   ram[0x096aea6c]=8; ram[0x096aea78]=1; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()=="Create New Data","config row 0");
