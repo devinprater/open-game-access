@@ -16734,3 +16734,34 @@ after addendum 89). Sabotage: counting the colour code's units, taking
 a line with no "?", dropping the kind word check, letting a fixed
 pause's bar stand for a board's, or not reading a new box whole when
 the cursor matches each fail at least one check.
+
+## Addendum 91: the numbers in "Received EXP 147!"
+
+The gap. After a fight, and when a board's KP bonus is paid, the battle
+message box says "Received EXP 147!" and "EXP 1326 bonus!", but the
+adapter read only "Received!" and "bonus!". The box's lines (addendum
+63) hold an EXP badge, icon 0x21, and a 0x13 0x00 code where the game
+draws a number, and both were skipped.
+
+Finding it. Each of the manager's 16 slots (0x78 bytes from its +0x9C)
+keeps the number it draws at +0x54, a signed word, beside the line at
++0x48. In the Fleeting Flash fight, slot 7 held line 15 "Received
+<EXP><13>!" and 147 while the screen showed "Received EXP 147!"; the
+KP bonus line 16 "<EXP><13> bonus!" held 1326. Icon 0x21 is the badge
+drawn as "EXP", so it is read that way. The banner lines (the chapter
+titles of addendum 70) keep no value and are read as before.
+
+On the disc (chapter 1, the Lake board): winning fights gave
+"Received EXP 127!", "Received EXP 31!" and "Received EXP 241!", and
+the board's clear gave "KP awarded! EXP 1326 bonus!", each matching
+the screen. Where Am I with the line up is checked on the host only.
+
+Not yet read. The results banners after a win ("<item> created!",
+"Received 14 AP.", "Obtained 10 gil.", "Received 1 PP.", level ups)
+come from a different table (0x9698750, 39 lines) and stay silent; the
+accessory icon on the "created" line is not known yet.
+
+Tests: scripts/dissidia012-adapter-test.sh = 906 passed, 0 failed (903
+after addendum 90). Sabotage: reading the value from +0x50, dropping
+the EXP icon, reading the value unsigned, or ignoring it each fail at
+least one check.

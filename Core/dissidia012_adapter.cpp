@@ -2519,14 +2519,16 @@ static bool BattleFrame(void)
 // text: each starts 1C 00, a byte under 0x80 is one glyph, a byte at or above it carries seven
 // bits and the next byte the rest. Measured on the disc: digits 0x56.., capitals 0x60..,
 // lower case 0x7A.., and the punctuation listed in MsgGlyph. 1E 00 01 id is a button picture,
-// 10 + 5 bytes starts a colour, 1B 00 ends it, 13 00 is a value the game fills in.
+// 10 + 5 bytes starts a colour, 1B 00 ends it, 13 00 is a value the game fills in: the
+// shown slot keeps it at +0x54 ("Received EXP 147!", 147 the damage an HP attack dealt;
+// "EXP 1326 bonus!" at the win; addendum 91).
 // The manager M holds { count, table } and sits right after two battle-overlay code words
 // (M-0x14, M-0x0C), found the way the HUD container is: a slice of the heap per frame.
 // Sixteen 0x78-byte slots follow at M+0x9C. A shown line's slot has +0x08 set, points back at
 // M from +0x3C and holds its line number at +0x48; a freed slot reads +0x08 0, +0x48 -1.
 static const uint32_t MSG_CODE_A = 0x089E2A48u;   // at M - 0x14
 static const uint32_t MSG_CODE_B = 0x089E2210u;   // at M - 0x0C
-static const uint32_t MSG_SLOTS = 0x9Cu, MSG_SLOT_SIZE = 0x78u;
+static const uint32_t MSG_SLOTS = 0x9Cu, MSG_SLOT_SIZE = 0x78u, MSG_SLOT_VALUE = 0x54u;
 static const int MSG_SLOT_COUNT = 16, MSG_COUNT_MAX = 4096;
 static const uint32_t MSG_SCAN_WORDS_PER_FRAME = 0x4000u;
 static const size_t MSG_TEXT_MAX = 256;
@@ -2555,9 +2557,10 @@ static uint32_t MsgFind(void)
     return 0;
 }
 // The line number a slot shows, -1 when the slot is empty.
+static uint32_t MsgSlot(uint32_t m, int slot) { return m + MSG_SLOTS + MSG_SLOT_SIZE * (uint32_t) slot; }
 static int MsgSlotLine(uint32_t m, int slot)
 {
-    uint32_t s = m + MSG_SLOTS + MSG_SLOT_SIZE * (uint32_t) slot;
+    uint32_t s = MsgSlot(m, slot);
     if (u32(s + 0x3Cu) != m || !u32(s + 0x08u)) return -1;
     int idx = (int32_t) u32(s + 0x48u);
     return (idx >= 0 && idx < (int) u32(m)) ? idx : -1;
@@ -2574,10 +2577,11 @@ static char MsgGlyph(uint32_t g)
     if (g == 0x159) return '-';
     return 0;
 }
-// Button pictures by id; status and accessory pictures have no word.
+// Button pictures by id, and the EXP badge; status and accessory pictures have no word.
 static const char* MsgIcon(uint32_t id)
 {
     switch (id) {
+    case 0x21: return "EXP";
     case 0x2C: return "L";
     case 0x2D: return "R";
     case 0x2E: return "Triangle";
@@ -2593,7 +2597,8 @@ static void MsgPut(char* out, size_t* n, size_t cap, char c)
     if (strchr("!,.:%)", c) && *n && out[*n - 1] == ' ') (*n)--;
     if (*n + 1 < cap) out[(*n)++] = c;
 }
-static bool MsgText(uint32_t m, int idx, char* out, size_t cap)
+// value is the number the game fills in for 13 00, or nullptr where the line has none.
+static bool MsgText(uint32_t m, int idx, char* out, size_t cap, const int32_t* value = nullptr)
 {
     out[0] = 0;
     uint32_t tbl = u32(m + 4u);
@@ -2613,6 +2618,13 @@ static bool MsgText(uint32_t m, int idx, char* out, size_t cap)
             continue;
         }
         if (b == 0x10) { p += 5u; continue; }
+        if (b == 0x13 && value) {
+            char v[16];
+            snprintf(v, sizeof v, "%d", (int) *value);
+            for (const char* c = v; *c; c++) MsgPut(out, &n, cap, *c);
+            p += 1u;
+            continue;
+        }
         if (b < 0x20) { p += 1u; continue; }
         if (b == 0x20) { MsgPut(out, &n, cap, ' '); continue; }
         uint32_t g = b;
@@ -2643,7 +2655,8 @@ static void MsgFrame(void)
         int idx = MsgSlotLine(m, i);
         if (idx >= 0 && idx + 1 != g_msgSeen[i]) {
             char t[MSG_TEXT_MAX];
-            if (MsgText(m, idx, t, sizeof t)) {
+            int32_t v = (int32_t) u32(MsgSlot(m, i) + MSG_SLOT_VALUE);
+            if (MsgText(m, idx, t, sizeof t, &v)) {
                 int w = snprintf(line + n, sizeof line - n, "%s%s", n ? " " : "", t);
                 if (w > 0 && (size_t) w < sizeof line - n) n += (size_t) w;
             }
@@ -2662,7 +2675,8 @@ static void MsgShown(char* out, size_t cap)
     for (int i = 0; i < MSG_SLOT_COUNT; i++) {
         int idx = MsgSlotLine(m, i);
         char t[MSG_TEXT_MAX];
-        if (idx < 0 || !MsgText(m, idx, t, sizeof t)) continue;
+        int32_t v = (int32_t) u32(MsgSlot(m, i) + MSG_SLOT_VALUE);
+        if (idx < 0 || !MsgText(m, idx, t, sizeof t, &v)) continue;
         int w = snprintf(out + n, cap - n, "%s%s", n ? " " : "", t);
         if (w > 0 && (size_t) w < cap - n) n += (size_t) w;
     }
