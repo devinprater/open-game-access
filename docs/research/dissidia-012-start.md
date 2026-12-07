@@ -16765,3 +16765,52 @@ Tests: scripts/dissidia012-adapter-test.sh = 906 passed, 0 failed (903
 after addendum 90). Sabotage: reading the value from +0x50, dropping
 the EXP icon, reading the value unsigned, or ignoring it each fail at
 least one check.
+
+## Addendum 92: the results after a win
+
+The gap. After a win the game puts up a run of banners one at a time:
+"Flash's Desire x1 created!", "Received 1 AP.", "Obtained 14 gil.",
+"Received 10 PP.", and on other fights level ups, learned abilities,
+materials and summons. They are drawn to a texture and none of them
+was read.
+
+Finding it. The results root is R = *(0x089D6854). R+0x14 is the
+handle of the 39-line table (0x09698750), R+0x20 the fighter names
+handle, R+0x2C the jobs handle and R+0x68 the queue Q, which stays 0
+until the first result is filed. Q holds 128 records of 0x40 bytes
+from Q+0x24: +0 in use, +4 state (1 waiting, 2 on show, 0 free), +0xC
+the kind (0 to 32), +0x10 the value and +0x14, +0x18, +0x1C extras;
++0x28 is the drawn text object, +0x30 points back to R+0x14, +0x34 to
+the names handle and +0x38 to the jobs handle. The show function in
+the overlay (0x08B1B398, jump table 0x08B1BF80) maps each kind to a
+line and calls the make-text routine 0x0887AD78 with its arguments;
+the adapter copies that map. Template codes: 0x13 a string argument,
+0x1A an item name (defs *(0x089D72BC), 0x44 bytes), 0x19 an ability
+(*(0x089D7294), 0x28 bytes), 0x18 gear (*(0x089D740C), 0x68 bytes;
+custom items with 0x8000 are skipped), 0x1D a summon (*(0x089D773C)),
+0x10 and 0x1B colour, 0x1E an icon with one unit. Line 28 is "x" and
+line 29 "Bonus:"; jobs come from the jobs handle, fighters through
+the 35-word map at 0x089CC020.
+
+The adapter speaks the record that is on show (state 2, drawn, and
+pointing back to this table) once per new drawing, and Where Am I
+repeats it. Anything it cannot build in full stays silent.
+
+On the disc (chapter 1, Lake board, from a won fight): "That wasn't
+too bad of a fight.", then "Flash's Desire x1 created!", "Received 1
+AP.", "Obtained 14 gil." and "Received 10 PP.", each as its banner
+showed; Where Am I repeated the banner on show.
+
+Not yet seen on the disc: level ups (lines 0 to 2 and 4 are not shown
+by this switch and stay silent), learned and mastered abilities,
+materials, summons, job lines and the Bonus form, which are checked
+on the host only. After the win the board's arrival line can still
+name the fight just won; that is a separate gap.
+
+Tests: scripts/dissidia012-adapter-test.sh = 929 passed, 0 failed (906
+after addendum 91). Sabotage: dropping the back-pointer check,
+accepting waiting records, ignoring the drawn word, the Bonus
+condition, the count condition, reading values unsigned, the space
+after a colon, the line-count check, using the ability table for
+items, the wrong gear size, the wrong fighter map and two job lines
+instead of three each fail at least one check.

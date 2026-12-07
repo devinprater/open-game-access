@@ -2758,6 +2758,217 @@ static void BannerFrame(void)
     if (n) SayGrouped(line, g_banBreakQuiet == BAN_BREAK_QUIET_FRAMES ? kGroupBreak : kGroupBanner, oga::Priority::Normal);
 }
 
+// ---- Results banners (addendum 92) ----
+// After a win the strip across the top reads "Flash's Desire ×1 created!", "Received 1 AP.",
+// "Obtained 14 gil.", "Received 10 PP." one at a time. The game draws each into a picture, so
+// its words are built here the way the game builds them. *(0x089D6854) is the results object
+// R: R+0x14 is the handle { 39, table } of the 39 result lines ("Received <13><13> AP." and so
+// on), R+0x68 the queue (0 until the first result is filed). The queue holds 128 records of
+// 0x40 bytes from +0x24: +0 in use, +4 state (1 waiting, 2 showing), +0xC kind, +0x10 the
+// value and +0x14 to +0x1C more, +0x28 the drawn text while it shows, +0x30 the line handle
+// (R+0x14), +0x34 the fighter names' and +0x38 the jobs' handles. The overlay's 0x08B1B398
+// turns a record into its line: kind 0 to 32 picks the line (kResLine) and its arguments.
+// In a line 0x13 takes the next argument as text, 0x1A an item's name, 0x19 an ability's,
+// 0x18 an equipment piece's and 0x1D a summon's, each by the number in the next argument.
+static const uint32_t RES_ROOT = 0x089D6854u, RES_LINES = 0x14u, RES_QUEUE = 0x68u;
+static const uint32_t RES_RECS = 0x24u, RES_REC_SIZE = 0x40u;
+static const int RES_REC_COUNT = 128, RES_LINE_COUNT = 39, RES_KINDS = 33;
+static const int RES_LINE_TIMES = 28, RES_LINE_BONUS = 29;   // "×" and "Bonus:"
+static const char* const kGroupResult = "result";
+// Each kind's line and what it is given: J a job (the value, then +0x14.. for more), I the
+// value as a name number, N the value as a number, B "Bonus:" (when +0x14 is 1) and the value,
+// X the item and "×" with the count at +0x14 (when above 0), C a fighter and the number at
+// +0x14, F a fighter alone, - nothing.
+struct ResKind { int8_t line; char args; int8_t jobs; };
+static const ResKind kResKind[RES_KINDS] = {
+    {32,'J',1},{33,'J',1},{34,'J',3},{38,'J',4},{35,'J',1},{36,'J',1},{37,'J',1},{5,'-',0},{6,'I',0},{7,'X',0},
+    {21,'I',0},{16,'I',0},{22,'I',0},{17,'I',0},{23,'I',0},{18,'I',0},{24,'I',0},{19,'I',0},{25,'I',0},{20,'I',0},
+    {8,'B',0},{9,'I',0},{10,'N',0},{3,'I',0},{11,'B',0},{12,'B',0},{13,'I',0},{14,'I',0},{15,'I',0},{26,'I',0},
+    {27,'I',0},{30,'C',0},{31,'F',0},
+};
+// Name tables: the definitions (sorted by a 16-bit number at +0), their count, the size of
+// one and where the name's line number sits, then the names' handle { count, table }.
+struct ResNames { uint32_t defs, countAt, size, lineAt, handle; };
+static const ResNames kResItem  = { 0x089D72BCu, 0x089D72B8u, 0x44u, 2u, 0x09B49118u };   // 0x1A
+static const ResNames kResSkill = { 0x089D7294u, 0x089D7290u, 0x28u, 2u, 0x09B49108u };   // 0x19
+static const ResNames kResGear  = { 0x089D740Cu, 0x089D7408u, 0x68u, 2u, 0x09B4E828u };   // 0x18
+static const uint32_t RES_SUMMONS = 0x089D773Cu;     // 0x1D: S+0x14 { ?, count, 0x58-byte defs }, names at S+0x18, line at +4
+static const uint32_t RES_FIGHTER_MAP = 0x089CC020u; // 35 words: a fighter number's line in the names table
+static const int RES_FIGHTERS = 35;
+static uint32_t g_resSaid = 0;    // record address of the result spoken, 0 = none
+static uint32_t g_resDrawn = 0;   // its drawn-text word
+
+static void ResultReset(void) { g_resSaid = 0; g_resDrawn = 0; }
+static int16_t s16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
+// Line idx of a handle's table: the address of its first unit and how many units it has.
+static bool ResLineAt(uint32_t handle, int idx, uint32_t* at, uint32_t* units)
+{
+    if (!RamPtr(handle) || idx < 0) return false;
+    uint32_t tbl = u32(handle + 4u);
+    if (!RamPtr(tbl) || (uint32_t) idx >= u32(handle)) return false;
+    uint32_t n = g_host->read16(g_host->ctx, tbl);
+    if ((uint32_t) idx >= n) return false;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) idx);
+    if (off <= n) return false;
+    uint32_t a = tbl + 2u * off, u = g_host->read16(g_host->ctx, a) / 2u;
+    if (!u || u > 256u) return false;
+    *at = a + 2u; *units = u;
+    return true;
+}
+static bool ResPut(char* out, size_t* n, size_t cap, uint32_t ch)
+{
+    if (ch == 0xD7u) return ResPut(out, n, cap, ' ') && PutUtf8(out, n, cap, 'x');   // "×1": the count's times sign
+    else if (ch == '\n' || ch == 0x3000u) ch = ' ';
+    else if (ch >= 0xFF01u && ch <= 0xFF5Eu) ch = ch - 0xFF01u + 0x21u;
+    else if (ch == 0x2192u) { const char* t = " to "; for (; *t; t++) if (!PutUtf8(out, n, cap, (uint8_t) *t)) return false; return true; }
+    else if (ch < 0x20u || (ch >= 0xD800u && ch <= 0xDFFFu)) return true;
+    if (ch == ' ' && (!*n || out[*n - 1] == ' ')) return true;
+    if (ch == ':' && *n && out[*n - 1] == ' ') (*n)--;   // "for <icon>: X" with the icon left out
+    return PutUtf8(out, n, cap, ch);
+}
+// A plain name line (no arguments) appended to out.
+static bool ResPlain(uint32_t handle, int idx, char* out, size_t* n, size_t cap)
+{
+    uint32_t a, units;
+    if (!ResLineAt(handle, idx, &a, &units)) return false;
+    size_t before = *n;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u * k);
+        if (!ch) break;
+        if (ch == 0x10u) { k += 2; continue; }
+        if (ch == 0x11u || ch == 0x1Eu) { k += 1; continue; }
+        if (!ResPut(out, n, cap, ch)) return false;
+    }
+    return *n > before;
+}
+// The name of definition number id in a sorted table.
+static bool ResNamed(const ResNames& t, int32_t id, char* out, size_t* n, size_t cap)
+{
+    uint32_t defs = u32(t.defs), cnt = u32(u32(t.countAt) + 8u);
+    if (!RamPtr(defs) || !RamPtr(u32(t.countAt)) || cnt > 4096u || id < 0 || id > 0x7FFF) return false;
+    uint32_t lo = 0, hi = cnt;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2u, d = defs + t.size * mid;
+        int32_t k = s16(d);
+        if (k == id) return ResPlain(t.handle, s16(d + t.lineAt), out, n, cap);
+        if (k < id) lo = mid + 1u; else hi = mid;
+    }
+    return false;
+}
+static bool ResSummon(int32_t id, char* out, size_t* n, size_t cap)
+{
+    uint32_t s = u32(RES_SUMMONS);
+    if (!RamPtr(s)) return false;
+    uint32_t t = u32(s + 0x14u), cnt = RamPtr(t) ? u32(t + 4u) : 0u;
+    if (cnt > 1024u) return false;
+    for (uint32_t i = 0; i < cnt; i++) {
+        uint32_t d = t + 8u + 0x58u * i;
+        if (s16(d) == id) return ResPlain(s + 0x18u, (int) g_host->read16(g_host->ctx, d + 4u), out, n, cap);
+    }
+    return false;
+}
+// One argument: text (a line of the results table, a name table or a number) or a name number.
+struct ResArg { int kind; int32_t v; uint32_t handle; };   // kind 0 number as text, 1 name number, 2 line of handle, 3 empty
+static bool ResArgText(const ResArg& g, char* out, size_t* n, size_t cap)
+{
+    if (g.kind == 3) return true;
+    if (g.kind == 2) {   // "Bonus:" runs straight into the number on screen
+        if (!ResPlain(g.handle, g.v, out, n, cap)) return false;
+        return out[*n - 1] != ':' || PutUtf8(out, n, cap, ' ');
+    }
+    char v[16];
+    snprintf(v, sizeof v, "%d", (int) g.v);
+    for (const char* c = v; *c; c++) if (!ResPut(out, n, cap, (uint8_t) *c)) return false;
+    return true;
+}
+// The words of the result in record r, as the game draws them; false when any part is missing.
+static bool ResText(uint32_t r, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t kind = u32(r + 0xCu), lines = u32(r + 0x30u);
+    if (kind >= (uint32_t) RES_KINDS) return false;
+    const ResKind& k = kResKind[kind];
+    int32_t v = (int32_t) u32(r + 0x10u), x = (int32_t) u32(r + 0x14u);
+    ResArg a[4];
+    int na = 0;
+    switch (k.args) {
+    case 'J': for (int j = 0; j < k.jobs; j++) a[na++] = { 2, (int32_t) u32(r + 0x10u + 4u * (uint32_t) j), u32(r + 0x38u) }; break;
+    case 'I': a[na++] = { 1, v, 0 }; break;
+    case 'N': a[na++] = { 0, v, 0 }; break;
+    case 'B': a[na++] = x == 1 ? ResArg{ 2, RES_LINE_BONUS, lines } : ResArg{ 3, 0, 0 }; a[na++] = { 0, v, 0 }; break;
+    case 'X': a[na++] = { 1, v, 0 };
+              if (x > 0) { a[na++] = { 2, RES_LINE_TIMES, lines }; a[na++] = { 0, x, 0 }; }
+              else { a[na++] = { 3, 0, 0 }; a[na++] = { 3, 0, 0 }; }
+              break;
+    case 'C': case 'F': {
+        int32_t f = v >= 0 && v < RES_FIGHTERS ? (int32_t) u32(RES_FIGHTER_MAP + 4u * (uint32_t) v) : (int32_t) u32(RES_FIGHTER_MAP);
+        a[na++] = { 2, f, u32(r + 0x34u) };
+        if (k.args == 'C') a[na++] = { 0, x, 0 };
+        break;
+    }
+    default: break;
+    }
+    uint32_t at, units;
+    if (!ResLineAt(lines, k.line, &at, &units)) return false;
+    size_t n = 0;
+    int next = 0;
+    for (uint32_t i = 0; i < units; i++) {
+        uint32_t ch = g_host->read16(g_host->ctx, at + 2u * i);
+        if (!ch) break;
+        if (ch == 0x10u) { i += 2; continue; }
+        if (ch == 0x11u || ch == 0x1Eu) { i += 1; continue; }   // a style letter or an icon and its code
+        if (ch == 0x13u || ch == 0x18u || ch == 0x19u || ch == 0x1Au || ch == 0x1Du) {
+            if (next >= na) return false;
+            const ResArg& g = a[next++];
+            bool ok;
+            if (ch == 0x13u) ok = g.kind != 1 && ResArgText(g, out, &n, cap);
+            else if (g.kind != 1) ok = false;
+            else if (ch == 0x1Au) ok = ResNamed(kResItem, g.v, out, &n, cap);
+            else if (ch == 0x19u) ok = ResNamed(kResSkill, g.v, out, &n, cap);
+            else if (ch == 0x18u) ok = ResNamed(kResGear, g.v, out, &n, cap);
+            else ok = ResSummon(g.v, out, &n, cap);
+            if (!ok) return false;
+            continue;
+        }
+        if (!ResPut(out, &n, cap, ch)) return false;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    return n > 0;
+}
+// The record now showing, or 0.
+static uint32_t ResShowing(void)
+{
+    uint32_t root = u32(RES_ROOT);
+    if (!RamPtr(root)) return 0;
+    uint32_t lines = root + RES_LINES, q = u32(root + RES_QUEUE);
+    if (!RamPtr(q) || u32(lines) != (uint32_t) RES_LINE_COUNT || !RamPtr(u32(lines + 4u))) return 0;
+    for (int i = 0; i < RES_REC_COUNT; i++) {
+        uint32_t r = q + RES_RECS + RES_REC_SIZE * (uint32_t) i;
+        if ((u32(r) & 0xFFu) && u32(r + 4u) == 2u && u32(r + 0x28u) && u32(r + 0x30u) == lines) return r;
+    }
+    return 0;
+}
+// Each result is spoken once, when it starts to show.
+static void ResultFrame(void)
+{
+    uint32_t r = ResShowing();
+    if (!r) { ResultReset(); return; }
+    uint32_t drawn = u32(r + 0x28u);
+    if (r == g_resSaid && drawn == g_resDrawn) return;
+    g_resSaid = r; g_resDrawn = drawn;
+    char t[192];
+    if (ResText(r, t, sizeof t)) SayGrouped(t, kGroupResult, oga::Priority::Normal);
+}
+static bool SayResult(oga::Priority pri)
+{
+    uint32_t r = ResShowing();
+    char t[192];
+    if (!r || !ResText(r, t, sizeof t)) return false;
+    SayGrouped(t, kGroupResult, pri);
+    return true;
+}
+
 // ---- Tutorial pages (addendum 67) ----
 // The picture pages between lessons ("Fill the EX Gauge and enter EX Mode!", Cross: Next) are
 // pictures with their words drawn in: menu/EN/tutorial/tutorial_NN.gim, 63 of them, and no
@@ -4450,6 +4661,7 @@ static void OnFrame(void)
     TalkFrame();
     MsgFrame();                       // battle lines speak whatever else owns the frame
     BannerFrame();
+    ResultFrame();
     TutFrame();
     EndFrame();
     PreFrame();
@@ -4555,6 +4767,7 @@ static void Command(oga::Command cmd)
         if (SayFieldBox(true, oga::Priority::High)) return;
         if (SayManual(true, true, oga::Priority::High)) return;
         if (SayCust(true, oga::Priority::High)) return;
+        if (SayResult(oga::Priority::High)) return;
         int bg = -1;
         const BoardDef* bdef = nullptr;
         int bst = BoardCtrlState();
@@ -4603,7 +4816,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); TutReset(); EndReset(); PreReset(); NextReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); }
 
 } // namespace dissidia012
 
@@ -4619,7 +4832,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP), the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -4647,7 +4860,9 @@ const Adapter kDissidia012 = {
     "picture pages between lessons (Fill the EX Gauge and enter EX Mode!) are read "
     "as each one appears, and Where Am I repeats the page on show. When a fight is "
     "decided, Victory! or Defeat. is spoken, then the winner's voiced line from its "
-    "subtitle (What'd you expect?); Where Am I repeats both. The voiced line before a "
+    "subtitle (What'd you expect?); Where Am I repeats both. The results after a win "
+    "(Flash's Desire x1 created!, Received 1 AP., Obtained 14 gil.) are read one by one "
+    "as they show, and Where Am I repeats the one on show. The voiced line before a "
     "fight (Some things in life you just do.) is read as its subtitle appears. Story "
     "scenes read their subtitles and the narration over the scenery as each line "
     "appears, and Where Am I repeats the narration on show. Start's pause menu says "
