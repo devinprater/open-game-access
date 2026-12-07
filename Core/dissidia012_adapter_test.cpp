@@ -1235,6 +1235,74 @@ int main(){
         CHECK(heard("EX Mode.") && heard("Foe EX Mode."),"queue: both EX Modes heard");
         h.announce_q=nullptr; oga::announce_destroy(Q); }
       ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
+    // Addendum 100: the Assist gauge, a float at +0x1C of the same live stats (one bar 5000, full
+    // 10000). The fighter list's word +0x40 is the assist of the fighter at +0x38, +0x44 that of
+    // the one at +0x3C; 0 there means that side has no assist and nothing is said about its gauge.
+    { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
+      const uint32_t SA=0x09762250u, SB=0x09763070u, AA=0x0978A5E0u, AB=0x0978CCE0u;
+      off(); run(2); ram[A+0xD5C]=0; ram[B+0xD5C]=0; ram[P+0x14]=A;
+      ram[A+0x52C]=SA; ram[SA+0x0C]=1000; ram[SA+0x08]=0; fl(SA+0x18,1000.0f); fl(SA+0x1C,2330.0f); ram[A+0x5B0]=0x10035u;
+      ram[B+0x52C]=SB; ram[SB+0x0C]=1428; ram[SB+0x08]=1090; fl(SB+0x18,4567.0f); fl(SB+0x1C,4000.0f); ram[B+0x5B0]=0x10031u;
+      ram[L+0x40]=AA; ram[L+0x44]=AB;
+      const std::string ex1=", EX gauge 10 percent", ex2=", EX gauge 45 percent";
+      auto where=[&](const std::string& o,const std::string& f){ return "Your HP 1000, Bravery 73"+ex1+o+". Foe HP 338, Bravery 117"+ex2+f+". Stage Bravery 133."; };
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"assist: fight joined, primed silently");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge 23 percent",", Assist gauge 40 percent"),"assist: where gives both gauges");
+      k=said.size(); fl(SB+0x1C,4999.0f); run(2); CHECK(said.size()==k,"assist: just short of a bar is silent");
+      fl(SB+0x1C,5000.0f); run(2); CHECK(said.size()==k+1 && said.back()=="Foe Assist ready.","assist: foe's first bar");
+      run(20); CHECK(said.size()==k+1,"assist: a bar held is not repeated");
+      fl(SB+0x1C,4500.0f); run(2); fl(SB+0x1C,5250.0f); run(2); CHECK(said.size()==k+1,"assist: draining round a bar's edge is silent");
+      fl(SB+0x1C,4001.0f); run(2); fl(SB+0x1C,5000.0f); run(2); CHECK(said.size()==k+1,"assist: just inside the margin is still silent");
+      fl(SB+0x1C,3999.0f); run(2); CHECK(said.size()==k+1,"assist: falling is silent");
+      fl(SB+0x1C,5000.0f); run(2); CHECK(said.size()==k+2 && said.back()=="Foe Assist ready.","assist: a bar spent and filled again is said again");
+      fl(SB+0x1C,9999.0f); run(2); CHECK(said.size()==k+2,"assist: almost full is silent");
+      fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k+3 && said.back()=="Foe Assist gauge full.","assist: foe full");
+      fl(SB+0x1C,9001.0f); run(2); fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k+3,"assist: full again inside the margin is silent");
+      fl(SB+0x1C,5000.0f); run(2); CHECK(said.size()==k+3,"assist: a bar spent from full is silent");
+      fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k+4 && said.back()=="Foe Assist gauge full.","assist: full again after spending a bar");
+      fl(SB+0x1C,0.0f); run(2); fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k+5 && said.back()=="Foe Assist gauge full.","assist: empty straight to full says full");
+      k=said.size(); fl(SA+0x1C,5000.0f); run(5); CHECK(said.size()==k,"assist: own first bar left to the game's hint");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge 50 percent, 1 bar ready",", Assist gauge full"),"assist: where says a bar ready and full");
+      k=said.size(); fl(SA+0x1C,10000.0f); run(2); CHECK(said.size()==k+1 && said.back()=="Assist gauge full.","assist: own full");
+      fl(SA+0x1C,7330.0f); run(2); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && said.back()==where(", Assist gauge 73 percent, 1 bar ready",", Assist gauge full"),"assist: own bar spent is silent; where gives the rest");
+      // Unreadable gauges and sides with no assist.
+      k=said.size(); ram[L+0x44]=0; fl(SB+0x1C,0.0f); run(2); fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k,"assist: foe without an assist is silent");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge 73 percent, 1 bar ready",""),"assist: where leaves out a side with no assist");
+      k=said.size(); ram[L+0x44]=0x01000000u; a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge 73 percent, 1 bar ready",""),"assist: assist word outside RAM is no assist");
+      ram[L+0x44]=AB+2; a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge 73 percent, 1 bar ready",""),"assist: assist word misaligned is no assist");
+      ram[L+0x44]=AB; run(2); CHECK(said.size()==k+2,"assist: an assist seen again doesn't say the full gauge it kept");
+      k=said.size(); ram[L+0x40]=0; ram[L+0x44]=AA; a->command(oga::Command::WhereAmI); CHECK(said.back()==where("",", Assist gauge full"),"assist: each side reads its own word");
+      ram[L+0x40]=AA; ram[L+0x44]=AB;
+      auto quiet=[&](const char* m){ fl(SA+0x1C,10000.0f); run(3); CHECK(said.size()==k,m); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Assist gauge 73")==std::string::npos && said.back().rfind("Your HP 1000, Bravery 73",0)==0 && said.back().find("Foe HP 338, Bravery 117"+ex2+", Assist gauge full.")!=std::string::npos,m); k=said.size(); fl(SA+0x1C,7330.0f); run(3); CHECK(said.size()==k,m); };
+      k=said.size();
+      ram[SA+0x08]=1; quiet("assist: HP not matching the HUD unread"); ram[SA+0x08]=0;
+      fl(SA+0x1C,std::nanf("")); run(2); k=said.size(); a->command(oga::Command::WhereAmI); CHECK(said.back()==where("",", Assist gauge full"),"assist: NaN gauge left out");
+      fl(SA+0x1C,10000.5f); a->command(oga::Command::WhereAmI); CHECK(said.back()==where("",", Assist gauge full"),"assist: gauge past full left out");
+      fl(SA+0x1C,-1.0f); a->command(oga::Command::WhereAmI); CHECK(said.back()==where("",", Assist gauge full"),"assist: negative gauge left out");
+      k=said.size(); fl(SA+0x1C,10000.5f); run(3); fl(SA+0x1C,-1.0f); run(3); CHECK(said.size()==k,"assist: unread gauges are silent");
+      fl(SA+0x1C,7330.0f); run(2); CHECK(said.size()==k,"assist: readable again below full is silent");
+      auto fake=[&](uint32_t t){ ram[t+0x0C]=1000; ram[t+0x08]=0; fl(t+0x1C,1000.0f); ram[A+0x52C]=t; };
+      fake(0x01000000u); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP 1000, Bravery 73. Foe",0)==0,"assist: stats outside RAM unread");
+      fake(SA+2); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Your HP 1000, Bravery 73. Foe",0)==0,"assist: stats misaligned unread");
+      ram[A+0x52C]=SA; run(2);
+      // The player is whichever fighter the player word names, with that fighter's own assist.
+      ram[SA+0x08]=1090; ram[SA+0x0C]=1428; ram[SB+0x08]=0; ram[SB+0x0C]=1000; fl(SA+0x18,4567.0f); fl(SB+0x18,1000.0f); ram[P+0x14]=B; ram[L+0x40]=0; run(2);
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge full",""),"assist: player is the second listed fighter");
+      ram[SA+0x08]=0; ram[SA+0x0C]=1000; ram[SB+0x08]=1090; ram[SB+0x0C]=1428; fl(SA+0x18,1000.0f); fl(SB+0x18,4567.0f); ram[P+0x14]=A; ram[L+0x40]=AA; run(2);
+      // A new fight primes again: a gauge already full is not announced.
+      off(); run(2); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Assist")==std::string::npos,"assist: overlay gone, no gauge");
+      k=said.size(); fl(SA+0x1C,10000.0f); fl(SB+0x1C,10000.0f); on(); run(140); CHECK(said.size()==k,"assist: next fight primes silently");
+      // Through the real queue: both sides filling together are both heard.
+      { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+        oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+        h.announce_q=Q; h.now_ms=0;
+        auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+        fl(SA+0x1C,0.0f); fl(SB+0x1C,0.0f); qrun(10); qsaid.clear();
+        fl(SA+0x1C,10000.0f); fl(SB+0x1C,5000.0f); qrun(200);
+        auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+        CHECK(heard("Assist gauge full.") && heard("Foe Assist ready."),"queue: both assist lines heard");
+        h.announce_q=nullptr; oga::announce_destroy(Q); }
+      ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
     // Addendum 66: the lock-on beacon. The player's target word (fighter+0x1114) names the foe;
     // positions at fighter+0x80/+0x84/+0x88 give the distance the host beacon beeps by.
     { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };

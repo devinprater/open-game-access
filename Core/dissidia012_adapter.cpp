@@ -2555,6 +2555,84 @@ static void ExPart(uint32_t f, int hudHP, char* out, size_t cap)
     else snprintf(out, cap, ", EX gauge %d percent", pc);
 }
 
+// ---- The Assist gauge (addendum 100) ----
+// The Assist gauge is a float at +0x1C of the same live stats as the EX gauge: one bar at 5000,
+// two (full) at 10000, rising about 250 for each Bravery hit landed and draining slowly (read on
+// the disc in a story fight, Lightning with an assist, and in a Quick Battle where the CPU foe
+// had one). The fighter list keeps each fighter's assist beside it: the word at list+0x40 is the
+// assist of the fighter at list+0x38, list+0x44 that of the one at list+0x3C, and 0 where that
+// side brought none (the Quick Battle player read 0 there, and its gauge stayed 0). A side with
+// no assist says nothing about the gauge.
+static const uint32_t AS_GAUGE = 0x1Cu, AS_SLOTS = 0x40u;
+static const float AS_BAR = 5000.0f, AS_FULL = 10000.0f;
+// A bar already spoken is spoken again only after the gauge has fallen this far below it, so the
+// slow drain around a bar's edge doesn't repeat the line; calling the assist spends a whole bar.
+static const float AS_DROP = 1000.0f;
+static const char* const kGroupAsOwn = "assist-own";
+static const char* const kGroupAsFoe = "assist-foe";
+struct AsTrack { bool primed = false; int bars = 0; };
+static AsTrack g_asOwn, g_asFoe;
+// The assist fighter that came with fighter f (one of the two listed fighters, as PdmFighters
+// checked), or 0 when it has none.
+static uint32_t AsSlot(uint32_t f)
+{
+    uint32_t list = u32(PDM_FIGHTERS);
+    uint32_t a = u32(list + AS_SLOTS + (f == u32(list + PDM_FIGHTERS_OFF) ? 0u : 4u));
+    return PdmHeap(a) ? a : 0;
+}
+// One fighter's Assist gauge; false when it has no assist or its stats don't match the HUD's HP.
+static bool AsRead(uint32_t f, int hudHP, float* g)
+{
+    if (!AsSlot(f)) return false;
+    uint32_t t = u32(f + EX_STATS);
+    if (!PdmHeap(t)) return false;
+    int maxHP = g_host->read16(g_host->ctx, t + EX_MAXHP), dmg = g_host->read16(g_host->ctx, t + EX_DMG);
+    if (maxHP - dmg != hudHP) return false;
+    float v = f32at(t + AS_GAUGE);
+    if (!(v >= 0.0f && v <= AS_FULL)) return false;   // also refuses NaN
+    *g = v;
+    return true;
+}
+static int AsBars(float g) { return g >= AS_FULL ? 2 : g >= AS_BAR ? 1 : 0; }
+static void AsReset(void) { g_asOwn = AsTrack{}; g_asFoe = AsTrack{}; }
+// One side's frame: the first read primes silently; then a bar filled speaks. The player's first
+// bar brings up the game's own "L + Circle: Use Assist" on the same frame (measured twice), which
+// the battle line reader already speaks, so only the player's full gauge is said here ("Assist
+// gauge full."); the foe's side says both ("Foe Assist ready.", "Foe Assist gauge full.").
+static void AsStep(AsTrack& t, const float* g, bool foe)
+{
+    if (!g) return;   // unreadable this frame: keep the latch
+    int bars = AsBars(*g);
+    if (!t.primed) { t.primed = true; t.bars = bars; return; }
+    if (bars > t.bars) {
+        t.bars = bars;
+        if (foe) SayBattle(bars == 2 ? "Foe Assist gauge full." : "Foe Assist ready.", kGroupAsFoe, oga::Priority::Normal);
+        else if (bars == 2) SayBattle("Assist gauge full.", kGroupAsOwn, oga::Priority::Normal);
+    } else if (*g < (float) t.bars * AS_BAR - AS_DROP) t.bars = bars;   // fallen well below the bar said
+}
+static void AsFrame(const BattleHud& b)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    float o, f;
+    bool oo = AsRead(own, b.ownHP, &o), fo = AsRead(foe, b.foeHP, &f);
+    AsStep(g_asOwn, oo ? &o : nullptr, false);
+    AsStep(g_asFoe, fo ? &f : nullptr, true);
+}
+// ", Assist gauge 46 percent", ", Assist gauge 73 percent, 1 bar ready" or ", Assist gauge full";
+// empty for a side with no assist.
+static void AsPart(uint32_t f, int hudHP, char* out, size_t cap)
+{
+    out[0] = 0;
+    float g;
+    if (!AsRead(f, hudHP, &g)) return;
+    int pc = (int) (g * 100.0f / AS_FULL);
+    int bars = AsBars(g);
+    if (bars == 2) snprintf(out, cap, ", Assist gauge full");
+    else if (bars == 1) snprintf(out, cap, ", Assist gauge %d percent, 1 bar ready", pc);
+    else snprintf(out, cap, ", Assist gauge %d percent", pc);
+}
+
 // Frames left in which a BREAK the banner already announced keeps the stage-pool line quiet
 // (the banner is drawn about a second before the pool empties; addendum 65).
 static int g_banBreakQuiet = 0;
@@ -2568,6 +2646,7 @@ static void BattleReset(void)
     g_battleLive = false; g_lastPool = -1;
     PdmReset();
     ExReset();
+    AsReset();
 }
 
 // Returns true while a fight is live (the menu and field watches stay out of it).
@@ -2588,10 +2667,12 @@ static bool BattleFrame(void)
         g_lastPool = b.pool;
         PdmFrame();
         ExFrame(b);
+        AsFrame(b);
         return true;
     }
     PdmFrame();
     ExFrame(b);
+    AsFrame(b);
     HealthWatch(g_foeTrack, b.foeHP, true);
     HealthWatch(g_ownTrack, b.ownHP, false);
     // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
@@ -5524,9 +5605,12 @@ static bool SayBattleStatus(void)
     char exo[48], exf[48];
     ExPart(own, b.ownHP, exo, sizeof exo);
     ExPart(foe, b.foeHP, exf, sizeof exf);
-    char line[160 + sizeof exo + sizeof exf + sizeof pdm + sizeof shown];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s. Foe HP %d, Bravery %d%s. Stage Bravery %d.%s%s%s%s",
-             b.ownHP, b.ownBRV, exo, b.foeHP, b.foeBRV, exf, b.pool, pdm[0] ? " " : "", pdm, shown[0] ? " " : "", shown);
+    char aso[48], asf[48];
+    AsPart(own, b.ownHP, aso, sizeof aso);
+    AsPart(foe, b.foeHP, asf, sizeof asf);
+    char line[160 + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof shown];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s%s. Foe HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s",
+             b.ownHP, b.ownBRV, exo, aso, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
