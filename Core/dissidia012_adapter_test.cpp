@@ -1303,6 +1303,75 @@ int main(){
         CHECK(heard("Assist gauge full.") && heard("Foe Assist ready."),"queue: both assist lines heard");
         h.announce_q=nullptr; oga::announce_destroy(Q); }
       ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
+    // Addendum 101: Vaan's weapons. A fighter's current action is a pointer at fighter+0x101C
+    // (0 between actions), its internal name 0x10 bytes before it. A switch action
+    // ("BR_B_SWICH_KATA") that has run 10 frames says the weapon now held; once a fighter has
+    // switched, its plain weapon attacks ("BR_B_KATANA2") quietly keep the weapon held true.
+    { uint32_t nextAct=0x0978F000u;
+      auto put=[&](uint32_t p,const char* nm){ for(uint32_t i=0;i<16;i++) ram[p-0x10+i]=0; for(uint32_t i=0;nm[i]&&i<16;i++) ram[p-0x10+i]=(uint8_t)nm[i]; return p; };
+      auto rec=[&](const char* nm){ return put(nextAct+=0x40,nm); };
+      auto act=[&](uint32_t f,uint32_t p){ ram[f+0x101C]=p; };
+      off(); run(2); ram[A+0xD5C]=0; ram[B+0xD5C]=0; ram[P+0x14]=A; act(A,0); act(B,0);
+      const std::string base="Your HP 1000, Bravery 73. Foe HP 338, Bravery 117. Stage Bravery 133.";
+      auto where=[&](){ a->command(oga::Command::WhereAmI); return said.back(); };
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"weapon: fight joined, nothing said");
+      CHECK(where()==base,"weapon: where names no weapon before a switch");
+      const uint32_t kat2=rec("BR_B_KATANA2"), axePre=rec("BR_L_SWICH_AXE_"), sGrea=rec("BR_B_SWICH_GREA"), sKata=rec("BR_B_SWICH_KATA");
+      k=said.size(); act(A,kat2); run(30); act(A,0); run(2); CHECK(said.size()==k,"weapon: a plain attack before any switch is silent");
+      CHECK(where()==base,"weapon: a plain attack before a switch is not taken as held");
+      k=said.size(); act(A,sKata); run(9); act(A,0); run(20); CHECK(said.size()==k,"weapon: a switch cut short before it settles is silent");
+      act(A,axePre); run(6); act(A,sGrea); run(9); CHECK(said.size()==k,"weapon: the six-frame preamble and an unsettled switch are silent");
+      run(1); CHECK(said.size()==k+1 && said.back()=="Switched to Greatsword.","weapon: own switch said when it settles");
+      run(60); CHECK(said.size()==k+1,"weapon: a switch held is not repeated");
+      act(A,0); run(3); act(A,sGrea); run(20); act(A,0); run(2); CHECK(said.size()==k+1,"weapon: switching to the weapon already held is silent");
+      k=said.size(); CHECK(where()==base+" Holding Greatsword.","weapon: where names the weapon held");
+      k=said.size(); act(A,kat2); run(9); CHECK(where()==base+" Holding Greatsword.","weapon: a plain attack counts only once it settles");
+      run(1); act(A,0); run(2); k=said.size(); CHECK(where()==base+" Holding Katana.","weapon: a switcher's plain attack updates the weapon held");
+      k=said.size(); act(A,sGrea); run(10); act(A,0); run(2); CHECK(said.size()==k+1 && said.back()=="Switched to Greatsword.","weapon: switching back is said");
+      act(A,kat2); run(12); act(A,sKata); run(12); act(A,0); run(2); CHECK(said.size()==k+1,"weapon: a switch to the weapon a plain attack already took is silent");
+      // Every weapon, from the ground (L), the air (A) and both (B).
+      const char* names[8][2]={{"BR_L_SWICH_SWOR","Sword"},{"BR_A_SWICH_AXE","Axe"},{"BR_B_SWICH_GREA","Greatsword"},{"BR_B_SWICH_KATA","Katana"},
+                               {"BR_B_SWICH_SPEA","Spear"},{"BR_B_SWICH_STAF","Staff"},{"BR_B_SWICH_CROS","Crossbow"},{"BR_B_SWICH_GUN2","Gun"}};
+      for(int i=0;i<8;i++){ k=said.size(); act(A,rec(names[i][0])); run(12); act(A,0); run(2);
+        CHECK(said.size()==k+1 && said.back()==std::string("Switched to ")+names[i][1]+".",names[i][0]); }
+      // The foe's switches, and both in Where Am I.
+      k=said.size(); act(B,rec("BR_A_SWICH_GUN1")); run(10); CHECK(said.size()==k+1 && said.back()=="Foe switched to Gun.","weapon: foe switch says Foe");
+      act(B,0); run(2); CHECK(where()==base+" Holding Gun. Foe holding Gun.","weapon: where names both weapons");
+      act(B,rec("BR_A_SPEAR3")); run(12); act(B,0); run(2); CHECK(where()==base+" Holding Gun. Foe holding Spear.","weapon: foe's plain attack updates the foe's weapon");
+      // Names that are not a weapon action leave the weapon held alone.
+      const char* bad[]={"HP_L_CATACLYSM","BR_L_SMASH2","BR_X_SWICH_KATA","BR_LSWICH_KATA","BR_LxSWICH_KATA","XR_L_SWICH_KATA","BRxB_SWICH_KATA","BR_B_SWICH_BOW","BR_B_SWICHKATA","BR_B_SWICHxKATA","BR_B_KAT","br_b_swich_kata",""};
+      for(const char* nm: bad){ k=said.size(); act(A,rec(nm)); run(12); act(A,0); run(2); CHECK(said.size()==k && where()==base+" Holding Gun. Foe holding Spear.",(std::string("weapon: ignores '")+nm+"'").c_str()); }
+      { uint32_t p=rec("BR_B_SWICH_KATA"); ram[p-0x10+3]=0; k=said.size(); act(A,p); run(12); act(A,0); run(2); CHECK(said.size()==k,"weapon: a name cut off after BR_ is ignored"); }
+      // Pointers that cannot be an action record.
+      { uint32_t good=rec("BR_B_SWICH_KATA"); k=said.size();
+        act(A,0x01000000u); put(0x01000000u,"BR_B_SWICH_KATA"); run(12); act(A,0); run(2); CHECK(said.size()==k,"weapon: action outside RAM is ignored");
+        act(A,good+2); put(good+2,"BR_B_SWICH_KATA"); run(12); act(A,0); run(2); CHECK(said.size()==k,"weapon: misaligned action is ignored");
+        act(A,0x08800000u); put(0x08800000u,"BR_B_SWICH_KATA"); run(12); act(A,0); run(2); CHECK(said.size()==k,"weapon: name before RAM is ignored");
+        act(A,0x0A000000u); put(0x0A000000u,"BR_B_SWICH_KATA"); run(12); act(A,0); run(2); CHECK(said.size()==k,"weapon: action past RAM with its name inside is ignored");
+        ram[P+0x14]=0x09700000u; ram[0x101C]=rec("BR_B_SWICH_KATA"); run(12); CHECK(said.size()==k,"weapon: no player, no fighter read");
+        ram[0x101C]=0; ram[P+0x14]=A; act(A,0); run(2); }
+      // The record follows the pointer: the same record changing name is weighed as it settled.
+      { uint32_t p=rec("BR_B_SWICH_STAF"); k=said.size(); act(A,p); run(10); CHECK(said.size()==k+1 && said.back()=="Switched to Staff.","weapon: staff");
+        put(p,"BR_B_SWICH_SPEA"); run(30); CHECK(said.size()==k+1,"weapon: an action is weighed once, when it settles"); act(A,0); run(2); }
+      // The player can be the second listed fighter.
+      ram[P+0x14]=B; run(2); k=said.size(); act(B,rec("BR_B_SWICH_KATA")); act(A,rec("BR_B_SWICH_CROS")); run(10);
+      CHECK(said.size()==k+2,"weapon: both sides switching together are both said");
+      { bool own=false, foe=false; for(size_t i=k;i<said.size();i++){ own|=said[i]=="Switched to Katana."; foe|=said[i]=="Foe switched to Crossbow."; } CHECK(own && foe,"weapon: player as the second fighter"); }
+      act(A,0); act(B,0); ram[P+0x14]=A; run(2);
+      // A new fight forgets the weapons and who switches.
+      off(); run(2); k=said.size(); CHECK(where().find("olding")==std::string::npos,"weapon: overlay gone, no weapon");
+      on(); run(140); CHECK(where()==base,"weapon: next fight starts with no weapon");
+      k=said.size(); act(A,kat2); run(12); act(A,0); run(2); CHECK(said.size()==k && where()==base,"weapon: next fight's plain attacks wait for a switch again");
+      // Through the real queue: both sides' lines are heard.
+      { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+        oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+        h.announce_q=Q; h.now_ms=0;
+        auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+        qrun(10); qsaid.clear(); act(A,rec("BR_B_SWICH_AXE")); qrun(2); act(B,rec("BR_B_SWICH_SWOR")); qrun(8); act(A,rec("BR_B_SWICH_GUN1")); qrun(200);
+        auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+        CHECK(heard("Switched to Axe.") && heard("Foe switched to Sword.") && heard("Switched to Gun."),"queue: own and foe weapon lines queue apart");
+        h.announce_q=nullptr; oga::announce_destroy(Q); }
+      act(A,0); act(B,0); ram[A+0xD5C]=T; ram[B+0xD5C]=T; run(2); }
     // Addendum 66: the lock-on beacon. The player's target word (fighter+0x1114) names the foe;
     // positions at fighter+0x80/+0x84/+0x88 give the distance the host beacon beeps by.
     { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };

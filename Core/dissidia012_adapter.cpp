@@ -2633,6 +2633,83 @@ static void AsPart(uint32_t f, int hudHP, char* out, size_t cap)
     else snprintf(out, cap, ", Assist gauge %d percent", pc);
 }
 
+// ---- Vaan's weapons (addendum 101) ----
+// Every fighter points at the action it is performing at fighter+0x101C (0 between actions),
+// and that action's internal name, up to 15 letters, sits 0x10 bytes before the pointer (read
+// on the disc for Vaan, Lightning and the Fleeting Flash: "BR_B_SWICH_KATA", "BR_L_SMASH2",
+// "BR_A_BLIZZARA1"). Vaan's Bravery attacks each use one weapon, named in the action: his
+// neutral attack read BR_B_SWICH_KATA ("switch" to the katana) the first time and BR_B_KATANA2
+// once he held it; another ability read BR_B_SWICH_GREA, and the neutral one then switched
+// back (BR_B_SWICH_KATA). The game's own hint: "Vaan changes the weapon he uses based on his
+// attack ability ... Switch to swap weapons". So a switch action says which weapon he now
+// holds; no other character's actions read "SWICH". A fighter is taken as a switcher once a
+// switch is seen, and only then do its plain weapon attacks update the weapon held.
+static const uint32_t WPN_ACTION = 0x101Cu, WPN_NAME_BACK = 0x10u;
+// An action counts once it has run this many frames: the Greatsword switch opens with six
+// frames of "BR_L_SWICH_AXE_" before its own action (read frame by frame), and its weapon is
+// not the one held after.
+static const int WPN_SETTLE_FRAMES = 10;
+static const char* const kGroupWpnOwn = "weapon";
+static const char* const kGroupWpnFoe = "weapon-foe";
+static const char* const kWeapons[8][2] = {
+    {"SWOR", "Sword"}, {"AXE", "Axe"}, {"GREA", "Greatsword"}, {"KATA", "Katana"},
+    {"SPEA", "Spear"}, {"STAF", "Staff"}, {"CROS", "Crossbow"}, {"GUN", "Gun"},
+};
+struct WpnTrack { uint32_t act = 0; int frames = 0; bool switcher = false; int held = -1; };
+static WpnTrack g_wpnOwn, g_wpnFoe;
+// The weapon named by fighter f's current action (index into kWeapons), or -1; *sw says
+// whether the action is a switch.
+static int WpnOf(uint32_t f, uint32_t* act, bool* sw)
+{
+    *act = 0; *sw = false;
+    if (!PdmHeap(f)) return -1;
+    uint32_t p = u32(f + WPN_ACTION);
+    if (!PdmHeap(p) || !PdmHeap(p - WPN_NAME_BACK)) return -1;
+    *act = p;
+    char n[16];   // only compared a bounded number of letters at a time, so no terminator is needed
+    for (uint32_t i = 0; i < sizeof n; i++) n[i] = (char) g_host->read8(g_host->ctx, p - WPN_NAME_BACK + i);
+    // "BR_" + L (ground) / A (air) / B + "_", then "SWICH_" for a switch.
+    if (strncmp(n, "BR_", 3) != 0 || !strchr("LAB", n[3]) || n[3] == 0 || n[4] != '_') return -1;
+    const char* w = n + 5;
+    if (strncmp(w, "SWICH_", 6) == 0) { *sw = true; w += 6; }
+    for (int i = 0; i < 8; i++)
+        if (strncmp(w, kWeapons[i][0], strlen(kWeapons[i][0])) == 0) return i;
+    return -1;
+}
+static void WpnReset(void) { g_wpnOwn = WpnTrack{}; g_wpnFoe = WpnTrack{}; }
+// One side's frame: a switch action that has settled says the weapon now held ("Switched to
+// Katana.", "Foe switched to Greatsword."); a switcher's plain weapon attack keeps the record true.
+static void WpnStep(WpnTrack& t, uint32_t f, bool foe)
+{
+    uint32_t act;
+    bool sw;
+    int w = WpnOf(f, &act, &sw);
+    if (act != t.act) { t.act = act; t.frames = 0; }
+    if (w < 0 || ++t.frames != WPN_SETTLE_FRAMES) return;   // each action is weighed once, when it settles
+    if (sw) t.switcher = true;
+    if (!t.switcher || w == t.held) return;
+    t.held = w;
+    if (!sw) return;
+    char line[48];
+    snprintf(line, sizeof line, "%s %s.", foe ? "Foe switched to" : "Switched to", kWeapons[w][1]);
+    SayBattle(line, foe ? kGroupWpnFoe : kGroupWpnOwn, oga::Priority::Normal);
+}
+static void WpnFrame(void)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    WpnStep(g_wpnOwn, own, false);
+    WpnStep(g_wpnFoe, foe, true);
+}
+// " Holding Katana." / " Foe holding Spear." for Where Am I; empty until a switch is seen.
+static void WpnShown(char* out, size_t cap)
+{
+    char own[24] = "", foe[28] = "";
+    if (g_wpnOwn.held >= 0) snprintf(own, sizeof own, " Holding %s.", kWeapons[g_wpnOwn.held][1]);
+    if (g_wpnFoe.held >= 0) snprintf(foe, sizeof foe, " Foe holding %s.", kWeapons[g_wpnFoe.held][1]);
+    snprintf(out, cap, "%s%s", own, foe);
+}
+
 // Frames left in which a BREAK the banner already announced keeps the stage-pool line quiet
 // (the banner is drawn about a second before the pool empties; addendum 65).
 static int g_banBreakQuiet = 0;
@@ -2647,6 +2724,7 @@ static void BattleReset(void)
     PdmReset();
     ExReset();
     AsReset();
+    WpnReset();
 }
 
 // Returns true while a fight is live (the menu and field watches stay out of it).
@@ -2673,6 +2751,7 @@ static bool BattleFrame(void)
     PdmFrame();
     ExFrame(b);
     AsFrame(b);
+    WpnFrame();
     HealthWatch(g_foeTrack, b.foeHP, true);
     HealthWatch(g_ownTrack, b.ownHP, false);
     // BREAK: the stage pool empties into the breaker's Bravery while the broken side reads 0.
@@ -5608,9 +5687,11 @@ static bool SayBattleStatus(void)
     char aso[48], asf[48];
     AsPart(own, b.ownHP, aso, sizeof aso);
     AsPart(foe, b.foeHP, asf, sizeof asf);
-    char line[160 + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof shown];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s%s. Foe HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s",
-             b.ownHP, b.ownBRV, exo, aso, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, shown[0] ? " " : "", shown);
+    char wpn[64];
+    WpnShown(wpn, sizeof wpn);
+    char line[160 + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof wpn + sizeof shown];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s%s. Foe HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s%s",
+             b.ownHP, b.ownBRV, exo, aso, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, wpn, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
