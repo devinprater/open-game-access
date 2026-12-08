@@ -17631,3 +17631,66 @@ ends), the code compared letter by letter, a code in the list that
 runs longer, an entry that doesn't match ending the search, the comma
 after the name, the size of the model read, and the Where Am I call
 itself.
+
+## Addendum 103: Cecil's form
+
+Cecil fights as a Dark Knight or as a Paladin, and some of his
+attacks change which. The only sign on screen is his portrait beside
+the HP bar, which turns from the dark helmet to the white-haired
+Paladin. A blind player could not tell which form either Cecil was
+in, though his accessories ("DEF+1 when Paladin", "ATK+1 when Dark
+Knight") and his moves depend on it.
+
+A. WHERE IT LIVES. Cecil keeps his form in the same stance slots as
+Lightning's Paradigm (addendum 64): fighter+0xD5C points at a stance
+table and the signed byte at fighter+0xD60 is the current entry.
+Cecil's table reads 00 00 02 00 01 02 00 00 (count byte +2 = 2, mode
+byte +6 = 0); Lightning's reads 07 00 03 00 01 02 01 00 (3 and 1).
+Vaan and Bartz have no table (+0xD5C = 0). Entry 0 is the Dark
+Knight and 1 the Paladin.
+
+B. HOW IT WAS CHECKED. Quick Battle, Cecil against Lightning: the
+byte and the brightness of the player's portrait were read every 10
+frames for 156 reads across 13 attacks: 1 while the Paladin portrait
+showed, 0 while the Dark Knight's did, through each change. Bartz
+against a CPU Cecil: the foe's byte and the foe's portrait, every 30
+frames for 80 reads, agreed the same way, including the CPU's change
+to Paladin. A diff of the whole fighter object between the two forms
+also moved +0x1084/+0x1088 (motion sets 0x0C/0x0B as a Dark Knight,
+0x0A/0x0D as a Paladin), but the stance byte is the one the game's
+own stance code keeps.
+
+C. WHICH FIGHTER IS CECIL. A table shape alone could belong to
+another fighter's stances, so the form is read only when the model at
+fighter+0x4CC (addendum 102) is "p_for10" and one digit, ending
+there. Kain's model is "p_for110" and an assist's carries "_a".
+
+D. WHAT IS SAID. Like the Paradigm, the first sight in a fight primes
+silently and a change that holds 12 frames is said: "Paladin." and
+"Dark Knight." for the player, "Foe Paladin." and "Foe Dark Knight."
+for the other side, each side in its own group so only the latest is
+pending. Where Am I adds " Dark Knight form." / " Foe Paladin form."
+after the weapons part.
+
+ON THE DISC (copy memstick): as Cecil, "... Stage Bravery 208. Foe
+Paradigm Commando. Dark Knight form." at the start, then "Paladin."
+after an air HP attack and "Dark Knight." later, matching the
+portrait. Against a CPU Cecil: "... Foe Dark Knight form." at the
+start and "Foe Paladin." when its portrait changed.
+
+Not read yet: Cecil's other looks (only "Look: Normal" was used; if
+another look loads a model outside "p_for10" and a digit, its form
+goes unsaid).
+
+Tests: scripts/dissidia012-adapter-test.sh = 1418 passed, 0 failed
+(1379 after addendum 102). Sabotage: 25 of 27 broken guards fail at least one check: the
+"p_for10" test (dropped and shortened), each end of the digit (dropped
+and moved by one), what may follow the digit, the table's RAM check,
+its count (both ways) and mode, the entry read as a byte, its range,
+each side's reset and the reset call at a new fight, priming on the
+fight's first frame, the player's settle, the foe's own track, the
+"Foe" in the foe's line and in Where Am I, each form in Where Am I,
+the form's place after the weapon, and the Where Am I part itself.
+The two left change nothing: the RAM check on the fighter (both
+fighters come already checked from the fighter list) and reading
+every negative entry as no form (any negative already means none).

@@ -1303,6 +1303,69 @@ int main(){
         CHECK(heard("Assist gauge full.") && heard("Foe Assist ready."),"queue: both assist lines heard");
         h.announce_q=nullptr; oga::announce_destroy(Q); }
       ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
+    // Addendum 103: Cecil's form. His model at +0x4CC is "p_for10" and a digit; his stance table at
+    // +0xD5C reads count 2 (byte +2) and mode 0 (byte +6), and the byte at +0xD60 is 0 as a Dark
+    // Knight and 1 as a Paladin. Changes that hold 12 frames are said; Where Am I names the form.
+    { const uint32_t TC=0x09B692B8u;
+      const uint32_t keep[]={A+0xD5C,B+0xD5C,A+0xD60,B+0xD60,P+0x14,0x08ABE9F4u,0x08ABE9F8u};
+      uint32_t kept[7]; for(int i=0;i<7;i++) kept[i]=ram[keep[i]];
+      auto model=[&](uint32_t f,const char* c){ for(uint32_t i=0;i<12;i++) ram[f+0x4CC+i]=0; for(uint32_t i=0;c[i]&&i<12;i++) ram[f+0x4CC+i]=(uint8_t)c[i]; };
+      auto where=[&](){ a->command(oga::Command::WhereAmI); return said.back(); };
+      const std::string base="Your HP 1000, Bravery 73. Foe HP 338, Bravery 117. Stage Bravery 133.";
+      off(); run(2); ram[TC+2]=2; ram[TC+6]=0; ram[P+0x14]=A;
+      model(A,"p_for100"); ram[A+0xD5C]=TC; ram[A+0xD60]=0; model(B,"p_gst130"); ram[B+0xD5C]=0; ram[B+0xD60]=0;
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"form: fight joined, form primed silently");
+      CHECK(where()==base+" Dark Knight form.","form: where names Dark Knight");
+      k=said.size(); ram[A+0xD60]=1; run(5); CHECK(said.size()==k,"form: not said before it settles");
+      run(10); CHECK(said.size()==k+1 && said.back()=="Paladin.","form: own change to Paladin");
+      CHECK(where()==base+" Paladin form.","form: where names Paladin");
+      k=said.size(); ram[A+0xD60]=0; run(4); ram[A+0xD60]=1; run(20); CHECK(said.size()==k,"form: a form left before it settles is silent");
+      ram[A+0xD60]=0; run(20); CHECK(said.size()==k+1 && said.back()=="Dark Knight.","form: own change back to Dark Knight");
+      // A Cecil on the other side: first readable sight primes silently, then changes say "Foe".
+      k=said.size(); model(B,"p_for100"); ram[B+0xD5C]=TC; ram[B+0xD60]=1; run(20); CHECK(said.size()==k,"form: foe first seen primes silently");
+      CHECK(where()==base+" Dark Knight form. Foe Paladin form.","form: where names both forms");
+      k=said.size(); ram[B+0xD60]=0; run(20); CHECK(said.size()==k+1 && said.back()=="Foe Dark Knight.","form: foe change");
+      ram[B+0xD60]=1; run(20); CHECK(said.size()==k+2 && said.back()=="Foe Paladin.","form: foe change to Paladin");
+      ram[P+0x14]=B; CHECK(where()==base+" Paladin form. Foe Dark Knight form.","form: player is the second listed fighter");
+      ram[P+0x14]=A;
+      // Only Cecil's model: another character, an assist's model, and the digit's edges.
+      const char* models[][2]={{"p_for110","-"},{"p_for100_a","-"},{"p_for10/","-"},{"p_for10:","-"},{"p_fot100","-"},{"q_for100","-"},
+                               {"p_for109","+"},{"p_for107","+"}};
+      for(auto& m:models){ model(B,m[0]); CHECK(where()==base+" Dark Knight form."+(m[1][0]=='+'?" Foe Paladin form.":""),m[0]); }
+      model(B,"p_for100x"); CHECK(where()==base+" Dark Knight form.","form: a longer model is not Cecil's");
+      model(B,"p_for100"); CHECK(where()==base+" Dark Knight form. Foe Paladin form.","form: Cecil again");
+      // Only Cecil's table shape, a table in RAM and a form in range.
+      ram[TC+2]=3; CHECK(where()==base,"form: count 3 is not a form");
+      ram[TC+2]=1; CHECK(where()==base,"form: count 1 is not a form");
+      ram[TC+2]=2; ram[TC+6]=1; CHECK(where()==base,"form: mode 1 is not a form");
+      ram[TC+6]=0; ram[B+0xD5C]=0x01000000u; CHECK(where()==base+" Dark Knight form.","form: table outside RAM");
+      ram[B+0xD5C]=0x0A000000u; ram[0x0A000002u]=2; CHECK(where()==base+" Dark Knight form.","form: table past RAM");
+      ram[B+0xD5C]=TC+1; ram[TC+3]=2; ram[TC+7]=0; CHECK(where()==base+" Dark Knight form.","form: misaligned table");
+      ram[B+0xD5C]=0x087FFFFCu; ram[0x087FFFFEu]=2; CHECK(where()==base+" Dark Knight form.","form: table below RAM");
+      ram[B+0xD5C]=0; CHECK(where()==base+" Dark Knight form.","form: no table");
+      ram[B+0xD5C]=TC; ram[B+0xD60]=2; CHECK(where()==base+" Dark Knight form.","form: entry 2 is not a form");
+      ram[B+0xD60]=0xFF; CHECK(where()==base+" Dark Knight form.","form: entry -1 is not a form");
+      ram[B+0xD60]=0x101; CHECK(where()==base+" Dark Knight form. Foe Paladin form.","form: only the entry's byte is read");
+      // Lightning's table with Cecil's model is her Paradigm, not a form.
+      k=said.size(); ram[B+0xD5C]=T; ram[B+0xD60]=1; run(20); CHECK(where()==base+" Foe Paradigm Ravager. Dark Knight form.","form: Lightning's table reads as a Paradigm");
+      ram[B+0xD5C]=TC; ram[B+0xD60]=1; run(20);
+      // A fight ending and the next one starting prime again.
+      off(); run(2); CHECK(where().find("form")==std::string::npos,"form: overlay gone, no form");
+      k=said.size(); ram[A+0xD60]=1; ram[B+0xD60]=0; on(); run(140); CHECK(said.size()==k,"form: next fight primes silently");
+      CHECK(where()==base+" Paladin form. Foe Dark Knight form.","form: where in the next fight");
+      // The fight's first frame counts: a change on the second frame is said.
+      off(); run(2); ram[A+0xD60]=0; on(); for(int q=0;q<200 && where().rfind("Your HP",0)!=0;q++) run(1);
+      k=said.size(); ram[A+0xD60]=1; run(20);
+      CHECK(said.size()==k+1 && said.back()=="Paladin.","form: a change right after the first frame is said");
+      // The form follows the weapon in Where Am I.
+      { const uint32_t act=0x0978F800u; const char* nm="BR_B_SWICH_KATA";
+        for(uint32_t i=0;i<16;i++) ram[act-0x10+i]=0; for(uint32_t i=0;nm[i];i++) ram[act-0x10+i]=(uint8_t)nm[i];
+        ram[A+0x101C]=act; run(12); ram[A+0x101C]=0; run(2);
+        CHECK(where()==base+" Holding Katana. Paladin form. Foe Dark Knight form.","form: after the weapon in where");
+        for(uint32_t i=0;i<16;i++) ram[act-0x10+i]=0; }
+      model(A,""); model(B,""); ram[TC+2]=0; ram[TC+3]=0; ram[TC+7]=0; ram[0x0A000002u]=0; ram[0x087FFFFEu]=0;
+      for(int i=0;i<7;i++) ram[keep[i]]=kept[i];
+      run(2); }
     // Addendum 102: which character an assist is. Its model at +0x4CC ("p_nin200_a") is matched to a
     // fighter number in the overlay's code list (8 bytes each from 0x08AFB7F8), whose name line the
     // 35-word map at 0x089CC020 gives in the results object's names (handle at R+0x24).

@@ -2716,6 +2716,61 @@ static void WpnShown(char* out, size_t cap)
     snprintf(out, cap, "%s%s", own, foe);
 }
 
+// ---- Cecil's form (addendum 103) ----
+// Cecil fights as a Dark Knight or a Paladin, and some of his attacks change which; the only
+// sign on screen is his portrait. He keeps the form in the same stance slots as Lightning's
+// Paradigm: fighter+0xD5C points at a table that reads count 2, mode 0 (hers: 3 and 1), and the
+// signed byte at fighter+0xD60 is 0 as a Dark Knight and 1 as a Paladin. Measured on the disc
+// against the portrait over 156 reads, through four changes; the game's own accessories say
+// "DEF+1 when Paladin" and "ATK+1 when Dark Knight". He is told apart by his model, "p_for10"
+// and a digit at fighter+0x4CC (Kain's is "p_for110").
+static const uint32_t CEC_MODEL = 0x4CCu;
+static const char* const kForms[2] = { "Dark Knight", "Paladin" };
+static const char* const kGroupFormOwn = "form";
+static const char* const kGroupFormFoe = "form-foe";
+static PdmTrack g_cecOwn, g_cecFoe;
+// Cecil's form (0 Dark Knight, 1 Paladin), or -1 when the fighter is not Cecil.
+static int CecOf(uint32_t f)
+{
+    if (!PdmHeap(f)) return -1;
+    char m[9];
+    for (uint32_t i = 0; i < sizeof m; i++) m[i] = (char) g_host->read8(g_host->ctx, f + CEC_MODEL + i);
+    if (memcmp(m, "p_for10", 7) || m[7] < '0' || m[7] > '9' || m[8]) return -1;
+    uint32_t t = u32(f + PDM_TABLE);
+    if (!PdmHeap(t) || g_host->read8(g_host->ctx, t + 2) != 2 || g_host->read8(g_host->ctx, t + 6) != 0) return -1;
+    int i = (int8_t) g_host->read8(g_host->ctx, f + PDM_INDEX);
+    return i == 0 || i == 1 ? i : -1;
+}
+static void CecReset(void) { g_cecOwn = PdmTrack{}; g_cecFoe = PdmTrack{}; }
+// Like the Paradigm: primed silently, then "Paladin." / "Foe Dark Knight." once a change holds.
+static void CecFrame(void)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    int o = CecOf(own), f = CecOf(foe);
+    if (PdmStep(g_cecOwn, o)) {
+        char line[24];
+        snprintf(line, sizeof line, "%s.", kForms[o]);
+        SayStance(line, kGroupFormOwn);
+    }
+    if (PdmStep(g_cecFoe, f)) {
+        char line[32];
+        snprintf(line, sizeof line, "Foe %s.", kForms[f]);
+        SayStance(line, kGroupFormFoe);
+    }
+}
+// " Dark Knight form." / " Foe Paladin form." for Where Am I; empty when neither side is Cecil.
+static void CecShown(char* out, size_t cap)
+{
+    uint32_t own, foe;
+    PdmFighters(&own, &foe);
+    int o = CecOf(own), f = CecOf(foe);
+    char a[24] = "", b[28] = "";
+    if (o >= 0) snprintf(a, sizeof a, " %s form.", kForms[o]);
+    if (f >= 0) snprintf(b, sizeof b, " Foe %s form.", kForms[f]);
+    snprintf(out, cap, "%s%s", a, b);
+}
+
 // Frames left in which a BREAK the banner already announced keeps the stage-pool line quiet
 // (the banner is drawn about a second before the pool empties; addendum 65).
 static int g_banBreakQuiet = 0;
@@ -2731,6 +2786,7 @@ static void BattleReset(void)
     ExReset();
     AsReset();
     WpnReset();
+    CecReset();
 }
 
 // Returns true while a fight is live (the menu and field watches stay out of it).
@@ -2750,11 +2806,13 @@ static bool BattleFrame(void)
         HealthPrime(g_foeTrack, b.foeHP);
         g_lastPool = b.pool;
         PdmFrame();
+        CecFrame();
         ExFrame(b);
         AsFrame(b);
         return true;
     }
     PdmFrame();
+    CecFrame();
     ExFrame(b);
     AsFrame(b);
     WpnFrame();
@@ -5725,9 +5783,11 @@ static bool SayBattleStatus(void)
     AsPart(foe, b.foeHP, asf, sizeof asf);
     char wpn[64];
     WpnShown(wpn, sizeof wpn);
-    char line[160 + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof wpn + sizeof shown];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s%s. Foe HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s%s",
-             b.ownHP, b.ownBRV, exo, aso, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, wpn, shown[0] ? " " : "", shown);
+    char cec[56];
+    CecShown(cec, sizeof cec);
+    char line[160 + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof wpn + sizeof cec + sizeof shown];
+    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s%s. Foe HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s%s%s",
+             b.ownHP, b.ownBRV, exo, aso, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, wpn, cec, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
