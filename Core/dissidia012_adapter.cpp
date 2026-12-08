@@ -2594,6 +2594,9 @@ static bool AsRead(uint32_t f, int hudHP, float* g)
     return true;
 }
 static int AsBars(float g) { return g >= AS_FULL ? 2 : g >= AS_BAR ? 1 : 0; }
+// Which character an assist is (addendum 102): " Kuja," for Where Am I, or empty when the assist
+// can't be named. Defined beside the results screen's names, which it reads.
+static void AsWho(uint32_t a, char* out, size_t cap);
 static void AsReset(void) { g_asOwn = AsTrack{}; g_asFoe = AsTrack{}; }
 // One side's frame: the first read primes silently; then a bar filled speaks. The player's first
 // bar brings up the game's own "L + Circle: Use Assist" on the same frame (measured twice), which
@@ -2619,8 +2622,9 @@ static void AsFrame(const BattleHud& b)
     AsStep(g_asOwn, oo ? &o : nullptr, false);
     AsStep(g_asFoe, fo ? &f : nullptr, true);
 }
-// ", Assist gauge 46 percent", ", Assist gauge 73 percent, 1 bar ready" or ", Assist gauge full";
-// empty for a side with no assist.
+// ", Assist Kuja, gauge 46 percent", ", Assist Kuja, gauge 73 percent, 1 bar ready" or ", Assist
+// Kuja, gauge full" (", Assist gauge ..." when the assist can't be named); empty for a side with
+// no assist.
 static void AsPart(uint32_t f, int hudHP, char* out, size_t cap)
 {
     out[0] = 0;
@@ -2628,9 +2632,11 @@ static void AsPart(uint32_t f, int hudHP, char* out, size_t cap)
     if (!AsRead(f, hudHP, &g)) return;
     int pc = (int) (g * 100.0f / AS_FULL);
     int bars = AsBars(g);
-    if (bars == 2) snprintf(out, cap, ", Assist gauge full");
-    else if (bars == 1) snprintf(out, cap, ", Assist gauge %d percent, 1 bar ready", pc);
-    else snprintf(out, cap, ", Assist gauge %d percent", pc);
+    char who[64];
+    AsWho(AsSlot(f), who, sizeof who);
+    if (bars == 2) snprintf(out, cap, ", Assist%s gauge full", who);
+    else if (bars == 1) snprintf(out, cap, ", Assist%s gauge %d percent, 1 bar ready", who, pc);
+    else snprintf(out, cap, ", Assist%s gauge %d percent", who, pc);
 }
 
 // ---- Vaan's weapons (addendum 101) ----
@@ -3113,6 +3119,36 @@ static bool ResPlain(uint32_t handle, int idx, char* out, size_t* n, size_t cap)
         if (!ResPut(out, n, cap, ch)) return false;
     }
     return *n > before;
+}
+// ---- Which character an assist is (addendum 102) ----
+// Every fighter object, the assists included, names its model at +0x4CC: "p_gst130" for
+// Lightning and "p_nin200_a" for her assist Kuja. The battle overlay lists each fighter number's
+// model code in 8-byte entries at 0x08AFB7F8 (1 "one100", the Warrior of Light, through 33), and
+// the results object keeps the fighters' names, resident in a fight too: the handle at R+0x24
+// (63 lines) and the 35-word map above giving each number's line.
+static const uint32_t AS_MODEL = 0x4CCu, AS_CODES = 0x08AFB7F8u, RES_NAMES = 0x24u;
+static const uint32_t AS_CODE_LEN = 6u;
+static void AsWho(uint32_t a, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t root = u32(RES_ROOT);
+    if (!PdmHeap(root)) return;   // a is the assist AsSlot found
+    char m[2 + AS_CODE_LEN + 1];   // "p_", the code, then the end or "_a"
+    for (uint32_t i = 0; i < sizeof m; i++) m[i] = (char) g_host->read8(g_host->ctx, a + AS_MODEL + i);
+    if (m[0] != 'p' || m[1] != '_' || (m[sizeof m - 1] != 0 && m[sizeof m - 1] != '_')) return;
+    for (uint32_t i = 2; i < sizeof m - 1; i++) if (!m[i]) return;
+    for (uint32_t f = 1; f < (uint32_t) RES_FIGHTERS; f++) {
+        uint32_t e = AS_CODES + 8u * f, i = 0;
+        while (i < AS_CODE_LEN && (char) g_host->read8(g_host->ctx, e + i) == m[2 + i]) i++;
+        if (i < AS_CODE_LEN || g_host->read8(g_host->ctx, e + AS_CODE_LEN) != 0) continue;
+        char name[48];
+        size_t n = 0;
+        if (ResPlain(root + RES_NAMES, (int32_t) u32(RES_FIGHTER_MAP + 4u * f), name, &n, sizeof name)) {
+            name[n] = 0;
+            snprintf(out, cap, " %s,", name);
+        }
+        return;
+    }
 }
 // The name of definition number id in a sorted table.
 static bool ResNamed(const ResNames& t, int32_t id, char* out, size_t* n, size_t cap)

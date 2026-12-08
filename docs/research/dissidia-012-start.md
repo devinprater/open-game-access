@@ -17569,3 +17569,65 @@ were dropped from the code instead: a terminator the bounded
 comparisons never needed, a switch flag cleared on a path that never
 reads it, and a weapon step on the fight's first frame, which only
 moved the settle by one frame.
+
+## Addendum 102: which character an assist is
+
+Where Am I gave each side's Assist gauge (addendum 100) but not who
+the assist was. The game shows the assist only as a portrait on the
+VS card and beside the gauge, so a blind player had no way to know
+whether the foe had brought Kuja or Jecht.
+
+A. THE MODEL. Every fighter object, the assist objects included,
+names its model at +0x4CC: "p_gst120" for Vaan, "p_gst130" for
+Lightning, "p_fiv100" for Bartz, and for assists the same code with
+"_a": "p_nin200_a", "p_eht110_a", "p_ten200_a". No byte field in the
+fighter objects matched the fighter numbers.
+
+B. THE CODES. The battle overlay lists each fighter number's model
+code in 8-byte entries from 0x08AFB7F8 (entry 0 is 0xFF bytes): 1
+one100, 2 one200, ... 20 ten200, 21 gst100, 22 gst200, 23 org200, 24
+for110, 25 fiv210, 26 sev110, 27 eht110, 28 ten110, 29 gst110, 30
+gst120, 31 gst130, 32 org210, 33 sev120, and 34 empty. These agree
+with the fighter numbers the VS screen reads (9 Bartz, 30 Vaan, 31
+Lightning).
+
+C. THE NAMES. The results object R = *(0x089D6854) is resident in a
+fight too. Its text handles are 16-byte blocks { pak, count, table,
+size }: the 39-line results table's handle at R+0x14, the fighter
+names' at R+0x24 (63 lines: the 33 fighters, the manikins, Cosmos and
+Feral Chaos) and the jobs' at R+0x34. (Addendum 92 called R+0x20 the
+names handle; the handle proper, as the code reads it, starts at
++0x24.) The 35-word map at 0x089CC020 gives fighter number f's line
+for f 1 to 32 (0 is -1; 33 and 34 are not lines). Number 33, sev120,
+has no line in the table, so that assist goes unnamed.
+
+D. WHAT IS SAID. Where Am I's assist part names the assist: ",
+Assist Kuja, gauge 40 percent", ", Assist Laguna, gauge 56 percent,
+1 bar ready", ", Assist Jecht, gauge full". When the model or the
+names can't be read it stays as before (", Assist gauge 40 percent").
+The gauge lines ("Foe Assist ready.") are unchanged.
+
+ON THE DISC (copy memstick): Quick Battle, Vaan against Lightning:
+"... Foe HP 1085, Bravery 143, EX gauge 0 percent, Assist Kuja, gauge
+0 percent ...". Bartz against a CPU Vaan: "... Foe HP 1428, Bravery
+157, EX gauge 1 percent, Assist Jecht, gauge 29 percent ...". Story,
+Lightning against the Fleeting Flash: "Your HP 926, Bravery 72, EX
+gauge 6 percent, Assist Laguna, gauge 0 percent ...". To check the
+last against the game itself, the gauge was set to a bar and the
+assist called: its actions read BR_L_MACHINEGUN and BR_A_SHOTGUN2,
+Laguna's Machine Gun and Shotgun.
+
+Not read yet: an assist with a manikin's look (the names table has
+the manikins' lines, but no fight used one as an assist); Aerith
+(sev120) as an assist.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1379 passed, 0 failed
+(1350 after addendum 101). Sabotage: each of 19 broken guards fails
+at least one check: the model, code-list and names-handle offsets,
+the code's length, the results object's range check, the "p" and the
+"_" of the model, what may follow the code (both ways), the letters
+of the code being all present, where the list starts and ends (both
+ends), the code compared letter by letter, a code in the list that
+runs longer, an entry that doesn't match ending the search, the comma
+after the name, the size of the model read, and the Where Am I call
+itself.
