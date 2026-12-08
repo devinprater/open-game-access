@@ -453,7 +453,26 @@ option for a frame), so the first read waits that frame.
 (`$CC:253B` + id); `$7700` + id bit 6 = not learned. **Live** (the same save): "Crono.", "Marle.",
 "Lucca.", then "Flame Toss, 1 MP.", "Hypno Wave, 1 MP.", "Fire, 2 MP." -- the game's own costs.
 
-⚠ **Not read in the menu yet:** the Equip, Config, Form and Save screens' contents (their names only),
+**The Equip screen** (added 2026-12-08; `menu2_equip_change.md`): the sub-state machine at `$00BE`
+(0 build, 1 character select, 2 gear slot, 3 candidate list); the gear row `$0077`; the gear-id windows
+at ROM `$89DC` indexed by `$0077*2`; the equippable test `$7A00[id] & (0x80>>charId)` (C2/93A8 +
+`$FF:F9BB`); the candidate list built by C2/8953 into `$0F00[]` (counts `$0F62[]`, count `$0FC6`, top
+`$0FC8`), sorted by `$7C00[id]`; the commit C2/9CC1 writes the live sheet at `$0D26` (the pointer table
+C2/A4AB, keyed by `$0077`: 0x29/0x27/0x28/0x2A); the cursor-move preview copy at `$9A90` (C2/A5C3);
+the recompute C2/916E writes curHP (+0x03) and the 7 stats (+0x36..+0x40). A on the gear row at
+sub-state 2 is C2/9C88: `LDA $0FC6 / BNE` to the candidate list, buzz id `$01` when the list is empty.
+
+**The Save screen** (added 2026-12-08; `menu2_save_rest.md`): `$0054` the working cursor (pre-seeded to
+3 on the prompt; A saves only when `$54==3`); `$0067` the screen id (06 for the prompt round-trip);
+`$0068` the sub-state; `$0079` the slot index (unchanged while the prompt is up, measured); `$007F` the
+previous-frame slot latch; `$0081` the pre-move cursor; `$0D49[3]` the occupancy (menu-boot snapshot);
+SRAM slot 0 at `$30:0580`, stride `0x0834` (2100 B/slot); `$7E:299E` the playthrough file id. The
+prompt is screen 6 sub-state 2, built by the generic display-list interpreter C2/ED31 (`$FF:C16F` open,
+`$FF:C191` close); its text is string id `$0011` at `$FF:C787`; Yes/No are nodes 3/4 of the `$7E:9380`
+node graph. After a save the ROM stays on screen 6 sub-state 1. C2/EF65 is a fixed 8x8 tilemap writer
+(NOT the VWF); the real VWF is C2/5DC4 with the advance table at `$C2:60E6`.
+
+⚠ **Not read in the menu yet:** the Config and Form screens' contents (their names only),
 and item descriptions.
 
 ## Boarding the Epoch (added 2026-11-30)
@@ -565,5 +584,5 @@ with no walking route found to any of the map's 33 places. Neither is understood
    read (see "Boarding the Epoch" and "The time gauge"). Still to do: why the party could not walk
    after the first landing in 1000 A.D.; and, with a save that far, the winged Epoch's flight
    (`$0294` bit `0x20`).
-2. Menu: the Equip and Save screens.
+2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
 3. The routes still unreached (Mt. Woe's summit).
