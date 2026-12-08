@@ -17694,3 +17694,101 @@ the form's place after the weapon, and the Where Am I part itself.
 The two left change nothing: the RAM check on the fighter (both
 fighters come already checked from the fighter list) and reading
 every negative entry as no form (any negative already means none).
+
+## Addendum 104: Quick Battle (Party)
+
+A. THE GAP. Quick Battle (Party) opens on a list of five saved
+parties, Party A to Party E. From there a party is built on a slot
+list (1st to 5th and OK) that opens the character grid for each slot,
+then Job Bonus Settings, where each member is given one of 16 jobs
+from a two-column grid. A party with members goes on to CPU Select,
+the same slots and grid for the other side. None of it was read: the
+main menu's last words ("Battle Mode") stayed as the only speech, so
+a blind player could not tell which party was highlighted, who was in
+it, which slot or character the cursor was on, or which job a member
+had.
+
+B. THE OBJECT. A pointer is stored twice, at 0x096AEB6C and
+0x096AEB70, or at 0x096AEB74 and 0x096AEB78 (0x09705540 on this
+boot). Its +0x714 is the handle of the mess pak Quick Battle's other
+screens use (0x099FB5C0 here), and +0x718 to +0x724 hold the tables
+it reads: 8, 7, 9 and 10. Table 8 has "Undecided" (3), "Party A" to
+"Party E" (4 to 8), "Load party edit menu" (9), "OK" (10) and "Job
+Bonus Settings" (21); table 9 the job names (Freelancer to Sage) and
+table 10 their effects ("FL: No Bonus Effects", "WR: ATK +3."). Table
+0 has the help under Player Select (105) and CPU Select (106) and the
+grid's two button lines, on the "?" (54) and on the cell that clears
+slots (56).
+
+Object +4 is 2 on the list (cursor +0x740, 0 to 4) and 0xA while a
+party is edited. Then +0x704 and +0x708 both point to +0xA80, whose
++4 is 2 on the slot list (cursor object +0x10F8, 5 being OK), 4 with
+the grid open and 8 on Job Bonus Settings. The party being edited is
+copied to +0x10AC. The slot list's manager is at +0x1140 (twice): its
++4 is 0xA for Player Select and 0xB for CPU Select, and its +0x28 is
+the grid, an object of the same kind as Quick Battle's select screen
+(addendum 96: pak at +0x590, state +0x5EC/+0x5F0, cursor +0x5FC, key
++0x600, cells from +0x678). The grid has one more cell than Quick
+Battle's: index 0xFFFD clears slots. Job Bonus Settings is at object
++0xFA4 (twice): +4 is 2 on its member list (cursor +0x8EC, 5 being
+OK) and 3 on the job grid (row +0x938, column +0x964, two jobs a row,
+so the job is 2 * row + column). It keeps its own copy of the party
+at +0x8A0; a picked job lands there at once, and the copy at +0x10AC
+catches up only on OK.
+
+C. THE SAVE. The five parties are at *(0x089D712C) + 0x3E75C, 0x48
+bytes each: +0 a halfword set once the party is used, +2 the member
+count (halfword), +4 the name (UTF-16, 14 units with its end; empty
+for the default "Party X"), and from +0x20 five members {id, job},
+the id the save's character id (Lightning 31, Vaan 30, Laguna 27) and
+the job -1 while undecided.
+
+D. WHAT IS SAID. On arrival "Quick Battle (Party)." and the party:
+"Party B. 1st Lightning, Freelancer." or "Party A. Load party edit
+menu." for an empty one; Where Am I adds "Triangle: Edit Party." on a
+party with members. The slot list opens with "Player Select." or "CPU
+Select." and the screen's help (the CPU note's asterisk dropped), then
+"1st: empty." or "2nd: Laguna Loire."; the grid says the character
+("Lightning. Look: Normal. Set A." on Player Select), "Random. Cross:
+One slot random, Square: All Random." or "Reset. Cross: Reset
+highlighted slot, Square: Reset all slots.". Job Bonus Settings opens
+with its title and "1st Vaan: Freelancer. FL: No Bonus Effects.", the
+job grid says "Warrior. WR: ATK +3.", and Where Am I there names the
+member: "Job Bonus Settings, 1st Lightning.". A heading comes only
+from outside a screen's own steps, so closing the grid or the job
+grid says just the item. The button icons 0x8001 and 0x8101 are now
+read as Cross and Circle, and a button at the start of a new line
+leaves a comma before it, which is what makes the grid's two button
+lines read as one list.
+
+ON THE DISC (copy memstick): "Quick Battle (Party). Party B. 1st
+Lightning, Freelancer.", "Player Select. Please choose a member. A
+party can consist of one or more members. 1st: empty.", "Lightning.
+Look: Normal. Set A.", "1st: Vaan.", "2nd: Laguna Loire.", "OK.",
+"Job Bonus Settings. 1st Vaan: Freelancer. FL: No Bonus Effects.",
+"Warrior. WR: ATK +3.", and after picking Thief, "1st Lightning:
+Thief. TF: Initial EX & Assist Gauge +50%.". CPU Select: "CPU Select.
+Create a party to fight. Set CPU strength and levels on the next
+screen. 1st: empty.", then the random and reset cells as above. Where
+Am I on the list: "Quick Battle (Party). Party A. 1st Vaan,
+Freelancer. 2nd Laguna Loire, Freelancer. Triangle: Edit Party.".
+
+Not read yet: the party battle setup after CPU Select (the five
+matchups, Enter Battle and the per-match box), the Triangle menu
+(Edit Party, Change Name, Delete Party) and its boxes. They still say
+"Battle Mode".
+
+Tests: scripts/dissidia012-adapter-test.sh = 1484 passed, 0 failed
+(1418 after addendum 103). Sabotage: all 40 broken guards fail at
+least one check: the pair of pointers, each of the four table checks
+and the pak, the full stop helper, the member count's limit, a name
+with no end or a control unit, a member missing from the character
+table (on the list and on the slots), the grid's pak, its box state,
+cursor against cell and the button help's drawn length, both edit
+words, the select manager's pair and state, the slot's range, Job
+Bonus Settings' pair, its own copy, the member row's limit, the job
+grid's row and column, the four heading rules, Triangle only on a
+party with members, the CPU help's asterisk, the button on a new
+line, "Undecided", the list cursor's range, the Cross icon, both Where
+Am I prefixes, the list state, the job effect line, and the reset at
+attach. A forty-first edit did not apply.
