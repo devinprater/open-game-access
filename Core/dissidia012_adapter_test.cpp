@@ -1303,6 +1303,55 @@ int main(){
         CHECK(heard("Assist gauge full.") && heard("Foe Assist ready."),"queue: both assist lines heard");
         h.announce_q=nullptr; oga::announce_destroy(Q); }
       ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
+    // Addendum 102: which character an assist is. Its model at +0x4CC ("p_nin200_a") is matched to a
+    // fighter number in the overlay's code list (8 bytes each from 0x08AFB7F8), whose name line the
+    // 35-word map at 0x089CC020 gives in the results object's names (handle at R+0x24).
+    { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
+      const uint32_t SA=0x09762250u, SB=0x09763070u, AA=0x0978A5E0u, AB=0x0978CCE0u;
+      const uint32_t R=0x09AEE89Cu, NT=0x096B9840u, CODES=0x08AFB7F8u, MAP=0x089CC020u;
+      auto str=[&](uint32_t at,uint32_t len,const char* c){ for(uint32_t i=0;i<len;i++) ram[at+i]=0; for(uint32_t i=0;c[i]&&i<len;i++) ram[at+i]=(uint8_t)c[i]; };
+      auto model=[&](uint32_t a,const char* m){ str(a+0x4CC,16,m); };
+      auto code=[&](int f,const char* c){ str(CODES+8u*(uint32_t)f,8,c); };
+      const char* lines[5]={"Zidane","Kuja","Laguna","Jecht","Aerith"};
+      { uint32_t off=0x10; ram[NT]=5; for(uint32_t i=0;i<5;i++){ ram[NT+2+2*i]=off; uint32_t at=NT+2*off; uint32_t n=(uint32_t)strlen(lines[i]); ram[at]=2*n+2;
+          for(uint32_t k=0;k<n;k++) ram[at+2+2*k]=(uint8_t)lines[i][k]; ram[at+2+2*n]=0; off+=n+2; } }
+      ram[0x089D6854]=R; ram[R+0x24]=5; ram[R+0x28]=NT;
+      code(17,"nin100"); ram[MAP+4*17]=0; code(18,"nin200"); ram[MAP+4*18]=1; code(27,"eht110"); ram[MAP+4*27]=2; code(20,"ten200"); ram[MAP+4*20]=3;
+      code(34,"sev120"); ram[MAP+4*34]=4; code(35,"xyz100"); ram[MAP+4*35]=4; code(0,"abc100"); ram[MAP]=4; code(1,"one100"); ram[MAP+4]=99;
+      off(); run(2); ram[A+0xD5C]=0; ram[B+0xD5C]=0; ram[P+0x14]=A;
+      ram[A+0x52C]=SA; ram[SA+0x0C]=1000; ram[SA+0x08]=0; fl(SA+0x18,1000.0f); fl(SA+0x1C,2330.0f); ram[A+0x5B0]=0x10035u;
+      ram[B+0x52C]=SB; ram[SB+0x0C]=1428; ram[SB+0x08]=1090; fl(SB+0x18,4567.0f); fl(SB+0x1C,5000.0f); ram[B+0x5B0]=0x10031u;
+      ram[L+0x40]=AA; ram[L+0x44]=AB; model(AA,"p_eht110_a"); model(AB,"p_nin200_a");
+      auto where=[&](const std::string& o,const std::string& f){ return "Your HP 1000, Bravery 73, EX gauge 10 percent"+o+". Foe HP 338, Bravery 117, EX gauge 45 percent"+f+". Stage Bravery 133."; };
+      auto foe=[&](){ a->command(oga::Command::WhereAmI); std::string s=said.back(); size_t i=s.find("Foe HP"); return i==std::string::npos?s:s.substr(i); };
+      auto foeIs=[&](const std::string& part){ return "Foe HP 338, Bravery 117, EX gauge 45 percent"+part+". Stage Bravery 133."; };
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"assist name: fight joined, nothing said");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist Laguna, gauge 23 percent",", Assist Kuja, gauge 50 percent, 1 bar ready"),"assist name: both assists named");
+      fl(SB+0x1C,10000.0f); CHECK(foe()==foeIs(", Assist Kuja, gauge full"),"assist name: named with a full gauge");
+      fl(SB+0x1C,4000.0f);  CHECK(foe()==foeIs(", Assist Kuja, gauge 40 percent"),"assist name: named below a bar");
+      model(AB,"p_nin200"); CHECK(foe()==foeIs(", Assist Kuja, gauge 40 percent"),"assist name: a model without _a");
+      model(AB,"p_ten200_a"); CHECK(foe()==foeIs(", Assist Jecht, gauge 40 percent"),"assist name: another assist");
+      model(AB,"p_sev120_a"); CHECK(foe()==foeIs(", Assist Aerith, gauge 40 percent"),"assist name: the last number in the list");
+      model(AB,"p_nin100_a"); CHECK(foe()==foeIs(", Assist Zidane, gauge 40 percent"),"assist name: the name on the first line");
+      const char* bad[]={"p_xyz100_a","p_abc100_a","p_one100_a","p_nin2000","p_nin200a","q_nin200_a","pxnin200_a","p_nin20","p_","","p_eht11"};
+      for(const char* m: bad){ model(AB,m); CHECK(foe()==foeIs(", Assist gauge 40 percent"),(std::string("assist name: no name for '")+m+"'").c_str()); }
+      model(AB,"p_nin200_a"); code(18,"nin2001"); CHECK(foe()==foeIs(", Assist gauge 40 percent"),"assist name: a longer code in the list is another code");
+      code(18,"nin20"); CHECK(foe()==foeIs(", Assist gauge 40 percent"),"assist name: a shorter code in the list is another code");
+      code(18,"nin200"); CHECK(foe()==foeIs(", Assist Kuja, gauge 40 percent"),"assist name: code restored");
+      ram[0x089D6854]=0; CHECK(foe()==foeIs(", Assist gauge 40 percent"),"assist name: no results object, no name");
+      ram[0x089D6854]=R+2; ram[R+2+0x24]=5; ram[R+2+0x28]=NT; CHECK(foe()==foeIs(", Assist gauge 40 percent"),"assist name: results object misaligned, no name");
+      ram[0x089D6854]=0x01000000u; ram[0x01000024]=5; ram[0x01000028]=NT; CHECK(foe()==foeIs(", Assist gauge 40 percent"),"assist name: results object outside RAM, no name");
+      ram[R+2+0x24]=0; ram[R+2+0x28]=0; ram[0x01000024]=0; ram[0x01000028]=0;
+      ram[0x089D6854]=R; ram[R+0x24]=1; CHECK(foe()==foeIs(", Assist gauge 40 percent"),"assist name: line past the handle's count, no name");
+      ram[R+0x24]=5; CHECK(foe()==foeIs(", Assist Kuja, gauge 40 percent"),"assist name: names back");
+      // The player listed second has the second assist word, and its name.
+      ram[SA+0x08]=1090; ram[SA+0x0C]=1428; ram[SB+0x08]=0; ram[SB+0x0C]=1000; fl(SA+0x18,4567.0f); fl(SB+0x18,1000.0f); ram[P+0x14]=B; run(2);
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist Kuja, gauge 40 percent",", Assist Laguna, gauge 23 percent"),"assist name: player listed second");
+      k=said.size(); fl(SA+0x1C,5000.0f); run(3); CHECK(said.size()==k+1 && said.back()=="Foe Assist ready.","assist name: the gauge lines stay as they were");
+      for(uint32_t f=0;f<36;f++){ code((int)f,""); ram[MAP+4*f]=0; }
+      for(uint32_t i=0;i<0x60;i++) ram[NT+i]=0;
+      ram[0x089D6854]=0; ram[R+0x24]=0; ram[R+0x28]=0; model(AA,""); model(AB,""); ram[P+0x14]=A;
+      ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
     // Addendum 101: Vaan's weapons. A fighter's current action is a pointer at fighter+0x101C
     // (0 between actions), its internal name 0x10 bytes before it. A switch action
     // ("BR_B_SWICH_KATA") that has run 10 frames says the weapon now held; once a fighter has
