@@ -395,6 +395,8 @@ static const char* TalkIcon(uint32_t code)
     case 0x2D01u: return "R";
     case 0x2E01u: return "Triangle";
     case 0x3101u: return "Cross";
+    case 0x8001u: return "Cross";                 // addendum 104, the confirm and cancel buttons
+    case 0x8101u: return "Circle";                // ("Cross: One slot random")
     case 0x2401u: return "Select";                // SELECT is drawn in two halves,
     case 0x2501u: return "";                      // the second adds nothing
     default: return "button";
@@ -4134,6 +4136,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
             if (ch == 0x1E && code == 0x2601u) name = "Start";   // START, drawn in two halves
             if (ch == 0x1E && code == 0x2701u) name = "";
             if (!*name) continue;
+            if (lineStart && breaks == 1) bullet = true;   // a button on the next line starts an item ("Cross: One slot random, Square: All Random", addendum 104)
             if (!sep()) break;
             if (len && out[len - 1] != ' ' && !PutUtf8(out, &len, cap, ' ')) break;
             for (const char* p = name; *p; p++) if (!PutUtf8(out, &len, cap, (uint8_t) *p)) break;
@@ -4886,6 +4889,339 @@ static bool SayQs(oga::Priority pri)
     if (!s) return false;
     char line[160];
     if (!QsRowLine(s, (int) u32(s + QS_ROWS + 4u), true, line, sizeof line)) return false;
+    SayLine(line, pri);
+    return true;
+}
+
+// ---- Quick Battle (Party): the party list, member select and Job Bonus Settings (addendum 104) ----
+// The party screens hang one object P in the menu arena, its pointer twice at 0x096AEB6C (the
+// list and the member screens) or at 0x096AEB74 (from CPU Select on). P keeps the select
+// screen's pak handle at +0x714 and the numbers of the tables it reads at +0x718: 8 (party
+// labels), 7, 9 (job names) and 10 (job descriptions). P+4 is 2 on the party list and 0xA once
+// a party is being edited; P+0x740 is the list's cursor (Party A to E). Editing, P+0x704 and
+// P+0x708 point to P+0xA80, whose +4 is 2 on the slot list (1st to 5th and OK, cursor
+// P+0x10F8, 5 being OK), 4 with the character grid open and 8 on Job Bonus Settings. The
+// party being edited is a copy at P+0x10AC in the save's record layout. The slot list's
+// manager is at P+0x1140 (twice): its +4 is 0xA for Player Select, 0xB for CPU Select, and
+// its +0x28 the grid, an object of Quick Battle's own select screen (addendum 96). Job Bonus
+// Settings is at P+0xFA4 (twice): +4 2 its member list (cursor +0x8EC, 5 OK), 3 the job grid
+// (row +0x938, column +0x964, two jobs a row). It works on its own copy of the party at +0x8A0,
+// which takes a picked job at once; P+0x10AC catches up only on OK. Measured on the disc
+// 2026-12-08.
+static const uint32_t PTY_HOLDS[2] = { 0x096AEB6Cu, 0x096AEB74u };
+static const uint32_t PTY_PAK = 0x714u, PTY_TABLES = 0x718u, PTY_CURSOR = 0x740u;
+static const uint32_t PTY_EDIT_PTR = 0x704u, PTY_EDIT = 0xA80u, PTY_REC = 0x10ACu, PTY_SLOT = 0x10F8u;
+static const uint32_t PTY_SEL = 0x1140u, PTY_JOBS = 0xFA4u, PTY_JOB_REC = 0x8A0u;
+static const uint32_t PTY_JOB_ROW = 0x8ECu, PTY_PICK_ROW = 0x938u, PTY_PICK_COL = 0x964u;
+static const int PTY_LIST = 2, PTY_EDITING = 0xA, PTY_SUB_SLOTS = 2, PTY_SUB_GRID = 4, PTY_SUB_JOBS = 8;
+static const int PTY_SIDE_PLAYER = 0xA, PTY_SIDE_CPU = 0xB, PTY_JOB_LIST = 2, PTY_JOB_PICK = 3;
+// The save keeps the five parties from *(0x089D712C) + 0x3E75C, 0x48 bytes each: +0 used,
+// +2 the member count (halfwords), +4 the name (UTF-16, 14 units with its end), and from +0x20
+// five members {id, job}, the id the save's character id (0 none), the job -1 when unset.
+static const uint32_t PTY_SAVE_PARTIES = 0x3E75Cu, PTY_PARTY_SIZE = 0x48u, PTY_NAME = 4u, PTY_NAME_MAX = 14u;
+static const uint32_t PTY_MEMBERS = 0x20u, PTY_MEMBER_COUNT = 5u, PTY_JOB_COUNT = 16u;
+// Lines: table 8 "Undecided" 3, "Party A" 4 to "Party E" 8, "Load party edit menu" 9, "OK"
+// 10, "Job Bonus Settings" 21; table 0 the help under Player Select (105) and CPU Select (106),
+// and the grid's two buttons on the "?" (54) and on the cell that clears slots (56). A party
+// with members takes Triangle to edit (the corner's "Edit Party"); Cross goes to CPU Select.
+static const int PTY_T_LABELS = 8, PTY_T_JOBS = 9, PTY_T_JOB_HELP = 10;
+static const int PTY_UNDECIDED = 3, PTY_PARTY_A = 4, PTY_LOAD_EDIT = 9, PTY_JOB_TITLE = 21;
+static const int PTY_OK = 10, PTY_HELP_PLAYER = 105, PTY_HELP_CPU = 106, PTY_HELP_RANDOM = 54, PTY_HELP_RESET = 56;
+static const uint32_t PTY_RESET_INDEX = 0xFFFDu;
+static const char* const kOrdinals[5] = { "1st", "2nd", "3rd", "4th", "5th" };
+
+enum PtyScreen { PTY_NONE = -1, PTY_S_LIST, PTY_S_SLOTS_PLAYER, PTY_S_SLOTS_CPU, PTY_S_GRID_PLAYER, PTY_S_GRID_CPU, PTY_S_JOBS, PTY_S_PICK };
+struct PtyView {
+    int screen = PTY_NONE;
+    uint32_t p = 0, pak = 0;
+    int cursor = -1;        // the list's party, the slot, the member row or the job
+    uint32_t grid = 0;      // the grid object, on the grid
+    char item[512] = "";    // what the cursor is on
+};
+
+static uint32_t PtyObj(uint32_t* pakOut)
+{
+    for (uint32_t h : PTY_HOLDS) {
+        uint32_t p = u32(h);
+        if (!PdmHeap(p) || u32(h + 4u) != p) continue;
+        uint32_t pak = u32(p + PTY_PAK);
+        if (u32(p + PTY_TABLES) != (uint32_t) PTY_T_LABELS || u32(p + PTY_TABLES + 8u) != (uint32_t) PTY_T_JOBS || u32(p + PTY_TABLES + 12u) != (uint32_t) PTY_T_JOB_HELP) continue;
+        if (PakDrawn(PakTable(pak, PTY_T_LABELS), PTY_LOAD_EDIT) <= 0) continue;
+        *pakOut = pak;
+        return p;
+    }
+    return 0;
+}
+// A full stop at the end, unless the text already ends a sentence.
+static void PtyStop(char* out, size_t cap)
+{
+    size_t n = strlen(out);
+    if (n && out[n - 1] != '.' && out[n - 1] != '!' && out[n - 1] != '?') snprintf(out + n, n < cap ? cap - n : 0, ".");
+}
+static void PtyPak(uint32_t pak, int t, int line, char* out, size_t cap)
+{
+    size_t shown;
+    if (!MsgLine(PakTable(pak, (uint32_t) t), line, out, cap, &shown)) out[0] = 0;
+}
+// A character's full name from its id in the save, "" when the id is not in the table.
+static void PtyCharName(uint32_t pak, uint32_t id, char* out, size_t cap)
+{
+    out[0] = 0;
+    for (uint32_t i = 0; i < QB_CHAR_MAX; i++) {
+        uint32_t e = QbChar(i);
+        if (e && (uint32_t) s16(e + 8u) == id) { PtyPak(pak, QB_T_LABELS, QbNameLine(s16(e + 6u)), out, cap); return; }
+    }
+}
+static void PtyJobName(uint32_t pak, int job, char* out, size_t cap)
+{
+    if (job >= 0 && job < (int) PTY_JOB_COUNT) PtyPak(pak, PTY_T_JOBS, job, out, cap);
+    else PtyPak(pak, PTY_T_LABELS, PTY_UNDECIDED, out, cap);
+}
+static uint32_t PtyMembers(uint32_t rec) { uint32_t n = g_host->read16(g_host->ctx, rec + 2u); return n <= PTY_MEMBER_COUNT ? n : 0; }
+static uint32_t PtyMemberId(uint32_t rec, uint32_t i) { return u32(rec + PTY_MEMBERS + 8u * i); }
+static int PtyMemberJob(uint32_t rec, uint32_t i) { return (int32_t) u32(rec + PTY_MEMBERS + 8u * i + 4u); }
+// "Party B." (or the name it was given), then "1st Lightning, Freelancer." for each member, or
+// "Load party edit menu." for an empty party.
+static bool PtyListItem(uint32_t pak, int c, char* out, size_t cap)
+{
+    uint32_t base = u32(QB_SAVE);
+    if (!PdmHeap(base) || c < 0 || c > 4) return false;
+    uint32_t rec = base + PTY_SAVE_PARTIES + PTY_PARTY_SIZE * (uint32_t) c;
+    char name[64], s[160];
+    size_t len = 0;
+    uint32_t k = 0;
+    if (g_host->read16(g_host->ctx, rec) != 0) {
+        for (; k < PTY_NAME_MAX; k++) {
+            uint32_t ch = g_host->read16(g_host->ctx, rec + PTY_NAME + 2u * k);
+            if (!ch) break;
+            if (ch < 0x20u || (ch >= 0xD800u && ch <= 0xDFFFu) || !PutUtf8(name, &len, sizeof name, ch)) { len = 0; break; }
+        }
+        if (k == PTY_NAME_MAX) len = 0;
+    }
+    name[len] = 0;
+    if (!name[0]) PtyPak(pak, PTY_T_LABELS, PTY_PARTY_A + c, name, sizeof name);
+    if (!name[0]) return false;
+    snprintf(out, cap, "%s.", name);
+    uint32_t n = PtyMembers(rec);
+    if (!n) {
+        PtyPak(pak, PTY_T_LABELS, PTY_LOAD_EDIT, s, sizeof s);
+        if (s[0]) { QbAdd(out, cap, s); PtyStop(out, cap); }
+        return true;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        char who[64], job[48];
+        PtyCharName(pak, PtyMemberId(rec, i), who, sizeof who);
+        if (!who[0]) continue;
+        PtyJobName(pak, PtyMemberJob(rec, i), job, sizeof job);
+        snprintf(s, sizeof s, "%s %s%s%s.", kOrdinals[i], who, job[0] ? ", " : "", job);
+        QbAdd(out, cap, s);
+    }
+    return true;
+}
+// The grid's cell: the character (with the look and set on Player Select), the "?" or the cell
+// that clears slots, each with its buttons. False while the cursor and the cell disagree.
+static bool PtyGridItem(PtyView* v, uint32_t g, bool player, char* out, size_t cap)
+{
+    if (u32(g + QB_PAK) != v->pak) return false;
+    uint32_t f = u32(g + QB_STATE);
+    if (!f || f != u32(g + QB_STATE + 4u) || (f & QB_STATE_BOX)) return false;
+    uint32_t cur = u32(g + QB_CURSOR), key = u32(g + QB_KEY), c = 0;
+    for (; c < QB_CELL_COUNT; c++) {
+        uint32_t r = g + QB_CELLS + 8u * c;
+        if (g_host->read16(g_host->ctx, r) == 1u && g_host->read16(g_host->ctx, r + 2u) == key) break;
+    }
+    if (c == QB_CELL_COUNT) return false;
+    uint32_t want = g_host->read16(g_host->ctx, g + QB_CELLS + 8u * c + 4u);
+    if (want != (cur & 0xFFFFu)) return false;
+    char s[256];
+    out[0] = 0;
+    if (want == QB_RANDOM_INDEX || want == PTY_RESET_INDEX) {
+        int help = want == QB_RANDOM_INDEX ? PTY_HELP_RANDOM : PTY_HELP_RESET;
+        if (PakDrawn(PakTable(v->pak, QB_T_LABELS), help) != QbLen(g, QB_HELP_SLOT)) return false;
+        if (want == QB_RANDOM_INDEX) PtyPak(v->pak, QB_T_LABELS, QB_LINE_RANDOM, s, sizeof s);
+        else snprintf(s, sizeof s, "Reset");
+        snprintf(out, cap, "%s.", s);
+        PtyPak(v->pak, QB_T_LABELS, help, s, sizeof s);
+        if (s[0]) { QbAdd(out, cap, s); PtyStop(out, cap); }
+        v->cursor = (int) want;
+        return true;
+    }
+    uint32_t e = QbChar(cur);
+    if (!e) return false;
+    QbView q;
+    q.pak = v->pak; q.cell = (int) cur; q.d = s16(e + 6u);
+    if (player) { q.look = QbLook(g, e, v->pak); q.set = QbSet(g, v->pak); }
+    QbCellLine(q, false, out, cap);
+    v->cursor = (int) cur;
+    return out[0] != 0;
+}
+// False while the screen is between states.
+static bool PtyRead(PtyView* v)
+{
+    *v = PtyView();
+    uint32_t pak = 0, p = PtyObj(&pak);
+    if (!p) return true;
+    v->p = p; v->pak = pak;
+    int st = (int) u32(p + 4u);
+    if (st == PTY_LIST) {
+        int c = (int) u32(p + PTY_CURSOR);
+        if (!PtyListItem(pak, c, v->item, sizeof v->item)) return false;
+        v->screen = PTY_S_LIST; v->cursor = c;
+        return true;
+    }
+    if (st != PTY_EDITING || u32(p + PTY_EDIT_PTR) != p + PTY_EDIT || u32(p + PTY_EDIT_PTR + 4u) != p + PTY_EDIT) return false;
+    int sub = (int) u32(p + PTY_EDIT + 4u);
+    uint32_t rec = p + PTY_REC, n = PtyMembers(rec);
+    char s[256], who[64], job[48];
+    if (sub == PTY_SUB_SLOTS || sub == PTY_SUB_GRID) {
+        uint32_t sel = u32(p + PTY_SEL);
+        if (!PdmHeap(sel) || u32(p + PTY_SEL + 4u) != sel) return false;
+        int side = (int) u32(sel + 4u);
+        if (side != PTY_SIDE_PLAYER && side != PTY_SIDE_CPU) return false;
+        bool player = side == PTY_SIDE_PLAYER;
+        if (sub == PTY_SUB_GRID) {
+            uint32_t g = u32(sel + 0x28u);
+            if (!PdmHeap(g) || !PtyGridItem(v, g, player, v->item, sizeof v->item)) return false;
+            v->screen = player ? PTY_S_GRID_PLAYER : PTY_S_GRID_CPU; v->grid = g;
+            return true;
+        }
+        int k = (int) u32(p + PTY_SLOT);
+        if (k < 0 || k > 5) return false;
+        if (k == 5) PtyPak(pak, PTY_T_LABELS, PTY_OK, s, sizeof s);
+        else {
+            uint32_t id = PtyMemberId(rec, (uint32_t) k);
+            who[0] = 0;
+            if (id) { PtyCharName(pak, id, who, sizeof who); if (!who[0]) return false; }
+            snprintf(s, sizeof s, "%s: %s", kOrdinals[k], who[0] ? who : "empty");
+        }
+        if (!s[0]) return false;
+        snprintf(v->item, sizeof v->item, "%s.", s);
+        v->screen = player ? PTY_S_SLOTS_PLAYER : PTY_S_SLOTS_CPU; v->cursor = k;
+        return true;
+    }
+    if (sub != PTY_SUB_JOBS) return false;
+    uint32_t j = u32(p + PTY_JOBS);
+    if (!PdmHeap(j) || u32(p + PTY_JOBS + 4u) != j) return false;
+    int js = (int) u32(j + 4u);
+    rec = j + PTY_JOB_REC; n = PtyMembers(rec);
+    if (js == PTY_JOB_LIST) {
+        int r = (int) u32(j + PTY_JOB_ROW);
+        if (r == 5) PtyPak(pak, PTY_T_LABELS, PTY_OK, s, sizeof s);
+        else {
+            if (r < 0 || (uint32_t) r >= n) return false;
+            PtyCharName(pak, PtyMemberId(rec, (uint32_t) r), who, sizeof who);
+            int jb = PtyMemberJob(rec, (uint32_t) r);
+            PtyJobName(pak, jb, job, sizeof job);
+            if (!who[0] || !job[0]) return false;
+            char help[96] = "";
+            if (jb >= 0 && jb < (int) PTY_JOB_COUNT) PtyPak(pak, PTY_T_JOB_HELP, jb, help, sizeof help);
+            snprintf(s, sizeof s, "%s %s: %s%s%s", kOrdinals[r], who, job, help[0] ? ". " : "", help);
+        }
+        if (!s[0]) return false;
+        snprintf(v->item, sizeof v->item, "%s", s);
+        PtyStop(v->item, sizeof v->item);
+        v->screen = PTY_S_JOBS; v->cursor = r;
+        return true;
+    }
+    if (js != PTY_JOB_PICK) return false;
+    uint32_t row = u32(j + PTY_PICK_ROW), col = u32(j + PTY_PICK_COL);
+    if (row > 7u || col > 1u) return false;
+    int jb = (int) (2u * row + col);
+    char help[96];
+    PtyPak(pak, PTY_T_JOBS, jb, job, sizeof job);
+    PtyPak(pak, PTY_T_JOB_HELP, jb, help, sizeof help);
+    if (!job[0]) return false;
+    snprintf(v->item, sizeof v->item, "%s.", job);
+    QbAdd(v->item, sizeof v->item, help);
+    PtyStop(v->item, sizeof v->item);
+    v->screen = PTY_S_PICK; v->cursor = jb;
+    return true;
+}
+// The heading a screen opens with: "Quick Battle (Party).", "Player Select." with its help,
+// "CPU Select." with its help, "Job Bonus Settings."; none on the grid or the job grid.
+static void PtyHeading(const PtyView& v, char* out, size_t cap)
+{
+    char s[256];
+    out[0] = 0;
+    switch (v.screen) {
+    case PTY_S_LIST: snprintf(out, cap, "Quick Battle (Party)."); break;
+    case PTY_S_SLOTS_PLAYER:
+    case PTY_S_SLOTS_CPU:
+        snprintf(out, cap, "%s", v.screen == PTY_S_SLOTS_PLAYER ? "Player Select." : "CPU Select.");
+        PtyPak(v.pak, QB_T_LABELS, v.screen == PTY_S_SLOTS_PLAYER ? PTY_HELP_PLAYER : PTY_HELP_CPU, s, sizeof s);
+        {   // the help's notes start with an asterisk ("*Set CPU strength...")
+            size_t w = 0;
+            for (size_t r = 0; s[r]; r++) if (s[r] != '*') s[w++] = s[r];
+            s[w] = 0;
+        }
+        if (s[0]) { QbAdd(out, cap, s); PtyStop(out, cap); }
+        break;
+    case PTY_S_JOBS:
+        PtyPak(v.pak, PTY_T_LABELS, PTY_JOB_TITLE, s, sizeof s);
+        if (s[0]) snprintf(out, cap, "%s.", s);
+        break;
+    default: break;
+    }
+}
+static PtyView g_pty;
+static void PtyReset(void) { g_pty = PtyView(); }
+// A screen says its heading coming from outside its own steps: the slot list not from its own
+// grid, Job Bonus Settings not from its job grid, the list only from outside the party screens.
+static bool PtyNewHeading(int prev, int now)
+{
+    if (now == PTY_S_LIST) return prev == PTY_NONE;
+    if (now == PTY_S_SLOTS_PLAYER) return prev != PTY_S_GRID_PLAYER;
+    if (now == PTY_S_SLOTS_CPU) return prev != PTY_S_GRID_CPU;
+    if (now == PTY_S_JOBS) return prev != PTY_S_PICK;
+    return false;
+}
+// True while a party screen is up.
+static bool PtyFrame(void)
+{
+    PtyView v;
+    if (!PtyRead(&v)) return g_pty.screen != PTY_NONE || v.p != 0;
+    if (v.screen == PTY_NONE) { g_pty = v; return false; }
+    char line[800];
+    line[0] = 0;
+    if (v.screen != g_pty.screen) {
+        if (PtyNewHeading(g_pty.screen, v.screen)) PtyHeading(v, line, sizeof line);
+        QbAdd(line, sizeof line, v.item);
+    } else if (strcmp(v.item, g_pty.item) != 0) {
+        snprintf(line, sizeof line, "%s", v.item);
+    }
+    g_pty = v;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+static bool SayPty(oga::Priority pri)
+{
+    PtyView v;
+    if (!PtyRead(&v) || v.screen == PTY_NONE) return false;
+    char line[1024], s[512];
+    PtyHeading(v, line, sizeof line);
+    // On a grid, which slot or member it is for: "Player Select, 1st." or "Job Bonus Settings,
+    // 1st Lightning."
+    uint32_t rec = v.p + PTY_REC;
+    if (v.screen == PTY_S_GRID_PLAYER || v.screen == PTY_S_GRID_CPU) {
+        uint32_t k = u32(v.p + PTY_SLOT);
+        if (k < PTY_MEMBER_COUNT) snprintf(line, sizeof line, "%s, %s.", v.screen == PTY_S_GRID_PLAYER ? "Player Select" : "CPU Select", kOrdinals[k]);
+    } else if (v.screen == PTY_S_PICK) {
+        uint32_t r = u32(u32(v.p + PTY_JOBS) + PTY_JOB_ROW);
+        char who[64] = "", title[64];
+        if (r < PtyMembers(rec)) PtyCharName(v.pak, PtyMemberId(rec, r), who, sizeof who);
+        PtyPak(v.pak, PTY_T_LABELS, PTY_JOB_TITLE, title, sizeof title);
+        if (who[0] && title[0]) snprintf(line, sizeof line, "%s, %s %s.", title, kOrdinals[r], who);
+    }
+    QbAdd(line, sizeof line, v.item);
+    if (v.screen == PTY_S_LIST) {
+        uint32_t base = u32(QB_SAVE);
+        if (PdmHeap(base) && PtyMembers(base + PTY_SAVE_PARTIES + PTY_PARTY_SIZE * (uint32_t) v.cursor))
+            QbAdd(line, sizeof line, "Triangle: Edit Party.");
+    }
+    if ((v.screen == PTY_S_GRID_PLAYER || v.screen == PTY_S_GRID_CPU) && v.cursor >= 0 && v.cursor < (int) QB_CHAR_MAX) {
+        uint32_t e = QbChar((uint32_t) v.cursor);
+        if (e) { QbView q; q.pak = v.pak; q.d = s16(e + 6u); QbDesc(q, s, sizeof s); QbAdd(line, sizeof line, s); }
+    }
     SayLine(line, pri);
     return true;
 }
@@ -6195,6 +6531,7 @@ static void OnFrame(void)
     StoryFrame();
     bool qb = QbFrame();             // Quick Battle's screens write over the start menu's arena
     qb = QsFrame() || qb;
+    qb = PtyFrame() || qb;
     int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -6357,7 +6694,7 @@ static void Command(oga::Command cmd)
         if (MapLine(ml, sizeof ml)) { SayLine(ml, oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
-        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High)) return;
+        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -6376,7 +6713,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); DlgReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); DlgReset(); }
 
 } // namespace dissidia012
 
