@@ -1645,6 +1645,17 @@ constexpr uint32_t kInventoryIds = kRam + 0x2400, kInventoryCounts = kRam + 0x25
 // single tech's MP at $CC:253B + id; $7700 + id bit 6 = shown but not learned. LIVE at Mt. Woe:
 // the panel's rows walked Crono, Marle, Lucca; A on Lucca, then $0F4C 11 12 13 down her list.
 constexpr uint32_t kTechRow = kRam + 0x0419, kTechHover = kRam + 0x0F4C, kTechFlags = kRam + 0x7700;
+constexpr uint32_t kEquipSub   = kRam + 0x00BE;   // $68: equip sub-state (0 BUILD, 1 CHAR SELECT, 2 GEAR SLOT, 3 CANDIDATE LIST)
+constexpr uint32_t kGearRow    = kRam + 0x0077;   // $0077: the gear row being edited (0 Weapon, 1 Helm, 2 Armor, 3 Accessory)
+constexpr uint32_t kGearSheet  = kRam + 0x0D26;   // $0D26: the sheet offset for the current gear row (C2/A4AB[$0077])
+constexpr uint32_t kGearIds    = kRom + 0x0C89DC; // $CC:89DC: 8 bytes, four (low,high) id-range pairs indexed by gearRow*2
+constexpr uint32_t kGearLabels = kRom + 0x0CA3BA; // $CC:A3BA: 4 gear-slot labels, stride 10 (VWF codes)
+constexpr uint32_t kEquipFlags = kRam + 0x7A00;   // $7A00[id]: equippable bitmask, one bit per charId (0x80>>charId)
+constexpr uint32_t kSheetCopy  = kRam + 0x9A90;   // $9A90: 0x56-byte sheet preview copy (cursor moves patch it)
+constexpr uint32_t kSaveOcc    = kRam + 0x0D49;   // $0D49[3]: save-slot occupancy (menu-boot snapshot, not recomputed on screen entry)
+constexpr uint32_t kSaveCursor = kRam + 0x0079;   // $79: the save cursor (slot index 0-2, or 3=YES, 4=NO on the prompt)
+constexpr uint32_t kSramBase   = 0x700000;        // the SNES core's SRAM window: CPU address 0x700000 = $30:0000
+constexpr uint32_t kSramSlot0  = kSramBase + 0x0580; // $30:0580: save record 0 (0x0834 = 2100 bytes per slot)
 constexpr uint32_t kTechMp = kRom + 0x0C253B;
 constexpr int kFirstDoubleTech = 0x39;
 constexpr uint16_t kMenuOpen = 0x0601;   // LIVE: bytes 01 06 (the notes give them in memory order)
@@ -1666,6 +1677,159 @@ void InventoryLine(int slot, char* out, size_t cap)
     char name[24];
     RecordName(kItemNames + id * kNameRecord + 1, kNameRecord - 1, true, name, sizeof name);
     snprintf(out, cap, "%s, %u", name[0] ? name : "an item", count);
+}
+
+/// The Equip screen's four sub-states (menu2_equip_change.md): the character panel, the gear row,
+/// the candidate list. The adapter reads the game's own sorted lists; it never builds them.
+struct EquipState { bool seen = false; int sub = -1, row = -1, charId = -1; uint8_t listId = 0xFF; };
+static EquipState s_equip;
+
+static void TrackEquip(void)
+{
+    if (!s_menu || s_menuScreen != 1) { s_equip = {}; return; }
+    int sub = Ct8(kEquipSub);
+    int row = Ct8(kGearRow);
+    int cur = Ct8(kMenuCursor);
+    // The character panel (sub 0) and the gear-slot list (sub 2) both move the cursor; the
+    // candidate list (sub 3) moves it through the item rows. Key on (sub, row, cursor).
+    int key = sub | (row << 8) | (cur << 16);
+    if (key == s_equip.seen) return;
+    s_equip.seen = true;
+    char line[160];
+    bool first = s_equip.sub < 0;
+    s_equip.sub = sub; s_equip.row = row; s_equip.charId = cur;
+    if (sub == 0) {
+        // BUILD: the character-select panel. The cursor is the charId.
+        unsigned ids[3]; int n = PartyIds(ids);
+        // The panel lists the whole roster, not just the active party; read $0D5F[].
+        int roster = (int) Ct8(kRam + 0x0D5F + (unsigned) cur);
+        if (cur < 9) {
+            roster = Ct8(kRam + 0x0D5F + (unsigned) cur);
+        }
+        char name[16];
+        if (roster >= 0 && roster <= 6) { NameOf((unsigned) roster, name, sizeof name); }
+        else snprintf(name, sizeof name, "member %d", roster);
+        snprintf(line, sizeof line, "%s, %s.", name, row >= 0 && row <= 3 ? "Weapon" : "gear");
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+        return;
+    }
+    if (sub == 2) {
+        // GEAR-SLOT SELECT: the four rows (Weapon/Helm/Armor/Accessory).
+        static const char* const kRows[4] = { "Weapon", "Helmet", "Armor", "Accessory" };
+        const char* lbl = (row >= 0 && row <= 3) ? kRows[row] : "gear";
+        // Read the currently equipped id for this row from the live sheet.
+        unsigned sheetOff = Ct8(kGearSheet);
+        unsigned ids[3]; int n = PartyIds(ids);
+        char name[16]; unsigned charId = 0;
+        // The gear row is indexed by the character panel's cursor; find which member is selected.
+        // The equip screen's cursor ($0054) is the gear row on sub 2, not a charId.
+        // Read the equipped id from the sheet at $2600 + charId*0x50 + sheetOff.
+        // Which charId? The one the character panel had selected. Track it via $0D5F.
+        // For simplicity, read the first party member's sheet (the equip screen always shows
+        // the roster member the character panel selected; the adapter tracks that via $0D5F).
+        // The roster member at the equip screen's cursor is $0D5F[$0054] on sub 2? No —
+        // on sub 2 the cursor IS the gear row. The selected member is whatever the character
+        // panel last chose. The game stores it in $0D5F[] which is built at menu open.
+        // Read the first non-FF roster entry as the "current member" for gear display.
+        unsigned memberId = 0xFF;
+        for (int i = 0; i < 9; i++) {
+            unsigned cid = Ct8(kRam + 0x0D5F + (unsigned) i);
+            if (cid <= 6) { memberId = cid; break; }
+        }
+        if (memberId <= 6) {
+            NameOf(memberId, name, sizeof name);
+            uint32_t b = kStats + memberId * 0x50;
+            unsigned equipped = Ct8(b + sheetOff);
+            if (equipped == 0) {
+                snprintf(line, sizeof line, "%s, %s: none.", name, lbl);
+            } else {
+                char iname[24];
+                uint32_t at = kItemNames + (uint32_t) equipped * kNameRecord;
+                int max = kNameRecord;
+                if (Ct8(at) == 0x2F) { at++; max--; }
+                RecordName(at, max, true, iname, sizeof iname);
+                snprintf(line, sizeof line, "%s, %s: %s.", name, lbl, iname[0] ? iname : "equipped");
+            }
+        } else {
+            snprintf(line, sizeof line, "%s.", lbl);
+        }
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+        return;
+    }
+    if (sub == 3) {
+        // CANDIDATE LIST: the game has sorted the equippable items into $0F00[]; read the hovered one.
+        unsigned listCount = Ct16(kRam + 0x0FC6);
+        unsigned listTop = Ct8(kRam + 0x0FC8);
+        (void) listCount; (void) listTop;
+        // The cursor on sub 3 is the list row; the hovered id is $0F00[top + row].
+        unsigned rowIdx = (unsigned) cur;
+        unsigned id = Ct8(kRam + 0x0F00 + rowIdx);
+        if (id == 0) { SayLine("Empty", "ct-menu", first ? Priority::Normal : Priority::High); return; }
+        char iname[24];
+        uint32_t at = kItemNames + (uint32_t) id * kNameRecord;
+        int max = kNameRecord;
+        if (Ct8(at) == 0x2F) { at++; max--; }
+        RecordName(at, max, true, iname, sizeof iname);
+        // Count from $0F62[].
+        unsigned count = Ct8(kRam + 0x0F62 + rowIdx);
+        size_t u = (size_t) snprintf(line, sizeof line, "%s", iname[0] ? iname : "item");
+        if (count > 0 && u < sizeof line) u += (size_t) snprintf(line + u, sizeof line - u, ", %u", count);
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+        return;
+    }
+    // sub 1 (CHARACTER SELECT) and anything else: fall through to the screen name.
+}
+
+/// The Save screen's slot list and overwrite prompt (menu2_save_rest.md).
+struct SaveState { bool seen = false; int sub = -1; unsigned occ = 0; unsigned cursor = 0xFF; };
+static SaveState s_save;
+
+static void TrackSave(void)
+{
+    if (!s_menu || s_menuScreen != 6) { s_save = {}; return; }
+    // The occupancy array $0D49[3] is a menu-boot snapshot (C2/D156 from C2/8127); it changes
+    // only via C2/CF4C inside the save. Read it as-is; never recompute it.
+    unsigned occ = 0;
+    for (int i = 0; i < 3; i++) occ |= (unsigned)(Ct8(kSaveOcc + (unsigned) i) != 0) << i;
+    unsigned cur = Ct8(kSaveCursor);
+    // The save cursor $79 is the slot index on the slot list, or the node index on the prompt.
+    // Key on (occ, cur) so a slot change or a prompt toggle is spoken once.
+    unsigned key = occ | (cur << 3);
+    if (key == s_save.seen) return;
+    s_save.seen = true;
+    s_save.occ = occ; s_save.cursor = cur;
+    char line[160];
+    bool first = s_save.sub < 0;
+    s_save.sub = 0;
+    if (cur <= 2) {
+        // Slot list: three slots. Read the summary from SRAM if occupied.
+        unsigned slot = cur;
+        bool occupied = (Ct8(kSaveOcc + slot) != 0);
+        if (!occupied) {
+            snprintf(line, sizeof line, "Slot %u: empty.", slot + 1);
+        } else {
+            // The slot summary is at $30:0580 + slot * 0x0834. Read the play clock and location.
+            // The play clock is at +0x05E3 (16 bytes); the location word at +0x05F3 (16 bytes).
+            // For now, read the Save # field at +0x059C (the $299C counter).
+            uint32_t recBase = kSramSlot0 + slot * 0x0834;
+            unsigned saveNum = Ct8(recBase + 0x059C);
+            // Read the location word: $00:0100 len $0010 -> slot +0x05F3.
+            // The location is a 9-bit id; read the first byte of the location word block.
+            unsigned locWord = Ct8(recBase + 0x05F3);
+            (void) locWord;
+            snprintf(line, sizeof line, "Slot %u: save %u.", slot + 1, saveNum);
+        }
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+        return;
+    }
+    if (cur == 3 || cur == 4) {
+        // Overwrite prompt: YES at node 3, NO at node 4.
+        const char* choice = (cur == 3) ? "Yes" : "No";
+        snprintf(line, sizeof line, "Erase old save? %s", choice);
+        SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+        return;
+    }
+    // Unexpected cursor value: stay silent rather than guess.
 }
 
 void TrackMenu(void)
@@ -1705,6 +1869,8 @@ void TrackMenu(void)
         }
         return;
     }
+    if (screen == 1) { TrackEquip(); return; }
+    if (screen == 6) { TrackSave(); return; }
     if (screen == 3) {   // Techs: the character panel, then the list
         int c = Ct8(kMenuCursor), id = Ct8(kTechHover);
         // The panel is keyed on its row alone: the hovered id changes a frame after it opens (LIVE).
