@@ -17500,3 +17500,72 @@ the game, the reset between fights, the per-frame watch, which side
 is the foe, each HP the reads are checked against, and each part of
 the Where Am I text. A thirtieth, a "fallen below" test that was
 already implied by the margin, was dropped from the code.
+
+## Addendum 101: Vaan's weapons
+
+Vaan fights with whichever weapon his last attack used: each of his
+Bravery attacks belongs to one of eight weapons, and using one while
+holding another switches to it first. The game shows the weapon only
+as a picture by his portrait, so a blind player could not tell which
+he held, or which weapon a CPU Vaan had just picked up.
+
+A. THE CURRENT ACTION. Every fighter points at the action it is
+performing at fighter+0x101C, 0 between actions, and the action's
+internal name, up to 15 letters, sits 0x10 bytes before that pointer.
+Read on the disc for Lightning ("BR_L_SMASH2"), the Fleeting Flash
+("BR_A_BLIZZARA1") and Vaan. Vaan's Bravery attacks name their weapon:
+BR_{L,A}_{SWORD,AXE}n and BR_B_{GREATSWORD,KATANA,SPEAR,STAFF,
+CROSSBOW,GUN}; used while another weapon is held, the same ability
+reads as a switch: BR_L_SWICH_SWOR, BR_L_SWICH_AXE, BR_B_SWICH_GREA,
+_KATA, _SPEA, _STAF, _CROS, _GUN1 and _GUN2. His neutral attack read
+BR_B_SWICH_KATA the first time and BR_B_KATANA2 once he held the
+katana; another ability then read BR_B_SWICH_GREA, and the neutral
+attack switched back (BR_B_SWICH_KATA). HP attacks (HP_L_CATACLYSM,
+HP_A_INFERNO and the rest) name no weapon. No other character's
+actions read SWICH.
+
+B. THE PREAMBLE. Read frame by frame, the Greatsword switch opens with
+six frames of "BR_L_SWICH_AXE_" before its own record; the weapon held
+afterwards is the Greatsword. So an action is weighed once, when it
+has stayed the current action for 10 frames.
+
+C. WHAT IS SAID. A settled switch action says the weapon now held:
+"Switched to Katana." for the player, "Foe switched to Greatsword."
+for the foe. A fighter counts as a switcher once one switch has been
+seen; only then do its plain weapon attacks keep the weapon held up
+to date, quietly (so a fight joined after Vaan took up a weapon still
+names it after his next attack, and a character with no weapons is
+never given one). Where Am I adds " Holding Katana." and " Foe
+holding Spear." at the end, once known. A new fight forgets both.
+
+ON THE DISC (copy memstick): Quick Battle, Vaan against Lightning:
+"Switched to Katana." on his first attack, "Switched to Greatsword."
+and then "Switched to Katana." again, and Where Am I "Your HP 1000,
+Bravery 52, EX gauge 5 percent. Foe HP 1085, Bravery 167, EX gauge 0
+percent, Assist gauge 0 percent. Stage Bravery 227. Foe Paradigm
+Commando. Holding Katana.". Bartz against a CPU Vaan: "Foe
+switched to Greatsword.", "Foe switched to Gun.", "Foe switched to
+Greatsword.", "Foe switched to Katana." and "Foe switched to Gun." as
+the CPU fought. Lightning against the Fleeting Flash: no weapon lines
+and nothing added to Where Am I.
+
+Not read yet: the Sword, Axe, Spear, Staff and Crossbow switches on
+the disc (the tests cover every name, read from the action list
+above); whether another character's form or stance (Cecil's Paladin
+and Dark Knight) shows in its action names the same way.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1350 passed, 0 failed
+(1298 after addendum 100). Sabotage: each of 26 broken guards fails
+at least one check: the settle count (both ways) and weighing each
+action once, the restart of the count on a new action, the action and
+name offsets, the fighter, action and name range checks, the "BR_"
+prefix, the stance letter, a name cut off after it, the underscore
+after it, the "SWICH_" marker, the weapon names' full length, names
+that are no weapon, the switcher latch (both ways), the held-weapon
+latch, the plain attack's silence, the per-frame watch, the foe's
+step, the foe's own queue group, the reset between fights (the call
+and the foe's side), and the foe's part of the Where Am I text. Three
+were dropped from the code instead: a terminator the bounded
+comparisons never needed, a switch flag cleared on a path that never
+reads it, and a weapon step on the fight's first frame, which only
+moved the settle by one frame.
