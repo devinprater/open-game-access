@@ -429,12 +429,12 @@ bool psp_load_rom(PspCore *core, const char *rom_path, const char *save_path, ch
     // Loud boot check: the audited asset subset (scripts/ppsspp-stage-assets.sh
     // manifest) must be present. A missing dir or file means packaging dropped
     // the assets; fail here naming it instead of limping into a game with no
-    // compat tables or VFPU LUTs. flash0 is deliberately NOT checked: it is
+    // compat tables. flash0 is deliberately NOT checked: it is
     // Sony IP that PPSSPP auto-installs from the game disc on first boot.
+    // (The vfpu/*.dat LUTs the old pin required are gone at v2.0: upstream
+    // computes them in code now and nothing loads the files.)
     static const char *kAssets[] = {
         "compat.ini", "langregion.ini", "ppge_atlas.meta", "ppge_atlas.zim",
-        "vfpu/vfpu_sin_lut8192.dat", "vfpu/vfpu_sin_lut_delta.dat",
-        "vfpu/vfpu_sin_lut_exceptions.dat", "vfpu/vfpu_sin_lut_interval_delta.dat",
     };
     for (const char *name : kAssets) {
         if (!File::Exists(Path(core->assetDir) / name)) {
@@ -1023,11 +1023,13 @@ void WebServerSetRequireExactPort(bool) {}
 // (Core/MIPS/JitCommon/JitCommon.cpp) is not compiled in -- it also
 // houses the disassemblers this subset excludes (the Disassemble* stubs
 // below) -- so the factory is re-homed here, and JitAt with it: the
-// backend's fixed code (Arm64IRAsm) takes JitAt's address, and its
-// upstream body needs nothing beyond the jit pointer and currentMIPS.
-// This embedding only ever requests the IR JIT; the classic JIT is not
-// carried, so a classic request gets the same null every other
-// platform gets.
+// backend's fixed code (Arm64IRAsm) takes JitAt's address. At v2.0 the
+// factory lost its useIR parameter (upstream's factory now returns the
+// architecture's IR JIT for any native request) and JitAt takes the
+// MIPSState instead of reading the globals this embedding used to
+// provide. This embedding only ever requests the IR JIT; the classic
+// JIT is not carried, so a classic request gets the same null every
+// other platform gets.
 #if defined(__ANDROID__) && defined(__aarch64__)
 #include "Core/MIPS/ARM64/Arm64IRJit.h"
 #endif
@@ -1036,10 +1038,10 @@ static const char *DescribeCreatedCore(CPUCore requested)
 {
     switch (requested) {
     case CPUCore::JIT_IR:
-        if (!MIPSComp::jit) return "BROKEN: JIT_IR requested but no JIT backend was created";
+        if (!currentMIPS->jit) return "BROKEN: JIT_IR requested but no JIT backend was created";
         return g_createdJitBackend ? "JIT (Arm64 IR)" : "JIT (IR native backend)";
     case CPUCore::JIT:
-        return MIPSComp::jit ? "JIT (classic)"
+        return currentMIPS->jit ? "JIT (classic)"
             : "BROKEN: classic JIT requested but this build carries no classic JIT backend";
     case CPUCore::IR_INTERPRETER:
         return "IR interpreter (JIT not engaged)";
@@ -1050,27 +1052,47 @@ static const char *DescribeCreatedCore(CPUCore requested)
 }
 
 namespace MIPSComp {
-JitInterface *jit = nullptr;
 // Verbatim upstream body from JitCommon.cpp (the file excluded above):
 // the JIT's fixed code calls here when it reaches an uncompiled block.
-void JitAt() {
-    // TODO: We could probably check for a bad pc here, and fire an exception. Could spare us from some crashes.
-    // Although, we just tried to load from this address to check for a JIT block, and if we're here, that succeeded..
-    jit->Compile(currentMIPS->pc);
+// v2.0's version validates the pc against the address space first (the
+// dispatcher's block-shadow lookup can fold a bad pc into a call here)
+// and compiles through the state's own jit pointer -- the MIPSComp::jit
+// global this embedding used to define is gone.
+void JitAt(MIPSState *mips) {
+    if (!mips->space->IsValid4AlignedAddress(mips->pc)) {
+        Core_ExecException(mips->pc, mips->pc, ExecExceptionType::JUMP);
+        return;
+    }
+    mips->jit->Compile(mips->pc);
 }
 #if defined(__ANDROID__) && defined(__aarch64__)
-JitInterface *CreateNativeJit(MIPSState *mipsState, bool useIR) {
-    g_createdJitBackend = useIR ? "Arm64IRJit" : nullptr;
-    return useIR ? new Arm64IRJit(mipsState) : nullptr;
+JitInterface *CreateNativeJit(MIPSState *mipsState) {
+    g_createdJitBackend = "Arm64IRJit";
+    return new Arm64IRJit(mipsState);
 }
 #else
-JitInterface *CreateNativeJit(MIPSState *, bool) { return nullptr; }
+JitInterface *CreateNativeJit(MIPSState *) { return nullptr; }
 #endif
-void DoDummyJitState(PointerWrap &p) {
+// Verbatim upstream body from JitCommon.cpp: MIPS.cpp asks this before
+// giving the Media Engine state a native JIT. The answer is a property
+// of the architecture's backend, which on the one platform this
+// embedding has one (Android arm64) is upstream's own.
+bool NativeJitRunsMediaEngine() {
+#if PPSSPP_ARCH(ARM64) || PPSSPP_ARCH(AMD64)
+    return true;
+#else
+    return false;
+#endif
+}
+// Verbatim upstream body from JitCommon.cpp, v2.0 signature and all:
+// the first dummy now round-trips the state's real default-prefix flag
+// (upstream's note: writing false made a JIT loading the state assume
+// an uneaten prefix for the rest of the session).
+void DoDummyJitState(PointerWrap &p, const MIPSState *mips) {
     auto sec = p.Section("Jit", 1, 2);
     if (!sec)
         return;
-    bool dummy = false;
+    bool dummy = mips->HasDefaultPrefix();
     Do(p, dummy);
     if (sec >= 2) {
         dummy = true;
@@ -1083,38 +1105,69 @@ void DoDummyJitState(PointerWrap &p) {
 // listing call this. libudis86 is excluded from the subset, so crash logs
 // note the absence instead of printing disassembly.
 
-// IR branch analysis (verbatim upstream bodies from JitCommon.cpp, which is
-// excluded only because it also houses the native-JIT factory): the
-// interpreter's block cache resolves not-taken targets through these.
+// IR branch analysis (verbatim upstream body from JitCommon.cpp, which is
+// excluded only because it also houses the native-JIT factory). At v2.0
+// the constructor is all that remains here: upstream deleted the
+// delaySlotInfo computation (callers maintain delaySlotIsNice instead)
+// and ResolveNotTakenTarget, which nothing calls anymore.
 namespace MIPSComp {
 BranchInfo::BranchInfo(u32 pc, MIPSOpcode o, MIPSOpcode delayO, bool al, bool l)
 		: compilerPC(pc), op(o), delaySlotOp(delayO), likely(l), andLink(al) {
-		delaySlotInfo = MIPSGetInfo(delaySlotOp).value;
-		delaySlotIsBranch = (delaySlotInfo & (IS_JUMP | IS_CONDBRANCH)) != 0;
 	}
-
-	u32 ResolveNotTakenTarget(const BranchInfo &branchInfo) {
-		u32 notTakenTarget = branchInfo.compilerPC + 8;
-		if ((branchInfo.delaySlotInfo & (IS_JUMP | IS_CONDBRANCH)) != 0) {
-			// If a branch has a j/jr/jal/jalr as a delay slot, that is run if the branch is not taken.
-			// TODO: Technically, in the likely case, we should somehow suppress andLink on this exit.
-			bool isJump = (branchInfo.delaySlotInfo & IS_JUMP) != 0;
-			// If the delay slot is a branch, likely skips it.
-			if (isJump || !branchInfo.likely)
-				notTakenTarget -= 4;
-
-			// For a branch (not a jump), it actually should try the delay slot and take its target potentially.
-			// This is similar to the VFPU case and has not been seen, so just report it.
-			if (!isJump && SignExtend16ToU32(branchInfo.delaySlotOp) != SignExtend16ToU32(branchInfo.op) - 1)
-				ERROR_LOG_REPORT(Log::JIT, "Branch in branch delay slot at %08x with different target", branchInfo.compilerPC);
-			if (isJump && branchInfo.likely && (branchInfo.delaySlotInfo & (OUT_RA | OUT_RD)) != 0)
-				ERROR_LOG_REPORT(Log::JIT, "Jump in likely branch delay slot with link at %08x", branchInfo.compilerPC);
-	}
-		return notTakenTarget;
-}
 }
 
-std::vector<std::string> DisassembleX86(const u8 *, int) { return {}; }
+std::vector<std::string> DisassembleX86(const u8 *, int, std::vector<int> *) { return {}; }
+
+// ---- PPSSPP v2.0 additions -------------------------------------------------
+// MIPSComp::g_jitCompileTimes is defined in the excluded JitCommon.cpp
+// upstream; kept headers reference it, so the definition lives here.
+#include "Core/MIPS/JitCommon/JitCommon.h"
+MIPSComp::JitCompileTimes MIPSComp::g_jitCompileTimes;
+
+// Reporting stays excluded (no network reporting in this embedding); v2.0's
+// Config.cpp calls UpdateConfig, a no-op here like the other Reporting shims.
+namespace Reporting {
+void UpdateConfig() {}
+}  // namespace Reporting
+
+// Vulkan is not part of this embedding; Config.cpp's Adreno driver-var hook
+// has nothing to apply without a Vulkan loader.
+#include "Common/GPU/Vulkan/VulkanDriverVars.h"
+void VulkanApplyCustomDriverEnvVars(AdrenoEnvVar) {}
+
+// VR is not part of this embedding. EmuThread.cpp queries these entry points;
+// fail closed (no VR rendering, flat scene) like the other excluded
+// subsystems. Signatures mirror Common/VR/PPSSPPVR.h.
+#include "Common/VR/PPSSPPVR.h"
+bool StartVRRender() { return false; }
+void UpdateVRInput(bool, float, float) {}
+void UpdateVRParams(float *) {}
+void UpdateVRProjection(float *, float *) {}
+void UpdateVRView(float *, float *) {}
+void SetVRCompat(VRCompatFlag, long) {}
+bool IsFlatVRScene() { return true; }
+bool Is2DVRObject(float *, bool) { return false; }
+
+// PSPHtmlViewerDialog (new in the subset at v2.0) launches URLs through the
+// platform System_LaunchUrl; this embedding has no browser, so it fails
+// closed as a no-op. Signature mirrors Common/System/System.h.
+#include "Common/System/System.h"
+void System_LaunchUrl(LaunchUrlType, std::string_view) {}
+
+// NoticeView's constructor moved upstream from Common/UI/Notice.cpp into the
+// app UI tree (UI/OnScreenDisplay.cpp) at v2.0; the kept PopupScreens.cpp
+// still constructs notices, so the constructor is mirrored here verbatim.
+#include "Common/UI/Notice.h"
+NoticeView::NoticeView(NoticeLevel level, std::string_view text, std::string_view detailsText, UI::LayoutParams *layoutParams)
+	: InertView(layoutParams), level_(level), text_(text), detailsText_(detailsText) {
+	if (!layoutParams) {
+		layoutParams_->width = UI::FILL_PARENT;
+		layoutParams_->height = UI::WRAP_CONTENT;
+	}
+	// A notice has its own background color, so it's rounded even where the parent layout never
+	// sets corners. A layout that does (like a ChoiceGroup) still overrides this.
+	roundCorners_ = RoundCorners::All;
+}
 // Same story on ARM64: JIT-block debug disassembly, never called by the
 // interpreter (only the crash handler and the stubbed debugger reference it).
 std::vector<std::string> DisassembleArm64(const u8 *, int) { return {}; }
@@ -1136,18 +1189,11 @@ void DarwinFileSystemServices::stopAccessingPath(const Path &) {}
 
 // Version string: upstream generates this from git; pin the validated tree.
 
-// CHD (MAME compressed disk) images: libchdr's CHD unit needs the LZMA
-// *encoder*, which upstream does not vendor (ext/lzma-sdk is decode-only),
-// so CHD cannot be opened in this embedding. The frontend only opens
-// CSO/ISO; a CHD passed in fails cleanly at open time.
-#include "libchdr/chd.h"
-chd_error chd_open_core_file(core_file *, int, chd_file *, chd_file **) {
-    return CHDERR_INVALID_PARAMETER;
-}
-void chd_close(chd_file *) {}
-const char *chd_error_string(chd_error) { return "CHD unsupported in this build"; }
-const chd_header *chd_get_header(chd_file *) { return nullptr; }
-chd_error chd_read(chd_file *, uint32_t, void *) { return CHDERR_INVALID_PARAMETER; }
+// CHD (MAME compressed disk) images: at the old pin this block carried
+// fail-closed chd_* shims because the subset's libchdr lacked the CHD unit.
+// At v2.0 the subset carries the full libchdr (the new PS1EbootFileLoader
+// needs chd_get_metadata), including its vendored LZMA decoder and miniz,
+// so the real implementations link and the shims are gone.
 
 
 // On-screen notice widget: its measure/draw bodies live in UI/OnScreenDisplay.cpp
@@ -1190,4 +1236,4 @@ int naettGetTotalBytesRead(naettRes *, int *) { return 0; }
 void naettClose(naettRes *) {}
 extern "C" int naettCurlLoad(void) { return 0; }
 
-const char *PPSSPP_GIT_VERSION = "f293b10-oga";
+const char *PPSSPP_GIT_VERSION = "30ac244-oga";

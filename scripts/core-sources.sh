@@ -972,12 +972,14 @@ ppspp_inc() {
 
 # ---- PPSSPP (PlayStation Portable) ----
 #
-# AUDITED SUBSET, host-proven September 2026: the real Core/psp_core.cpp (IR
-# interpreter + software GPU, no GL, no native JIT) booted the Dissidia CSO
-# (ULUS10437, 900/900 frames, live 480x272 framebuffer) linked against exactly
-# these PPSSPP f293b10 translation units. scripts/psp-host-proof.sh reproduces
-# that proof from these same lists; scripts/ppsspp-subset-test.sh guards them
-# against upstream layout drift in CI.
+# AUDITED SUBSET, host-proven September 2026 against f293b10 and re-audited
+# + re-proven December 2026 against v2.0 (30ac244e): the real
+# Core/psp_core.cpp (IR interpreter + software GPU, no GL, no native JIT)
+# booted the Dissidia CSO (ULUS10437, 900/900 frames, live 480x272
+# framebuffer) linked against exactly these PPSSPP v2.0 translation units.
+# scripts/psp-host-proof.sh reproduces that proof from these same lists;
+# scripts/ppsspp-subset-test.sh guards them against upstream layout drift
+# in CI.
 #
 # Excluded, and why:
 #   native JIT backends (ARM/x86/RISC-V/...) — interpreter-only embedding.
@@ -1026,7 +1028,7 @@ PPSPP_CORE="
     Common/Net/HTTPNaettRequest.cpp Common/Net/HTTPRequest.cpp Common/Net/HTTPServer.cpp
     Common/Net/NetBuffer.cpp Common/Net/Resolve.cpp Common/Net/Sinks.cpp Common/Net/URL.cpp
     Common/Net/WebsocketServer.cpp Common/OSVersion.cpp Common/Profiler/Profiler.cpp
-    Common/Render/AtlasGen.cpp Common/Render/DrawBuffer.cpp Common/Render/ManagedTexture.cpp
+    Common/Render/AtlasGen.cpp Common/Render/DrawBuffer.cpp Common/Render/DropShadow.cpp Common/Render/ManagedTexture.cpp
     Common/Render/Text/draw_text.cpp Common/Render/Text/draw_text_win.cpp
     Common/Render/TextureAtlas.cpp Common/RiscVCPUDetect.cpp Common/Serialize/Serializer.cpp
     Common/StringUtils.cpp Common/SysError.cpp Common/System/Display.cpp Common/System/OSD.cpp
@@ -1040,7 +1042,7 @@ PPSPP_CORE="
     Core/ConfigSettings.cpp Core/ControlMapper.cpp Core/Core.cpp Core/CoreTiming.cpp
     Core/CwCheat.cpp Core/Debugger/Breakpoints.cpp Core/Debugger/DisassemblyManager.cpp
     Core/Debugger/LineInfo.cpp Core/Debugger/MemBlockInfo.cpp Core/Debugger/SymbolMap.cpp
-    Core/Dialog/PSPDialog.cpp Core/Dialog/PSPGamedataInstallDialog.cpp Core/Dialog/PSPMsgDialog.cpp
+    Core/Dialog/PSPDialog.cpp Core/Dialog/PSPHtmlViewerDialog.cpp Core/Dialog/PSPGamedataInstallDialog.cpp Core/Dialog/PSPMsgDialog.cpp
     Core/Dialog/PSPNetconfDialog.cpp Core/Dialog/PSPNpSigninDialog.cpp
     Core/Dialog/PSPOskConstants.cpp Core/Dialog/PSPOskDialog.cpp
     Core/Dialog/PSPPlaceholderDialog.cpp Core/Dialog/PSPSaveDialog.cpp
@@ -1049,17 +1051,17 @@ PPSPP_CORE="
     Core/FileLoaders/CachingFileLoader.cpp Core/FileLoaders/DiskCachingFileLoader.cpp
     Core/FileLoaders/HTTPFileLoader.cpp Core/FileLoaders/LocalFileLoader.cpp
     Core/FileLoaders/RamCachingFileLoader.cpp Core/FileLoaders/RetryingFileLoader.cpp
-    Core/FileLoaders/ZipFileLoader.cpp Core/FileSystems/BlobFileSystem.cpp
+    Core/FileLoaders/ZipFileLoader.cpp Core/FileLoaders/PS1EbootFileLoader.cpp Core/FileSystems/BlobFileSystem.cpp
     Core/FileSystems/BlockDevices.cpp Core/FileSystems/DirectoryFileSystem.cpp
     Core/FileSystems/FileSystem.cpp Core/FileSystems/ISOFileSystem.cpp
     Core/FileSystems/MetaFileSystem.cpp Core/FileSystems/VirtualDiscFileSystem.cpp
     Core/FileSystems/tlzrc.cpp Core/Font/PGF.cpp Core/FrameTiming.cpp Core/HDRemaster.cpp
     Core/HLE/AtracCtx.cpp Core/HLE/AtracCtx2.cpp Core/HLE/HLE.cpp Core/HLE/HLEHelperThread.cpp
     Core/HLE/HLETables.cpp Core/HLE/KUBridge.cpp Core/HLE/NetAdhocCommon.cpp
-    Core/HLE/NetInetConstants.cpp Core/HLE/Plugins.cpp Core/HLE/ReplaceTables.cpp
+    Core/HLE/NetInetConstants.cpp Core/HLE/Plugins.cpp Core/HLE/PopsBoot.cpp Core/HLE/SystemCtrl.cpp Core/HLE/ReplaceTables.cpp
     Core/HLE/SocketManager.cpp Core/HLE/__sceAudio.cpp Core/HLE/proAdhoc.cpp
-    Core/HLE/proAdhocServer.cpp Core/HLE/sceAac.cpp Core/HLE/sceAdler.cpp Core/HLE/sceAtrac.cpp
-    Core/HLE/sceAudio.cpp Core/HLE/sceAudioRouting.cpp Core/HLE/sceAudiocodec.cpp
+    Core/HLE/proAdhocServer.cpp Core/HLE/AdhocTransportNetSim.cpp Core/HLE/AdhocTransportP2P.cpp Core/HLE/AdhocTransportRelay.cpp Core/HLE/sceAac.cpp Core/HLE/sceAdler.cpp Core/HLE/sceAtrac.cpp
+    Core/HLE/sceAudio.cpp Core/HLE/sceAudioRouting.cpp Core/HLE/sceAmctrl.cpp Core/HLE/sceSysreg.cpp Core/HLE/sceAudiocodec.cpp
     Core/HLE/sceCcc.cpp Core/HLE/sceChkreg.cpp Core/HLE/sceChnnlsv.cpp Core/HLE/sceCtrl.cpp
     Core/HLE/sceDeflt.cpp Core/HLE/sceDisplay.cpp Core/HLE/sceDmac.cpp Core/HLE/sceFont.cpp
     Core/HLE/sceG729.cpp Core/HLE/sceGameUpdate.cpp Core/HLE/sceGe.cpp Core/HLE/sceHeap.cpp
@@ -1081,16 +1083,16 @@ PPSPP_CORE="
     Core/HLE/sceUsbGps.cpp Core/HLE/sceUsbMic.cpp Core/HLE/sceUtility.cpp Core/HLE/sceVaudio.cpp
     Core/HLE/sceVideocodec.cpp Core/HLE/sceVshBridge.cpp Core/HW/AsyncIOManager.cpp
     Core/HW/Atrac3Standalone.cpp Core/HW/AvcDecoder.cpp Core/HW/BufferQueue.cpp Core/HW/Camera.cpp
-    Core/HW/Display.cpp Core/HW/GpioMMIO.cpp Core/HW/GranularMixer.cpp Core/HW/MediaEngine.cpp
+    Core/HW/Display.cpp Core/HW/GpioMMIO.cpp Core/HW/GranularMixer.cpp Core/HW/MediaEngine.cpp Core/HW/MMIO.cpp Core/HW/MeMMIO.cpp Core/HW/PopsMMIO.cpp
     Core/HW/MemoryStick.cpp Core/HW/MpegDemux.cpp Core/HW/SasAudio.cpp Core/HW/SasReverb.cpp
     Core/HW/SimpleAudioDec.cpp Core/HW/StereoResampler.cpp Core/Instance.cpp Core/KeyMap.cpp
     Core/KeyMapDefaults.cpp Core/Loaders.cpp Core/MIPS/IR/IRAnalysis.cpp Core/MIPS/IR/IRFrontend.cpp
     Core/MIPS/IR/IRInst.cpp Core/MIPS/IR/IRInterpreter.cpp Core/MIPS/IR/IRPassSimplify.cpp
     Core/MIPS/Interpreter.cpp Core/MIPS/InterpreterDispatch.cpp Core/MIPS/InterpreterVFPU.cpp
-    Core/MIPS/MIPS.cpp Core/MIPS/MIPSAnalyst.cpp Core/MIPS/MIPSCodeUtils.cpp
+    Core/MIPS/MIPS.cpp Core/MIPS/MIPSAnalyst.cpp Core/MIPS/MeCore.cpp Core/MIPS/MIPSCodeUtils.cpp
     Core/MIPS/MIPSDebugInterface.cpp Core/MIPS/MIPSDis.cpp Core/MIPS/MIPSDisVFPU.cpp
     Core/MIPS/MIPSStackWalk.cpp Core/MIPS/MIPSTables.cpp Core/MIPS/MIPSTracer.cpp
-    Core/MIPS/MIPSVFPUFallbacks.cpp Core/MIPS/MIPSVFPUUtils.cpp Core/MIPS/fake/FakeJit.cpp
+    Core/MIPS/MIPSVFPUUtils.cpp 
     Core/MemFault.cpp Core/MemMap.cpp Core/MemMapFunctions.cpp Core/PSPLoaders.cpp
     Core/SaveState.cpp Core/SaveStateRewind.cpp Core/Screenshot.cpp Core/System.cpp
     Core/TiltEventProcessor.cpp Core/Util/AtracTrack.cpp Core/Util/AudioFormat.cpp
@@ -1101,7 +1103,7 @@ PPSPP_CORE="
     GPU/Common/DepalettizeShaderCommon.cpp GPU/Common/DepthBufferCommon.cpp
     GPU/Common/DepthRaster.cpp GPU/Common/Draw2D.cpp GPU/Common/DrawEngineCommon.cpp
     GPU/Common/FragmentShaderGenerator.cpp GPU/Common/FramebufferManagerCommon.cpp
-    GPU/Common/GPUDebugInterface.cpp GPU/Common/GPUStateUtils.cpp GPU/Common/IndexGenerator.cpp
+    GPU/Common/GPUDebugInterface.cpp GPU/Common/GPUStateUtils.cpp GPU/Common/IndexGenerator.cpp GPU/Common/Overlay.cpp
     GPU/Common/PostShader.cpp GPU/Common/PresentationCommon.cpp
     GPU/Common/ReinterpretFramebuffer.cpp GPU/Common/ReplacedTexture.cpp GPU/Common/ShaderCommon.cpp
     GPU/Common/ShaderId.cpp GPU/Common/ShaderUniforms.cpp GPU/Common/SoftwareTransformCommon.cpp
@@ -1116,24 +1118,24 @@ PPSPP_CORE="
     GPU/Debugger/Playback.cpp GPU/Debugger/Record.cpp GPU/Debugger/State.cpp
     GPU/Debugger/Stepping.cpp GPU/GPUCommon.cpp GPU/GPUState.cpp GPU/GeConstants.cpp
     GPU/GeDisasm.cpp GPU/Math3D.cpp GPU/Software/BinManager.cpp GPU/Software/Clipper.cpp
-    GPU/Software/DrawPixel.cpp GPU/Software/DrawPixelX86.cpp GPU/Software/FuncId.cpp
-    GPU/Software/Lighting.cpp GPU/Software/Rasterizer.cpp GPU/Software/RasterizerRectangle.cpp
-    GPU/Software/RasterizerRegCache.cpp GPU/Software/Sampler.cpp GPU/Software/SamplerX86.cpp
+    GPU/Software/DrawPixel.cpp GPU/Software/FuncId.cpp
+    GPU/Software/Lighting.cpp GPU/Software/Rasterizer.cpp GPU/Software/GEMath.cpp GPU/Software/RasterizerRectangle.cpp
+    GPU/Software/Sampler.cpp 
     GPU/Software/SoftGpu.cpp GPU/Software/TransformUnit.cpp Core/MIPS/IR/IRCompALU.cpp
     Core/MIPS/IR/IRCompBranch.cpp Core/MIPS/IR/IRCompFPU.cpp Core/MIPS/IR/IRCompLoadStore.cpp
     Core/MIPS/IR/IRCompVFPU.cpp Core/MIPS/IR/IRRegCache.cpp Core/MIPS/IR/IRJit.cpp
-    Core/MIPS/JitCommon/JitBlockCache.cpp Common/GPU/thin3d.cpp Common/File/AndroidContentURI.cpp
+    Common/GPU/thin3d.cpp Common/File/AndroidContentURI.cpp
     Core/Replay.cpp Common/ArmEmitter.cpp Common/Arm64Emitter.cpp Common/x64Emitter.cpp
     Core/LuaContext.cpp Core/MIPS/JitCommon/JitState.cpp
 "
 PPSPP_EXT_CPP="
     ext/gason/gason.cpp ext/basis_universal/basisu_transcoder.cpp ext/armips/Core/Types.cpp
     ext/aemu_postoffice/client/mutex_impl_cpp.cpp ext/aemu_postoffice/client/delay_impl_cpp.cpp
-    ext/aemu_postoffice/client/log_impl_ppsspp.cpp ext/at3_standalone/atrac.cpp
+    ext/aemu_postoffice/client/log_impl_ppsspp.cpp ext/aemu_postoffice/server_cpp/server.cpp ext/aemu_postoffice/server_cpp/session.cpp ext/aemu_postoffice/server_cpp/semaphore.cpp ext/aemu_postoffice/server_cpp/log.cpp ext/aemu_postoffice/server_cpp/common.cpp ext/aemu_postoffice/server_cpp/enet.cpp ext/aemu_postoffice/server_cpp/snapshot.cpp ext/aemu_postoffice/server_cpp/native_socket_linux.cpp ext/at3_standalone/atrac.cpp
     ext/at3_standalone/atrac3.cpp ext/at3_standalone/atrac3plus.cpp
     ext/at3_standalone/atrac3plusdec.cpp ext/at3_standalone/atrac3plusdsp.cpp
     ext/at3_standalone/fft.cpp ext/at3_standalone/get_bits.cpp ext/at3_standalone/mem.cpp
-    ext/at3_standalone/compat.cpp ext/minimp3/minimp3.cpp ext/xbrz/xbrz.cpp ext/snappy/snappy-c.cpp
+    ext/at3_standalone/compat.cpp ext/xbrz/xbrz.cpp ext/snappy/snappy-c.cpp
     ext/snappy/snappy.cpp ext/snappy/snappy-sinksource.cpp ext/snappy/snappy-stubs-internal.cpp
     ext/cityhash/city.cpp
 "
@@ -1196,12 +1198,12 @@ PPSPP_EXT_C="
     ext/libzip/zip_strerror.c ext/libzip/zip_string.c ext/libzip/zip_unchange.c
     ext/libzip/zip_unchange_all.c ext/libzip/zip_unchange_archive.c ext/libzip/zip_unchange_data.c
     ext/libzip/zip_utf-8.c ext/libchdr/src/libchdr_bitstream.c ext/libchdr/src/libchdr_cdrom.c
-    ext/libchdr/src/libchdr_flac.c ext/libchdr/src/libchdr_huffman.c ext/lzma-sdk/7zArcIn.c
+    ext/libchdr/src/libchdr_flac.c ext/libchdr/src/libchdr_huffman.c ext/libchdr/src/libchdr_chd.c ext/libchdr/src/libchdr_codec_avhuff.c ext/libchdr/src/libchdr_codec_cdfl.c ext/libchdr/src/libchdr_codec_cdlz.c ext/libchdr/src/libchdr_codec_cdzl.c ext/libchdr/src/libchdr_codec_cdzs.c ext/libchdr/src/libchdr_codec_flac.c ext/libchdr/src/libchdr_codec_huff.c ext/libchdr/src/libchdr_codec_lzma.c ext/libchdr/src/libchdr_codec_zlib.c ext/libchdr/src/libchdr_codec_zstd.c ext/libchdr/deps/lzma-26.02/src/LzmaDec.c ext/libchdr/deps/miniz-3.1.2/miniz.c ext/lzma-sdk/7zArcIn.c
     ext/lzma-sdk/7zBuf.c ext/lzma-sdk/7zCrc.c ext/lzma-sdk/7zCrcOpt.c ext/lzma-sdk/7zDec.c
     ext/lzma-sdk/7zFile.c ext/lzma-sdk/7zStream.c ext/lzma-sdk/Bcj2.c ext/lzma-sdk/Bra.c
     ext/lzma-sdk/Bra86.c ext/lzma-sdk/CpuArch.c ext/lzma-sdk/Delta.c ext/lzma-sdk/Lzma2Dec.c
     ext/lzma-sdk/LzmaDec.c ext/aemu_postoffice/client/postoffice.c
-    ext/aemu_postoffice/client/postoffice_mem_stdc.c ext/aemu_postoffice/client/sock_impl_linux.c
+    ext/aemu_postoffice/client/postoffice_mem_stdc.c ext/aemu_postoffice/client/sock_impl_linux.c ext/aemu_postoffice/client/list.c ext/aemu_postoffice/client/enet.c ext/aemu_postoffice/adhocctl/client/adhocctl.c ext/aemu_postoffice/adhocctl/client/adhocctl_mem.c
     ext/libkirk/AES.c
     ext/libkirk/SHA1.c
     ext/libkirk/amctrl.c
@@ -1303,13 +1305,15 @@ PPSPP_ANDROID="
 # list and lang (ppspp) rather than riding OGA_GLUE's plain cxx.
 # Runtime assets the boot path actually opens (strace-proven, Sep 2026):
 # compat.ini + langregion.ini (config tables), ppge_atlas (debug-draw font
-# the soft GPU keeps mapped), vfpu/*.dat (VFPU sin LUTs the IR interpreter
-# consults). Total ~5.5 MB, all free files from PPSSPP's own assets tree.
+# the soft GPU keeps mapped). Total ~5.5 MB, all free files from PPSSPP's
+# own assets tree. (Up to the old pin this also staged vfpu/*.dat, the VFPU
+# sin LUTs; v2.0 computes the VFPU transcendentals in code without
+# correction tables and ships no vfpu assets at all.)
 # NOT bundled and NOT needed: shaders (GL only), lang/*.ini (no system UI),
 # debugger/ (stubbed), flash0 (Sony IP — PPSSPP auto-installs it from the
 # game disc's own updater partition on first boot; verified with Dissidia).
 PPSPP_ASSETS="
-    compat.ini langregion.ini ppge_atlas.meta ppge_atlas.zim vfpu/vfpu_sin_lut8192.dat vfpu/vfpu_sin_lut_delta.dat vfpu/vfpu_sin_lut_exceptions.dat vfpu/vfpu_sin_lut_interval_delta.dat
+    compat.ini langregion.ini ppge_atlas.meta ppge_atlas.zim 
 "
 # Apple-only ObjC++: the Cocoa text drawer and the Darwin sandbox-bookmark
 # helpers. Referenced by kept code only under __APPLE__ (which is why the

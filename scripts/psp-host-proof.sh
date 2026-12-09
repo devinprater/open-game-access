@@ -98,7 +98,7 @@ $CXX -c "$ROOT/scripts/psp-host-proof-main.cpp" -o "$OUT/host-obj/proof-main.o"
 # poke_* the proof never uses. The capture tool gets its own OUT dir when it
 # grows a build; nothing but proof-main.o may define main() here.
 rm -f "$OUT/host-obj/capture-main.o"
-g++ -O1 -g "$OUT"/host-obj/*.o -o "$OUT/psp-proof" -lz -lpthread -ldl "$FFMPEG_HOST"/lib/libavcodec.a "$FFMPEG_HOST"/lib/libavformat.a "$FFMPEG_HOST"/lib/libavutil.a "$FFMPEG_HOST"/lib/libswresample.a "$FFMPEG_HOST"/lib/libswscale.a
+g++ -O1 -g "$OUT"/host-obj/*.o -o "$OUT/psp-proof" -lz -lpthread -ldl -Wl,--start-group "$FFMPEG_HOST"/lib/libavcodec.a "$FFMPEG_HOST"/lib/libavformat.a "$FFMPEG_HOST"/lib/libavutil.a "$FFMPEG_HOST"/lib/libswresample.a "$FFMPEG_HOST"/lib/libswscale.a -Wl,--end-group
 echo "== linked $OUT/psp-proof =="
 
 # The core resolves its boot assets (compat.ini, VFPU LUTs) from $PPSSPP_ASSETS
