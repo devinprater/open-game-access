@@ -128,6 +128,17 @@ fetch "$PCSX_REPO" pcsx_rearmed "$PCSX_REV"
 # PINNED TO THE HOST-PROVEN REVISION (see scripts/psp-host-proof.sh): the
 # real Core/psp_core.cpp booted the Dissidia CSO against this exact commit.
 # Moving the pin means re-running the host proof AND the subset test.
+#
+# v2.0 (2026-12-09): the pin is the v2.0 release tag's commit. Two upstream
+# layout changes matter here. (1) The ffmpeg submodule is GONE: upstream now
+# vendors the same ppsspp-ffmpeg content (commit b87f7c6) in-tree at
+# ext/ffmpeg, with its build glue in ext/ffmpeg-build (sources.mk + a
+# pre-generated config.h; there is no configure script anymore). The
+# submodule list below therefore no longer names ffmpeg, and the ffmpeg
+# build scripts compile the vendored tree instead. (2) ext/oboe is a new
+# submodule, but it is NOT fetched: it serves PPSSPP's own Android audio
+# path, which the audited subset does not compile (OGA supplies its own
+# audio). ios/MoltenVK also left .gitmodules; it was never in our list.
 # ---- Mesen. PLANNED, not yet integrated. ----
 #
 # ⛔ THE PIN IS MEASURED, NOT ASSUMED. The NES core (Core/NES + Core/Shared) was
@@ -164,12 +175,12 @@ MESEN_REV="${MESEN_REV:-a60e79feb4d6dcced5922d636f9211837d01e381}"
 fetch "$MESEN_REPO" mesen "$MESEN_REV"
 
 PPSSPP_REPO="${PPSSPP_REPO:-https://github.com/hrydgard/ppsspp.git}"
-PPSSPP_REV="${PPSSPP_REV:-f293b10fb2d9dc0c2bc10281444ee3d3e932e6ad}"
+PPSSPP_REV="${PPSSPP_REV:-30ac244e064748164c2ea4a135a597761aa1ab63}" # tag v2.0 (peeled)
 fetch "$PPSSPP_REPO" ppsspp "$PPSSPP_REV"
 # Only the submodules the audited subset compiles (see core-sources.sh).
 # The rest (SDL, Qt, GLES, glslang, ...) are desktop/GPU frontends iOS
 # cannot use; fetching them would pull hundreds of MB for nothing.
-git -C ppsspp submodule update --init --depth 1 ext/armips ext/cpu_features ext/zstd ext/libchdr ext/aemu_postoffice ext/lua ext/miniupnp ffmpeg
+git -C ppsspp submodule update --init --depth 1 ext/armips ext/cpu_features ext/zstd ext/libchdr ext/aemu_postoffice ext/lua ext/miniupnp
 # armips vendors its filesystem polyfill as a nested submodule.
 git -C ppsspp/ext/armips submodule update --init --depth 1 ext/filesystem
 

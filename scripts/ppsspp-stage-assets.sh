@@ -3,8 +3,10 @@
 # staging directory for app packaging.
 #
 # The manifest (PPSPP_ASSETS in scripts/core-sources.sh) is the strace-proven
-# boot set: config tables, the soft-GPU debug font atlas, and the VFPU LUTs
-# the IR interpreter consults. Shaders, UI langs, and the debugger are
+# boot set: config tables and the soft-GPU debug font atlas. (The VFPU LUTs
+# the IR interpreter used to consult left the manifest at the v2.0 pin: v2.0
+# computes the VFPU transcendentals in code and ships no vfpu assets.)
+# Shaders, UI langs, and the debugger are
 # excluded (unused by this embedding); flash0 is excluded because it is
 # Sony IP that PPSSPP auto-installs from the game disc on first boot.
 #
