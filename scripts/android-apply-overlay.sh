@@ -852,9 +852,9 @@ PYEOF
   # into the frontend tree beside the generated CMake (which links
   # them per-ABI), so the build tree stays self-contained like the
   # copied PPSSPP tree above.
-  FFMPEG_SRC="$PPSSPP_SRC/ffmpeg" \
+  PPSPP_SRC="$PPSSPP_SRC" \
     bash "$ROOT/scripts/build-ffmpeg-android.sh" arm64-v8a || exit 1
-  FFMPEG_SRC="$PPSSPP_SRC/ffmpeg" \
+  PPSPP_SRC="$PPSSPP_SRC" \
     bash "$ROOT/scripts/build-ffmpeg-android.sh" x86_64 || exit 1
   rm -rf "$FRONTEND/app/ppsspp/ffmpeg"
   for abi in arm64-v8a x86_64; do
