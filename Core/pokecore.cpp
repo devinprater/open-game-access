@@ -1042,6 +1042,16 @@ static uint32_t HostReadSaveCard(void* ctx, uint8_t* buf, uint32_t cap)
     return core->backend.ops->read_save_card(core->backend.state, buf, cap);
 }
 
+/* The adapter save-folder verb (Host::list_saves): ask the console's ops
+ * table for its save folders. NULL on a backend that keeps none. */
+static uint32_t HostListSaves(void* ctx, char* buf, uint32_t cap)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (buf && cap) buf[0] = 0;
+    if (!core || !core->backend.ops || !core->backend.ops->list_saves) return 0;
+    return core->backend.ops->list_saves(core->backend.state, buf, cap);
+}
+
 // One Host per core, held in the core so its lifetime matches.
 static void BuildHost(PokeCore* core)
 {
@@ -1058,6 +1068,7 @@ static void BuildHost(PokeCore* core)
             ? HostSetDirection : nullptr;
     core->host.player_pad = HostPlayerPad;
     core->host.read_save_card = HostReadSaveCard;
+    core->host.list_saves     = HostListSaves;
     core->host.ctx        = core;
 }
 
@@ -3064,6 +3075,7 @@ static const OgaCoreOps* NdsOpsTable(void)
         NULL,                       /* set_analog_right: no right stick on this console */
         NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
         NULL,                       /* read_save_card: no save medium on this console */
+        NULL,                       /* list_saves: no save folders on this console */
 };
     return &kTable;
 }

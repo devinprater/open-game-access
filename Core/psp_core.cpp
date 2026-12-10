@@ -30,6 +30,7 @@
 #include "Common/GPU/GraphicsContext.h"
 #include "Common/Log/LogManager.h"
 #include "Common/Thread/ThreadManager.h"
+#include "Common/File/DirListing.h"
 #include "Common/File/FileUtil.h"
 #include "Common/File/Path.h"
 #include "Common/File/VFS/VFS.h"
@@ -743,6 +744,25 @@ bool psp_save_state(PspCore *core, const char *path)
     for (int i = 0; i < 600 && !done; i++) SaveState::Process();
     if (!done) SetError(core, "Could not save the game state.");
     return done;
+}
+
+uint32_t psp_list_saves(PspCore *core, char *buf, uint32_t cap)
+{
+    if (!buf || cap == 0) return 0;
+    buf[0] = 0;
+    if (!core) return 0;
+    std::vector<File::FileInfo> dirs;
+    File::GetFilesInDir(g_Config.memStickDirectory / "PSP/SAVEDATA", &dirs);
+    uint32_t n = 0;
+    for (const File::FileInfo &d : dirs) {
+        if (!d.isDirectory || d.name.empty()) continue;
+        if (n + d.name.size() + 2 > cap) break;   // whole names only
+        memcpy(buf + n, d.name.data(), d.name.size());
+        n += (uint32_t) d.name.size();
+        buf[n++] = '\n';
+    }
+    buf[n] = 0;
+    return n;
 }
 
 bool psp_load_state(PspCore *core, const char *path)

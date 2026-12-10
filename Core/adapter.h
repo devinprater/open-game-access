@@ -83,6 +83,11 @@ struct Host {
     /// Returns bytes written, 0 when the host has no card or none is present.
     /// Optional: nullptr means the adapter must not promise save details.
     uint32_t (*read_save_card)(void* ctx, uint8_t* buf, uint32_t cap);
+    /// The console's save folders (the PSP's PSP/SAVEDATA folder names), each
+    /// ending in '\n', then a NUL; returns the bytes before the NUL, 0 when
+    /// there are none. Optional: nullptr means the adapter must not say
+    /// whether a save exists.
+    uint32_t (*list_saves)(void* ctx, char* buf, uint32_t cap);
 };
 
 /// One accessibility query, mapped to whatever the player's input device sends.

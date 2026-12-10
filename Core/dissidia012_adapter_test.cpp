@@ -22,6 +22,8 @@ static uint32_t r32(void*,uint32_t a){auto i=ram.find(a);return i==ram.end()?0:i
 static uint16_t r16(void*,uint32_t a){return r32(0,a)&0xffff;} static uint8_t r8(void*,uint32_t a){return r32(0,a)&0xff;}
 static void spk(void*,const char*s,bool){said.push_back(s);}
 static std::vector<std::string> qsaid; static void qspk(void*,const char*s,bool,uint32_t){qsaid.push_back(s);} static void lg(void*,const char*){}
+static std::string g_dirs; static int g_dirsFull=0;
+static uint32_t lsaves(void*,char*b,uint32_t cap){ if(g_dirsFull){ memset(b,'A',cap-1); b[cap-1]=0; return cap-1; } uint32_t n=(uint32_t)std::min<size_t>(g_dirs.size(),cap-1); memcpy(b,g_dirs.data(),n); b[n]=0; return n; }
 static void setfp(){ ram[0x08871e28]=1007028381u; ram[0x08871e2c]=3301742380u; ram[0x088a9dec]=2946826240u; ram[0x088a9df0]=16797733u; ram[0x088d75f4]=2947547136u; ram[0x088d75f8]=2947612676u; }
 int main(){
   oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;
@@ -81,6 +83,54 @@ int main(){
     ram[0x096ae20c]=0; a->command(oga::Command::WhereAmI); CHECK(said.size()==k||said.back()!="New Game","title quiet to the query");
     k=said.size(); ram[0x096ae21c]=0; a->on_frame(); ram[0x096ae21c]=0xbe43; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="New Game","title back after its struct went");
     ram[SD+0x30]=8; ram[0x096ae20c]=9; a->on_frame();
+    // "There is no data" (Data Config's Transfer save data on a first boot): the save folders come
+    // from the host's list, matched against the request's code and its list of save names.
+    { const uint32_t LIST=0x08BAED38u;
+      const std::string NODATA="There is no data. Circle to go back.";
+      const std::string XFER="Transfer. Cross to load your DISSIDIA FINAL FANTASY save, Circle to go back.";
+      auto close=[&](){ ram[SD+0x30]=8; a->on_frame(); };
+      auto xfer=[&](){ sdUp(); put(SD+0x3C,"ULUS10437"); ram[SD+0x60]=LIST; put(LIST,"GameData00"); put(LIST+20,"GameData01"); put(LIST+40,""); };
+      k=said.size(); xfer(); a->on_frame(); CHECK(said.size()==k+1&&said.back()==XFER,"transfer: no host list, the screen without a verdict");
+      close(); h.list_saves=lsaves; g_dirs="";
+      xfer(); a->on_frame(); CHECK(said.back()==NODATA,"transfer: no folders, no data");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==NODATA,"no data query");
+      k=said.size(); a->command(oga::Command::OskType); CHECK(said.size()==k+1&&said.back()==NODATA,"no data: Cross says what works");
+      run(40); a->command(oga::Command::OskType); CHECK(said.back()==NODATA,"no data: Cross after the fade does not load");
+      ram[0x096ae20c]=2; a->on_frame(); k=said.size();
+      ram[SD+0x1C]=0x80110307u; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Extras","no data: Circle, the row again");
+      ram[0x096ae20c]=9; a->on_frame();
+      g_dirs="ULUS10437GameData01\n"; xfer(); a->on_frame(); CHECK(said.back()==XFER,"transfer: second save there");
+      k=said.size(); run(37); a->command(oga::Command::OskType); CHECK(said.back()==LOADING,"transfer: Cross loads");
+      close();
+      g_dirs="ULUS10566GameData00\nULUS10437GameData0\nULUS10437GameData02\nXULUS10437GameData00\n"; xfer(); a->on_frame(); CHECK(said.back()==NODATA,"transfer: other game, short and unlisted names are no data");
+      close();
+      g_dirs="ULUS10437GameData00"; xfer(); a->on_frame(); CHECK(said.back()==NODATA,"transfer: a name must end its line");
+      close();
+      g_dirs="ULUS10437GameData00\n"; xfer(); put(LIST,"GameData10"); put(LIST+20,"GameData00"); a->on_frame(); CHECK(said.back()==XFER,"transfer: a later name matches");
+      close();
+      g_dirs=""; xfer(); ram[SD+0x60]=0x0A000000u; a->on_frame(); CHECK(said.back()==XFER,"transfer: list outside RAM, no verdict");
+      close();
+      xfer(); ram[SD+0x60]=0x087FFFFCu; a->on_frame(); CHECK(said.back()==XFER,"transfer: list below RAM, no verdict");
+      close();
+      xfer(); put(LIST+20,"Game/01"); a->on_frame(); CHECK(said.back()==XFER,"transfer: a name with a slash, no verdict");
+      close();
+      xfer(); put(LIST+20,"Game 01"); a->on_frame(); CHECK(said.back()==XFER,"transfer: a name with a space, no verdict");
+      close();
+      xfer(); for(int i=0;i<20;i++) ram[LIST+20+i]='G'; a->on_frame(); CHECK(said.back()==XFER,"transfer: a name with no end, no verdict");
+      close();
+      xfer(); for(uint32_t e=0;e<64;e++) put(LIST+e*20,"GameData00"); a->on_frame(); CHECK(said.back()==XFER,"transfer: a list with no end, no verdict");
+      close();
+      for(uint32_t e=0;e<65;e++) for(int i=0;i<20;i++) ram.erase(LIST+e*20+i);
+      g_dirsFull=1; xfer(); a->on_frame(); CHECK(said.back()==XFER,"transfer: a folder list too long, no verdict"); g_dirsFull=0;
+      close();
+      sdUp(); ram[SD+0x60]=LIST; put(LIST,"GameData00"); put(LIST+20,""); a->on_frame(); CHECK(said.back()==NODATA,"load: no folders, no data");
+      close();
+      g_dirs="ULUS10437GameData00\n"; sdUp(); ram[SD+0x60]=LIST; a->on_frame(); CHECK(said.back()==NODATA,"load: the other game's save is not this one's");
+      close();
+      g_dirs="ULUS10566GameData00\n"; sdUp(); ram[SD+0x60]=LIST; a->on_frame(); CHECK(said.back()==LOAD,"load: own save there");
+      close();
+      for(uint32_t e=0;e<65;e++) for(int i=0;i<20;i++) ram.erase(LIST+e*20+i);
+      ram.erase(SD+0x60); h.list_saves=nullptr; g_dirs=""; }
     // The message box.
     auto mdUp=[&](const char*t,uint32_t opt){ ram[MD]=0x2C4; ram[MD+0x34]=1; put(MD+0x3C,t); ram[MD+0x23C]=opt; ram[MD+0x240]=0; };
     auto mdClose=[&](){ ram[MD+0x240]=1; a->on_frame(); ram[0x096ae21c]=0; a->on_frame(); ram[0x096ae21c]=0xbe43; };
@@ -120,6 +170,18 @@ int main(){
   ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="Transfer save data","config row 1");
   k=said.size(); ram[0x096aea78]=0; ram[0x096aea70]=0; a->on_frame(); CHECK(said.size()==k,"config stale silent");
   ram[0x096aea78]=1; ram[0x096aea70]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Transfer save data","config query");
+  // Transfer save data with no DISSIDIA FINAL FANTASY save: "There is no data" covers the row,
+  // and Circle on it says the row again (measured on the disc 2026-12-10).
+  { const uint32_t SD=0x08BAEF18u, LIST=0x08BAED38u;
+    auto put=[](uint32_t ad,const char*s){ size_t i=0; for(;s[i];i++) ram[ad+i]=(uint8_t)s[i]; ram[ad+i]=0; };
+    h.list_saves=lsaves; g_dirs="";
+    k=said.size(); a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Transfer save data","config: on the row before the screen");
+    ram[SD]=0x600; put(SD+0x3C,"ULUS10437"); ram[SD+0x30]=4; put(SD+0x4C,"GameData*"); ram[SD+0x1C]=0; ram[SD+0x60]=LIST; put(LIST,"GameData00"); put(LIST+20,"");
+    a->on_frame(); CHECK(said.back()=="There is no data. Circle to go back.","config: no data over the row");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="There is no data. Circle to go back.","config: no data query");
+    k=said.size(); ram[SD+0x1C]=0x80110307u; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Transfer save data","config: Circle on no data, the row again");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=LIST&&ad<LIST+40); it=drop?ram.erase(it):std::next(it); }
+    h.list_saves=nullptr; a->on_frame(); }
   // Nickname step (id 8): the Data Config cursor words linger there. First the message box
   // (title pointer and substate both 0), then the keyboard (substate 4, title pointer set,
   // name buffer pointer at 0x096aec0c).
