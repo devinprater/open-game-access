@@ -171,6 +171,13 @@ enum class Command {
     // Enemies; raw value 44 is the C ABI shared with Swift and must
     // never be renumbered.
     WalkToggle,
+    // L and R on the PPSSPP OSK: the previous and next keyboard language
+    // (English, Japanese, Korean, Russian, English Full-width). Echoed by the
+    // host on the pad's down-edge like OskShift; adapters with no live OSK
+    // ignore them. Appended after WalkToggle: raw values 45 and 46 are the
+    // C ABI shared with Swift and Kotlin and must never be renumbered.
+    OskPrevLang,
+    OskNextLang,
 };
 
 /// Per-frame battle snapshot for host-side audio cues (item 5 spike).

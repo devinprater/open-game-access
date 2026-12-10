@@ -14,14 +14,14 @@ Core/ct_adapter_test.cpp           203
 Core/dbz_adapter_test.cpp          69
 Core/dbzar_adapter_test.cpp        65
 Core/debug_channel_test.cpp        71
-Core/dissidia012_adapter_test.cpp  1263
+Core/dissidia012_adapter_test.cpp  1289
 Core/dissidia_adapter_test.cpp     269
 Core/dq9_adapter_test.cpp          69
 Core/gba_adapter_test.cpp          19
 Core/khbbs_adapter_test.cpp        557
 Core/mkt_adapter_test.cpp          145
 Core/mku_adapter_test.cpp          200
-Core/osk_echo_test.cpp             49
+Core/osk_echo_test.cpp             134
 Core/ps1_core_test.cpp             46
 Core/ps2_core_test.cpp             41
 Core/stadium_adapter_test.cpp      119

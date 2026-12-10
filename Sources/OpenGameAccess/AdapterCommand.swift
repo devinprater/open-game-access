@@ -99,6 +99,11 @@ enum AdapterCommand: Int32, CaseIterable {
     /// auto-walk setting. Appended at 44. No adapter lists it in supported()
     /// yet: the design opts ALttP in only once its bench proof passes.
     case walkToggle = 44
+    /// L and R on the name-entry keyboard: the previous and next keyboard
+    /// language. Auto-forwarded on pad down-edges like oskShift, and kept out
+    /// of supported(adapterID:). Appended at 45 and 46.
+    case oskPrevLang = 45
+    case oskNextLang = 46
 
     /// The label a player hears and sees. Kept here rather than in the view so the
     /// command and its wording cannot drift apart.
@@ -149,6 +154,8 @@ enum AdapterCommand: Int32, CaseIterable {
         case .objective:    return "Objective"
         case .enemies:      return "Enemies"
         case .walkToggle:   return "Auto walk"
+        case .oskPrevLang:  return "OSK previous language"
+        case .oskNextLang:  return "OSK next language"
         }
     }
 
@@ -247,6 +254,10 @@ enum AdapterCommand: Int32, CaseIterable {
             return "Reads how many enemies are in the fight and, for each, its name, distance and direction."
         case .walkToggle:
             return "Starts walking the current Guide route, and stops when pressed again. Only works when auto walk is turned on for this game."
+        case .oskPrevLang:
+            return "Sent when the player presses L on the name-entry keyboard."
+        case .oskNextLang:
+            return "Sent when the player presses R on the name-entry keyboard."
         }
     }
 
@@ -298,6 +309,8 @@ enum AdapterCommand: Int32, CaseIterable {
         case .objective:    return "target"
         case .enemies:      return "person.3"
         case .walkToggle:   return "figure.walk"
+        case .oskPrevLang:  return "globe"
+        case .oskNextLang:  return "globe"
         }
     }
 

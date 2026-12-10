@@ -1578,6 +1578,8 @@ static bool OskCommand(Command cmd)
         case Command::OskDelete: OskEdit(&OskEcho::erase); return true;
         case Command::OskSpace: OskEdit(&OskEcho::space); return true;
         case Command::OskShift: Say(g_osk.shift().c_str(), "osk", oga::Priority::High); return true;
+        case Command::OskPrevLang: Say((g_osk.prevLanguage() + " " + g_osk.keySpeech()).c_str(), "osk", oga::Priority::High); return true;
+        case Command::OskNextLang: Say((g_osk.nextLanguage() + " " + g_osk.keySpeech()).c_str(), "osk", oga::Priority::High); return true;
         case Command::OskFinish: OskFinish(); return true;
         default: break;
     }

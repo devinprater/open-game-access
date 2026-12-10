@@ -233,3 +233,46 @@ so the proposal stays honest about what shipped:
   grounded type, resync, finish, auto-exit, toggle-off); all four suites in
   `scripts/adapter-tests.sh` green. Swift side is uncompiled here — needs an
   Xcode/archive check before release.
+
+## Keyboard languages (L and R)
+
+PPSSPP's on-screen keyboard (`Core/Dialog/PSPOskDialog.cpp`, the same
+input code in v2.0) has five keyboards in a ring: English, Japanese,
+Korean, Russian and English Full-width. R moves forward and L moves back.
+Each switch lands on that keyboard's first layout, keeps the row and
+column (clamped to the new grid), and skips keyboards the field's
+`inputtype` does not allow (0 allows all). Select swaps case, or
+hiragana and katakana; Korean has no second layout. Grids: Latin 12 by 5,
+kana 13 by 6, Korean 12 by 5, Russian 12 by 4, full-width 12 by 4.
+
+`OskEcho` now copies all nine layouts from PPSSPP's `oskKeys` and follows
+L and R (`Command::OskPrevLang` 45, `OskNextLang` 46; Android and iOS
+forward the pad's L and R while the keyboard is up). Keys are spoken by a
+name a screen reader can say: kana by Hepburn romaji ("shi", "small yo"),
+Cyrillic by letter name ("ka", "cap em"), Hangul jamo by name and
+syllables by Revised Romanization, the kana punctuation by name ("touten",
+"long vowel"), and full-width characters as their ASCII twins.
+
+Dissidia 012's name field (`0x096AEBE4`, `inputtype` at `0x096AEBF4` = 0)
+allows all five. Switching says the keyboard and the key: "Japanese,
+hiragana. ki.", "Katakana. ki.", "Korean. ssang giyeok.", "No shift.",
+"Russian. ka.", "Uppercase. cap ka.", "English Full-width. v.",
+"English. 4.". Where Am I adds the keyboard after the column unless it is
+English lowercase. A typed character pins the cursor on whichever of the
+keyboard's two layouts holds it. Dissidia 1 says the same lines through
+its toggled reader.
+
+Checked on the disc (Dissidia 012, Player Name Entry): R, Select, typing
+シ, the Korean and Russian keyboards, typing М (the screenshot showed it
+highlighted), full-width "4", L back to Russian and R round to English;
+deletes read "Deleted 4", "Deleted cap em", "Deleted shi".
+
+Not checked: Dissidia 1 on the disc, a field that limits `inputtype`
+(none seen in either game), and the Android and iOS builds (Kotlin and
+Swift are not compiled here).
+
+Tests: osk_echo 132 checks; dissidia012 adapter 1563 passed. Sabotage
+caught the `inputtype` read, the pin's layout order, its cell count and
+fold, the key namer's romanizing and folding, the Where Am I suffix (all
+three forms) and column count, the two command cases, the case words,
+and Up and Left on the 13-column grid.

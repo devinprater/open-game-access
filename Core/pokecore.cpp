@@ -1546,12 +1546,12 @@ bool poke_command(PokeCore *core, int cmd)
     // silently rejects a new command with no speech and no error. This bound was
     // left at RepeatOlder when Status (40) and Guide (41) were appended, so both
     // buttons were dead on the live path while their unit tests passed. It now
-    // ends at WalkToggle (44) and must move with every appended command.
+    // ends at OskNextLang (46) and must move with every appended command.
     // (Enemies (43) was appended without moving it and was dead on this
     // path until this widening — the failure this comment exists to
     // prevent, caught by the auto-walk survey, 2026-11-22.)
     if (cmd < 0 ||
-        cmd > (int) oga::Command::WalkToggle) return false;
+        cmd > (int) oga::Command::OskNextLang) return false;
     if (cmd == (int) oga::Command::StopSpeech)
     {
         // Player stop key: clear queued lines and stop the platform voice.
