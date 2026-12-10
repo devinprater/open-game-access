@@ -77,7 +77,9 @@ fi
 echo
 echo "== PPSSPP runtime assets inside the bundle =="
 ASSETS_OK=0
-if [ -f "$APP/ppsspp-assets/compat.ini" ] && [ -f "$APP/ppsspp-assets/ppge_atlas.zim" ] && [ -f "$APP/ppsspp-assets/vfpu/vfpu_sin_lut8192.dat" ]; then
+# The v2.0 pin ships no vfpu/*.dat (VFPU tables are computed in code), so
+# the boot set is the PPSPP_ASSETS manifest in core-sources.sh.
+if [ -f "$APP/ppsspp-assets/compat.ini" ] && [ -f "$APP/ppsspp-assets/langregion.ini" ] && [ -f "$APP/ppsspp-assets/ppge_atlas.meta" ] && [ -f "$APP/ppsspp-assets/ppge_atlas.zim" ]; then
   echo "  ppsspp-assets present"
   ASSETS_OK=1
 else
