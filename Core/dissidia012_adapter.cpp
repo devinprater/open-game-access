@@ -6606,11 +6606,60 @@ static bool AsciiAt(uint32_t a, const char* s, bool terminated)
         if (g_host->read8(g_host->ctx, a + (uint32_t) i) != (uint8_t) s[i]) return false;
     return !terminated || g_host->read8(g_host->ctx, a + (uint32_t) i) == 0;
 }
+// Data Config's "Transfer save data" (a first boot with no save) opens the same list load for
+// DISSIDIA FINAL FANTASY's own saves (ULUS10437, measured on the disc 2026-12-10).
+static const char* const SD_SELF = "ULUS10566";
+static const char* const SD_PREV = "ULUS10437";
+static const uint32_t SD_LIST = 0x60u, SD_LIST_ENTRY = 20u, SD_LIST_MAX = 64u;
+static const uint32_t SD_NO_DATA = 0x80110307u;   // the result after Circle on "There is no data"
+static const uint32_t SD_CODE = 0x3Cu, SD_CODE_LEN = 9u;
 static bool SdLoadUp(void)
 {
-    return g_host && u32(SD_PARAM) == SD_SIZE && AsciiAt(SD_PARAM + 0x3Cu, "ULUS10566", true)
+    return g_host && u32(SD_PARAM) == SD_SIZE
+        && (AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) || AsciiAt(SD_PARAM + SD_CODE, SD_PREV, true))
         && u32(SD_PARAM + SD_MODE) == SD_LISTLOAD && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)
         && u32(SD_PARAM + SD_RESULT) == 0u;
+}
+// Whether any save the list asks for is on the memory stick: the screen lists the folders named
+// the game's code and one of the request's save names (GameData00, GameData01, ...), and says
+// "There is no data" when none is there. The firmware keeps that answer to itself until the
+// screen closes, so the folders come from the host. 1 some, 0 none, -1 unknown (no host verb, a
+// list that does not fit, or a folder listing too long to be sure of).
+static int SdHasData(void)
+{
+    if (!g_host || !g_host->list_saves) return -1;
+    static char dirs[32768];
+    uint32_t n = g_host->list_saves(g_host->ctx, dirs, sizeof dirs);
+    if (n + 40 >= sizeof dirs) return -1;   // the host stops at whole names: one may be missing
+    dirs[n] = 0;
+    char code[SD_CODE_LEN + 1];
+    for (uint32_t i = 0; i < SD_CODE_LEN; i++) code[i] = (char) g_host->read8(g_host->ctx, SD_PARAM + SD_CODE + i);
+    code[SD_CODE_LEN] = 0;
+    uint32_t list = u32(SD_PARAM + SD_LIST);
+    if (list < 0x08800000u || list >= 0x0A000000u) return -1;
+    for (uint32_t e = 0; e < SD_LIST_MAX; e++) {
+        char name[SD_LIST_ENTRY + 1];
+        uint32_t len = 0;
+        for (; len < SD_LIST_ENTRY; len++) {
+            uint8_t c = g_host->read8(g_host->ctx, list + e * SD_LIST_ENTRY + len);
+            if (c == 0) break;
+            if (c <= 0x20u || c >= 0x7Fu || c == '/' || c == '\\') return -1;
+            name[len] = (char) c;
+        }
+        if (len == SD_LIST_ENTRY) return -1;
+        if (len == 0) return 0;   // the end of the list: nothing on it was there
+        name[len] = 0;
+        char want[SD_CODE_LEN + SD_LIST_ENTRY + 2];
+        snprintf(want, sizeof want, "%s%s\n", code, name);
+        size_t wl = strlen(want);
+        for (const char* p = dirs; *p; ) {
+            if (!strncmp(p, want, wl)) return 1;
+            const char* nl = strchr(p, '\n');
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+    return -1;
 }
 // The box's text with its line breaks as spaces; false unless it is printable UTF-8 ending in a 0.
 static bool MdText(char* out, size_t cap)
@@ -6635,11 +6684,15 @@ static bool MdUp(void)
     return MdText(t, sizeof t);
 }
 static bool g_titleMute = false;   // after a load, until the title struct is gone
-static bool g_sdUp = false, g_sdLoading = false, g_mdUp = false, g_mdYes = true, g_mdYesNo = false, g_mdOk = false;
+static bool g_sdUp = false, g_sdLoading = false, g_sdNoData = false, g_sdPrev = false, g_mdUp = false, g_mdYes = true, g_mdYesNo = false, g_mdOk = false;
 static int g_sdFrames = 0, g_mdFrames = 0;
 static void SdLine(char* out, size_t cap)
 {
-    snprintf(out, cap, "%s", g_sdLoading ? "Loading. Cross again to continue." : "Load. Cross to load your save, Circle to go back.");
+    const char* line = g_sdNoData ? "There is no data. Circle to go back."
+                     : g_sdLoading ? "Loading. Cross again to continue."
+                     : g_sdPrev ? "Transfer. Cross to load your DISSIDIA FINAL FANTASY save, Circle to go back."
+                     : "Load. Cross to load your save, Circle to go back.";
+    snprintf(out, cap, "%s", line);
 }
 static void MdLine(bool whole, char* out, size_t cap)
 {
@@ -6668,21 +6721,25 @@ static bool DlgFrame(void)
     bool sd = SdLoadUp();
     if (sd && !g_sdUp) {
         g_sdLoading = false;
+        g_sdPrev = AsciiAt(SD_PARAM + SD_CODE, SD_PREV, true);
+        g_sdNoData = SdHasData() == 0;
         g_sdFrames = 0;
         SdLine(line, sizeof line);
         SayLine(line, oga::Priority::Normal);
     } else if (sd) {
         g_sdFrames++;
     }
-    bool cancel = g_sdUp && !sd && u32(SD_PARAM + SD_RESULT) == 1u;
+    uint32_t res = u32(SD_PARAM + SD_RESULT);
+    bool cancel = g_sdUp && !sd && (res == 1u || res == SD_NO_DATA);
     bool closed = (g_sdUp || g_mdUp) && !sd && !md;
     g_sdUp = sd;
     g_mdUp = md;
-    // Backed out of the Load screen, the title's row is said again. After a load the game
+    // Backed out of the Load screen (Circle, or Circle on "There is no data"), the title's or
+    // Data Config's row is said again. After a load the game
     // leaves the title, but its struct comes back for about 20 frames on the way (the byte
     // before the cursor reads 0 under the screens, then 1): the title stays quiet until its
     // struct is gone.
-    if (cancel) { g_lastTitle = -1; g_titleMute = false; }
+    if (cancel) { g_lastTitle = -1; g_lastCfg = -1; g_titleMute = false; }   // Data Config's row too
     else if (closed) g_titleMute = true;
     if (g_titleMute && u32(TITLE_CURSOR + 0x10) != 0xBE43u) g_titleMute = false;
     return md || sd;
@@ -6691,10 +6748,15 @@ static bool DlgFrame(void)
 // the Load screen starts the load.
 static bool DlgCommand(oga::Command cmd)
 {
-    char line[64];
+    char line[128];
     if (g_mdUp && g_mdYesNo && (cmd == oga::Command::MenuLeft || cmd == oga::Command::MenuRight)) {
         if (g_mdFrames >= MD_FADE) g_mdYes = cmd == oga::Command::MenuLeft;
         MdLine(false, line, sizeof line);
+        SayGrouped(line, "menu", oga::Priority::High);
+        return true;
+    }
+    if (g_sdUp && !g_mdUp && cmd == oga::Command::OskType && g_sdNoData) {
+        SdLine(line, sizeof line);   // Cross does nothing there: say what does
         SayGrouped(line, "menu", oga::Priority::High);
         return true;
     }
@@ -6713,7 +6775,7 @@ static bool SayDlg(oga::Priority pri)
     if (g_sdUp) { SdLine(line, sizeof line); SayLine(line, pri); return true; }
     return false;
 }
-static void DlgReset(void) { g_sdUp = g_sdLoading = g_mdUp = false; g_mdYes = true; g_mdYesNo = g_mdOk = false; g_sdFrames = g_mdFrames = 0; g_titleMute = false; }
+static void DlgReset(void) { g_sdUp = g_sdLoading = g_sdNoData = g_sdPrev = g_mdUp = false; g_mdYes = true; g_mdYesNo = g_mdOk = false; g_sdFrames = g_mdFrames = 0; g_titleMute = false; }
 
 static void OnFrame(void)
 {

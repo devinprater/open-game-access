@@ -17897,3 +17897,69 @@ without a heading and its reset at attach, and the party queries
 through the block. The box cursor's range is checked twice, so
 removing either check alone is not seen; two more edits did not
 apply.
+
+## Addendum 106: "There is no data" under Data Config's Transfer save data
+
+A. THE GAP. A first boot with no save opens Data Config: "Create New
+Data" and "Transfer save data" (both read). Transfer save data opens
+the PSP's own Load screen for DISSIDIA FINAL FANTASY's saves, and
+with none on the memory stick that screen says "There is no data",
+with only Circle to go back. The reader said nothing (it knew the
+Load screen only for this game's own code), and Where Am I said
+"Transfer save data".
+
+B. THE REQUEST. The same savedata request at 0x08BAEF18 as the
+title's Load screen (addendum 97): size 0x600, mode 4 (list load),
+"GameData*" at +0x4C, the result 0 while up, but the code at +0x3C is
+"ULUS10437". +0x60 points to the list of save names (0x08BAED38 on
+the disc): 20-byte entries "GameData00", "GameData01", ... ending in
+an empty one. The firmware lists the folders named the code plus one
+of those names, and says "There is no data" when none is there. On
+Circle the result reads 0x80110307 (no data) instead of 1.
+
+C. WHAT THE GAME CANNOT TELL US. PPSSPP v2.0's save screen works on
+its own copy of the request and writes it back only when it closes,
+so nothing in guest memory says whether the list is empty (or, after
+a load, whether it failed) while the screen is up.
+
+D. THE HOST VERB. Host::list_saves (and OgaCoreOps::list_saves,
+trailing, NULL on every console but the PSP) gives the names of the
+folders under the memory stick's PSP/SAVEDATA, one per line. It is
+read-only. The PSP backend lists them with PPSSPP's own directory
+listing (psp_list_saves).
+
+E. THE READER. When the Load screen comes up, the reader looks for a
+folder named the code and one of the list's names. None: "There is
+no data. Circle to go back."; Cross says it again (it does nothing
+there); Where Am I repeats it. Some: the title's screen says "Load.
+Cross to load your save, Circle to go back." as before, and the
+transfer's says "Transfer. Cross to load your DISSIDIA FINAL FANTASY
+save, Circle to go back.". No verdict (no host verb, a list outside
+RAM, a name that is not a plain folder name or has no end, a list
+with no end, or a folder listing too long to be sure of): the screen
+is read as if a save were there. Circle on either screen, with either
+result, says the title's or Data Config's row again.
+
+ON THE DISC (empty save folder): Data Config, Down "Transfer save
+data", Cross "There is no data. Circle to go back.", Where Am I and
+Cross the same, Circle "Transfer save data". With a folder
+ULUS10437GameData00 put on the stick (the screen listed it as
+"Corrupted Data"): "Transfer. Cross to load your DISSIDIA FINAL
+FANTASY save, Circle to go back.". The title's Load Game with the
+real save still says "Load. Cross to load your save, Circle to go
+back.". The driver lists the folders itself (it links an older
+psp_core); psp_list_saves was compiled against PPSSPP v2.0's headers
+but runs only in the app builds.
+
+Not read yet: "Load failed" (the save screen keeps that to itself as
+well; it shows after a failed load, Circle goes back to the list), a
+real DISSIDIA FINAL FANTASY save going through the transfer, and the
+Data Config rows' descriptions.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1588 passed, 0 failed
+(1563 after the keyboards). Sabotage: each of 15 broken guards fails
+at least one check: the transfer's code, the missing host verb, the
+listing's length, the list's address, its names' characters and end,
+the list's end, the line end in the match, the match at a line's
+start, the verdict, the no-data result, Data Config's row after it,
+Cross on no data, the transfer's words and the list walk.

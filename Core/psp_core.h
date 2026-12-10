@@ -91,6 +91,13 @@ void psp_set_analog(PspCore *core, float x, float y);
 bool psp_save_state(PspCore *core, const char *path);
 bool psp_load_state(PspCore *core, const char *path);
 
+/* The memory stick's save folders: the names of the folders under
+ * PSP/SAVEDATA (one "ULUS10566GameData00" per game save), each ending in
+ * '\n', the whole ending in a NUL. Returns the bytes written before the
+ * NUL, 0 when there are none. Read-only; for adapters that narrate the
+ * firmware's save screens, whose contents never reach guest memory. */
+uint32_t psp_list_saves(PspCore *core, char *buf, uint32_t cap);
+
 unsigned long long psp_frames_completed(PspCore *core);
 const char *psp_last_error(PspCore *core);
 

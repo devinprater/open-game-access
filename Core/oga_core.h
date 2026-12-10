@@ -190,6 +190,14 @@ typedef struct OgaCoreOps {
      * the console has no card. Read-only: an adapter must never mutate a
      * player's card, so there is deliberately no write verb here. */
     uint32_t (*read_save_card)(void* state, uint8_t* buf, uint32_t cap);
+
+    /* ---- the save folders, for adapters that narrate save screens ----
+     *
+     * TRAILING member, NULL by default. Writes the names of the console's
+     * save folders (the PSP's PSP/SAVEDATA folders), each ending in '\n',
+     * then a NUL, and returns the bytes before the NUL; 0 when there are
+     * none. Read-only, like read_save_card. */
+    uint32_t (*list_saves)(void* state, char* buf, uint32_t cap);
 } OgaCoreOps;
 
 /* A live backend: which ops, and the state they act on. */
