@@ -403,6 +403,10 @@ static const char* TalkIcon(uint32_t code)
     case 0x8101u: return "Circle";                // ("Cross: One slot random")
     case 0x2401u: return "Select";                // SELECT is drawn in two halves,
     case 0x2501u: return "";                      // the second adds nothing
+    case 0x2801u: return "Up";                    // addendum 107, the Options help lines: the
+    case 0x2901u: return "Down";                  // directional pad with one arm lit (Camera:
+    case 0x2A01u: return "Left";                  // Vertical Control's Normal shows Up then Down,
+    case 0x2B01u: return "Right";                 // Inverse Down then Up)
     default: return "button";
     }
 }
@@ -4100,6 +4104,9 @@ static const char* MsgPicture(uint32_t code)
 // then UTF-16): 0x10 starts a two-unit colour code, 0x1E a button icon and 0x15 a picture
 // (each one more unit), other controls are dropped. *shown gets the count of characters
 // other than line breaks.
+// Set while Options reads a help line: there a line that opens on a colour code is a value's own
+// entry ("Action-style: Freely control character" then "RPG Mode: ..."), so it starts a sentence.
+static bool g_msgColourItems = false;
 static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
 {
     out[0] = 0; *shown = 0;
@@ -4131,7 +4138,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
     for (uint32_t k = 0; k < units; k++) {
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
         if (ch == 0) break;
-        if (ch == 0x10) { k += 2; continue; }
+        if (ch == 0x10) { if (g_msgColourItems && lineStart && breaks == 1) breaks = 2; k += 2; continue; }
         if (ch == 0x11) { k += 1; continue; }   // a style switch and its letter ("Cure (ground)", addendum 77)
         if ((ch == 0x1E || ch == 0x15) && k + 1 < units) {
             uint32_t code = g_host->read16(g_host->ctx, a + 4u + 2u * k);
@@ -5664,6 +5671,174 @@ static int EventFlag(uint32_t f)
     if (!PdmHeap(base)) return -1;
     return (int) ((u32(base + 4u * (f >> 5)) >> (f & 31u)) & 1u);
 }
+
+// ---- Options (start menu > Options; addendum 107) ----
+// The Options list (Battle Style, Battle Information, ... Battle Tutorials) keeps its widget at
+// a fixed heap address, O = 0x096B216C (the same on two sessions' saves): +0 the tag 8, +4 the
+// cursor, +0xC the last row (25), +0x18 the rows drawn (5), +0x2C a pointer back to O, +0x4C
+// its text table (174 lines, not a mess pak) and +0x50 a holder whose +4 is that table again.
+// The settings being edited are bytes at O + 0x208, one per setting id, after a word
+// that reads 0x089E0AC0. The row records come from the overlay: 0x089D76D8 points at a header
+// (+2 the row count, 27; +4 the extra entries, 56) with the rows from 0x089D76DC to 0x089D76E0,
+// 28 bytes each: +0 the row, +1 the setting id, +3 0xFF for a plain row (else an extra kind),
+// +5 nonzero when the US disc lists it (Battle Voices is 0 and not drawn), +8 the label line,
+// +0xA eight value lines (0xFFFF unused) and +0x1A the help line. The extra entries follow the
+// rows, 8 bytes each: +0 a line, +2 an event flag (0xFFFF: always), +4 the kind. Kind 0 is the
+// Battle Tutorials list in number order, kinds 1 to 4 the values of Battle Style, Skip All
+// Cutscenes, Save Battle Replays and Data Install. A row of a kind offers the entries of that
+// kind whose flag is set, and its byte picks among those: Battle Tutorials read 0 and 1 for
+// "1:" and "2:", and with tutorial 5's flag written, 2 for "5: Quickmove". Data Install's two
+// entries wait on flag 6; with it clear the row is drawn grey with no value, and with it
+// written the row took Right and read Off. Start puts up "Return all settings to their
+// defaults?" (text line 6) over the list: then O + 0x484 reads 0x12 (0x10 without it), O + 0xB0
+// holds the box's node (0 without it) and the box's own widget sits at O - 0x2C: the tag 9, +4 its
+// cursor (0 YES, 1 NO, which it opens on) and +0xC its last (1). That widget is left as it was
+// when the box goes. Measured on the disc 2026-12-10.
+static const uint32_t OPT_OBJ = 0x096B216Cu, OPT_ROWS_PTR = 0x089D76D8u;
+static const uint32_t OPT_TAG = 8u, OPT_SHOWN = 5u, OPT_VALS = 0x208u, OPT_VALS_TAG = 0x089E0AC0u;
+static const uint32_t OPT_ROW_SIZE = 28u, OPT_EXTRA_SIZE = 8u, OPT_MAX_ROWS = 40u, OPT_MAX_EXTRA = 96u;
+static const uint32_t OPT_MAX_ID = 0x20u;
+static const uint32_t OPT_STATE = 0x484u, OPT_STATE_BOX = 0x12u, OPT_BOX_NODE = 0xB0u, OPT_BOX = 0x2Cu, OPT_BOX_TAG = 9u;
+static const int OPT_DEFAULTS_LINE = 6;
+struct OptView { uint32_t tbl, rec; int row, rows, label, value, help, box; bool none; };
+static int OptExtraLine(uint32_t first, uint32_t n, int kind, int pick, bool* none)
+{
+    int seen = 0;
+    *none = true;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t e = first + OPT_EXTRA_SIZE * i;
+        if (g_host->read8(g_host->ctx, e + 4u) != (uint32_t) kind) continue;
+        uint32_t f = g_host->read16(g_host->ctx, e + 2u);
+        if (f != 0xFFFFu && EventFlag(f) != 1) continue;
+        *none = false;
+        if (seen++ == pick) return (int) g_host->read16(g_host->ctx, e);
+    }
+    return -1;
+}
+// The Options row under the cursor: false when the list is not up (or fails its checks).
+static bool OptRead(OptView* v)
+{
+    const uint32_t o = OPT_OBJ;
+    if (u32(o) != OPT_TAG || u32(o + 0x2Cu) != o || u32(o + 0x18u) != OPT_SHOWN) return false;
+    uint32_t cur = u32(o + 4u), last = u32(o + 0xCu);
+    if (last >= OPT_MAX_ROWS || cur > last) return false;
+    uint32_t tbl = u32(o + 0x4Cu), hold = u32(o + 0x50u);
+    if (!PdmHeap(tbl) || !PdmHeap(hold) || u32(hold + 4u) != tbl) return false;
+    if (u32(o + OPT_VALS - 4u) != OPT_VALS_TAG) return false;
+    uint32_t hdr = u32(OPT_ROWS_PTR), first = u32(OPT_ROWS_PTR + 4u), end = u32(OPT_ROWS_PTR + 8u);
+    if (!PdmHeap(hdr) || first != hdr + 8u) return false;
+    uint32_t n = g_host->read16(g_host->ctx, hdr + 2u), extras = g_host->read16(g_host->ctx, hdr + 4u);
+    if (n > OPT_MAX_ROWS || extras > OPT_MAX_EXTRA || end != first + OPT_ROW_SIZE * n) return false;
+    // The cursor counts the rows the disc lists; they have to number the widget's last row + 1.
+    uint32_t rec = 0;
+    int shown = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t r = first + OPT_ROW_SIZE * i;
+        if (g_host->read8(g_host->ctx, r) != i || !g_host->read8(g_host->ctx, r + 5u)) continue;
+        if ((uint32_t) shown == cur) rec = r;
+        shown++;
+    }
+    if (!rec || (uint32_t) shown != last + 1u) return false;
+    uint32_t id = g_host->read8(g_host->ctx, rec + 1u), kind = g_host->read8(g_host->ctx, rec + 3u);
+    if (id >= OPT_MAX_ID) return false;
+    int pick = (int) g_host->read8(g_host->ctx, o + OPT_VALS + id);
+    v->tbl = tbl; v->rec = rec; v->row = (int) cur; v->rows = shown; v->none = false; v->box = -1;
+    uint32_t b = o - OPT_BOX;
+    if (u32(o + OPT_STATE) == OPT_STATE_BOX && u32(o + OPT_BOX_NODE) && u32(b) == OPT_BOX_TAG && u32(b + 0xCu) == 1u && u32(b + 4u) <= 1u)
+        v->box = (int) u32(b + 4u);
+    v->label = (int) g_host->read16(g_host->ctx, rec + 8u);
+    v->help = (int) g_host->read16(g_host->ctx, rec + 0x1Au);
+    if (kind == 0xFFu) {
+        uint32_t line = pick < 8 ? g_host->read16(g_host->ctx, rec + 0xAu + 2u * (uint32_t) pick) : 0xFFFFu;
+        v->value = line == 0xFFFFu ? -1 : (int) line;
+    } else {
+        v->value = OptExtraLine(end, extras, (int) kind, pick, &v->none);
+    }
+    return true;
+}
+// "Battle Style: Action-style." (with ", 1 of 26" on Where Am I), then the help line. A grey
+// row (nothing of its kind on offer) says "unavailable"; a value that can't be read is left out.
+static bool OptLine(const OptView& v, bool where, bool help, char* out, size_t cap)
+{
+    char label[96], value[96], h[640], pos[32];
+    size_t shown;
+    if (!MsgLine(v.tbl, v.label, label, sizeof label, &shown) || !label[0]) return false;
+    value[0] = 0;
+    if (v.none) snprintf(value, sizeof value, "unavailable");
+    else if (v.value >= 0 && !MsgLine(v.tbl, v.value, value, sizeof value, &shown)) value[0] = 0;
+    pos[0] = 0;
+    if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    h[0] = 0;
+    g_msgColourItems = true;
+    if (help && !MsgLine(v.tbl, v.help, h, sizeof h, &shown)) h[0] = 0;
+    g_msgColourItems = false;
+    size_t hl = strlen(h);
+    const char* stop = hl && h[hl - 1] != '.' && h[hl - 1] != '!' && h[hl - 1] != '?' ? "." : "";
+    snprintf(out, cap, "%s%s%s%s.%s%s%s", label, value[0] ? ": " : "", value, pos, h[0] ? " " : "", h, stop);
+    return true;
+}
+// "Return all settings to their defaults? No." with the question, the choice alone after.
+static bool OptBoxLine(const OptView& v, bool question, char* out, size_t cap)
+{
+    char q[160];
+    size_t shown;
+    const char* pick = v.box == 0 ? "Yes" : "No";
+    if (!question) { snprintf(out, cap, "%s", pick); return true; }
+    if (!MsgLine(v.tbl, OPT_DEFAULTS_LINE, q, sizeof q, &shown)) return false;
+    snprintf(out, cap, "%s %s.", q, pick);
+    return true;
+}
+// Yes on the box puts the defaults in 12 frames after the box goes (measured on the disc), so the
+// row waits OPT_BOX_WAIT frames before it is said.
+static const int OPT_BOX_WAIT = 24;
+static int g_optRow = -1, g_optValue = -2, g_optBox = -1, g_optWait = 0;
+static bool g_optNone = false;
+static void OptReset(void) { g_optRow = -1; g_optValue = -2; g_optBox = -1; g_optWait = 0; g_optNone = false; }
+// True while the list is up. On arrival "Options. " and the row; a new row is said with its
+// help line, a new value on the same row (Left and Right) alone. The defaults box is said with
+// its question, its choice alone as it moves, and the row (without its help line, as it reads
+// OPT_BOX_WAIT frames on) once it goes.
+static bool OptFrame(void)
+{
+    OptView v;
+    if (!OptRead(&v)) { OptReset(); return false; }
+    char line[800], body[760];
+    line[0] = 0;
+    if (v.box >= 0) {
+        g_optWait = 0;
+        if (g_optBox < 0) OptBoxLine(v, true, line, sizeof line);
+        else if (v.box != g_optBox) OptBoxLine(v, false, line, sizeof line);
+    } else if (g_optBox >= 0 || g_optWait > 0) {
+        if (g_optBox >= 0) g_optWait = OPT_BOX_WAIT;
+        if (--g_optWait > 0) { g_optBox = -1; return true; }
+        OptLine(v, false, false, line, sizeof line);
+    } else if (g_optRow < 0) {
+        if (OptLine(v, false, true, body, sizeof body)) snprintf(line, sizeof line, "Options. %s", body);
+    } else if (v.row != g_optRow) {
+        OptLine(v, false, true, line, sizeof line);
+    } else if (v.value != g_optValue || v.none != g_optNone) {
+        size_t shown;
+        if (v.none) snprintf(line, sizeof line, "unavailable");
+        else if (v.value >= 0) MsgLine(v.tbl, v.value, line, sizeof line, &shown);
+    }
+    g_optRow = v.row; g_optValue = v.value; g_optNone = v.none; g_optBox = v.box;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+static bool SayOpt(oga::Priority pri)
+{
+    OptView v;
+    char line[800], body[760];
+    if (!OptRead(&v)) return false;
+    if (v.box >= 0) {
+        if (!OptBoxLine(v, true, line, sizeof line)) return false;
+    } else {
+        if (!OptLine(v, true, true, body, sizeof body)) return false;
+        snprintf(line, sizeof line, "Options. %s", body);
+    }
+    SayLine(line, pri);
+    return true;
+}
 // The menu's working block while the top list or one of its parts is up, else 0.
 static uint32_t CustBlock(void)
 {
@@ -6809,6 +6984,7 @@ static void OnFrame(void)
     qb = QsFrame() || qb;
     qb = PtyFrame() || qb;
     qb = PsFrame() || qb;
+    qb = OptFrame() || qb;
     int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -6972,6 +7148,7 @@ static void Command(oga::Command cmd)
         if (MapLine(ml, sizeof ml)) { SayLine(ml, oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
+        if (SayOpt(oga::Priority::High)) return;
         if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
@@ -6991,7 +7168,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); }
 
 } // namespace dissidia012
 

@@ -17963,3 +17963,85 @@ listing's length, the list's address, its names' characters and end,
 the list's end, the line end in the match, the match at a line's
 start, the verdict, the no-data result, Data Config's row after it,
 Cross on no data, the transfer's words and the list walk.
+
+## Addendum 107: the Options list and its defaults box
+
+A. THE GAP. The start menu's Options (the main menu's last row) opens
+a list of 26 settings, Battle Style down to Battle Tutorials, each
+with a value changed by Left and Right and a help line in a box at
+the bottom. The reader said "Options. Change control and
+environmental settings, or view battle tutorials." on the main menu
+and then nothing: not the rows, not the values, not the help, and not
+the box Start puts up ("Return all settings to their defaults?").
+Where Am I gave the main menu's row.
+
+B. THE LIST. Its widget sits at a fixed heap address, O = 0x096B216C
+(the same on two sessions' saves): +0 the tag 8, +4 the cursor, +0xC
+the last row (25), +0x18 the rows drawn (5), +0x2C a pointer back to
+O, +0x4C its text table (174 lines in the usual UTF-16 table, not a
+mess pak) and +0x50 a holder whose +4 is the table again. The values
+being edited are bytes from O + 0x208, one per setting id, after a
+word reading 0x089E0AC0. The saved copy at 0x08BCCB3C does not move
+while you edit.
+
+C. THE ROWS. The overlay's word at 0x089D76D8 points at a header (+2
+the row count, 27; +4 the extra entries, 56), followed by the rows
+and ending at the word 0x089D76E0. Each row is 28 bytes: +0 the row,
++1 the setting id, +3 0xFF for a plain row (else an extra kind), +5
+nonzero when the US disc lists it, +8 the label line, +0xA eight value
+lines (0xFFFF unused) and +0x1A the help line. Battle Voices (row 22)
+has +5 = 0 and is not drawn, so the cursor counts 26 rows.
+
+D. THE EXTRAS. 8 bytes each after the rows: +0 a line, +2 an event
+flag (0xFFFF always), +4 the kind. Kind 0 is the 48 battle tutorials
+in number order (flags from 0x24E), kinds 1 to 4 the values of Battle
+Style, Skip All Cutscenes, Save Battle Replays and Data Install. A row
+of a kind offers the entries of that kind whose flag is set (the flag
+words at *(0x089D726C)), and its byte picks among those. With
+tutorial 5's flag written, the value 2 drew "5: Quickmove". Data
+Install's two entries wait on flag 6: with it clear the row is grey
+with no value, and with it written the row took Right and read Off.
+
+E. THE DEFAULTS BOX. Start puts it up over the list: O + 0x484 reads
+0x12 (0x10 otherwise), O + 0xB0 holds the box's node (0 otherwise),
+and the box's own widget is at O - 0x2C: the tag 9, +4 its cursor (0
+YES, 1 NO; it opens on NO) and +0xC its last (1). That widget stays as
+it was after the box goes. Yes puts the defaults in about 12 frames
+after the box goes.
+
+F. THE READER. On arrival "Options. " and the row: its label, its
+value and its help line ("Options. Battle Style: Action-style. Set
+method of battling. Action-style: Freely control character. RPG
+Mode: Control character through a list of commands."). Up and Down
+say the new row with its help; Left and Right say the new value
+alone. A grey row says "unavailable". Where Am I adds the place
+("Options. Story Mode CPU Strength: Normal, 3 of 26. ..."). The box
+says "Return all settings to their defaults? No.", then "Yes" or "No"
+as it moves; when it goes, the row is said without its help line 24
+frames later, after Yes has put the defaults in. Two text changes
+help here: the D-pad icons 0x2801 to 0x2B01 are Up, Down, Left and
+Right, and in a help line a line that opens on a colour code starts a
+sentence (each value's own description).
+
+ON THE DISC (US, from the real save): every row from Battle Style
+to "Battle Tutorials: 1: Bravery Attacks and HP Attacks. You may view
+old battle tutorials. Select the tutorial you wish to see with Left
+Right. Confirm with Cross.", Right "2: EX Mode and EX Burst", Data
+Install "unavailable", CPU Strength Right "Strong" and Left "Normal",
+Battle Style Right "RPG Mode". Start "Return all settings to their
+defaults? No.", Left "Yes", Right "No"; Circle then "Story Mode CPU
+Strength: Strong."; Yes and Cross "Story Mode CPU Strength: Normal.".
+Circle out of Options gives the main menu's Options row again.
+
+Not read yet: Data Management's Cross opens the PSP's own Save and
+Delete screens (silent; Where Am I gives the Options row), and Battle
+Tutorials' Cross opens the tutorial's picture pages, which the tutorial
+page reader (addendum 67) does not see there: its screen word at
+0x08B86C64 stays 0 with a page up from Options, though the tutorial
+tables at 0x089D77F8 and 0x089D77FC are present.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1639 passed, 0 failed.
+Sabotage: each of 10 broken guards fails at least one check: the
+colour-code sentence break, the wait after the box, the row count
+against the cursor, the extras' flags, the listed byte, the Left icon,
+the values word, the box's node and the setting id's range.

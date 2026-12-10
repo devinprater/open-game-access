@@ -2936,4 +2936,78 @@ int main(){
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=ad==0x089D6854||ad==0x089D72BC||ad==0x089D72B8||ad==0x089D7294||ad==0x089D7290||ad==0x089D740C||ad==0x089D7408||ad==0x089D773C||(ad>=0x089CC020&&ad<0x089CC0B0)||(ad>=0x09B49108&&ad<0x09B49120)||ad==0x09B4E828||ad==0x09B4E82C||(ad>=Q&&ad<Q+0x2100)||(ad>=R&&ad<R+0x80);
       it=drop?ram.erase(it):std::next(it); }
     a->on_frame(); }
+  // Options (start menu > Options; addendum 107): the widget at a fixed address, the overlay's
+  // row records and extra entries, the values being edited and the widget's UTF-16 text table.
+  { const uint32_t O=0x096B216C, RP=0x089D76D8, HDR=0x09AC48EC, TBL=0x096F27C0, HOLD=0x096F2000, FW=0x08BCCCC0;
+    auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+    uint32_t off=0x40; ram[TBL]=50;
+    auto msg=[&](int m,std::vector<uint32_t> u){ ram[TBL+2+2*m]=off; uint32_t ad=TBL+2*off; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; off+=(uint32_t)u.size()+2; };
+    auto txt=[](const char* t){ std::vector<uint32_t> u; for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto cat=[](std::vector<uint32_t> x,std::vector<uint32_t> y){ x.insert(x.end(),y.begin(),y.end()); return x; };
+    std::vector<uint32_t> colour={0x10,0x0001,0x0002};
+    msg(6,txt("Return all settings\nto their defaults?"));
+    msg(20,txt("Battle Style"));
+    msg(21,cat(cat(cat(txt("Set method of battling.\n"),colour),txt("Action-style: Freely control\ncharacter\n")),cat(colour,txt("RPG Mode: Control character through a list of commands"))));
+    msg(22,txt("Story Mode CPU Strength"));
+    { std::vector<uint32_t> u=txt("Set CPU strength in Story Mode with"); u.push_back(0x1e); u.push_back(0x2801); u.push_back(0x1e); u.push_back(0x2901); u.push_back('.'); msg(23,u); }
+    msg(24,txt("Battle Voices")); msg(25,txt("Data Install"));
+    { std::vector<uint32_t> u=txt("Install data. Select with"); u.push_back(0x1e); u.push_back(0x2a01); u.push_back(0x1e); u.push_back(0x2b01); u.push_back('.'); msg(26,u); }
+    msg(27,txt("Battle Tutorials")); msg(28,txt("You may view old battle tutorials."));
+    msg(30,txt("Weak")); msg(31,txt("Normal")); msg(32,txt("Strong")); msg(33,txt("Off")); msg(34,txt("On"));
+    msg(35,txt("1: Bravery Attacks")); msg(36,txt("2: EX Mode")); msg(37,txt("3: Assists")); msg(38,txt("4: Ground Evasion"));
+    msg(40,txt("Action-style")); msg(41,txt("RPG Mode"));
+    // The rows: { row, id, kind, listed, label, values, help }.
+    auto row=[&](uint32_t i,uint32_t id,uint32_t kind,uint32_t listed,uint32_t label,std::vector<uint32_t> vals,uint32_t help){
+      uint32_t r=HDR+8+28*i; ram[r]=i; ram[r+1]=id; ram[r+3]=kind; ram[r+5]=listed; ram[r+8]=label;
+      for(uint32_t k=0;k<8;k++) ram[r+0xA+2*k]=k<vals.size()?vals[k]:0xFFFF; ram[r+0x1A]=help; };
+    row(0,0,1,1,20,{},21); row(1,2,0xFF,1,22,{30,31,32},23); row(2,3,0xFF,0,24,{33,34},24); row(3,4,4,1,25,{},26); row(4,5,0,1,27,{},28);
+    const uint32_t END=HDR+8+28*5;
+    auto extra=[&](uint32_t i,uint32_t line,uint32_t flag,uint32_t kind){ uint32_t e=END+8*i; ram[e]=line; ram[e+2]=flag; ram[e+4]=kind; };
+    extra(0,35,0x24E,0); extra(1,36,0x24F,0); extra(2,37,0x250,0); extra(3,38,0x251,0); extra(4,40,0xFFFF,1); extra(5,41,0xFFFF,1); extra(6,33,6,4); extra(7,34,6,4);
+    ram[HDR+2]=5; ram[HDR+4]=8; ram[RP]=HDR; ram[RP+4]=HDR+8; ram[RP+8]=END;
+    ram[0x089D726C]=FW; ram[FW+4*(0x24E>>5)]=(1u<<(0x24E&31))|(1u<<(0x24F&31))|(1u<<(0x251&31));
+    auto up=[&](){ ram[O]=8; ram[O+0xC]=3; ram[O+0x18]=5; ram[O+0x2C]=O; ram[O+0x4C]=TBL; ram[O+0x50]=HOLD; ram[HOLD+4]=TBL; ram[O+0x204]=0x089E0AC0; ram[O+0x484]=0x10; };
+    const std::string STYLE_HELP="Set method of battling. Action-style: Freely control character. RPG Mode: Control character through a list of commands.";
+    k=said.size(); up(); ram[O+4]=0; ram[O+0x208]=0; ram[O+0x20A]=1; a->on_frame();
+    CHECK(said.size()==k+1&&said.back()=="Options. Battle Style: Action-style. "+STYLE_HELP,"options: arrival says the row, its value and its help");
+    a->on_frame(); CHECK(said.size()==k+1,"options: no repeat");
+    ram[O+0x208]=1; a->on_frame(); CHECK(said.back()=="RPG Mode","options: a kind's value moves");
+    ram[O+4]=1; a->on_frame(); CHECK(said.back()=="Story Mode CPU Strength: Normal. Set CPU strength in Story Mode with Up Down.","options: a new row with Up and Down icons");
+    ram[O+0x20A]=2; a->on_frame(); CHECK(said.back()=="Strong","options: Right says the value alone");
+    k=said.size(); ram[O+0x20A]=7; a->on_frame(); CHECK(said.size()==k,"options: a value past the list, silent");
+    ram[O+0x20A]=2; a->on_frame(); CHECK(said.back()=="Strong","options: the value again");
+    ram[O+4]=2; a->on_frame(); CHECK(said.back()=="Data Install: unavailable. Install data. Select with Left Right.","options: the hidden row is skipped and a grey row is unavailable");
+    ram[FW]=1u<<6; a->on_frame(); CHECK(said.back()=="Off","options: its flag set, the value");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Options. Data Install: Off, 3 of 4. Install data. Select with Left Right.","options: Where Am I gives the place");
+    ram[O+4]=3; ram[O+0x20D]=0; a->on_frame(); CHECK(said.back()=="Battle Tutorials: 1: Bravery Attacks. You may view old battle tutorials.","options: the tutorials row");
+    ram[O+0x20D]=2; a->on_frame(); CHECK(said.back()=="4: Ground Evasion","options: a tutorial whose flag is clear is passed over");
+    k=said.size(); ram[O+0x20D]=3; a->on_frame(); CHECK(said.size()==k,"options: a pick past the tutorials on offer, silent");
+    ram[O+0x20D]=1; a->on_frame(); CHECK(said.back()=="2: EX Mode","options: tutorial 2");
+    // The defaults box.
+    const uint32_t B=O-0x2C;
+    ram[O+4]=1; a->on_frame(); k=said.size();
+    ram[B]=9; ram[B+4]=1; ram[B+0xC]=1; ram[O+0xB0]=0x09A00000; ram[O+0x484]=0x12; a->on_frame();
+    CHECK(said.size()==k+1&&said.back()=="Return all settings to their defaults? No.","options: the box with its question");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Return all settings to their defaults? No.","options: Where Am I on the box");
+    k=said.size(); ram[B+4]=0; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Yes","options: the box's choice moves");
+    ram[B+4]=1; a->on_frame(); CHECK(said.back()=="No","options: back to No");
+    ram[O+0x484]=0x10; ram[O+0xB0]=0; ram[O+0x20A]=1; k=said.size(); run(23); CHECK(said.size()==k,"options: the row waits after the box goes");
+    a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Story Mode CPU Strength: Normal.","options: then the row without its help");
+    k=said.size(); run(3); CHECK(said.size()==k,"options: the box's widget left behind, silent");
+    ram[O+0x484]=0x12; ram[O+0xB0]=0; a->on_frame(); CHECK(said.size()==k,"options: no box node, no box");
+    ram[O+0x484]=0x10;
+    // Every check fails closed: silent, and Where Am I gives no Options line.
+    auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame();
+      bool quiet=said.size()==k2; a->command(oga::Command::WhereAmI); bool noq=said.size()==k2||said.back().rfind("Options.",0)!=0;
+      CHECK(quiet&&noq,what); ram[ad]=old; a->on_frame(); CHECK(said.back().rfind("Options. Story Mode CPU Strength",0)==0,"options: back after a failed check"); };
+    bad("options: other tag",O,9); bad("options: no back pointer",O+0x2C,O+4); bad("options: other rows drawn",O+0x18,6);
+    bad("options: last row past the rows listed",O+0xC,4); bad("options: cursor past the last row",O+4,4);
+    bad("options: table outside RAM",O+0x4C,0x0A000000); bad("options: holder's table differs",HOLD+4,TBL+4); bad("options: values word differs",O+0x204,0);
+    bad("options: rows pointer gone",RP,0); bad("options: rows not after the header",RP+4,HDR+12); bad("options: rows end elsewhere",RP+8,END+4);
+    bad("options: too many rows",HDR+2,41); bad("options: setting id out of range",HDR+8+28+1,0x20); bad("options: a row out of order",HDR+8+28*4,5);
+    // Cleared: silent, and the menus are left alone.
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=B&&ad<O+0x500)||(ad>=RP&&ad<RP+12)||(ad>=HDR&&ad<END+64)||(ad>=TBL&&ad<TBL+0x1000)||ad==HOLD+4||ad==0x089D726C||(ad>=FW&&ad<FW+0x100);
+      it=drop?ram.erase(it):std::next(it); }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"options: cleared, silent"); }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
