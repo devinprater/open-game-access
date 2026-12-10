@@ -3075,6 +3075,7 @@ static const OgaCoreOps* NdsOpsTable(void)
         NULL,                       /* set_analog_right: no right stick on this console */
         NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
         NULL,                       /* read_save_card: no save medium on this console */
+        NULL,                       /* list_saves: no save folders on this console */
 };
     return &kTable;
 }
