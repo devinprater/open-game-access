@@ -817,6 +817,9 @@ PYEOF
   cp "$ROOT/Core/psp_core.cpp" "$ROOT/Core/psp_core.h" "$FRONTEND/app/ppsspp/glue/"
   cp "$OVERLAY/app/src/main/cpp/PspAndroidShims.cpp" "$FRONTEND/app/ppsspp/glue/"
   cp "$OVERLAY/app/src/main/cpp/PspSessionJNI.cpp" "$FRONTEND/app/ppsspp/glue/"
+  # uncompress2() for minSdk 24 (Bionic's libz has it only from API 28);
+  # force-included into PSARUnpack.cpp by the generated CMake below.
+  cp "$OVERLAY/app/src/main/cpp/oga_zlib_compat.h" "$FRONTEND/app/ppsspp/glue/"
   # Stage 4: the adapter host + the adapter layer it drives (Core TUs,
   # copied like psp_core.cpp; Core/story/ is Dissidia's scene include).
   cp "$OVERLAY/app/src/main/cpp/PspAdapterHost.cpp" \
@@ -1082,6 +1085,12 @@ set_source_files_properties(
 # this app's minSdk is 24), so define both, for this file only.
 set_source_files_properties(${PPSPP_SRC}/ext/cpu_features/src/hwcaps.c
     PROPERTIES COMPILE_DEFINITIONS "HAVE_DLFCN_H;HAVE_STRONG_GETAUXVAL")
+
+# PPSSPP v2.0's PSARUnpack.cpp calls zlib's uncompress2(), which the NDK
+# declares only from API 28 (minSdk is 24). Force-include the compat
+# header (zlib's own uncompr.c body, renamed) into that one file.
+set_source_files_properties(${PPSPP_SRC}/Core/Util/PSARUnpack.cpp
+    PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/glue/oga_zlib_compat.h")
 
 # System libraries the subset references (zip/png go through Android's
 # zlib; PPSSPP's logging and the Android file paths want liblog; dl for
