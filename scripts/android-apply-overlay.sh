@@ -758,7 +758,14 @@ PATTERNS = ("_ZN3Gen", "_ZNK3Gen", "_ZTV3Gen", "_ZTI3Gen", "_ZTS3Gen",
             "_ZN8Arm64Gen", "_ZNK8Arm64Gen", "_ZTV8Arm64Gen",
             "_ZTI8Arm64Gen", "_ZTS8Arm64Gen",
             "_ZN7CPUInfo", "_ZNK7CPUInfo", "_ZTV7CPUInfo",
-            "_ZTI7CPUInfo", "_ZTS7CPUInfo")
+            "_ZTI7CPUInfo", "_ZTS7CPUInfo",
+            # ENet: from v2.0, PPSSPP's aemu_postoffice client compiles
+            # its own single-header ENet (ext/aemu_postoffice/ext/enet)
+            # into the subset, while the frontend links its own libenet.
+            # Different upstreams (zpl-c vs lsalzman) behind the same C
+            # names, so they are renamed like the cousins above, not
+            # left first-wins.
+            "enet_")
 EXACT = ("cpu_info",)
 
 
