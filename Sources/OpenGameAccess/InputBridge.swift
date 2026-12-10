@@ -86,6 +86,8 @@ enum InputBridge {
             case .x: session?.forwardPadCommand(.oskSpace)
             case .start: session?.forwardPadCommand(.oskFinish)
             case .select: session?.forwardPadCommand(.oskShift)
+            case .l: session?.forwardPadCommand(.oskPrevLang)
+            case .r: session?.forwardPadCommand(.oskNextLang)
             // Tracked-menu echo: the game also received this D-pad edge, so the
             // reader moves its own cursor alongside it (the MenuNext/Prev/Left/
             // Right contract in Core/adapter.h). Silent: adapters with no tracked

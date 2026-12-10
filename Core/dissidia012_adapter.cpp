@@ -131,6 +131,10 @@ static const uint32_t SETUP_ID_NAME = 8u;
 // title pointer still set and the confirm screen's tag 9 left at cursor-4 (measured on the
 // disc 2026-12-01), so the substate alone tells the two screens apart.
 static const uint32_t NAME_TITLE = 0x096AEC00u, NAME_BUF = 0x096AEC0Cu, NAME_SUB = 0x096AEC18u;
+// The same request's input type (SceUtilityOskData.inputtype, 0x10 into the field that
+// 0x096AEC00 sits 0x1C into). PPSSPP reads it to decide which keyboards L and R reach; the
+// disc's is 0, so all five are.
+static const uint32_t NAME_INPUTTYPE = 0x096AEBF4u;
 static const char* const kNickMsg = "Enter a nickname. Other players can see your nickname during "
                                     "wireless play. Avoid entering any sensitive information.";
 enum { NAME_NONE = 0, NAME_MSG = 1, NAME_KBD = 2 };
@@ -6417,9 +6421,14 @@ static int g_lastTitle = -1;
 static OskEcho g_kbd;
 
 // Spoken name of one key or typed character. Symbols get words (a voice skips or garbles
-// most of them) and capitals say "cap" so a name's case is never lost.
-static void KbdKeyName(const char* ch, char* out, size_t cap)
+// most of them) and capitals say "cap" so a name's case is never lost. Kana, Cyrillic and
+// Hangul get their romanised names ("ka", "ya", "giyeok"); full-width keys read as their
+// plain twins.
+static void KbdKeyName(const char* raw, char* out, size_t cap)
 {
+    if (const char* r = OskEcho::romanize(raw)) { snprintf(out, cap, "%s", r); return; }
+    std::string folded = OskEcho::fold(raw);
+    const char* ch = folded.c_str();
     static const char* const kSym[][2] = {
         {"-", "dash"}, {"+", "plus"}, {"[", "left bracket"}, {"]", "right bracket"},
         {";", "semicolon"}, {"@", "at"}, {"~", "tilde"}, {",", "comma"}, {".", "period"},
@@ -6445,7 +6454,7 @@ static void KbdSpell(const char* name, char* out, size_t cap)
     for (size_t i = 0; name[i] && n + 1 < cap;) {
         unsigned char c = (unsigned char) name[i];
         size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 4;
-        char ch[5] = {0}, word[24];
+        char ch[5] = {0}, word[48];
         memcpy(ch, name + i, len);
         i += len;
         if (ch[0] >= 'A' && ch[0] <= 'Z' && !ch[1]) snprintf(word, sizeof word, "%s", ch);
@@ -6467,14 +6476,16 @@ static void KbdCurrentKey(char* out, size_t cap) { KbdKeyName(OskEcho::keyAt(g_k
 
 // A typed character pins the cursor: if it sits on exactly one key of the grid the reader
 // believes is showing (or, failing that, of the other case), the cursor is on that key.
-// This catches a press the host's echo missed.
+// This catches a press the host's echo missed. The name is read with full-width forms
+// folded, so keys are folded too before they are compared.
 static void KbdPinCursor(const char* ch)
 {
-    OskLayout order[2] = { g_kbd.layout, g_kbd.layout == OskLayout::LatinLower ? OskLayout::LatinUpper : OskLayout::LatinLower };
+    OskLayout order[2] = { g_kbd.layout, OskEcho::partner(g_kbd.layout) };
     for (OskLayout lay : order) {
         int hit = -1, hits = 0;
-        for (int i = 0; i < OskEcho::kCount; i++)
-            if (strcmp(OskEcho::keyAt(lay, i), ch) == 0) { hit = i; hits++; }
+        int n = OskEcho::colsOf(lay) * OskEcho::rowsOf(lay);
+        for (int i = 0; i < n; i++)
+            if (OskEcho::fold(OskEcho::keyAt(lay, i)) == ch) { hit = i; hits++; }
         if (hits == 1) { g_kbd.layout = lay; g_kbd.idx = hit; return; }
         if (hits > 1) return;
     }
@@ -6493,7 +6504,7 @@ static size_t KbdLastChar(const char* s, char* out)
 // What changed in the name, as one line: the typed key, or what was deleted, then the name.
 static void KbdEditLine(const char* before, const char* now, char* out, size_t cap)
 {
-    char name[NAME_TEXT_MAX * 4 + 16], last[5], word[24];
+    char name[NAME_TEXT_MAX * 4 + 16], last[5], word[48];
     KbdNameLine(now, name, sizeof name);
     size_t lb = strlen(before), ln = strlen(now);
     if (ln > lb && strncmp(before, now, lb) == 0 && KbdLastChar(now, last) == lb) {
@@ -6512,13 +6523,16 @@ static void KbdEditLine(const char* before, const char* now, char* out, size_t c
 
 static void KbdArrivalLine(char* out, size_t cap, bool where)
 {
-    char nm[NAME_TEXT_MAX], name[NAME_TEXT_MAX * 4 + 16], key[24];
+    char nm[NAME_TEXT_MAX], name[NAME_TEXT_MAX * 4 + 16], key[48], kb[48] = "";
     NameText(nm, sizeof nm);
     KbdNameLine(nm, name, sizeof name);
     KbdCurrentKey(key, sizeof key);
+    if (g_kbd.lang != oga::OskLanguage::English || g_kbd.layout != OskLayout::LatinLower)
+        snprintf(kb, sizeof kb, " %s, %s.", OskEcho::languageName(g_kbd.lang), OskEcho::caseName(g_kbd.layout));
+    if (g_kbd.layout == OskLayout::Korean) snprintf(kb, sizeof kb, " Korean.");
     if (where)
-        snprintf(out, cap, "Player Name Entry. %s On %s, row %d, column %d. Start to finish.", name, key,
-                 g_kbd.idx / OskEcho::kCols + 1, g_kbd.idx % OskEcho::kCols + 1);
+        snprintf(out, cap, "Player Name Entry. %s On %s, row %d, column %d.%s Start to finish.", name, key,
+                 g_kbd.idx / g_kbd.cols() + 1, g_kbd.idx % g_kbd.cols() + 1, kb);
     else
         snprintf(out, cap, "Player Name Entry. %s On %s.", name, key);
 }
@@ -6532,17 +6546,22 @@ static bool KbdCommand(oga::Command cmd)
         case oga::Command::MenuPrev: g_kbd.moveUp(); break;
         case oga::Command::MenuLeft: g_kbd.moveLeft(); break;
         case oga::Command::MenuRight: g_kbd.moveRight(); break;
-        case oga::Command::OskShift: {
-            g_kbd.shift();
-            char key[24], line[64];
+        case oga::Command::OskShift:
+        case oga::Command::OskPrevLang:
+        case oga::Command::OskNextLang: {
+            // Select swaps the case, L and R step through the languages: "Katakana. a.",
+            // "Japanese, hiragana. a.", "Korean. 1." (the field's input type decides which).
+            std::string kb = cmd == oga::Command::OskShift ? g_kbd.shift()
+                : cmd == oga::Command::OskPrevLang ? g_kbd.prevLanguage() : g_kbd.nextLanguage();
+            char key[48], line[112];
             KbdCurrentKey(key, sizeof key);
-            snprintf(line, sizeof line, "%s. %s.", g_kbd.layout == OskLayout::LatinUpper ? "Uppercase" : "Lowercase", key);
+            snprintf(line, sizeof line, "%s %s.", kb.c_str(), key);
             SayGrouped(line, "osk", oga::Priority::High);
             return true;
         }
         default: return false;
     }
-    char key[24];
+    char key[48];
     KbdCurrentKey(key, sizeof key);
     SayGrouped(key, "osk", oga::Priority::High);
     return true;
@@ -6738,10 +6757,11 @@ static void OnFrame(void)
         g_lastName = name;
         if (name == NAME_MSG) SayLine(kNickMsg, oga::Priority::Normal);
         if (name == NAME_KBD) {
+            g_kbd.inputType = (int) u32(NAME_INPUTTYPE);
             g_kbd.enter();
             NameText(g_lastNameText, sizeof g_lastNameText);
             g_kbd.seed(g_lastNameText);
-            char line[NAME_TEXT_MAX * 4 + 64];
+            char line[NAME_TEXT_MAX * 4 + 112];
             KbdArrivalLine(line, sizeof line, false);
             SayLine(line, oga::Priority::Normal);
         } else {
@@ -6751,7 +6771,7 @@ static void OnFrame(void)
         char now[NAME_TEXT_MAX];
         NameText(now, sizeof now);
         if (strcmp(now, g_lastNameText) != 0) {
-            char line[NAME_TEXT_MAX * 4 + 64];
+            char line[NAME_TEXT_MAX * 4 + 112];
             KbdEditLine(g_lastNameText, now, line, sizeof line);
             strcpy(g_lastNameText, now);
             g_kbd.resync(now);

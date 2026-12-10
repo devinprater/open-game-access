@@ -637,7 +637,7 @@ object PspGameSession {
      * adapter.h echo contract, in this pad's own button names: face
      * buttons are the on-screen keyboard's keys while a text entry is
      * open (Cross types, Circle erases, Square spaces, Select shifts,
-     * Start finishes), and the D-pad steps menus and value lists
+     * Start finishes, L and R change the keyboard's language), and the D-pad steps menus and value lists
      * whether or not the game is showing one (each adapter decides;
      * the echo is how DBZ: Another Road's target ring turns, for one).
      * Only while the adapter stands ready, and only on the press —
@@ -650,6 +650,8 @@ object PspGameSession {
             PspKeys.SQUARE -> PspAdapterCommands.OSK_SPACE
             PspKeys.SELECT -> PspAdapterCommands.OSK_SHIFT
             PspKeys.START -> PspAdapterCommands.OSK_FINISH
+            PspKeys.L -> PspAdapterCommands.OSK_PREV_LANG
+            PspKeys.R -> PspAdapterCommands.OSK_NEXT_LANG
             PspKeys.UP -> PspAdapterCommands.MENU_PREV
             PspKeys.DOWN -> PspAdapterCommands.MENU_NEXT
             PspKeys.LEFT -> PspAdapterCommands.MENU_LEFT
@@ -1040,6 +1042,8 @@ object PspAdapterCommands {
     const val STATUS = 40
     const val GUIDE = 41
     const val ENEMIES = 43
+    const val OSK_PREV_LANG = 45
+    const val OSK_NEXT_LANG = 46
 }
 
 /**

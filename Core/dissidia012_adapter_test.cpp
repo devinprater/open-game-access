@@ -149,6 +149,37 @@ int main(){
   ram[0x096aecdc]='q'; a->on_frame(); CHECK(said.back()=="q. Name P P S S P P q.","typed letter");
   a->command(oga::Command::MenuRight); CHECK(said.back()=="w","typed letter pins the cursor");
   ram[0x096aecdc]=0; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On w, row 2, column 2. Start to finish.","query after a pin");
+  // L and R step through the keyboard's languages (the disc's field allows all five), keeping
+  // the row and column; Select swaps the case where the language has one.
+  a->command(oga::Command::OskNextLang); CHECK(said.back()=="Japanese, hiragana. ki.","R to Japanese keeps row 2, column 2 (13 columns)");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On ki, row 2, column 2. Japanese, hiragana. Start to finish.","query names the keyboard");
+  a->command(oga::Command::OskShift); CHECK(said.back()=="Katakana. ki.","Select to katakana");
+  a->command(oga::Command::MenuRight); CHECK(said.back()=="shi","kana key romanised");
+  a->command(oga::Command::MenuPrev); a->command(oga::Command::MenuPrev); CHECK(said.back()=="touten","up wraps into the kana grid's sixth row");
+  a->command(oga::Command::MenuNext); a->command(oga::Command::MenuNext);
+  ram[0x096aecdc]=0x30AB; a->on_frame(); CHECK(said.back()=="ka. Name P P S S P P ka.","typed katakana read as a word");
+  a->command(oga::Command::MenuRight); CHECK(said.back()=="sa","typed kana pins the cursor");
+  ram[0x096aecdc]=0; a->on_frame(); CHECK(said.back()=="Deleted ka. Name P P S S P P.","deleted kana");
+  ram[0x096aecdc]=0x30E7; a->on_frame(); CHECK(said.back()=="small yo. Name P P S S P P small yo.","typed key past the Latin grid's 60 cells");
+  a->command(oga::Command::MenuRight); CHECK(said.back()=="long vowel","pinned past cell 60");
+  ram[0x096aecdc]=0; a->on_frame();
+  ram[0x096aecdc]=0x30AB; a->on_frame(); a->command(oga::Command::MenuRight); CHECK(said.back()=="sa","pinned back on ka");
+  ram[0x096aecdc]=0; a->on_frame();
+  a->command(oga::Command::OskNextLang); CHECK(said.back()=="Korean. 3.","R to Korean");
+  a->command(oga::Command::OskShift); CHECK(said.back()=="No shift. 3.","Korean has no case");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On 3, row 1, column 3. Korean. Start to finish.","Korean query, no case named");
+  a->command(oga::Command::OskNextLang); CHECK(said.back()=="Russian. 3.","R to Russian");
+  a->command(oga::Command::OskShift); CHECK(said.back()=="Uppercase. number sign.","Russian shift");
+  ram[0x096aecdc]=0x042F; a->on_frame(); CHECK(said.back()=="cap ya. Name P P S S P P cap ya.","typed Cyrillic capital");
+  a->command(oga::Command::MenuRight); CHECK(said.back()=="cap che","Cyrillic pins the cursor");
+  ram[0x096aecdc]=0; a->on_frame();
+  a->command(oga::Command::OskNextLang); CHECK(said.back()=="English Full-width. x.","R to full-width, lower case, plain name");
+  ram[0x096aecdc]=0xFF41; a->on_frame(); CHECK(said.back()=="a. Name P P S S P P a.","typed full-width letter");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P a. On a, row 3, column 1. English Full-width, lowercase. Start to finish.","pinned on the full-width keyboard, not the Latin one");
+  ram[0x096aecdc]=0; a->on_frame();
+  a->command(oga::Command::OskPrevLang); CHECK(said.back()=="Russian. ef.","L back to Russian");
+  a->command(oga::Command::OskNextLang); a->command(oga::Command::OskNextLang); CHECK(said.back()=="English. a.","R round to English");
+  a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On a, row 3, column 1. Start to finish.","English query has no keyboard name");
   // Cross, Circle and Square are spoken from the name itself, so their echoes say nothing.
   k=said.size(); a->command(oga::Command::OskType); a->command(oga::Command::OskDelete); CHECK(said.size()==k,"edit echoes silent");
   // The keyboard's own Latin symbols read back as themselves (UTF-8), not as question marks.
@@ -163,11 +194,16 @@ int main(){
   a->command(oga::Command::WhereAmI); CHECK(said.back()!="Create New Data","unknown substate never reads Data Config");
   k=said.size(); ram[0x096aec18]=4; ram[0x096aec0c]=0; a->on_frame(); CHECK(said.size()==k,"bad buffer pointer silent");
   ram[0x096aec0c]=0x096aecd0;
+  a->command(oga::Command::OskNextLang);   // left on Japanese: the next arrival is English again
   // Back from the confirm screen's No: message box again with the title pointer still set and
   // the confirm tag 9 left behind, then the keyboard.
   ram[0x096aea6c]=9; ram[0x096aec18]=0; a->on_frame(); CHECK(said.back()==nick,"message box again after No");
   ram[0x096aec18]=4; for(int i=0;i<6;i++) ram[0x096aecd0+2*i]=(uint8_t)"PPSSPP"[i];
+  ram[0x096aebf4]=0x4|0x8|0x10000|0x20000;   // a field that allows only Latin and Russian
   a->on_frame(); CHECK(said.back()=="Player Name Entry. Name P P S S P P. On 1.","keyboard again after No, cursor home");
+  a->command(oga::Command::OskNextLang); CHECK(said.back()=="Russian. 1.","the field's input type decides which keyboards R reaches");
+  a->command(oga::Command::OskNextLang); CHECK(said.back()=="English. 1.","and skips back to English");
+  ram[0x096aebf4]=0;
   k=said.size(); ram[0x096aea6c]=7; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()=="Not on the field.","other tag on id 8 silent");
   ram[0x096aea6c]=8;
   // Hand-off id 9 (two frames between the keyboard and Play Plan) must not read Data Config.
