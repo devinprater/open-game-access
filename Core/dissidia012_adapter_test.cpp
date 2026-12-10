@@ -404,7 +404,7 @@ int main(){
   // Job Bonus Settings, one object at 0x096aeb6c (twice) with the pak at +0x714.
   { auto saved=ram;
     const uint32_t PH=0x099fb5c0, P=0x096b75c0, PO=0x09705540, E=PO+0xa80, S=0x09720000, G=0x09722000, J=0x09706880, T=0x08a864d0, SV=0x08baed38, TO=0x08bf0000;
-    std::map<int,uint32_t> toff={{0,0x1000},{2,0x3000},{8,0x5000},{9,0x7000},{10,0x9000}};
+    std::map<int,uint32_t> toff={{0,0x1000},{1,0xb000},{2,0x3000},{3,0xd000},{8,0x5000},{9,0x7000},{10,0x9000}};
     std::map<int,uint32_t> next;
     ram[PH]=P; ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13;
     for(auto& t:toff){ ram[P+0x10+8*t.first]=t.second; ram[P+t.second]=130; next[t.first]=0x100; }
@@ -521,6 +521,100 @@ int main(){
     CHECK(said.back()=="Quick Battle (Party). Party A. Load party edit menu.","party: gone and back, the heading again");
     a->detach(); CHECK(a->attach(&h),"party: attach again"); k=said.size(); a->on_frame();
     CHECK(said.size()==k+1&&said.back()=="Quick Battle (Party). Party A. Load party edit menu.","party: after attaching again, the heading again");
+    // The battle setup after CPU Select (addendum 105): one object at 0x096b6200 (twice), the
+    // pak at +0x64c, a block of settings for each match 0x16dc apart from +0xa58.
+    { const uint32_t SS=0x09730000, FW=0x09738000, OPT=0x08ab2344, OT=0x08ab2000, MB=0x16dc;
+      put(0,29,"Enter Battle"); put(0,99,"Tournament"); put(0,100,"Round-Robin"); put(0,101,"A mode where the same character battles"); put(1,12,"Old Chaos Shrine"); put(3,17,"Average");
+      auto opt=[&](int r,int b,int line,int which){ uint32_t t=OT+0x100*r; ram[OPT+8*r]=t; ram[OPT+8*r+4]=8; ram[t+12*b+4]=line; ram[t+12*b+8]=which; };
+      opt(0,0,30,0); opt(0,1,12,2); opt(3,4,17,1);
+      auto txt=[&](uint32_t at,int i,uint32_t len){ uint32_t o=TO+0x800+0x20*i; ram[at]=o; ram[o+4]=len; };
+      // Match m's settings: value v of row r, its count n, option b at v.
+      auto mval=[&](int m,int r,int v,int n,int b){ uint32_t d=SS+0xa58+MB*m; ram[d+r]=v; ram[d+6+r]=n; ram[d+0x11+64*r+v]=b; };
+      for(int m=0;m<5;m++){ mval(m,0,0,15,0); ram[SS+0xa58+MB*m+0x12]=1; ram[SS+0x1fdc+MB*m]=0; }
+      auto row=[&](int m,uint32_t len){ if(len) txt(SS+0x52c+4*m,m,len); else ram[SS+0x52c+4*m]=0; };
+      row(0,6); row(1,6); row(2,0); row(3,0); row(4,0);
+      party(SS+0x768,1,"",{{30,0},{31,1}}); party(SS+0x894,0,"",{{31,0}});
+      const uint32_t tb[6]={0,3,1,9,12,11}; for(int i=0;i<6;i++) ram[SS+0x650+4*i]=tb[i];
+      ram[SS+0x64c]=PH; ram[SS+4]=2; ram[SS+0x7ca4]=FW; ram[FW]=0;
+      ram[SS+0x5a4]=5; ram[SS+0x5c0]=0; ram[SS+0x5c4]=5; ram[SS+0x5d0]=0; ram[SS+0x5ec]=0xffffffffu; ram[SS+0x5f0]=0xffffffffu;
+      ram[0x096aeb6c]=0; ram[0x096aeb70]=0; a->on_frame();
+      ram[0x096b6200]=SS; ram[0x096b6204]=SS; size_t k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Quick Battle (Party). Tournament. Enter Battle.","party setup: arrival on Enter Battle");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: no repeat");
+      ram[SS+0x5a4]=0; a->on_frame(); CHECK(said.back()=="1st: Vaan, Freelancer, against Lightning. Stage: Random.","party setup: a match, both members");
+      ram[SS+0x1fdc+MB]=1; row(1,16); ram[SS+0x5a4]=1; a->on_frame(); CHECK(said.back()=="2nd: Lightning, Warrior. Stage: Old Chaos Shrine.","party setup: a player member alone, the match's own stage");
+      ram[SS+0x5a4]=0; a->on_frame(); row(1,15); ram[SS+0x5a4]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: stage not the drawn length, silent");
+      row(1,16); ram[SS+0x1fdc]=1; ram[SS+0x5a4]=0; a->on_frame(); CHECK(said.size()==k,"party setup: the 1st's stage moved, the 2nd's text, silent");
+      ram[SS+0x1fdc]=0; ram[SS+0xa58+MB+6]=1; ram[SS+0x5a4]=1; a->on_frame(); CHECK(said.size()==k,"party setup: kept stage past its count, silent"); ram[SS+0xa58+MB+6]=15;
+      a->on_frame(); CHECK(said.back()=="2nd: Lightning, Warrior. Stage: Old Chaos Shrine.","party setup: back on the 2nd");
+      ram[SS+0x5a4]=2; a->on_frame(); CHECK(said.back()=="3rd: empty.","party setup: an empty match");
+      row(3,6); ram[SS+0x5a4]=3; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: empty match with a stage drawn, silent"); row(3,0);
+      ram[SS+0x5a4]=2; a->on_frame(); ram[FW]=1; a->on_frame(); CHECK(said.back()=="Round-Robin.","party setup: Square swaps the format");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Quick Battle (Party), Round-Robin. 3rd: empty.","party setup: query");
+      ram[FW]=2; ram[SS+0x5a4]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: another format word, silent"); ram[FW]=1;
+      ram[SS+0x7ca4]=0; a->on_frame(); CHECK(said.size()==k,"party setup: no format word, silent"); ram[SS+0x7ca4]=FW;
+      ram[SS+0x5a4]=6; a->on_frame(); CHECK(said.size()==k,"party setup: cursor past Enter Battle, silent");
+      ram[SS+0x5a4]=0; ram[SS+0x5c4]=4; a->on_frame(); CHECK(said.size()==k,"party setup: list widget not six rows, silent"); ram[SS+0x5c4]=5;
+      ram[SS+0x5c0]=1; a->on_frame(); CHECK(said.size()==k,"party setup: list widget not from the top, silent"); ram[SS+0x5c0]=0;
+      ram[0x096b6204]=SS+8; a->on_frame(); CHECK(said.size()==k,"party setup: holder words apart, silent"); ram[0x096b6204]=SS;
+      ram[SS+0x658]=2; a->on_frame(); CHECK(said.size()==k,"party setup: tables not its own, silent"); ram[SS+0x658]=1;
+      ram[SS+0x664]=10; a->on_frame(); CHECK(said.size()==k,"party setup: last table not its own, silent"); ram[SS+0x664]=11;
+      ram[SS+0x64c]=PH+4; a->on_frame(); CHECK(said.size()==k,"party setup: no pak, silent"); ram[SS+0x64c]=PH;
+      { uint32_t e29=ram[P+0x1000+2+2*29]; ram[P+0x1000+2+2*29]=0; a->on_frame(); CHECK(said.size()==k,"party setup: a pak without Enter Battle, silent"); ram[P+0x1000+2+2*29]=e29; }
+      ram[SS+0x768+0x24]=3; a->on_frame(); CHECK(said.size()==k,"party setup: a job with no name, silent"); ram[SS+0x768+0x24]=0;
+      { uint32_t m0=ram[0x096aebe8], m1=ram[0x096aebec], m2=ram[0x096aec14]; ram[0x096aebe8]=8; ram[0x096aebec]=6; ram[0x096aec14]=6; row(0,7);
+        for(int i=0;i<30;i++) a->on_frame(); CHECK(said.size()==k,"party setup: a row being redrawn keeps the main menu's words quiet"); row(0,6); ram[0x096aebe8]=m0; ram[0x096aebec]=m1; ram[0x096aec14]=m2; }
+      ram[SS+0x894+0x20]=29; a->on_frame(); CHECK(said.size()==k,"party setup: CPU member not in the table, silent"); ram[SS+0x894+0x20]=31;
+      ram[SS+0x768+0x20]=29; a->on_frame(); CHECK(said.size()==k,"party setup: player member not in the table, silent"); ram[SS+0x768+0x20]=30;
+      a->on_frame(); CHECK(said.back()=="Quick Battle (Party). Round-Robin. 1st: Vaan, Freelancer, against Lightning. Stage: Random.","party setup: back after its words broke, the heading again");
+      // A CPU member with no player member.
+      party(SS+0x768,1,"",{{30,0}}); party(SS+0x894,0,"",{{31,0},{30,2}}); ram[SS+0x5a4]=1; a->on_frame();
+      CHECK(said.back()=="2nd: against Vaan. Stage: Old Chaos Shrine.","party setup: a CPU member alone");
+      party(SS+0x768,1,"",{{30,0},{31,1}}); party(SS+0x894,0,"",{{31,0}}); a->on_frame();
+      // The 1st's box: its settings in place, the box's own text slots.
+      auto bval=[&](int r,int v,uint32_t len){ ram[SS+0xa58+r]=v; txt(SS+0x4d8+4*r,10+r,len); };
+      mval(0,3,4,9,4); bval(0,0,6); bval(3,4,7);
+      ram[SS+0x5a4]=0; a->on_frame(); ram[SS+4]=3; ram[SS+0x5d0]=0; ram[SS+0x5ec]=0; ram[SS+0x5f0]=4; a->on_frame();
+      CHECK(said.back()=="Stage: Random, 1 of 15.","party setup: box opens on its stage");
+      bval(0,1,15); k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: box value not the drawn length, silent");
+      bval(0,1,16); a->on_frame(); CHECK(said.back()=="Old Chaos Shrine, 2 of 15.","party setup: box value change");
+      ram[SS+0x5d0]=1; a->on_frame(); CHECK(said.back()=="Strength (CPU): Average, 5 of 9.","party setup: box strength row");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="1st match. Strength (CPU): Average, 5 of 9.","party setup: box query names the match");
+      ram[SS+0x5d0]=0; ram[SS+0x5f0]=5; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: box widget not five rows, silent"); ram[SS+0x5f0]=4;
+      ram[SS+0x5ec]=1; a->on_frame(); CHECK(said.size()==k,"party setup: box widget not from the top, silent"); ram[SS+0x5ec]=0;
+      ram[SS+0x5d0]=5; a->on_frame(); CHECK(said.size()==k,"party setup: box cursor past Rules, silent"); ram[SS+0x5d0]=0;
+      // A sixth block would start at the format word's pointer; give it a count to read.
+      ram[SS+0x7caa]=15; txt(SS+0x4d8,10,6); ram[SS+0x5a4]=5; a->on_frame(); CHECK(said.size()==k,"party setup: box on Enter Battle, silent"); ram[SS+0x5a4]=0; ram[SS+0x7caa]=0; txt(SS+0x4d8,10,16);
+      ram[SS+4]=4; a->on_frame(); CHECK(said.size()==k,"party setup: another state, silent"); ram[SS+4]=3;
+      a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Stage: Old Chaos Shrine, 2 of 15.","party setup: back from states that are not the box, the row the cursor is on");
+      // The 2nd's box reads the 2nd's settings.
+      ram[SS+0x5a4]=1; a->on_frame(); CHECK(said.back()=="Stage: Old Chaos Shrine, 2 of 15.","party setup: the 2nd's box, its own block");
+      ram[SS+0xa58+MB]=0; txt(SS+0x4d8,10,6); a->on_frame(); CHECK(said.back()=="Random, 1 of 15.","party setup: the 2nd's box, its own value");
+      // Circle: the list again, the kept stage.
+      ram[SS+0xa58+MB]=1; ram[SS+0x5a4]=0; ram[SS+4]=2; ram[SS+0x1fdc]=1; row(0,16); a->on_frame();
+      CHECK(said.back()=="1st: Vaan, Freelancer, against Lightning. Stage: Old Chaos Shrine.","party setup: box closed, the kept stage");
+      // R: Job Bonus Settings in a party object held at 0x096aeb7c, its editing block at +0x1c00.
+      const uint32_t X=0x09740000, XE=X+0x1c00, XJ=0x09744000;
+      ram[X+0x714]=PH; ram[X+0x718]=8; ram[X+0x71c]=7; ram[X+0x720]=9; ram[X+0x724]=10; ram[X+4]=0xa;
+      ram[X+0x704]=XE; ram[X+0x708]=XE; ram[XE+4]=8; ram[XE+0x524]=XJ; ram[XE+0x528]=XJ; ram[XJ+4]=2; ram[XJ+0x8ec]=0;
+      party(XE+0x62c,1,"",{{30,0},{31,1}}); party(XJ+0x8a0,1,"",{{30,0},{31,1}});
+      ram[0x096b6200]=0; ram[0x096b6204]=0; ram[0x096aeb7c]=X; ram[0x096aeb80]=X; a->on_frame();
+      CHECK(said.back()=="Job Bonus Settings. 1st Vaan: Freelancer. FL: No Bonus Effects.","party setup: R opens Job Bonus Settings");
+      ram[X+0x704]=XE+4; ram[X+0x708]=XE+4; ram[XJ+0x8ec]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party setup: editing block in neither place, silent");
+      ram[X+0x704]=XE; ram[X+0x708]=XE; a->on_frame(); CHECK(said.back()=="2nd Lightning: Warrior. WR: ATK +3.","party setup: Job Bonus Settings' 2nd");
+      ram[XJ+4]=3; ram[XJ+0x938]=1; ram[XJ+0x964]=0; a->on_frame(); CHECK(said.back()=="Monk.","party setup: the job grid");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Job Bonus Settings, 2nd Lightning. Monk.","party setup: job grid query names the member");
+      ram[XJ+4]=2; a->on_frame();
+      ram[0x096aeb7c]=0; ram[0x096aeb80]=0; ram[0x096b6200]=SS; ram[0x096b6204]=SS; ram[SS+0x5a4]=5; a->on_frame();
+      CHECK(said.back()=="Enter Battle.","party setup: back from Job Bonus Settings, no heading");
+      ram[0x096b6200]=0; a->on_frame(); ram[0x096b6200]=SS; a->on_frame();
+      CHECK(said.back()=="Quick Battle (Party). Round-Robin. Enter Battle.","party setup: gone and back, the heading again");
+      ram[0x096b6200]=0; ram[0x096aeb7c]=X; ram[0x096aeb80]=X; a->on_frame(); ram[0x096aeb7c]=0; ram[0x096aeb80]=0; a->on_frame();
+      a->detach(); CHECK(a->attach(&h),"party setup: attach between Job Bonus Settings and the setup"); ram[0x096b6200]=SS; a->on_frame();
+      CHECK(said.back()=="Quick Battle (Party). Round-Robin. Enter Battle.","party setup: attaching forgets Job Bonus Settings, the heading again");
+      a->detach(); CHECK(a->attach(&h),"party setup: attach again"); k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Quick Battle (Party). Round-Robin. Enter Battle.","party setup: after attaching again, the heading again");
+      ram[0x096b6200]=0; ram[0x096b6204]=0; a->on_frame(); }
     ram=saved; a->on_frame(); }
   // Field reader (static chain 0x089D83D8 -> controller -> +0x6D0)
   ram[0x096aebe8]=0; ram[0x096aebec]=0; ram[0x096aec14]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0;

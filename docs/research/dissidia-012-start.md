@@ -17792,3 +17792,108 @@ party with members, the CPU help's asterisk, the button on a new
 line, "Undecided", the list cursor's range, the Cross icon, both Where
 Am I prefixes, the list state, the job effect line, and the reset at
 attach. A forty-first edit did not apply.
+
+## Addendum 105: Quick Battle (Party)'s battle setup
+
+A. THE GAP. After CPU Select (addendum 104), Quick Battle (Party)
+shows the battle setup: the format (Tournament or Round-Robin), five
+match rows (1st to 5th) and Enter Battle. Each filled row pairs one
+member of the player's party with one of the CPU's and names the
+match's stage; Cross on a row opens that match's own settings box
+(Stage, Strength (CPU), Level (CPU), Type (CPU), Rules), Square swaps
+the format when both sides are the same size, and R opens Job Bonus
+Settings. None of it was read: the main menu's "Battle Mode" stayed
+the only speech, and R's Job Bonus Settings was silent too.
+
+B. THE OBJECT. A pointer is stored twice at 0x096B6200 (0x09705540
+on this boot, the same arena the party screens use). Its +0x64C is
+the handle of Quick Battle's mess pak (0x099FB5C0) and +0x650 to
++0x664 hold the tables an option record names, by its "which": 0, 3,
+1, 9, 12, 11. Table 0 has "Enter Battle" (29), "Tournament" (99),
+"Round-Robin" (100) and their descriptions (101, 102), "Job Settings"
+with the R icon (115), "Edit Party" (116), "View Ruleset" (117) and
+"Swap format" with the Square icon (118).
+
+Object +4 is 2 on the list and 3 with a box open. The list's widget
+is at +0x5A0: +4 the cursor (0 to 4 the matches, 5 Enter Battle),
++0x20 0 and +0x24 5. *(object +0x7CA4) points to the format word, 0
+Tournament and 1 Round-Robin. The player's party is at +0x768 and the
+CPU's at +0x894, in the save's record layout (addendum 104, part C).
+Row m pairs member m of each side; a row with neither has no text.
+
+Each match keeps a block 0x16DC bytes long, the first at +0xA58
+(+0xA58, +0x2134, +0x3810, +0x4EEC, +0x65C8). Its first bytes are
+the settings in Quick Battle's layout (addendum 95): the value of row
+r at +r, its count at +6+r and its options from +0x11+64r (r 0
+stage, 1 level, 2 type, 3 strength, 5 rules). At +0x1584 (object
++0x1FDC for the 1st) is the stage the match has kept, an option of
+its stage row. The row draws the stage's name in the text at object
++0x52C+4m (+4 its drawn length). The box's widget is at +0x5CC (+4
+the cursor: Stage, Strength (CPU), Level (CPU), Type (CPU), Rules;
++0x24 4), its text slots at +0x4D8+4r. The box works on the match's
+block in place; Circle closes it and the kept stage follows. Each
+match has its own level count: 101 before a box was opened, 2 ("Auto"
+and the CPU's level) once it was.
+
+R hangs a party object of addendum 104's kind, its pointer twice at
+0x096AEB7C, with +4 0xA and its editing block at +0x1C00 instead of
++0xA80. Everything in that block sits at the same distance from it:
+the party copy at +0x62C, the slot cursor at +0x678, the select
+manager at +0x6C0 and Job Bonus Settings at +0x524. The party code now
+reads those through the block's pointer, accepting either place.
+
+Triangle on the party list goes straight to Player Select (already
+read). The pak's "Edit Party", "Change Name" and "Delete Party"
+(table 8, lines 0 to 2) with "Rename this party?" and "Do you wish to
+delete this party?" did not show from Quick Battle's party list with
+any button; they belong to another screen.
+
+C. WHAT IS SAID. Arriving: "Quick Battle (Party). Tournament." and
+the row: "1st: Vaan, Freelancer, against Tifa Lockhart. Stage:
+Random.", "2nd: Laguna Loire, Freelancer. Stage: Random." (no CPU
+member), "2nd: against Vaan. Stage: Random." (no player member),
+"3rd: empty." or "Enter Battle.". A format swap says "Round-Robin.".
+The box says "Stage: Random, 1 of 15." and then each row with its
+label, a change with just the value ("Old Chaos Shrine, 2 of 15.");
+closing it says the row again with its kept stage. Where Am I gives
+"Quick Battle (Party), Tournament." and the row, or in the box "2nd
+match." and the box row. R says "Job Bonus Settings." and the member
+as on the party screens; back on the setup only the row is said.
+Every line waits until the drawn text's length matches it, so a value
+being redrawn stays quiet (and keeps "Battle Mode" from coming back).
+
+ON THE DISC (copy memstick), Party A (Vaan, Laguna) against Tifa:
+"Quick Battle (Party). Tournament. Enter Battle.", "2nd: Laguna
+Loire, Freelancer. Stage: Random.", "1st: Vaan, Freelancer, against
+Tifa Lockhart. Stage: Random.", "Stage: Random, 1 of 15.", "Old Chaos
+Shrine, 2 of 15.", "Pandaemonium, 3 of 15.", "Strength (CPU):
+Average, 5 of 9.", "Level (CPU): Auto, 1 of 2.", "1, 2 of 2.", "Type
+(CPU): Random, 1 of 9.", "Rules: None, 1 of 6.", "Official, 2 of 6.",
+then after Circle "2nd: Laguna Loire, Freelancer. Stage:
+Pandaemonium.". R: "Job Bonus Settings. 1st Vaan: Freelancer. FL: No
+Bonus Effects.", Laguna to Warrior, OK, then "Enter Battle." and
+"2nd: Laguna Loire, Warrior. Stage: Random.". Party B (Lightning)
+against Vaan: Square gave "Round-Robin." and "Tournament.". Enter
+Battle went on to the VS screen as before.
+
+Not read yet: whether the "Swap format", "Job Settings", "Edit Party"
+and "View Ruleset" hints are showing (so Where Am I does not name
+them), the format descriptions, Round-Robin with uneven sides (Square
+did nothing there), and the CPU's level shown as "Lv???" in the
+header.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1537 passed, 0 failed
+(1484 after addendum 104). Sabotage: 45 of 46 broken guards fail at
+least one check: the setup's pair of pointers, each table, the pak
+and its Enter Battle line, the list widget's three words, the format
+word and its pointer, the empty row's text, a missing player or CPU
+name, a job with no name, the match block's stride and its kept
+stage, the stage count, the stage's drawn length, the box state, Enter
+Battle under a box, the box widget's two words, the frame's hold on
+the main menu's words, cursor and format changes, the value-only
+line, Where Am I's two forms, the three hooks, the third party
+holder, both editing-block places and its pair, the Job Bonus return
+without a heading and its reset at attach, and the party queries
+through the block. The box cursor's range is checked twice, so
+removing either check alone is not seen; two more edits did not
+apply.

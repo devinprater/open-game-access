@@ -4807,17 +4807,14 @@ static uint32_t QsObj(void)
     return s;
 }
 static int s8at(uint32_t a) { return (int8_t) g_host->read8(g_host->ctx, a); }
-// The value shown on a settings row, its place and the option count; false when the drawn
-// text's length does not match.
-static bool QsValue(uint32_t s, int r, char* out, size_t cap, int* place, int* count)
+// Where a settings block lives: its data bytes, its text slots, the pak and the list of the
+// pak's tables the options name. Quick Battle's setup and the party setup's per-match box
+// (addendum 105) keep the same layout in different objects.
+struct QsSrc { uint32_t data, slots, pak, tables; };
+// Option v of settings row r, as drawn: false when the text's length does not match.
+static bool QsOption(const QsSrc& q, int r, int v, int drawn, char* out, size_t cap)
 {
-    uint32_t d = s + QS_DATA;
-    int v = s8at(d + (uint32_t) r), n = s8at(d + 6u + (uint32_t) r);
-    if (n <= 0 || v < 0 || v >= n) return false;
-    *place = v + 1; *count = n;
-    uint32_t slot = u32(s + QS_SLOTS + 4u * (uint32_t) r);
-    if (!PdmHeap(slot)) return false;
-    int drawn = (int) u32(slot + 4u);
+    uint32_t d = q.data;
     int b = s8at(d + 0x11u + 64u * (uint32_t) r + (uint32_t) v);
     out[0] = 0;
     if (r == QS_LEVEL && v > 0) {
@@ -4839,11 +4836,27 @@ static bool QsValue(uint32_t s, int r, char* out, size_t cap, int* place, int* c
     if (b < 0 || (uint32_t) b >= cnt || cnt > 256u || !RamPtr(t)) return false;
     uint32_t rec = t + 12u * (uint32_t) b, which = u32(rec + 8u);
     if (which > 4u) return false;
-    uint32_t tbl = PakTable(u32(QS_PAK), u32(QS_LIST + 0xCu + 4u * which));
+    uint32_t tbl = PakTable(q.pak, u32(q.tables + 4u * which));
     int line = (int) g_host->read16(g_host->ctx, rec + 4u);
     size_t shown;
     if (PakDrawn(tbl, line) != drawn || !MsgLine(tbl, line, out, cap, &shown)) return false;
     return out[0] != 0;
+}
+// The value shown on a settings row, its place and the option count; false when the drawn
+// text's length does not match.
+static bool QsValueAt(const QsSrc& q, int r, char* out, size_t cap, int* place, int* count)
+{
+    int v = s8at(q.data + (uint32_t) r), n = s8at(q.data + 6u + (uint32_t) r);
+    if (n <= 0 || v < 0 || v >= n) return false;
+    *place = v + 1; *count = n;
+    uint32_t slot = u32(q.slots + 4u * (uint32_t) r);
+    if (!PdmHeap(slot)) return false;
+    return QsOption(q, r, v, (int) u32(slot + 4u), out, cap);
+}
+static bool QsValue(uint32_t s, int r, char* out, size_t cap, int* place, int* count)
+{
+    QsSrc q = { s + QS_DATA, s + QS_SLOTS, u32(QS_PAK), QS_LIST + 0xCu };
+    return QsValueAt(q, r, out, cap, place, count);
 }
 // "Stage: Old Chaos Shrine, 2 of 15." or with label false "Old Chaos Shrine, 2 of 15.";
 // row 0 is "Enter Battle."
@@ -4907,11 +4920,14 @@ static bool SayQs(oga::Priority pri)
 // Settings is at P+0xFA4 (twice): +4 2 its member list (cursor +0x8EC, 5 OK), 3 the job grid
 // (row +0x938, column +0x964, two jobs a row). It works on its own copy of the party at +0x8A0,
 // which takes a picked job at once; P+0x10AC catches up only on OK. Measured on the disc
-// 2026-12-08.
-static const uint32_t PTY_HOLDS[2] = { 0x096AEB6Cu, 0x096AEB74u };
+// 2026-12-08. The block at P+0xA80 (E) holds the rest: the copy at E+0x62C, the cursor at
+// E+0x678, the manager at E+0x6C0 and Job Bonus Settings at E+0x524. R on the battle setup
+// (addendum 105) opens Job Bonus Settings in an object of the same kind, held twice at
+// 0x096AEB7C, whose E is at P+0x1C00. Measured on the disc 2026-12-09.
+static const uint32_t PTY_HOLDS[3] = { 0x096AEB6Cu, 0x096AEB74u, 0x096AEB7Cu };
 static const uint32_t PTY_PAK = 0x714u, PTY_TABLES = 0x718u, PTY_CURSOR = 0x740u;
-static const uint32_t PTY_EDIT_PTR = 0x704u, PTY_EDIT = 0xA80u, PTY_REC = 0x10ACu, PTY_SLOT = 0x10F8u;
-static const uint32_t PTY_SEL = 0x1140u, PTY_JOBS = 0xFA4u, PTY_JOB_REC = 0x8A0u;
+static const uint32_t PTY_EDIT_PTR = 0x704u, PTY_EDIT = 0xA80u, PTY_EDIT_SETUP = 0x1C00u;
+static const uint32_t PTY_REC = 0x62Cu, PTY_SLOT = 0x678u, PTY_SEL = 0x6C0u, PTY_JOBS = 0x524u, PTY_JOB_REC = 0x8A0u;
 static const uint32_t PTY_JOB_ROW = 0x8ECu, PTY_PICK_ROW = 0x938u, PTY_PICK_COL = 0x964u;
 static const int PTY_LIST = 2, PTY_EDITING = 0xA, PTY_SUB_SLOTS = 2, PTY_SUB_GRID = 4, PTY_SUB_JOBS = 8;
 static const int PTY_SIDE_PLAYER = 0xA, PTY_SIDE_CPU = 0xB, PTY_JOB_LIST = 2, PTY_JOB_PICK = 3;
@@ -4933,7 +4949,7 @@ static const char* const kOrdinals[5] = { "1st", "2nd", "3rd", "4th", "5th" };
 enum PtyScreen { PTY_NONE = -1, PTY_S_LIST, PTY_S_SLOTS_PLAYER, PTY_S_SLOTS_CPU, PTY_S_GRID_PLAYER, PTY_S_GRID_CPU, PTY_S_JOBS, PTY_S_PICK };
 struct PtyView {
     int screen = PTY_NONE;
-    uint32_t p = 0, pak = 0;
+    uint32_t p = 0, e = 0, pak = 0;   // the object, its editing block
     int cursor = -1;        // the list's party, the slot, the member row or the job
     uint32_t grid = 0;      // the grid object, on the grid
     char item[512] = "";    // what the cursor is on
@@ -5069,13 +5085,15 @@ static bool PtyRead(PtyView* v)
         v->screen = PTY_S_LIST; v->cursor = c;
         return true;
     }
-    if (st != PTY_EDITING || u32(p + PTY_EDIT_PTR) != p + PTY_EDIT || u32(p + PTY_EDIT_PTR + 4u) != p + PTY_EDIT) return false;
-    int sub = (int) u32(p + PTY_EDIT + 4u);
-    uint32_t rec = p + PTY_REC, n = PtyMembers(rec);
+    uint32_t e = u32(p + PTY_EDIT_PTR);
+    if (st != PTY_EDITING || (e != p + PTY_EDIT && e != p + PTY_EDIT_SETUP) || u32(p + PTY_EDIT_PTR + 4u) != e) return false;
+    v->e = e;
+    int sub = (int) u32(e + 4u);
+    uint32_t rec = e + PTY_REC, n = PtyMembers(rec);
     char s[256], who[64], job[48];
     if (sub == PTY_SUB_SLOTS || sub == PTY_SUB_GRID) {
-        uint32_t sel = u32(p + PTY_SEL);
-        if (!PdmHeap(sel) || u32(p + PTY_SEL + 4u) != sel) return false;
+        uint32_t sel = u32(e + PTY_SEL);
+        if (!PdmHeap(sel) || u32(e + PTY_SEL + 4u) != sel) return false;
         int side = (int) u32(sel + 4u);
         if (side != PTY_SIDE_PLAYER && side != PTY_SIDE_CPU) return false;
         bool player = side == PTY_SIDE_PLAYER;
@@ -5085,7 +5103,7 @@ static bool PtyRead(PtyView* v)
             v->screen = player ? PTY_S_GRID_PLAYER : PTY_S_GRID_CPU; v->grid = g;
             return true;
         }
-        int k = (int) u32(p + PTY_SLOT);
+        int k = (int) u32(e + PTY_SLOT);
         if (k < 0 || k > 5) return false;
         if (k == 5) PtyPak(pak, PTY_T_LABELS, PTY_OK, s, sizeof s);
         else {
@@ -5100,8 +5118,8 @@ static bool PtyRead(PtyView* v)
         return true;
     }
     if (sub != PTY_SUB_JOBS) return false;
-    uint32_t j = u32(p + PTY_JOBS);
-    if (!PdmHeap(j) || u32(p + PTY_JOBS + 4u) != j) return false;
+    uint32_t j = u32(e + PTY_JOBS);
+    if (!PdmHeap(j) || u32(e + PTY_JOBS + 4u) != j) return false;
     int js = (int) u32(j + 4u);
     rec = j + PTY_JOB_REC; n = PtyMembers(rec);
     if (js == PTY_JOB_LIST) {
@@ -5164,7 +5182,8 @@ static void PtyHeading(const PtyView& v, char* out, size_t cap)
     }
 }
 static PtyView g_pty;
-static void PtyReset(void) { g_pty = PtyView(); }
+static int g_ptyEnded = PTY_NONE;   // the party screen last left
+static void PtyReset(void) { g_pty = PtyView(); g_ptyEnded = PTY_NONE; }
 // A screen says its heading coming from outside its own steps: the slot list not from its own
 // grid, Job Bonus Settings not from its job grid, the list only from outside the party screens.
 static bool PtyNewHeading(int prev, int now)
@@ -5180,7 +5199,11 @@ static bool PtyFrame(void)
 {
     PtyView v;
     if (!PtyRead(&v)) return g_pty.screen != PTY_NONE || v.p != 0;
-    if (v.screen == PTY_NONE) { g_pty = v; return false; }
+    if (v.screen == PTY_NONE) {
+        if (g_pty.screen != PTY_NONE) g_ptyEnded = g_pty.screen;
+        g_pty = v;
+        return false;
+    }
     char line[800];
     line[0] = 0;
     if (v.screen != g_pty.screen) {
@@ -5201,12 +5224,12 @@ static bool SayPty(oga::Priority pri)
     PtyHeading(v, line, sizeof line);
     // On a grid, which slot or member it is for: "Player Select, 1st." or "Job Bonus Settings,
     // 1st Lightning."
-    uint32_t rec = v.p + PTY_REC;
+    uint32_t rec = v.e + PTY_REC;
     if (v.screen == PTY_S_GRID_PLAYER || v.screen == PTY_S_GRID_CPU) {
-        uint32_t k = u32(v.p + PTY_SLOT);
+        uint32_t k = u32(v.e + PTY_SLOT);
         if (k < PTY_MEMBER_COUNT) snprintf(line, sizeof line, "%s, %s.", v.screen == PTY_S_GRID_PLAYER ? "Player Select" : "CPU Select", kOrdinals[k]);
     } else if (v.screen == PTY_S_PICK) {
-        uint32_t r = u32(u32(v.p + PTY_JOBS) + PTY_JOB_ROW);
+        uint32_t r = u32(u32(v.e + PTY_JOBS) + PTY_JOB_ROW);
         char who[64] = "", title[64];
         if (r < PtyMembers(rec)) PtyCharName(v.pak, PtyMemberId(rec, r), who, sizeof who);
         PtyPak(v.pak, PTY_T_LABELS, PTY_JOB_TITLE, title, sizeof title);
@@ -5222,6 +5245,178 @@ static bool SayPty(oga::Priority pri)
         uint32_t e = QbChar((uint32_t) v.cursor);
         if (e) { QbView q; q.pak = v.pak; q.d = s16(e + 6u); QbDesc(q, s, sizeof s); QbAdd(line, sizeof line, s); }
     }
+    SayLine(line, pri);
+    return true;
+}
+
+// ---- Quick Battle (Party)'s battle setup (addendum 105) ----
+// After CPU Select, the setup hangs one object S in the menu arena, its pointer twice at
+// 0x096B6200. S+0x64C is the pak handle (Quick Battle's own) and S+0x650.. the numbers of the
+// pak's tables an option record names: 0, 3, 1, 9, 12, 11. S+4 is 2 on the list of matches
+// and 3 with a match's settings box open. The list's widget is at S+0x5A0 (cursor +4: 0 to 4
+// the matches, 5 Enter Battle). *(S+0x7CA4) points to the format word: 0 Tournament (table 0,
+// line 99), 1 Round-Robin (line 100); Square swaps it. The two parties: the player's at
+// S+0x768, the CPU's at S+0x894, in the save's record layout. Row m pairs member m of each.
+// Each match keeps a block 0x16DC long from S+0xA58: its settings at +0 (laid out like Quick
+// Battle's setup, addendum 95) and the stage it has kept at +0x1584 (S+0x1FDC for the 1st),
+// an option of its stage row. The row draws the stage's name in the text at S+0x52C+4m. The
+// box (Cross on a match, Circle closes it and keeps the changes) has its widget at S+0x5CC
+// (cursor +4: Stage, Strength (CPU), Level (CPU), Type (CPU), Rules) and its text slots at
+// S+0x4D8; it works on the match's settings in place. Measured on the disc 2026-12-09.
+static const uint32_t PS_HOLD = 0x096B6200u, PS_PAK = 0x64Cu, PS_TABLES = 0x650u;
+static const uint32_t PS_LIST = 0x5A0u, PS_BOX = 0x5CCu, PS_FORMAT = 0x7CA4u, PS_PLAYER = 0x768u, PS_CPU = 0x894u;
+static const uint32_t PS_STAGE = 0x1FDCu, PS_ROW_SLOTS = 0x52Cu, PS_BOX_DATA = 0xA58u, PS_BOX_SLOTS = 0x4D8u, PS_MATCH = 0x16DCu;
+static const uint32_t kPsTables[6] = { 0, 3, 1, 9, 12, 11 };
+static const int PS_ON_LIST = 2, PS_ON_BOX = 3, PS_ENTER = 5, PS_BOX_LAST = 4, PS_TOURNAMENT = 99;
+enum PsScreen { PS_NONE = -1, PS_S_LIST, PS_S_BOX };
+struct PsView {
+    int screen = PS_NONE;
+    int cursor = -1;
+    int format = -1;
+    uint32_t s = 0;
+    char item[400] = "";
+};
+static uint32_t PsObj(uint32_t* pakOut)
+{
+    uint32_t s = u32(PS_HOLD);
+    if (!PdmHeap(s) || u32(PS_HOLD + 4u) != s) return 0;
+    for (uint32_t i = 0; i < 6u; i++) if (u32(s + PS_TABLES + 4u * i) != kPsTables[i]) return 0;
+    uint32_t pak = u32(s + PS_PAK);
+    if (!pak || PakDrawn(PakTable(pak, 0), QS_ENTER) <= 0) return 0;
+    uint32_t w = s + PS_LIST;
+    if (u32(w + 0x20u) != 0u || u32(w + 0x24u) != (uint32_t) PS_ENTER || u32(w + 4u) > (uint32_t) PS_ENTER) return 0;
+    *pakOut = pak;
+    return s;
+}
+static QsSrc PsBoxSrc(uint32_t s, uint32_t pak, uint32_t m) { QsSrc q = { s + PS_BOX_DATA + PS_MATCH * m, s + PS_BOX_SLOTS, pak, s + PS_TABLES }; return q; }
+// "Tournament." or "Round-Robin."; false on any other word.
+static bool PsFormat(uint32_t s, uint32_t pak, int* f, char* out, size_t cap)
+{
+    uint32_t p = u32(s + PS_FORMAT), w = PdmHeap(p) ? u32(p) : 2u;
+    if (w > 1u) return false;
+    *f = (int) w;
+    PtyPak(pak, 0, PS_TOURNAMENT + (int) w, out, cap);
+    if (!out[0]) return false;
+    PtyStop(out, cap);
+    return true;
+}
+// Match m: "1st: Vaan, Freelancer, against Tifa Lockhart. Stage: Random.", "2nd: Laguna Loire,
+// Freelancer. Stage: Random." or "3rd: empty."; m 5 is "Enter Battle.". False when a name is
+// not found or the stage's drawn text does not match.
+static bool PsRow(uint32_t s, uint32_t pak, int m, char* out, size_t cap)
+{
+    if (m == PS_ENTER) {
+        PtyPak(pak, 0, QS_ENTER, out, cap);
+        PtyStop(out, cap);
+        return out[0] != 0;
+    }
+    uint32_t pl = s + PS_PLAYER, cpu = s + PS_CPU, k = (uint32_t) m;
+    bool hasP = k < PtyMembers(pl), hasC = k < PtyMembers(cpu);
+    uint32_t slot = u32(s + PS_ROW_SLOTS + 4u * k);
+    if (!hasP && !hasC) {
+        if (slot) return false;
+        snprintf(out, cap, "%s: empty.", kOrdinals[m]);
+        return true;
+    }
+    char who[64] = "", job[64] = "", foe[64] = "", stage[96];
+    if (hasP) {
+        PtyCharName(pak, PtyMemberId(pl, k), who, sizeof who);
+        PtyJobName(pak, PtyMemberJob(pl, k), job, sizeof job);
+        if (!who[0] || !job[0]) return false;
+    }
+    if (hasC) {
+        PtyCharName(pak, PtyMemberId(cpu, k), foe, sizeof foe);
+        if (!foe[0]) return false;
+    }
+    if (!PdmHeap(slot)) return false;
+    int v = s8at(s + PS_STAGE + PS_MATCH * k), n = s8at(s + PS_BOX_DATA + PS_MATCH * k + 6u);
+    if (v < 0 || v >= n || !QsOption(PsBoxSrc(s, pak, k), 0, v, (int) u32(slot + 4u), stage, sizeof stage)) return false;
+    if (hasP && hasC) snprintf(out, cap, "%s: %s, %s, against %s. Stage: %s.", kOrdinals[m], who, job, foe, stage);
+    else if (hasP) snprintf(out, cap, "%s: %s, %s. Stage: %s.", kOrdinals[m], who, job, stage);
+    else snprintf(out, cap, "%s: against %s. Stage: %s.", kOrdinals[m], foe, stage);
+    return true;
+}
+// A box row k as QsRowLine says it: "Stage: Random, 1 of 15." or with label false "Random, 1
+// of 15.".
+static bool PsBoxLine(uint32_t s, uint32_t pak, int k, bool label, char* out, size_t cap)
+{
+    uint32_t m = u32(s + PS_LIST + 4u);   // PsRead has checked m
+    if (k < 0 || k > PS_BOX_LAST) return false;
+    char v[96];
+    int place = 0, count = 0;
+    const QsRow& r = kQsRows[k + 1];
+    if (!QsValueAt(PsBoxSrc(s, pak, m), r.data, v, sizeof v, &place, &count)) return false;
+    if (label) snprintf(out, cap, "%s: %s, %d of %d.", r.label, v, place, count);
+    else snprintf(out, cap, "%s, %d of %d.", v, place, count);
+    return true;
+}
+static bool PsRead(PsView* v)
+{
+    *v = PsView();
+    uint32_t pak = 0, s = PsObj(&pak);
+    if (!s) return true;
+    v->s = s;
+    char f[64];
+    if (!PsFormat(s, pak, &v->format, f, sizeof f)) return false;
+    int st = (int) u32(s + 4u), c = (int) u32(s + PS_LIST + 4u);
+    if (st == PS_ON_LIST) {
+        if (!PsRow(s, pak, c, v->item, sizeof v->item)) return false;
+        v->screen = PS_S_LIST; v->cursor = c;
+        return true;
+    }
+    if (st != PS_ON_BOX || c == PS_ENTER) return false;
+    uint32_t b = s + PS_BOX;
+    if (u32(b + 0x20u) != 0u || u32(b + 0x24u) != (uint32_t) PS_BOX_LAST || u32(b + 4u) > (uint32_t) PS_BOX_LAST) return false;
+    int k = (int) u32(b + 4u);
+    if (!PsBoxLine(s, pak, k, true, v->item, sizeof v->item)) return false;
+    v->screen = PS_S_BOX; v->cursor = k;
+    return true;
+}
+static PsView g_ps;
+static void PsReset(void) { g_ps = PsView(); }
+// True while the setup is up.
+static bool PsFrame(void)
+{
+    PsView v;
+    if (!PsRead(&v)) return g_ps.screen != PS_NONE || v.s != 0;
+    if (v.screen == PS_NONE) { g_ps = v; return false; }
+    char line[512];
+    line[0] = 0;
+    uint32_t pak = u32(v.s + PS_PAK);
+    if (g_ps.screen == PS_NONE) {
+        char f[64];
+        int fw;
+        // back from Job Bonus Settings (R) the setup says only where the cursor is
+        if (g_ptyEnded != PTY_S_JOBS) {
+            snprintf(line, sizeof line, "Quick Battle (Party).");
+            if (PsFormat(v.s, pak, &fw, f, sizeof f)) QbAdd(line, sizeof line, f);
+        }
+        QbAdd(line, sizeof line, v.item);
+    } else if (v.screen != g_ps.screen || v.cursor != g_ps.cursor) {
+        snprintf(line, sizeof line, "%s", v.item);
+    } else if (v.format != g_ps.format) {
+        int fw;
+        PsFormat(v.s, pak, &fw, line, sizeof line);
+    } else if (strcmp(v.item, g_ps.item) != 0) {
+        if (v.screen != PS_S_BOX || !PsBoxLine(v.s, pak, v.cursor, false, line, sizeof line)) snprintf(line, sizeof line, "%s", v.item);
+    }
+    g_ps = v;
+    g_ptyEnded = PTY_NONE;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+// "Quick Battle (Party), Tournament. 1st: ..." or, in the box, "1st match. Stage: Random, 1 of 15."
+static bool SayPs(oga::Priority pri)
+{
+    PsView v;
+    if (!PsRead(&v) || v.screen == PS_NONE) return false;
+    uint32_t pak = u32(v.s + PS_PAK);
+    char line[512], f[64];
+    int fw;
+    if (v.screen == PS_S_BOX) snprintf(line, sizeof line, "%s match.", kOrdinals[u32(v.s + PS_LIST + 4u)]);
+    else if (PsFormat(v.s, pak, &fw, f, sizeof f)) snprintf(line, sizeof line, "Quick Battle (Party), %s", f);
+    else return false;
+    QbAdd(line, sizeof line, v.item);
     SayLine(line, pri);
     return true;
 }
@@ -6532,6 +6727,7 @@ static void OnFrame(void)
     bool qb = QbFrame();             // Quick Battle's screens write over the start menu's arena
     qb = QsFrame() || qb;
     qb = PtyFrame() || qb;
+    qb = PsFrame() || qb;
     int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -6694,7 +6890,7 @@ static void Command(oga::Command cmd)
         if (MapLine(ml, sizeof ml)) { SayLine(ml, oga::Priority::High); return; }
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
-        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High)) return;
+        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -6713,7 +6909,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); DlgReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); }
 
 } // namespace dissidia012
 
