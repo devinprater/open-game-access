@@ -1288,6 +1288,7 @@ PPSPP_ANDROID_ARM64_CPP="
     Core/MIPS/ARM64/Arm64IRCompBranch.cpp Core/MIPS/ARM64/Arm64IRCompFPU.cpp
     Core/MIPS/ARM64/Arm64IRCompLoadStore.cpp Core/MIPS/ARM64/Arm64IRCompSystem.cpp
     Core/MIPS/ARM64/Arm64IRCompVec.cpp
+    Core/MIPS/JitCommon/JitProfiler.cpp
 "
 
 # Android only, both ABIs: upstream's Android MemArena. PPSPP_CORE
