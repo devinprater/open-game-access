@@ -81,15 +81,29 @@ for lib in libavcodec libavformat libavutil libswresample libswscale; do
     # shellcheck disable=SC2086
     "$AR" rcs "$OUT/lib/$lib.a" $(find "$OBJ/$lib" -name '*.o' | sort)
   else
-    echo "note: $lib has no sources at this pin; archiving it empty"
-    "$AR" rcs "$OUT/lib/$lib.a"
+    # Apple's ar refuses to create an archive with no members, and some
+    # linkers reject a member-less archive with no symbol table. So the
+    # "empty" archive holds one stub object with a single private-ish
+    # marker symbol that nothing references.
+    echo "note: $lib has no sources at this pin; archiving a stub"
+    mkdir -p "$OBJ/stub"
+    printf 'const char oga_%s_empty_archive = 0;\n' "$lib" > "$OBJ/stub/$lib.c"
+    # shellcheck disable=SC2086
+    "$CC" -O2 -fPIC -w $EXTRA_CFLAGS -c "$OBJ/stub/$lib.c" -o "$OBJ/stub/$lib.o"
+    "$AR" rcs "$OUT/lib/$lib.a" "$OBJ/stub/$lib.o"
   fi
 done
 
 # Stage headers the way `make install` laid them out: include/<lib>/*.h.
 for lib in libavcodec libavformat libavutil libswresample libswscale; do
   mkdir -p "$OUT/include/$lib"
-  ( cd "$FF_SRC/$lib" && find . -name '*.h' -exec cp --parents {} "$OUT/include/$lib/" \; )
+  # Portable copy that keeps subdirectories (BSD cp on macOS has no
+  # --parents).
+  dest="$OUT/include/$lib"
+  ( cd "$FF_SRC/$lib" && find . -name '*.h' | while IFS= read -r h; do
+      mkdir -p "$dest/$(dirname "$h")"
+      cp "$h" "$dest/$h"
+    done )
 done
 
 echo "$STAMP" > "$OUT/stamp"

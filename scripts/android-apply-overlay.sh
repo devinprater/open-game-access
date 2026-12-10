@@ -758,7 +758,14 @@ PATTERNS = ("_ZN3Gen", "_ZNK3Gen", "_ZTV3Gen", "_ZTI3Gen", "_ZTS3Gen",
             "_ZN8Arm64Gen", "_ZNK8Arm64Gen", "_ZTV8Arm64Gen",
             "_ZTI8Arm64Gen", "_ZTS8Arm64Gen",
             "_ZN7CPUInfo", "_ZNK7CPUInfo", "_ZTV7CPUInfo",
-            "_ZTI7CPUInfo", "_ZTS7CPUInfo")
+            "_ZTI7CPUInfo", "_ZTS7CPUInfo",
+            # ENet: from v2.0, PPSSPP's aemu_postoffice client compiles
+            # its own single-header ENet (ext/aemu_postoffice/ext/enet)
+            # into the subset, while the frontend links its own libenet.
+            # Different upstreams (zpl-c vs lsalzman) behind the same C
+            # names, so they are renamed like the cousins above, not
+            # left first-wins.
+            "enet_")
 EXACT = ("cpu_info",)
 
 
@@ -817,6 +824,9 @@ PYEOF
   cp "$ROOT/Core/psp_core.cpp" "$ROOT/Core/psp_core.h" "$FRONTEND/app/ppsspp/glue/"
   cp "$OVERLAY/app/src/main/cpp/PspAndroidShims.cpp" "$FRONTEND/app/ppsspp/glue/"
   cp "$OVERLAY/app/src/main/cpp/PspSessionJNI.cpp" "$FRONTEND/app/ppsspp/glue/"
+  # uncompress2() for minSdk 24 (Bionic's libz has it only from API 28);
+  # force-included into PSARUnpack.cpp by the generated CMake below.
+  cp "$OVERLAY/app/src/main/cpp/oga_zlib_compat.h" "$FRONTEND/app/ppsspp/glue/"
   # Stage 4: the adapter host + the adapter layer it drives (Core TUs,
   # copied like psp_core.cpp; Core/story/ is Dissidia's scene include).
   cp "$OVERLAY/app/src/main/cpp/PspAdapterHost.cpp" \
@@ -852,9 +862,9 @@ PYEOF
   # into the frontend tree beside the generated CMake (which links
   # them per-ABI), so the build tree stays self-contained like the
   # copied PPSSPP tree above.
-  FFMPEG_SRC="$PPSSPP_SRC/ffmpeg" \
+  PPSPP_SRC="$PPSSPP_SRC" \
     bash "$ROOT/scripts/build-ffmpeg-android.sh" arm64-v8a || exit 1
-  FFMPEG_SRC="$PPSSPP_SRC/ffmpeg" \
+  PPSPP_SRC="$PPSSPP_SRC" \
     bash "$ROOT/scripts/build-ffmpeg-android.sh" x86_64 || exit 1
   rm -rf "$FRONTEND/app/ppsspp/ffmpeg"
   for abi in arm64-v8a x86_64; do
@@ -1082,6 +1092,12 @@ set_source_files_properties(
 # this app's minSdk is 24), so define both, for this file only.
 set_source_files_properties(${PPSPP_SRC}/ext/cpu_features/src/hwcaps.c
     PROPERTIES COMPILE_DEFINITIONS "HAVE_DLFCN_H;HAVE_STRONG_GETAUXVAL")
+
+# PPSSPP v2.0's PSARUnpack.cpp calls zlib's uncompress2(), which the NDK
+# declares only from API 28 (minSdk is 24). Force-include the compat
+# header (zlib's own uncompr.c body, renamed) into that one file.
+set_source_files_properties(${PPSPP_SRC}/Core/Util/PSARUnpack.cpp
+    PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_CURRENT_SOURCE_DIR}/glue/oga_zlib_compat.h")
 
 # System libraries the subset references (zip/png go through Android's
 # zlib; PPSSPP's logging and the Android file paths want liblog; dl for

@@ -108,8 +108,8 @@ std::vector<File::FileInfo> Android_ListContentUri(const std::string & /*uri*/, 
 // OS text drawer (Common/Render/Text/draw_text_android.h)
 // ---------------------------------------------------------------------------
 
-jobject TextDrawerAndroid::activity_ = nullptr;
-
+// v2.0 shape: no static activity_, fonts are per-call FontStyle
+// (EnsureFont replaces SetOrCreateFont), and Measure/Draw take the style.
 TextDrawerAndroid::TextDrawerAndroid(Draw::DrawContext *draw)
 	: TextDrawer(draw) {}
 
@@ -119,13 +119,13 @@ bool TextDrawerAndroid::IsReady() const {
 	return false;
 }
 
-void TextDrawerAndroid::SetOrCreateFont(const FontStyle & /*style*/) {}
+void TextDrawerAndroid::EnsureFont(const FontStyle & /*style*/) {}
 
-bool TextDrawerAndroid::DrawStringBitmap(std::vector<uint8_t> & /*bitmapData*/, TextStringEntry & /*entry*/, Draw::DataFormat /*texFormat*/, std::string_view /*str*/, int /*align*/, bool /*fullColor*/) {
+bool TextDrawerAndroid::DrawStringBitmap(const FontStyle & /*style*/, std::vector<uint8_t> & /*bitmapData*/, TextStringEntry & /*entry*/, Draw::DataFormat /*texFormat*/, std::string_view /*str*/, int /*align*/, bool /*fullColor*/) {
 	return false;
 }
 
-void TextDrawerAndroid::MeasureStringInternal(std::string_view /*str*/, float *w, float *h) {
+void TextDrawerAndroid::MeasureStringInternal(const FontStyle & /*style*/, std::string_view /*str*/, float *w, float *h) {
 	if (w) {
 		*w = 0.0f;
 	}
