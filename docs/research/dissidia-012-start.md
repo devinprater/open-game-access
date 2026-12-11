@@ -18038,10 +18038,66 @@ Delete screens (silent; Where Am I gives the Options row), and Battle
 Tutorials' Cross opens the tutorial's picture pages, which the tutorial
 page reader (addendum 67) does not see there: its screen word at
 0x08B86C64 stays 0 with a page up from Options, though the tutorial
-tables at 0x089D77F8 and 0x089D77FC are present.
+tables at 0x089D77F8 and 0x089D77FC are present. (Addendum 108 reads
+the pages.)
 
 Tests: scripts/dissidia012-adapter-test.sh = 1639 passed, 0 failed.
 Sabotage: each of 10 broken guards fails at least one check: the
 colour-code sentence break, the wait after the box, the row count
 against the cursor, the extras' flags, the listed byte, the Left icon,
 the values word, the box's node and the setting id's range.
+
+## Addendum 108: the tutorial pages opened from Options
+
+A. THE GAP. On Options' Battle Tutorials row, Cross shows the chosen
+tutorial's picture pages ("Fill the EX Gauge and enter EX Mode!",
+Cross: Next) over the list. They were silent: the fight's tutorial
+page reader (addendum 67) waits for its page screen at 0x08B86C64,
+which stays 0 here, and the Options reader saw the same row and said
+nothing. Where Am I gave the Battle Tutorials row.
+
+B. THE PAGES. The Options widget O (addendum 107) runs them itself:
+O + 0x484 reads 0x50 while they are up (0x10 on the list, 0x12 with
+the defaults box), O + 0x490 is the page showing (0, 1, 2) and
+O + 0x494 how many pages (1 to 3). Cross goes to the next page, or
+closes on the last; Circle goes back a page, or closes on the first.
+The page draws "Next", "Back" and "Close" beside the buttons.
+
+C. WHICH PICTURES. The tutorial's list entry (an extra of kind 0) has
+an event flag, and the record table the fight's pages use
+(*(0x089D77FC), count at *(*(0x089D77F8) + 8)) holds a record with
+that flag at +6 and up to three picture numbers at +8. Every flag
+has one such record, but tutorial 1's flag 0x24E is also on the 14
+records of kind 5 (+2), the fight's own lesson sets; leaving kind 5
+out, each of the 48 tutorials has exactly one record, and its picture
+count matched O + 0x494 for every one checked. Tutorial 1 is pictures
+1, 2 and 3, tutorial 2 is 5 and 6, tutorial 5 (Quickmove) is 8.
+
+D. THE READER. Each page says the picture's words (the same text as
+the fight's pages), "Page 2 of 3." when there is more than one, and
+the keys the page draws: "Cross for next.", "Cross for next, Circle to
+go back.", "Cross to close, Circle to go back." or, for a single page,
+"Cross to close.". Where Am I repeats the page. On closing, the row is
+said again without its help line ("Battle Tutorials: 1: Bravery
+Attacks and HP Attacks."). Nothing is said for a page whose record
+isn't the only one, whose picture count disagrees, or whose page or
+picture number is out of range; the list's row is read as before.
+
+ON THE DISC (US, the real save): tutorial 1, Cross "Bravery attacks:
+use Circle to steal bravery! ... Page 1 of 3. Cross for next.", Cross
+"HP attacks: ... Page 2 of 3. Cross for next, Circle to go back.",
+Cross "Boost strength with a Bravery Break! ... Page 3 of 3. Cross to
+close, Circle to go back.", Circle page 2 again, Cross page 3, Cross
+"Battle Tutorials: 1: Bravery Attacks and HP Attacks.". Tutorial 2
+read its two pages; with tutorial 5's flag written, "5: Quickmove"
+read "Whiz around with Quickmove! ... Cross to close." The screenshots
+showed pictures 1, 5 and 6 where the reader said them.
+
+Tests: scripts/dissidia012-adapter-test.sh = 1654 passed, 0 failed.
+Sabotage: each of 7 broken guards fails at least one check: leaving
+kind 5 in, a second matching record, the picture count, the page
+state, the row on closing, the last page's keys and the single page's
+missing page count.
+
+Not read yet: the PSP's own Save and Delete screens from Data
+Management.
