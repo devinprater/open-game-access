@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -24,6 +25,7 @@ static void spk(void*,const char*s,bool){said.push_back(s);}
 static std::vector<std::string> qsaid; static void qspk(void*,const char*s,bool,uint32_t){qsaid.push_back(s);} static void lg(void*,const char*){}
 static std::string g_dirs; static int g_dirsFull=0;
 static uint32_t lsaves(void*,char*b,uint32_t cap){ if(g_dirsFull){ memset(b,'A',cap-1); b[cap-1]=0; return cap-1; } uint32_t n=(uint32_t)std::min<size_t>(g_dirs.size(),cap-1); memcpy(b,g_dirs.data(),n); b[n]=0; return n; }
+static uint32_t g_padHeld=0; static void ppad(void*,uint32_t* held,uint32_t* pressed){ if(held) *held=g_padHeld; if(pressed) *pressed=0; }
 static void setfp(){ ram[0x08871e28]=1007028381u; ram[0x08871e2c]=3301742380u; ram[0x088a9dec]=2946826240u; ram[0x088a9df0]=16797733u; ram[0x088d75f4]=2947547136u; ram[0x088d75f8]=2947612676u; }
 int main(){
   oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;
@@ -162,6 +164,10 @@ int main(){
     k=said.size(); run(44); a->command(oga::Command::MenuRight); CHECK(said.size()==k,"OK box: Right says nothing");
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="The Memory Stick\xe2\x84\xa2 is ready. OK","OK box query"); mdClose();
     mdUp("Saving.",0x80); a->on_frame(); CHECK(said.back()=="Saving.","box with no buttons"); mdClose();
+    mdUp("Proceeding to deletion screen.\n*At least \x13""352 KB of free space\n is necessary to save game data.",0xA3); a->on_frame();
+    CHECK(said.back()=="Proceeding to deletion screen. *At least 352 KB of free space is necessary to save game data. OK","OK box: the mark before a number left out"); mdClose();
+    mdUp("Bad\x12text",0xA3); k=said.size(); a->on_frame(); CHECK(said.size()==k,"box: the byte below the mark, silent"); mdClose();
+    mdUp("Bad\x14text",0xA3); k=said.size(); a->on_frame(); CHECK(said.size()==k,"box: the byte above the mark, silent"); mdClose();
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=MD&&ad<MD+0x2C4); it=drop?ram.erase(it):std::next(it); }
     a->on_frame(); }
   // Data Config
@@ -3035,6 +3041,152 @@ int main(){
       for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=TT&&ad<TT+64)||ad==TH+8||ad==0x089D77FC||ad==0x089D77F8||ad==O+0x490||ad==O+0x494;
         it=drop?ram.erase(it):std::next(it); }
       ram[O+4]=1; a->on_frame(); }
+    // Data Management's Save and Delete screens (addendum 109): the request block and O + 0x484 0x210.
+    { const uint32_t SD=0x08BAEF18u, LIST=0x08BAED38u;
+      auto put=[](uint32_t ad,const char*s){ size_t i=0; for(;s[i];i++) ram[ad+i]=(uint8_t)s[i]; ram[ad+i]=0; };
+      auto say=[&](oga::Command c){ a->command(c); return said.back(); };
+      using C=oga::Command;
+      const std::string KEYS=" Up and Down choose a slot, Cross saves there, Circle goes back.";
+      const std::string DKEYS=" Up and Down choose a save, Cross deletes it, Circle goes back.";
+      const std::string SAVING="Saving. Circle goes back when it's done.", DELETING="Deleting. Circle goes back when it's done.";
+      const std::string UNSURE="Not sure which slot is chosen. Up to the top finds it.";
+      auto names=[&](){ for(int i=0;i<20;i++){ char b[16]; snprintf(b,sizeof b,"GameData%02d",i); put(LIST+20*i,b); } put(LIST+400,""); };
+      auto save=[&](uint32_t focus){ ram[SD]=0x600; put(SD+0x3C,"ULUS10566"); ram[SD+0x30]=5; put(SD+0x4C,"GameData00"); ram[SD+0x1C]=0; ram[SD+0x60]=LIST; ram[SD+0x5C8]=focus; names(); ram[O+0x484]=0x210; };
+      auto del=[&](){ ram[SD]=0x600; put(SD+0x3C,"ULUS10566"); ram[SD+0x30]=7; put(SD+0x4C,"GameData*"); ram[SD+0x1C]=0; ram[SD+0x5C8]=0; ram[O+0x484]=0x210; };
+      auto close=[&](){ ram[O+0x484]=0x10; a->on_frame(); };
+      h.list_saves=lsaves; g_dirs="ULUS10566GameData00\n";
+      ram[O+4]=1; a->on_frame();
+      k=said.size(); save(0); a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Save. Slot 1 of 20, your save."+KEYS,"save: arrival on the slot named");
+      a->on_frame(); CHECK(said.size()==k+1,"save: said once");
+      CHECK(say(C::WhereAmI)=="Save. Slot 1 of 20, your save."+KEYS,"save: Where Am I");
+      k=said.size(); run(35); a->command(C::MenuNext); CHECK(said.size()==k,"save: Down while it fades, silent");
+      a->on_frame(); CHECK(say(C::MenuNext)==UNSURE,"save: Down at the fade's edge, not sure");
+      CHECK(say(C::MenuPrev)==UNSURE,"save: Up at the edge, still not sure");
+      run(2); CHECK(say(C::MenuPrev)==UNSURE,"save: Up at 39 frames, still the edge");
+      run(2); CHECK(say(C::MenuPrev)=="Slot 1 of 20, your save.","save: Up after the edge settles it");
+      CHECK(say(C::MenuPrev)=="Slot 1 of 20, your save.","save: Up stops at the first slot");
+      CHECK(say(C::MenuNext)=="Slot 2 of 20, empty.","save: Down to an empty slot");
+      k=said.size(); a->command(C::MenuLeft); CHECK(said.size()==k,"save: Left on the list, silent");
+      a->command(C::OskType);
+      CHECK(said.back()==SAVING,"save: an empty slot saves at once");
+      CHECK(say(C::WhereAmI)==SAVING,"save: Where Am I while saving");
+      k=said.size(); a->command(C::MenuNext); CHECK(said.size()==k,"save: Down while saving, silent");
+      close(); CHECK(said.back()=="Saved.","save: closed after a save");
+      // The overwrite question.
+      g_dirs="ULUS10566GameData00\nULUS10566GameData01\n"; save(0); a->on_frame(); run(42);
+      CHECK(say(C::OskType)=="Do you want to overwrite the data? No","save: Cross on a save asks on No");
+      CHECK(say(C::MenuRight)=="No","save: Right stays on No");
+      CHECK(say(C::MenuLeft)=="Yes","save: Left to Yes");
+      CHECK(say(C::WhereAmI)=="Do you want to overwrite the data? Yes","save: Where Am I on the question");
+      k=said.size(); a->command(C::MenuNext); CHECK(said.size()==k,"save: Down on the question, silent");
+      CHECK(say(C::OskDelete)=="Slot 1 of 20, your save.","save: Circle back to the list");
+      CHECK(say(C::OskType)=="Do you want to overwrite the data? No","save: the question opens on No again");
+      CHECK(say(C::OskType)=="Slot 1 of 20, your save.","save: Cross on No, back to the list");
+      CHECK(say(C::MenuNext)=="Slot 2 of 20, your save.","save: slot 2 has a save now");
+      say(C::OskType); say(C::MenuLeft); CHECK(say(C::OskType)==SAVING,"save: Yes saves");
+      close(); CHECK(said.back()=="Saved.","save: overwritten");
+      // Cross at the fade's edge may or may not be taken.
+      save(0); a->on_frame(); run(38); k=said.size(); a->command(C::OskType);
+      CHECK(said.size()==k&&say(C::WhereAmI)=="Not sure which screen is up. Circle goes back.","save: Cross at the fade's edge, not sure"); close();
+      // The game's own box on top speaks; the screen is said again once the box is gone.
+      { const uint32_t MD=0x08B84B54u;
+        save(7); a->on_frame(); run(42); CHECK(say(C::OskType)==SAVING,"save: Cross on the first empty slot");
+        ram[MD]=0x2C4; ram[MD+0x34]=1; put(MD+0x3C,"Saving."); ram[MD+0x23C]=0x80; ram[MD+0x240]=0; a->on_frame();
+        CHECK(said.back()=="Saving.","save: the game's box on top speaks, not Saved.");
+        ram[MD+0x240]=1; a->on_frame(); CHECK(said.back()=="Save. Slot 3 of 20, empty."+KEYS,"save: the screen again once the box is gone");
+        close(); for(uint32_t i=0;i<0x2C4;i++) ram.erase(MD+i); a->on_frame(); }
+      // Circle on the list: the result reads 1 and the game's own box follows; nothing is said.
+      save(0); a->on_frame(); run(42); k=said.size(); ram[SD+0x1C]=1; a->on_frame(); close(); CHECK(said.size()==k,"save: Circle on the list, silent");
+      // A save the result does not bless says nothing.
+      save(0); a->on_frame(); run(42); say(C::MenuNext); say(C::MenuNext); say(C::OskType); k=said.size(); ram[SD+0x1C]=1; a->on_frame(); close();
+      CHECK(said.size()==k,"save: closed with another result, not saved");
+      // The start rules.
+      save(2); a->on_frame(); CHECK(said.back()=="Save. Slot 20 of 20, empty."+KEYS,"save: the last slot"); run(42);
+      CHECK(say(C::MenuNext)=="Slot 20 of 20, empty.","save: Down stops at the last slot"); close();
+      save(7); a->on_frame(); CHECK(said.back()=="Save. Slot 3 of 20, empty."+KEYS,"save: the first empty slot"); close();
+      save(6); a->on_frame(); CHECK(said.back()=="Save. Slot 2 of 20, your save."+KEYS,"save: the last slot with a save"); close();
+      save(5); a->on_frame(); CHECK(said.back()=="Save. Slot 1 of 20, your save."+KEYS,"save: the first slot with a save"); close();
+      save(8); a->on_frame(); CHECK(said.back()=="Save. Slot 20 of 20, empty."+KEYS,"save: the last empty slot"); close();
+      save(0); put(LIST,"GameData05"); put(LIST+20,"GameData06"); put(LIST+40,"GameData00"); put(LIST+60,""); a->on_frame();
+      CHECK(said.back()=="Save. Slot 3 of 3, your save."+KEYS,"save: the slot named, wherever it is in the list"); close();
+      save(3); a->on_frame(); CHECK(said.back()=="Save. "+UNSURE+KEYS,"save: the latest save is the card's to know"); run(42);
+      k=said.size(); a->command(C::OskType); CHECK(said.size()==k,"save: Cross while not sure, silent");
+      CHECK(say(C::WhereAmI)=="Not sure which screen is up. Circle goes back.","save: not sure which screen");
+      a->command(C::OskDelete); CHECK(say(C::WhereAmI)=="Save. "+UNSURE+KEYS,"save: Circle back to the list, still not sure");
+      for(int i=0;i<18;i++) a->command(C::MenuPrev);
+      CHECK(said.back()==UNSURE,"save: 18 Ups from anywhere in 20, not sure yet");
+      CHECK(say(C::MenuPrev)=="Slot 1 of 20, your save.","save: the 19th Up settles it"); close();
+      // A held Up or Down repeats: the cursor is somewhere between where it was and that end.
+      h.player_pad=ppad; save(0); a->on_frame(); run(42);
+      say(C::MenuNext); g_padHeld=1u<<7; run(27); CHECK(say(C::WhereAmI)=="Save. Slot 2 of 20, your save."+KEYS,"save: held 27 frames, still known");
+      a->on_frame(); CHECK(say(C::WhereAmI)=="Save. "+UNSURE+KEYS,"save: held 28 frames, not sure");
+      g_padHeld=0; run(2); CHECK(say(C::MenuPrev)==UNSURE,"save: one Up after the hold, not sure");
+      for(int i=0;i<17;i++) a->command(C::MenuPrev);
+      CHECK(say(C::MenuPrev)=="Slot 1 of 20, your save.","save: Up to the top settles it");
+      say(C::MenuNext); g_padHeld=(1u<<6)|(1u<<7); run(42); CHECK(say(C::WhereAmI)=="Save. Slot 2 of 20, your save."+KEYS,"save: both held, no repeat");
+      g_padHeld=0; say(C::MenuPrev);
+      g_padHeld=1u<<6; run(42); CHECK(say(C::WhereAmI)=="Save. Slot 1 of 20, your save."+KEYS,"save: Up held from the top stays on top");
+      g_padHeld=0; h.player_pad=nullptr; close();
+      // What can't be known: no host list, a list that can't be read.
+      h.list_saves=nullptr; save(0); a->on_frame(); CHECK(said.back()=="Save. Cross saves, Circle goes back.","save: no host list, no slots");
+      run(42); k=said.size(); a->command(C::MenuNext); a->command(C::OskType); CHECK(said.size()==k,"save: no host list, the pad says nothing"); close();
+      h.list_saves=lsaves; save(0); ram[SD+0x60]=0x0A000000u; a->on_frame(); CHECK(said.back()=="Save. Cross saves, Circle goes back.","save: list outside RAM"); close();
+      save(0); put(LIST,""); a->on_frame(); CHECK(said.back()=="Save. Cross saves, Circle goes back.","save: an empty list"); close();
+      save(0); put(LIST+20,"Game 01"); a->on_frame(); CHECK(said.back()=="Save. Cross saves, Circle goes back.","save: a name with a space"); close();
+      g_dirs="ULUS10566GameData00"; save(0); a->on_frame(); CHECK(said.back()=="Save. Cross saves, Circle goes back.","save: a folder not ended"); close();
+      g_dirsFull=1; save(0); a->on_frame(); CHECK(said.back()=="Save. Cross saves, Circle goes back.","save: a folder list too long"); close(); g_dirsFull=0;
+      g_dirs="ULUS10566GameData00\n";
+      // The witness: each piece missing, silent.
+      auto off=[&](const char* what,std::function<void()> f){ save(0); f(); size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2;
+        a->command(C::WhereAmI); CHECK(quiet&&said.back().rfind("Save.",0)!=0,what); ram[O+0x484]=0x10; for(uint32_t i=0;i<16;i++) ram.erase(SD+0x3C+i); a->on_frame(); };
+      off("save: Options state 0x10",[&](){ ram[O+0x484]=0x10; });
+      off("save: Options state 0x212",[&](){ ram[O+0x484]=0x212; });
+      off("save: other request size",[&](){ ram[SD]=0x5FC; });
+      off("save: the other game's code",[&](){ put(SD+0x3C,"ULUS10437"); });
+      off("save: answered",[&](){ ram[SD+0x1C]=1; });
+      off("save: another slot named",[&](){ put(SD+0x4C,"GameData01"); });
+      off("save: list load",[&](){ ram[SD+0x30]=4; });
+      off("delete: one name",[&](){ ram[SD+0x30]=7; });
+      off("save: sizes",[&](){ ram[SD+0x30]=8; put(SD+0x4C,"GameData*"); });
+      off("save: no Options widget",[&](){ ram[O]=9; });
+      ram[O]=8;
+      // Delete: every folder on the card, in the emulator's order.
+      g_dirs="ULUS10566GameData01\nULUS10437GameData00\nULJM05000DATA\nULUS10566GameData00\n";
+      k=said.size(); del(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Delete. 1 of 4: another game's save, ULJM05000DATA."+DKEYS,"delete: arrival, sorted");
+      run(42);
+      CHECK(say(C::MenuNext)=="2 of 4: DISSIDIA FINAL FANTASY save, GameData00.","delete: the first game's save");
+      CHECK(say(C::MenuNext)=="3 of 4: your save, slot 1.","delete: this game's save");
+      CHECK(say(C::OskType)=="3 of 4: your save, slot 1. This save data will be deleted. Are you sure you want to continue? No","delete: the question names the save");
+      CHECK(say(C::MenuLeft)=="Yes","delete: Left to Yes");
+      CHECK(say(C::OskType)==DELETING,"delete: Yes deletes");
+      k=said.size(); a->command(C::OskDelete); CHECK(said.size()==k&&say(C::WhereAmI)==DELETING,"delete: the folder still there, nothing moves");
+      g_dirs="ULUS10566GameData01\nULUS10437GameData00\nULJM05000DATA\n";
+      CHECK(say(C::OskDelete)=="3 of 3: your save, slot 2.","delete: gone, the list without it");
+      say(C::OskType); say(C::MenuLeft); say(C::OskType); g_dirs="ULUS10437GameData00\nULJM05000DATA\n";
+      CHECK(say(C::OskDelete)=="2 of 2: DISSIDIA FINAL FANTASY save, GameData00.","delete: the last one gone, the cursor stays at the end");
+      say(C::OskType); CHECK(say(C::OskType)=="2 of 2: DISSIDIA FINAL FANTASY save, GameData00.","delete: Cross on No, back");
+      CHECK(say(C::MenuPrev)=="1 of 2: another game's save, ULJM05000DATA.","delete: Up");
+      say(C::OskType); say(C::MenuLeft); say(C::OskType); g_dirs="ULUS10437GameData00\n"; say(C::OskDelete);
+      say(C::OskType); say(C::MenuLeft); say(C::OskType); g_dirs="";
+      CHECK(say(C::OskDelete)=="There is no data. Circle to go back.","delete: none left");
+      k=said.size(); a->command(C::MenuNext); a->command(C::OskType); CHECK(said.size()==k,"delete: no data, the pad says nothing");
+      close();
+      del(); a->on_frame(); CHECK(said.back()=="There is no data. Circle to go back.","delete: no folders at all");
+      close();
+      g_dirs="ULUS10566SYSTEM\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. 1 of 1: your save, SYSTEM."+DKEYS,"delete: this game's other folder"); close();
+      g_dirs="ULUS10566GameData1\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. 1 of 1: your save, GameData1."+DKEYS,"delete: a short slot name"); close();
+      g_dirs="ULUS10566GameData001\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. 1 of 1: your save, GameData001."+DKEYS,"delete: a slot name too long"); close();
+      g_dirs="ULUS10566\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. 1 of 1: your save, ULUS10566."+DKEYS,"delete: the code alone"); close();
+      g_dirs="ULUS10566GameData00"; del(); a->on_frame(); CHECK(said.back()=="Delete. Cross deletes, Circle goes back.","delete: a folder not ended"); close();
+      { std::string many; for(int i=0;i<65;i++){ char b[24]; snprintf(b,sizeof b,"F%02d\n",i); many+=b; } g_dirs=many; }
+      del(); a->on_frame(); CHECK(said.back()=="Delete. Cross deletes, Circle goes back.","delete: too many folders"); close();
+      g_dirs=std::string(40,'A')+"\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. Cross deletes, Circle goes back.","delete: a name too long"); close();
+      g_dirs="B\na\nC\n"; del(); ram[SD+0x5C8]=2; a->on_frame(); CHECK(said.back()=="Delete. 3 of 3: another game's save, C."+DKEYS,"delete: the last, names sorted without case"); close();
+      del(); ram[SD+0x5C8]=1; a->on_frame(); CHECK(said.back()=="Delete. 1 of 3: another game's save, a."+DKEYS,"delete: the first"); close();
+      del(); ram[SD+0x5C8]=5; a->on_frame(); CHECK(said.back()=="Delete. Not sure which save is chosen. Up to the top finds it."+DKEYS,"delete: other start rules, not sure"); close();
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=LIST&&ad<LIST+420); it=drop?ram.erase(it):std::next(it); }
+      h.list_saves=nullptr; g_dirs=""; ram[O+0x484]=0x10; ram[O+4]=1; a->on_frame(); }
     // Every check fails closed: silent, and Where Am I gives no Options line.
     auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame();
       bool quiet=said.size()==k2; a->command(oga::Command::WhereAmI); bool noq=said.size()==k2||said.back().rfind("Options.",0)!=0;
