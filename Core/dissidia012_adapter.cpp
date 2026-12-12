@@ -6827,6 +6827,7 @@ static const int SD_FADE = 37;
 static const uint32_t MD_PARAM = 0x08B84B54u, MD_SIZE = 0x2C4u, MD_TYPE = 0x34u, MD_TEXT = 0x3Cu, MD_TEXT_MAX = 512u;
 static const uint32_t MD_OPTIONS = 0x23Cu, MD_PRESSED = 0x240u, MD_YESNO = 0x10u, MD_OK = 0x20u, MD_DEFAULT_NO = 0x100u;
 static const int MD_FADE = 44;
+static const uint32_t MD_FORMAT = 0x13u;
 static bool AsciiAt(uint32_t a, const char* s, bool terminated)
 {
     size_t i = 0;
@@ -6898,6 +6899,7 @@ static bool MdText(char* out, size_t cap)
         uint32_t c = g_host->read8(g_host->ctx, MD_PARAM + MD_TEXT + i);
         if (c == 0) { out[n] = 0; while (n && out[n - 1] == ' ') out[--n] = 0; return n > 0; }
         if (c == '\n' || c == ' ') { space = n > 0; continue; }
+        if (c == MD_FORMAT) continue;   // "At least \x13352 KB": a mark before a number, not drawn
         if (c < 0x20u || c == 0x7Fu || c > 0xF4u) return false;   // UTF-8 passes through ("Memory Stick™")
         if (space && n + 1 < cap) out[n++] = ' ';
         space = false;
@@ -6930,6 +6932,304 @@ static void MdLine(bool whole, char* out, size_t cap)
     size_t n = strlen(out);
     snprintf(out + n, cap - n, "%s%s", n ? " " : "", g_mdYesNo ? (g_mdYes ? "Yes" : "No") : "OK");
 }
+// ---- Data Management's Save and Delete screens (addendum 109) ----
+// The Options row Data Management opens the firmware's savedata screens too. Save is a list save
+// (mode 5, name "GameData00", the 16 names GameData00 to GameData15 at +0x60, focus 0 at +0x5C8:
+// the slot named), Delete first sizes the card (mode 8, no screen) behind the box "Proceeding to
+// deletion screen", then lists every save folder on the memory stick (mode 7, "GameData*"). The
+// request block stays exactly as it was until the screen closes, and stays after it too when a
+// save ends well (the result at +0x1C reads 0 again), so the screen's witness is the Options
+// widget: O + 0x484 reads 0x210 from the moment either screen opens until it closes (0x10 before
+// and after). Measured on the disc 2026-12-12. The emulator draws these screens itself, so the
+// slot cursor and the sub-screens are followed from the pad's echoes, as the emulator's dialog
+// moves: Up and Down stop at each end, Cross on a slot with a save asks "Do you want to
+// overwrite the data?" on No (an empty slot saves at once), Cross on a save in the Delete list
+// asks "This save data will be deleted. Are you sure you want to continue?" on No, Circle or No
+// go back to the list, and Circle closes the screen once it says "Save completed" (Delete goes
+// back to the list, or to "There is no data"). The slots and folders come from the host's list,
+// in the order the emulator lists them (folders before files, names compared without case).
+// A held Up or Down repeats after 30 frames: then the cursor is only known to be somewhere
+// between where it was and that end, and no slot is named until Up or Down settles it.
+static const uint32_t OPT_STATE_SAVEDATA = 0x210u;
+static const uint32_t SD_LISTSAVE = 5u, SD_LISTALLDELETE = 7u, SD_FOCUS = 0x5C8u;
+static const int DM_HOLD = 28;       // frames a held Up or Down is trusted (the emulator repeats at 30)
+// Either screen ignores the pad while it fades in: a press 38 frames after the witness rose was
+// ignored and one 39 frames after was taken (measured on the disc). A press within two frames of
+// that edge may have gone either way, so it only widens what the cursor might be.
+static const int DM_FADE = 39, DM_EDGE = 2;
+static const int DM_MAX = 64, DM_NAME = 40;
+static const uint32_t DM_PAD_UP = 1u << 6, DM_PAD_DOWN = 1u << 7;   // the host's player pad bits
+enum { DM_OFF, DM_SAVE, DM_DELETE };
+enum { DMS_LIST, DMS_CONFIRM, DMS_WRITE, DMS_UNSURE, DMS_NODATA };
+static int g_dmKind = DM_OFF, g_dmSub = DMS_LIST, g_dmCount = 0, g_dmLo = 0, g_dmHi = -1, g_dmFrames = 0, g_dmHeld = 0;
+static bool g_dmYes = false, g_dmKnown = false;
+static char g_dmName[DM_MAX][DM_NAME];   // Save: the list's names; Delete: the folders
+static bool g_dmHas[DM_MAX];             // Save: that slot's folder is on the card
+static int DmUp(void)
+{
+    const uint32_t o = OPT_OBJ;
+    if (!g_host || u32(o) != OPT_TAG || u32(o + 0x2Cu) != o || u32(o + 0x18u) != OPT_SHOWN) return DM_OFF;
+    if (u32(o + OPT_STATE) != OPT_STATE_SAVEDATA) return DM_OFF;
+    if (u32(SD_PARAM) != SD_SIZE || !AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) || u32(SD_PARAM + SD_RESULT) != 0u) return DM_OFF;
+    uint32_t mode = u32(SD_PARAM + SD_MODE);
+    if (mode == SD_LISTSAVE && AsciiAt(SD_PARAM + SD_NAME, "GameData00", true)) return DM_SAVE;
+    if (mode == SD_LISTALLDELETE && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)) return DM_DELETE;
+    return DM_OFF;
+}
+// strcasecmp's order: bytes compared with ASCII letters folded to lower case.
+static int DmCaseCmp(const char* a, const char* b)
+{
+    for (;; a++, b++) {
+        int x = (unsigned char) *a, y = (unsigned char) *b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y || !x) return x - y;
+    }
+}
+// The memory stick's save folders, sorted as the emulator lists them; -1 when they can't all be
+// known (no host verb, a listing that may have been cut, a name too long or too many folders).
+static int DmFolders(char (*out)[DM_NAME], int max)
+{
+    if (!g_host || !g_host->list_saves) return -1;
+    static char dirs[32768];
+    uint32_t n = g_host->list_saves(g_host->ctx, dirs, sizeof dirs);
+    if (n + 40 >= sizeof dirs) return -1;
+    dirs[n] = 0;
+    int count = 0;
+    for (const char* p = dirs; *p; ) {
+        const char* nl = strchr(p, '\n');
+        if (!nl) return -1;   // the host ends every name with a line break
+        size_t len = (size_t) (nl - p);
+        if (len == 0 || len >= DM_NAME || count >= max) return -1;
+        memcpy(out[count], p, len);
+        out[count][len] = 0;
+        count++;
+        p = nl + 1;
+    }
+    for (int i = 1; i < count; i++)   // insertion sort, names compared without case
+        for (int j = i; j > 0 && DmCaseCmp(out[j - 1], out[j]) > 0; j--) {
+            char t[DM_NAME];
+            memcpy(t, out[j], DM_NAME); memcpy(out[j], out[j - 1], DM_NAME); memcpy(out[j - 1], t, DM_NAME);
+        }
+    return count;
+}
+// The Save list's names (GameData00, ...): their count, or -1 when the list can't be read.
+static int DmSaveNames(void)
+{
+    uint32_t list = u32(SD_PARAM + SD_LIST);
+    if (list < 0x08800000u || list >= 0x0A000000u) return -1;
+    for (uint32_t e = 0; e < (uint32_t) DM_MAX; e++) {
+        uint32_t len = 0;
+        for (; len < SD_LIST_ENTRY; len++) {
+            uint8_t c = g_host->read8(g_host->ctx, list + e * SD_LIST_ENTRY + len);
+            if (c == 0) break;
+            if (c <= 0x20u || c >= 0x7Fu || c == '/' || c == '\\') return -1;
+            g_dmName[e][len] = (char) c;
+        }
+        if (len == SD_LIST_ENTRY) return -1;
+        g_dmName[e][len] = 0;
+        if (len == 0) return e ? (int) e : -1;
+    }
+    return -1;
+}
+static void DmOpen(int kind)
+{
+    g_dmKind = kind;
+    g_dmSub = DMS_LIST;
+    g_dmYes = false;
+    g_dmFrames = 0;
+    g_dmHeld = 0;
+    g_dmKnown = false;
+    g_dmCount = 0;
+    g_dmLo = 0; g_dmHi = -1;
+    static char dirs[DM_MAX][DM_NAME];
+    int nd = DmFolders(dirs, DM_MAX);
+    if (nd < 0) return;
+    uint32_t focus = u32(SD_PARAM + SD_FOCUS);
+    if (kind == DM_DELETE) {
+        for (int i = 0; i < nd; i++) memcpy(g_dmName[i], dirs[i], DM_NAME);
+        g_dmCount = nd;
+        g_dmKnown = true;
+        if (nd == 0) { g_dmSub = DMS_NODATA; return; }
+        // The emulator's start rules that need nothing from the card: the slot named (no folder
+        // carries a slot name in this list: the first), the first and the last.
+        if (focus <= 1u) g_dmLo = g_dmHi = 0;
+        else if (focus == 2u) g_dmLo = g_dmHi = nd - 1;
+        else { g_dmLo = 0; g_dmHi = nd - 1; }
+        return;
+    }
+    int n = DmSaveNames();
+    if (n < 0) return;
+    char want[SD_CODE_LEN + SD_LIST_ENTRY + 2];
+    int first = -1, last = -1, firstEmpty = -1, lastEmpty = -1, named = 0;
+    for (int i = 0; i < n; i++) {
+        snprintf(want, sizeof want, "%s%s", SD_SELF, g_dmName[i]);
+        g_dmHas[i] = false;
+        for (int d = 0; d < nd; d++) if (!strcmp(dirs[d], want)) g_dmHas[i] = true;
+        if (g_dmHas[i]) { if (first < 0) first = i; last = i; }
+        else { if (firstEmpty < 0) firstEmpty = i; lastEmpty = i; }
+    }
+    for (int i = n - 1; i >= 0; i--) if (AsciiAt(SD_PARAM + SD_NAME, g_dmName[i], true)) named = i;
+    g_dmCount = n;
+    g_dmKnown = true;
+    int at = -1;
+    switch (focus) {
+    case 0: at = named; break;
+    case 1: at = 0; break;
+    case 2: at = n - 1; break;
+    case 5: at = first < 0 ? 0 : first; break;
+    case 6: at = last < 0 ? 0 : last; break;
+    case 7: at = firstEmpty < 0 ? 0 : firstEmpty; break;
+    case 8: at = lastEmpty < 0 ? 0 : lastEmpty; break;
+    default: break;   // the latest or oldest save: dates the card keeps to itself
+    }
+    if (at >= 0) g_dmLo = g_dmHi = at;
+    else { g_dmLo = 0; g_dmHi = n - 1; }
+}
+// One entry of the list: "Slot 1 of 16, your save." or "1 of 2: your save, slot 1."
+static void DmEntry(int i, char* out, size_t cap)
+{
+    if (g_dmKind == DM_SAVE) {
+        snprintf(out, cap, "Slot %d of %d, %s.", i + 1, g_dmCount, g_dmHas[i] ? "your save" : "empty");
+        return;
+    }
+    const char* f = g_dmName[i];
+    size_t cl = strlen(SD_SELF);
+    char what[DM_NAME + 48];
+    if (!strncmp(f, SD_SELF, cl)) {
+        const char* r = f + cl;
+        if (!strncmp(r, "GameData", 8) && r[8] >= '0' && r[8] <= '9' && r[9] >= '0' && r[9] <= '9' && !r[10])
+            snprintf(what, sizeof what, "your save, slot %d", (r[8] - '0') * 10 + (r[9] - '0') + 1);
+        else
+            snprintf(what, sizeof what, "your save, %s", *r ? r : f);
+    } else if (!strncmp(f, SD_PREV, cl)) {
+        snprintf(what, sizeof what, "DISSIDIA FINAL FANTASY save, %s", f[cl] ? f + cl : f);
+    } else {
+        snprintf(what, sizeof what, "another game's save, %s", f);
+    }
+    snprintf(out, cap, "%d of %d: %s.", i + 1, g_dmCount, what);
+}
+static void DmLine(bool whole, char* out, size_t cap)
+{
+    const bool save = g_dmKind == DM_SAVE;
+    const char* head = save ? "Save. " : "Delete. ";
+    const char* keys = save ? " Up and Down choose a slot, Cross saves there, Circle goes back."
+                            : " Up and Down choose a save, Cross deletes it, Circle goes back.";
+    char e[DM_NAME + 96];
+    out[0] = 0;
+    if (!g_dmKnown) {
+        snprintf(out, cap, "%s", save ? "Save. Cross saves, Circle goes back." : "Delete. Cross deletes, Circle goes back.");
+        return;
+    }
+    switch (g_dmSub) {
+    case DMS_NODATA:
+        snprintf(out, cap, "There is no data. Circle to go back.");
+        return;
+    case DMS_WRITE:
+        snprintf(out, cap, "%s", save ? "Saving. Circle goes back when it's done." : "Deleting. Circle goes back when it's done.");
+        return;
+    case DMS_UNSURE:
+        snprintf(out, cap, "Not sure which screen is up. Circle goes back.");
+        return;
+    case DMS_CONFIRM:
+        if (!whole) { snprintf(out, cap, "%s", g_dmYes ? "Yes" : "No"); return; }
+        if (save) snprintf(out, cap, "Do you want to overwrite the data? %s", g_dmYes ? "Yes" : "No");
+        else {
+            DmEntry(g_dmLo, e, sizeof e);
+            snprintf(out, cap, "%s This save data will be deleted. Are you sure you want to continue? %s", e, g_dmYes ? "Yes" : "No");
+        }
+        return;
+    default:
+        break;
+    }
+    if (g_dmLo == g_dmHi) DmEntry(g_dmLo, e, sizeof e);
+    else snprintf(e, sizeof e, "%s", save ? "Not sure which slot is chosen. Up to the top finds it." : "Not sure which save is chosen. Up to the top finds it.");
+    snprintf(out, cap, "%s%s%s", whole ? head : "", e, whole ? keys : "");
+}
+// A held Up or Down, from the host's own record of the player's pad.
+static void DmHoldFrame(void)
+{
+    if (!g_host->player_pad || g_dmSub != DMS_LIST || g_dmCount <= 0) { g_dmHeld = 0; return; }
+    uint32_t held = 0;
+    g_host->player_pad(g_host->ctx, &held, nullptr);
+    uint32_t dir = held & (DM_PAD_UP | DM_PAD_DOWN);
+    if (!dir || dir == (DM_PAD_UP | DM_PAD_DOWN)) { g_dmHeld = 0; return; }
+    if (++g_dmHeld != DM_HOLD) return;
+    if (dir & DM_PAD_UP) g_dmLo = 0;
+    else g_dmHi = g_dmCount - 1;
+}
+// After Delete's "Delete completed", Circle goes back to the list without the folder (or to
+// "There is no data"); while the folder is still on the card the screen is left as it was.
+static bool DmDeleted(void)
+{
+    static char dirs[DM_MAX][DM_NAME];
+    int nd = DmFolders(dirs, DM_MAX);
+    if (nd < 0) return false;
+    for (int d = 0; d < nd; d++) if (!strcmp(dirs[d], g_dmName[g_dmLo])) return false;
+    for (int i = 0; i < nd; i++) memcpy(g_dmName[i], dirs[i], DM_NAME);
+    g_dmCount = nd;
+    if (nd == 0) { g_dmSub = DMS_NODATA; return true; }
+    if (g_dmLo > nd - 1) g_dmLo = nd - 1;
+    g_dmHi = g_dmLo;
+    g_dmSub = DMS_LIST;
+    return true;
+}
+static bool DmCommand(oga::Command cmd)
+{
+    using C = oga::Command;
+    if (g_dmKind == DM_OFF) return false;
+    if (cmd != C::MenuNext && cmd != C::MenuPrev && cmd != C::MenuLeft && cmd != C::MenuRight && cmd != C::OskType && cmd != C::OskDelete) return false;
+    if (!g_dmKnown || g_dmFrames < DM_FADE - DM_EDGE) return true;   // the screen ignores the pad while it fades in
+    const bool edge = g_dmFrames < DM_FADE + DM_EDGE;
+    char line[DM_NAME + 256];
+    const bool save = g_dmKind == DM_SAVE;
+    switch (g_dmSub) {
+    case DMS_LIST:
+        if (cmd == C::MenuPrev || cmd == C::MenuNext) {
+            int d = cmd == C::MenuPrev ? -1 : 1;
+            if (!edge || d < 0) g_dmLo += d;
+            if (!edge || d > 0) g_dmHi += d;
+            if (g_dmLo < 0) g_dmLo = 0;
+            if (g_dmHi < 0) g_dmHi = 0;
+            if (g_dmLo > g_dmCount - 1) g_dmLo = g_dmCount - 1;
+            if (g_dmHi > g_dmCount - 1) g_dmHi = g_dmCount - 1;
+            g_dmHeld = 0;
+            DmLine(false, line, sizeof line);
+            SayGrouped(line, "menu", oga::Priority::High);
+        } else if (cmd == C::OskType) {
+            if (g_dmLo != g_dmHi || edge) { g_dmSub = DMS_UNSURE; return true; }
+            if (save && !g_dmHas[g_dmLo]) g_dmSub = DMS_WRITE;
+            else { g_dmSub = DMS_CONFIRM; g_dmYes = false; }
+            DmLine(true, line, sizeof line);
+            SayGrouped(line, "menu", oga::Priority::High);
+        }
+        return true;
+    case DMS_CONFIRM:
+        if (cmd == C::MenuLeft || cmd == C::MenuRight) {
+            g_dmYes = cmd == C::MenuLeft;
+            DmLine(false, line, sizeof line);
+            SayGrouped(line, "menu", oga::Priority::High);
+        } else if (cmd == C::OskType || cmd == C::OskDelete) {
+            g_dmSub = (cmd == C::OskType && g_dmYes) ? DMS_WRITE : DMS_LIST;
+            DmLine(g_dmSub == DMS_WRITE, line, sizeof line);
+            SayGrouped(line, "menu", oga::Priority::High);
+        }
+        return true;
+    case DMS_WRITE:
+        // Save: Circle closes the screen once the save is done. Delete: back to the list.
+        if (cmd == C::OskDelete && !save && DmDeleted()) {
+            DmLine(g_dmSub == DMS_NODATA, line, sizeof line);
+            SayGrouped(line, "menu", oga::Priority::High);
+        }
+        return true;
+    case DMS_UNSURE:
+        if (cmd == C::OskDelete) g_dmSub = DMS_LIST;   // every screen but the list goes back to it
+        return true;
+    default:
+        return true;
+    }
+}
+
 // True while either screen is up: it covers everything else.
 static bool DlgFrame(void)
 {
@@ -6957,6 +7257,20 @@ static bool DlgFrame(void)
     } else if (sd) {
         g_sdFrames++;
     }
+    int dm = md || sd ? DM_OFF : DmUp();
+    if (dm != DM_OFF && dm != g_dmKind) {
+        DmOpen(dm);
+        DmLine(true, line, sizeof line);
+        SayLine(line, oga::Priority::Normal);
+    } else if (dm != DM_OFF) {
+        g_dmFrames++;
+        DmHoldFrame();
+    } else if (g_dmKind != DM_OFF) {
+        // Closed: with a save written and the result still 0, the save is done ("Save completed").
+        if (g_dmKind == DM_SAVE && g_dmSub == DMS_WRITE && !md && u32(SD_PARAM + SD_RESULT) == 0u)
+            SayLine("Saved.", oga::Priority::Normal);
+        g_dmKind = DM_OFF;
+    }
     uint32_t res = u32(SD_PARAM + SD_RESULT);
     bool cancel = g_sdUp && !sd && (res == 1u || res == SD_NO_DATA);
     bool closed = (g_sdUp || g_mdUp) && !sd && !md;
@@ -6970,7 +7284,7 @@ static bool DlgFrame(void)
     if (cancel) { g_lastTitle = -1; g_lastCfg = -1; g_titleMute = false; }   // Data Config's row too
     else if (closed) g_titleMute = true;
     if (g_titleMute && u32(TITLE_CURSOR + 0x10) != 0xBE43u) g_titleMute = false;
-    return md || sd;
+    return md || sd || dm != DM_OFF;
 }
 // The pad's echoes: Left and Right move the box's Yes and No (it stops at each end), Cross on
 // the Load screen starts the load.
@@ -6983,6 +7297,7 @@ static bool DlgCommand(oga::Command cmd)
         SayGrouped(line, "menu", oga::Priority::High);
         return true;
     }
+    if (!g_mdUp && !g_sdUp && DmCommand(cmd)) return true;
     if (g_sdUp && !g_mdUp && cmd == oga::Command::OskType && g_sdNoData) {
         SdLine(line, sizeof line);   // Cross does nothing there: say what does
         SayGrouped(line, "menu", oga::Priority::High);
@@ -7001,9 +7316,10 @@ static bool SayDlg(oga::Priority pri)
     char line[640];
     if (g_mdUp) { MdLine(true, line, sizeof line); SayLine(line, pri); return true; }
     if (g_sdUp) { SdLine(line, sizeof line); SayLine(line, pri); return true; }
+    if (g_dmKind != DM_OFF) { DmLine(true, line, sizeof line); SayLine(line, pri); return true; }
     return false;
 }
-static void DlgReset(void) { g_sdUp = g_sdLoading = g_sdNoData = g_sdPrev = g_mdUp = false; g_mdYes = true; g_mdYesNo = g_mdOk = false; g_sdFrames = g_mdFrames = 0; g_titleMute = false; }
+static void DlgReset(void) { g_sdUp = g_sdLoading = g_sdNoData = g_sdPrev = g_mdUp = false; g_mdYes = true; g_mdYesNo = g_mdOk = false; g_sdFrames = g_mdFrames = 0; g_titleMute = false; g_dmKind = DM_OFF; g_dmSub = DMS_LIST; g_dmCount = 0; g_dmKnown = false; }
 
 static void OnFrame(void)
 {

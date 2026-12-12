@@ -18101,3 +18101,114 @@ missing page count.
 
 Not read yet: the PSP's own Save and Delete screens from Data
 Management.
+
+## Addendum 109: Data Management's Save and Delete screens
+
+Options' Data Management row opens the firmware's savedata screens:
+Save (Cross on "Save") and Delete (Right, then Cross). The emulator
+draws them itself, as it draws the title's Load screen (addendum 97),
+so their cursor and their inner screens never reach guest memory.
+Measured on the disc 2026-12-12 with a copy of the save card.
+
+A. THE REQUESTS. Both use the request block at 0x08BAEF18 (size 0x600,
+"ULUS10566" at +0x3C).
+- Save: mode 5 (list save) at +0x30, "GameData00" at +0x4C, the names
+  GameData00 to GameData19 at +0x60 (20 slots, 20 bytes each), focus 0
+  at +0x5C8 (the slot named at +0x4C, so slot 1).
+- Delete: Cross on the row first puts up the game's box "Proceeding to
+  deletion screen. *At least 352 KB of free space is necessary to save
+  game data." (options 0xA3, an OK box) while the request sizes the card
+  (mode 8, no screen). OK opens mode 7 (list all delete) with
+  "GameData*": the list is every save folder on the memory stick, other
+  games' too, in the emulator's directory order (folders before files,
+  names compared without case, as File::GetFilesInDir sorts).
+- Nothing in the block changes while the screens are up, and after a
+  save ends well it stays exactly as it was (the result at +0x1C reads
+  0). Circle on either list sets the result to 1 (and Save's own box
+  "Game was not saved..." follows).
+
+B. THE WITNESS. A whole-RAM diff (Options idle, Save list, a slot
+moved, the overwrite question, Save completed, back on Options) found
+O + 0x484 (0x096B25F0) reading 0x210 from the moment either screen
+opens until it closes, 0x10 before and after; the Delete flow showed
+the same. The reader takes a screen as up only with the Options
+widget's tag, back pointer and drawn-row count, 0x210, the request's
+size and code, result 0, and mode 5 with "GameData00" or mode 7 with
+"GameData*".
+
+C. THE INNER SCREENS (the emulator's PSPSaveDialog, v2.0, confirmed on
+the disc):
+- Up and Down move the list and stop at each end; held, they repeat
+  after 30 frames and then every 10.
+- Save, Cross on a slot with a save: "Do you want to overwrite the
+  data?" on No; Left Yes, Right No; Cross on Yes writes, Cross on No or
+  Circle go back to the list. Cross on an empty slot writes at once.
+  The write took under 5 frames; "Save completed" then waits for
+  Circle, which closes the screen.
+- Delete, Cross on a save: "This save data will be deleted. Are you
+  sure you want to continue?" on No, the same keys. After "Delete
+  completed", Circle goes back to the list without that folder (the
+  cursor stays put, or moves up from the end), or to "There is no
+  data" when none is left.
+- Either screen ignores the pad while it fades in: a Down 38 frames
+  after the witness rose was ignored, one 39 frames after moved the
+  cursor (tested at 30, 35, 37, 38, 39, 40 and on to 52 frames).
+
+D. THE READER. The cursor and the inner screens are followed from the
+pad's echoes, with the same stops. The slots' saves and the folders
+come from the host's list of save folders.
+- Arrival: "Save. Slot 1 of 20, your save. Up and Down choose a slot,
+  Cross saves there, Circle goes back." / "Delete. 1 of 4: another
+  game's save, ULJM05000DATA. Up and Down choose a save, Cross deletes
+  it, Circle goes back." Delete names this game's saves "your save,
+  slot 1", the first game's (ULUS10437) "DISSIDIA FINAL FANTASY save,
+  GameData00" and any other folder "another game's save" with its
+  folder name.
+- Up and Down: "Slot 2 of 20, empty.", "3 of 4: your save, slot 1."
+- The questions: "Do you want to overwrite the data? No", and for
+  Delete the save first: "3 of 4: your save, slot 1. This save data
+  will be deleted. Are you sure you want to continue? No". Left and
+  Right say "Yes" or "No".
+- Writing: "Saving. Circle goes back when it's done." and, when the
+  screen closes with the result still 0, "Saved."; "Deleting. Circle
+  goes back when it's done.", then Circle says the entry the cursor is
+  on in the shorter list, or "There is no data. Circle to go back."
+  While the folder is still listed, Circle there changes nothing.
+- The start follows the emulator's own rules where the request holds
+  what they need (the slot named, first, last, first or last with a
+  save or empty); otherwise, after a press within two frames of the
+  fade's edge, or once Up or Down has been held 28 frames (the host's
+  pad record), the cursor is only known to lie in a range, and the
+  reader says "Not sure which slot is chosen. Up to the top finds it."
+  until Up or Down narrows it to one. Cross while not sure: "Not sure
+  which screen is up. Circle goes back." until Circle.
+- With no host folder list, or a list or name it can't read, only
+  "Save. Cross saves, Circle goes back." / "Delete. Cross deletes,
+  Circle goes back." and the pad says nothing.
+- The game's box text skips the byte 0x13 before "352 KB" (drawn as an
+  unknown glyph on the disc); other control bytes still silence a box.
+
+ON THE DISC (US, a copy of the save card): Save opened on "Slot 1 of
+20, your save."; Down, Down, Up said slots 2, 3, 2; Cross on slot 2
+(empty) said "Saving. ..." and Circle "Saved.", and the folder
+ULUS10566GameData01 appeared. Cross on slot 1 asked the overwrite
+question on No, Left Yes, Cross saved, Circle "Saved.". With four
+folders on the card (two of this game's, one of the first game's, one
+other), Delete read the box, then "1 of 4: another game's save,
+ULJM05000DATA.", Down, Down "3 of 4: your save, slot 1.", Cross the
+question naming it, Left, Cross, Circle "3 of 3: your save, slot 2."
+and the folder ULUS10566GameData00 was gone; the screenshots showed the
+question and the cursor where the reader said. A Down held 80 frames moved the
+cursor two slots (to slot 3; the screen repeats more slowly than the
+emulator's 30 frames suggest, so the reader's 28 is on the safe side);
+the reader said "Not sure which slot is chosen." from the hold on, and
+seven Ups later, with the cursor back on slot 1 in the screenshot, it
+still said so, since it can't tell that from the hold.
+
+TESTS: the host test gains the Save and Delete flows, the start rules,
+the fade's edge, a held pad, the game's box on top of the screen, and
+every way the request, the witness or the folder list can fail (1749
+checks in all). All 42 sabotaged versions of the new code failed it.
+
+Not read yet: how far a held Up or Down really moves on these screens
+(the reader only widens its range to the end).
