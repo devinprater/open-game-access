@@ -5700,20 +5700,51 @@ static const uint32_t OPT_ROW_SIZE = 28u, OPT_EXTRA_SIZE = 8u, OPT_MAX_ROWS = 40
 static const uint32_t OPT_MAX_ID = 0x20u;
 static const uint32_t OPT_STATE = 0x484u, OPT_STATE_BOX = 0x12u, OPT_BOX_NODE = 0xB0u, OPT_BOX = 0x2Cu, OPT_BOX_TAG = 9u;
 static const int OPT_DEFAULTS_LINE = 6;
-struct OptView { uint32_t tbl, rec; int row, rows, label, value, help, box; bool none; };
-static int OptExtraLine(uint32_t first, uint32_t n, int kind, int pick, bool* none)
+// Cross on Battle Tutorials shows that tutorial's picture pages over the list (addendum 108):
+// O + 0x484 reads 0x50 while they are up, O + 0x490 is the page showing and O + 0x494 how many.
+// The pictures are those of the tutorial record (the table the fight's tutorial pages use)
+// whose flag is the list entry's flag, leaving out the records of kind 5 (the fight's lesson
+// sets, which share tutorial 1's flag).
+static const uint32_t OPT_STATE_PAGE = 0x50u, OPT_PAGE = 0x490u, OPT_PAGES = 0x494u, TUT_REC_LESSONS = 5u;
+struct OptView { uint32_t tbl, rec; int row, rows, label, value, help, box, page, pages, pic; bool none; };
+static int OptExtraLine(uint32_t first, uint32_t n, int kind, int pick, bool* none, uint32_t* flag)
 {
     int seen = 0;
     *none = true;
+    *flag = 0xFFFFu;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t e = first + OPT_EXTRA_SIZE * i;
         if (g_host->read8(g_host->ctx, e + 4u) != (uint32_t) kind) continue;
         uint32_t f = g_host->read16(g_host->ctx, e + 2u);
         if (f != 0xFFFFu && EventFlag(f) != 1) continue;
         *none = false;
-        if (seen++ == pick) return (int) g_host->read16(g_host->ctx, e);
+        if (seen++ == pick) { *flag = f; return (int) g_host->read16(g_host->ctx, e); }
     }
     return -1;
+}
+// The picture on page `page` of the tutorial whose list entry has flag f, when the tutorial has
+// `pages` pictures; 0 when the record can't be found, is not the only one or doesn't agree.
+static int OptTutPicture(uint32_t f, int page, int pages)
+{
+    uint32_t tbl = u32(TUT_REC_TABLE), hdr = u32(TUT_REC_COUNT);
+    if (f == 0xFFFFu || !PdmHeap(tbl) || !PdmHeap(hdr)) return 0;
+    uint32_t n = u32(hdr + 8u);
+    if (n == 0 || n > 256) return 0;
+    int pic = 0, found = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t e = tbl + 16u * i;
+        if (g_host->read16(g_host->ctx, e + 6u) != f || g_host->read16(g_host->ctx, e + 2u) == TUT_REC_LESSONS) continue;
+        if (++found > 1) return 0;
+        int k = 0;
+        for (uint32_t sl = 0; sl < 3; sl++) {
+            int p = (int16_t) g_host->read16(g_host->ctx, e + 8u + 2u * sl);
+            if (p < 0) continue;
+            if (p < 1 || p > TUT_PAGES) return 0;
+            if (k++ == page) pic = p;
+        }
+        if (k != pages) return 0;
+    }
+    return pic;
 }
 // The Options row under the cursor: false when the list is not up (or fails its checks).
 static bool OptRead(OptView* v)
@@ -5743,6 +5774,7 @@ static bool OptRead(OptView* v)
     if (id >= OPT_MAX_ID) return false;
     int pick = (int) g_host->read8(g_host->ctx, o + OPT_VALS + id);
     v->tbl = tbl; v->rec = rec; v->row = (int) cur; v->rows = shown; v->none = false; v->box = -1;
+    v->page = -1; v->pages = 0; v->pic = 0;
     uint32_t b = o - OPT_BOX;
     if (u32(o + OPT_STATE) == OPT_STATE_BOX && u32(o + OPT_BOX_NODE) && u32(b) == OPT_BOX_TAG && u32(b + 0xCu) == 1u && u32(b + 4u) <= 1u)
         v->box = (int) u32(b + 4u);
@@ -5752,7 +5784,13 @@ static bool OptRead(OptView* v)
         uint32_t line = pick < 8 ? g_host->read16(g_host->ctx, rec + 0xAu + 2u * (uint32_t) pick) : 0xFFFFu;
         v->value = line == 0xFFFFu ? -1 : (int) line;
     } else {
-        v->value = OptExtraLine(end, extras, (int) kind, pick, &v->none);
+        uint32_t flag;
+        v->value = OptExtraLine(end, extras, (int) kind, pick, &v->none, &flag);
+        int page = (int) u32(o + OPT_PAGE), pages = (int) u32(o + OPT_PAGES);
+        if (kind == 0u && u32(o + OPT_STATE) == OPT_STATE_PAGE && !v->none && pages >= 1 && page >= 0 && page < pages) {
+            v->pic = OptTutPicture(flag, page, pages);
+            if (v->pic > 0) { v->page = page; v->pages = pages; }
+        }
     }
     return true;
 }
@@ -5788,12 +5826,21 @@ static bool OptBoxLine(const OptView& v, bool question, char* out, size_t cap)
     snprintf(out, cap, "%s %s.", q, pick);
     return true;
 }
+// A tutorial page: its words, the page and what Cross and Circle do (as the page draws them).
+static void OptPageLine(const OptView& v, char* out, size_t cap)
+{
+    bool last = v.page + 1 >= v.pages;
+    const char* keys = last ? (v.page ? "Cross to close, Circle to go back." : "Cross to close.")
+                            : (v.page ? "Cross for next, Circle to go back." : "Cross for next.");
+    if (v.pages > 1) snprintf(out, cap, "%s Page %d of %d. %s", kTutPages[v.pic], v.page + 1, v.pages, keys);
+    else snprintf(out, cap, "%s %s", kTutPages[v.pic], keys);
+}
 // Yes on the box puts the defaults in 12 frames after the box goes (measured on the disc), so the
 // row waits OPT_BOX_WAIT frames before it is said.
 static const int OPT_BOX_WAIT = 24;
-static int g_optRow = -1, g_optValue = -2, g_optBox = -1, g_optWait = 0;
+static int g_optRow = -1, g_optValue = -2, g_optBox = -1, g_optWait = 0, g_optPage = -1, g_optPic = 0;
 static bool g_optNone = false;
-static void OptReset(void) { g_optRow = -1; g_optValue = -2; g_optBox = -1; g_optWait = 0; g_optNone = false; }
+static void OptReset(void) { g_optRow = -1; g_optValue = -2; g_optBox = -1; g_optWait = 0; g_optNone = false; g_optPage = -1; g_optPic = 0; }
 // True while the list is up. On arrival "Options. " and the row; a new row is said with its
 // help line, a new value on the same row (Left and Right) alone. The defaults box is said with
 // its question, its choice alone as it moves, and the row (without its help line, as it reads
@@ -5804,7 +5851,11 @@ static bool OptFrame(void)
     if (!OptRead(&v)) { OptReset(); return false; }
     char line[800], body[760];
     line[0] = 0;
-    if (v.box >= 0) {
+    if (v.pic > 0) {
+        if (v.page != g_optPage || v.pic != g_optPic) OptPageLine(v, line, sizeof line);
+    } else if (g_optPage >= 0) {
+        OptLine(v, false, false, line, sizeof line);   // back on the list from the pages
+    } else if (v.box >= 0) {
         g_optWait = 0;
         if (g_optBox < 0) OptBoxLine(v, true, line, sizeof line);
         else if (v.box != g_optBox) OptBoxLine(v, false, line, sizeof line);
@@ -5821,7 +5872,7 @@ static bool OptFrame(void)
         if (v.none) snprintf(line, sizeof line, "unavailable");
         else if (v.value >= 0) MsgLine(v.tbl, v.value, line, sizeof line, &shown);
     }
-    g_optRow = v.row; g_optValue = v.value; g_optNone = v.none; g_optBox = v.box;
+    g_optRow = v.row; g_optValue = v.value; g_optNone = v.none; g_optBox = v.box; g_optPage = v.page; g_optPic = v.pic;
     if (line[0]) SayLine(line, oga::Priority::Normal);
     return true;
 }
@@ -5830,7 +5881,9 @@ static bool SayOpt(oga::Priority pri)
     OptView v;
     char line[800], body[760];
     if (!OptRead(&v)) return false;
-    if (v.box >= 0) {
+    if (v.pic > 0) {
+        OptPageLine(v, line, sizeof line);
+    } else if (v.box >= 0) {
         if (!OptBoxLine(v, true, line, sizeof line)) return false;
     } else {
         if (!OptLine(v, true, true, body, sizeof body)) return false;

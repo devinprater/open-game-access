@@ -2997,6 +2997,44 @@ int main(){
     k=said.size(); run(3); CHECK(said.size()==k,"options: the box's widget left behind, silent");
     ram[O+0x484]=0x12; ram[O+0xB0]=0; a->on_frame(); CHECK(said.size()==k,"options: no box node, no box");
     ram[O+0x484]=0x10;
+    // Cross on Battle Tutorials: that tutorial's picture pages (addendum 108).
+    { const uint32_t TT=0x09AC53E4, TH=0x09AC53D4;
+      auto rec=[&](uint32_t i,uint32_t key,uint32_t kind,uint32_t flag,int p0,int p1,int p2){ uint32_t e=TT+16*i; ram[e]=key; ram[e+2]=kind; ram[e+4]=0xFFFF; ram[e+6]=flag; ram[e+8]=(uint16_t)p0; ram[e+10]=(uint16_t)p1; ram[e+12]=(uint16_t)p2; };
+      rec(0,0x39,5,0x24E,36,57,58); rec(1,0x47,0,0x24E,1,2,3); rec(2,2,0,0x24F,5,6,-1); rec(3,0x4A,0,0x251,8,-1,-1);
+      ram[0x089D77FC]=TT; ram[0x089D77F8]=TH; ram[TH+8]=4;
+      const std::string P1="Bravery attacks: use Circle to steal bravery! Pressing Circle will steal your opponent's bravery (attack strength)! Beware! Circle attacks won't take away any HP!";
+      const std::string P2="HP attacks: use Square to deal damage! Deal HP damage equivalent to your bravery! Hit with Square!";
+      const std::string P3="Boost strength with a Bravery Break! Knock your opponent's bravery to 0 to give yours a boost! Grab bravery with Circle, then deal damage with Square!";
+      const std::string P8="Whiz around with Quickmove! Press Triangle when you see a Quickmove indicator! This will send you speeding across the stage!";
+      ram[O+4]=3; ram[O+0x20D]=0; a->on_frame();
+      k=said.size(); ram[O+0x484]=0x50; ram[O+0x490]=0; ram[O+0x494]=3; a->on_frame();
+      CHECK(said.size()==k+1&&said.back()==P1+" Page 1 of 3. Cross for next.","options: a tutorial's first page");
+      a->on_frame(); CHECK(said.size()==k+1,"options: the page said once");
+      ram[O+0x490]=1; a->on_frame(); CHECK(said.back()==P2+" Page 2 of 3. Cross for next, Circle to go back.","options: the next page, with Circle back");
+      ram[O+0x490]=2; a->on_frame(); CHECK(said.back()==P3+" Page 3 of 3. Cross to close, Circle to go back.","options: the last page closes on Cross");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==P3+" Page 3 of 3. Cross to close, Circle to go back.","options: Where Am I on a page");
+      ram[O+0x484]=0x10; a->on_frame(); CHECK(said.back()=="Battle Tutorials: 1: Bravery Attacks.","options: closed, the row again");
+      ram[O+0x20D]=2; a->on_frame(); ram[O+0x484]=0x50; ram[O+0x490]=0; ram[O+0x494]=1; a->on_frame();
+      CHECK(said.back()==P8+" Cross to close.","options: a one-page tutorial");
+      ram[O+0x484]=0x10; a->on_frame(); ram[O+0x20D]=1; a->on_frame();
+      ram[O+0x484]=0x50; ram[O+0x490]=1; ram[O+0x494]=2; a->on_frame(); CHECK(said.back().rfind("The ultimate technique: EX Burst!",0)==0,"options: tutorial 2's second picture");
+      ram[O+0x484]=0x10; a->on_frame(); ram[O+0x20D]=0; a->on_frame();
+      // A page that can't be matched to its record stays silent, and Where Am I gives the row.
+      auto badPage=[&](const char* what,uint32_t ad,uint32_t v,uint32_t page,uint32_t pages){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size();
+        ram[O+0x484]=0x50; ram[O+0x490]=page; ram[O+0x494]=pages; a->on_frame(); bool quiet=said.size()==k2;
+        a->command(oga::Command::WhereAmI); bool row=said.back().rfind("Options. Battle Tutorials: 1:",0)==0;
+        CHECK(quiet&&row,what); ram[ad]=old; ram[O+0x484]=0x10; a->on_frame(); };
+      badPage("options page: count differs from the pictures",TH+8,4,0,2);
+      badPage("options page: past the last page",TH+8,4,3,3);
+      badPage("options page: a lesson set's record taken too",TT+2,0,0,3);
+      badPage("options page: a picture out of range",TT+16+12,64,0,3);
+      badPage("options page: no records",TH+8,0,0,3);
+      badPage("options page: four pages",TH+8,4,0,4);
+      ram[O+0x484]=0x51; ram[O+0x490]=0; ram[O+0x494]=3; k=said.size(); a->on_frame(); CHECK(said.size()==k,"options page: another state, silent");
+      ram[O+0x484]=0x10; a->on_frame();
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=TT&&ad<TT+64)||ad==TH+8||ad==0x089D77FC||ad==0x089D77F8||ad==O+0x490||ad==O+0x494;
+        it=drop?ram.erase(it):std::next(it); }
+      ram[O+4]=1; a->on_frame(); }
     // Every check fails closed: silent, and Where Am I gives no Options line.
     auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame();
       bool quiet=said.size()==k2; a->command(oga::Command::WhereAmI); bool noq=said.size()==k2||said.back().rfind("Options.",0)!=0;
