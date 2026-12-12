@@ -18212,3 +18212,68 @@ checks in all). All 42 sabotaged versions of the new code failed it.
 
 Not read yet: how far a held Up or Down really moves on these screens
 (the reader only widens its range to the end).
+
+## Addendum 110: Data Config's editor
+
+The start menu's Data Config (screenshots of each step) opens a list of
+eight rows: Player Name, Play Plan, Bonus Day, Battle Mode, Story Mode,
+Party, Friend Card, Original Rules. It was silent; the start menu's own
+row for it was the last thing said.
+
+MEASURED (US disc, 2026-12-12, a copy of the save card): it is the
+first boot's setup object again. The screen id at 0x096AEC1C reads 6,
+the cursor at 0x096AEA70 runs 0 to 7 (tag 8 at -4, max 7 at +8), and
+the list wraps (Down on row 7 goes to 0, Up on 0 to 7). The substate
+at 0x096AEC18 reads 0 on the list. The values the rows show, each
+changed in the game and read back:
+
+- the name, UTF-16 at 0x096AECEA (the keyboard edits this copy);
+- Bonus Day at 0x096AEC34, Sun 0 to Sat 6 (Mon read 1, Tue 2);
+- Play Plan at 0x096AEC3C, Casual 0, Average 1, Hardcore 2;
+- Battle Mode at 0x096AEC40, Action-style 0, RPG Mode 1;
+- Story Mode at 0x096AEC44, Standard 0, Strong 1, Moderate 2.
+
+Cross on a row opens the setup screen with that row's id (10 Play Plan,
+12 Bonus Day, 14 Battle Mode, 16 Story Mode), already read, starting on
+the current value; Player Name opens the name keyboard (also read).
+Battle Mode and Story Mode apply at once. Play Plan and Bonus Day put
+up a box first, "This will change your play plan. Proceed?" or "This
+will change your Bonus Day. Proceed?" (the setup module's own strings,
+UTF-16 near 0x096AF0EE): the box's cursor is the one at 0x096AEA44
+(tag 9 at -4, max 1 at +8; 0 Yes, 1 No), it opens on No, and Left and
+Right move it. The substate reads 0xA for 9 frames while the box opens,
+2 while it is up, and 6 for 12 frames while it shuts. No (or Circle)
+then goes back to 0 on the row's screen with its cursor unmoved; Yes
+goes from 6 to 0x80 under "Play plan changed." or "Bonus Day changed.",
+then 0x40, then id 5, then id 6 with 0x20, then the list (substate 0)
+with the new value.
+
+WHAT IT SAYS: on arrival, "Data Config. Select a category to edit."
+and the row with its value, "Player Name: PPSSPP."; moves say the row,
+"Bonus Day: Mon."; Party, Friend Card and Original Rules say their name
+alone, as does a row whose value can't be read (out of range, or a name
+that is empty or runs past 16 letters). Where Am I adds the place,
+"..., 2 of 8." The box is said whole when it appears, "This will
+change your play plan. Proceed? No", then Yes or No as it moves; the
+"changed." line is said when it appears; No brings the row's screen
+back whole. Where Am I on the box or the line says them.
+
+ON THE DISC: arrival "Data Config. Select a category to edit. Player
+Name: PPSSPP."; Down through the list read each row as above; Story
+Mode changed to Strong came back as "Story Mode: Strong."; Play Plan's
+box said "... Proceed? No", Left "Yes", Right "No"; Yes, Cross said
+"Play plan changed." and the list came back on "Play Plan: Average."
+Bonus Day: Down to Tue, Cross, the box, Cross on No said "Which day of
+the week do you play the most? Tue", Cross, Left, Cross said "Bonus Day
+changed.", Cross "Data Config. Select a category to edit. Bonus Day:
+Tue." Circle on the box also brought the screen back, and Circle there
+left Play Plan as it was.
+
+TESTS: every row and value, the wrap, the counts, each check failing
+(id, substate, tag, max, cursor, the title up), the box and its line
+on their own screens only, the shut box, attaching again, and the
+question kept behind a "changed." line in the real queue (1825 checks
+in all). All 41 sabotaged versions of the new code failed it.
+
+Not read yet: the Party, Friend Card and Original Rules screens, and
+what 0x096AEC38 holds (it went 0 to 1 after the Bonus Day change).
