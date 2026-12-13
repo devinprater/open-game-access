@@ -2424,6 +2424,105 @@ int main(){
       for(uint32_t i=0;i<0x60;i++) ram[NT+i]=0;
       ram[0x089D6854]=0; ram[R+0x24]=0; ram[R+0x28]=0; model(AA,""); model(AB,""); ram[P+0x14]=A;
       ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
+    // Addendum 116: Assist Lock. The word at 0x089D69F8 points at the assist manager, whose words
+    // +0x28 and +0x2C point at each fighter's state machine (fighter at -0x18, class 0x08AEED18 at
+    // +4, state at +8, time in that state at +0x10). State 2 is the lock; it lasts until the time
+    // reaches the float at +0x28 of *(0x08B4B038) times the halfword at 0x09AFDE90 over 100.
+    { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
+      const uint32_t SA=0x09762250u, SB=0x09763070u, AA=0x0978A5E0u, AB=0x0978CCE0u;
+      const uint32_t MG=0x08B86C94u, MA=0x09791550u, MB=0x09791D60u, LT=0x08C00100u, PCT=0x09AFDE90u;
+      off(); run(2); ram[A+0xD5C]=0; ram[B+0xD5C]=0; ram[P+0x14]=A;
+      ram[A+0x52C]=SA; ram[SA+0x0C]=1000; ram[SA+0x08]=0; fl(SA+0x18,1000.0f); fl(SA+0x1C,2330.0f); ram[A+0x5B0]=0x10035u;
+      ram[B+0x52C]=SB; ram[SB+0x0C]=1428; ram[SB+0x08]=1090; fl(SB+0x18,4567.0f); fl(SB+0x1C,4000.0f); ram[B+0x5B0]=0x10031u;
+      ram[L+0x40]=AA; ram[L+0x44]=AB;
+      // The foe's machine is listed first: each is found by the fighter it names.
+      ram[0x089D69F8]=MG; ram[MG+0x28]=MB; ram[MG+0x2C]=MA;
+      ram[MA-0x18]=A; ram[MA+4]=0x08AEED18u; ram[MA+8]=2; fl(MA+0x10,0.0f);
+      ram[MB-0x18]=B; ram[MB+4]=0x08AEED18u; ram[MB+8]=0; fl(MB+0x10,0.0f);
+      ram[0x08B4B038]=LT; fl(LT+0x28,1200.0f); ram[PCT]=100;
+      auto where=[&](const std::string& o,const std::string& f){ return "Your HP 1000, Bravery 73, EX gauge 10 percent"+o+". Foe HP 338, Bravery 117, EX gauge 45 percent"+f+". Stage Bravery 133."; };
+      auto own=[&](){ a->command(oga::Command::WhereAmI); std::string s=said.back(); size_t i=s.find(". Foe HP"); return i==std::string::npos?s:s.substr(0,i+1); };
+      auto ownIs=[&](const std::string& part){ return "Your HP 1000, Bravery 73, EX gauge 10 percent"+part+"."; };
+      const std::string G23=", Assist gauge 23 percent", G40=", Assist gauge 40 percent";
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"lock: fight joined during a lock, primed silently");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist locked, 20 seconds left",G40),"lock: where gives the time left");
+      fl(MA+0x10,1139.0f); CHECK(own()==ownIs(", Assist locked, 2 seconds left"),"lock: part of a second counts as a second");
+      fl(MA+0x10,1140.0f); CHECK(own()==ownIs(", Assist locked, 1 second left"),"lock: one second, singular");
+      fl(MA+0x10,1199.5f); CHECK(own()==ownIs(", Assist locked, 1 second left"),"lock: just short of the limit");
+      fl(MA+0x10,1200.0f); CHECK(own()==ownIs(", Assist locked"),"lock: time at the limit, no seconds");
+      fl(MA+0x10,1500.0f); CHECK(own()==ownIs(", Assist locked"),"lock: time past the limit, no seconds");
+      fl(MA+0x10,600.0f); ram[PCT]=50; CHECK(own()==ownIs(", Assist locked"),"lock: half the limit already reached");
+      fl(MA+0x10,0.0f); CHECK(own()==ownIs(", Assist locked, 10 seconds left"),"lock: the percentage scales the limit");
+      ram[PCT]=0xFFFF; CHECK(own()==ownIs(", Assist locked"),"lock: negative percentage, no seconds");
+      ram[PCT]=0; CHECK(own()==ownIs(", Assist locked"),"lock: zero percentage, no seconds");
+      ram[PCT]=1001; CHECK(own()==ownIs(", Assist locked"),"lock: percentage too big, no seconds");
+      ram[PCT]=1000; CHECK(own()==ownIs(", Assist locked, 200 seconds left"),"lock: largest percentage taken");
+      ram[PCT]=100;
+      fl(LT+0x28,0.0f); CHECK(own()==ownIs(", Assist locked"),"lock: zero limit, no seconds");
+      fl(LT+0x28,std::nanf("")); CHECK(own()==ownIs(", Assist locked"),"lock: NaN limit, no seconds");
+      fl(LT+0x28,36001.0f); CHECK(own()==ownIs(", Assist locked"),"lock: limit too big, no seconds");
+      fl(LT+0x28,36000.0f); CHECK(own()==ownIs(", Assist locked, 600 seconds left"),"lock: largest limit taken");
+      fl(LT+0x28,1200.0f);
+      fl(MA+0x10,-1.0f); CHECK(own()==ownIs(", Assist locked"),"lock: negative time, no seconds");
+      fl(MA+0x10,std::nanf("")); CHECK(own()==ownIs(", Assist locked"),"lock: NaN time, no seconds");
+      fl(MA+0x10,1e30f); CHECK(own()==ownIs(", Assist locked"),"lock: time far past the limit, no seconds");
+      fl(MA+0x10,0.0f);
+      ram[0x08B4B038]=0; CHECK(own()==ownIs(", Assist locked"),"lock: no limit table, no seconds");
+      fl(LT+2+0x28,1200.0f); ram[0x08B4B038]=LT+2; CHECK(own()==ownIs(", Assist locked"),"lock: limit table misaligned, no seconds"); ram[LT+2+0x28]=0;
+      fl(0x01000028u,1200.0f); ram[0x08B4B038]=0x01000000u; CHECK(own()==ownIs(", Assist locked"),"lock: limit table outside RAM, no seconds"); ram[0x01000028u]=0;
+      ram[0x08B4B038]=LT; CHECK(own()==ownIs(", Assist locked, 20 seconds left"),"lock: limit back");
+      // The machine has to be the fighter's own, of the battle's class, in RAM.
+      ram[MA-0x18]=B; CHECK(own()==ownIs(G23),"lock: machine of another fighter not taken"); ram[MA-0x18]=A;
+      ram[MA+4]=0x08AEED1Cu; CHECK(own()==ownIs(G23),"lock: another class not taken"); ram[MA+4]=0x08AEED18u;
+      ram[MG+0x2C]=MA+2; ram[MA+2-0x18]=A; ram[MA+2+4]=0x08AEED18u; ram[MA+2+8]=2; CHECK(own()==ownIs(G23),"lock: machine misaligned not taken");
+      ram[MA+2-0x18]=0; ram[MA+2+4]=0; ram[MA+2+8]=0;
+      ram[MG+0x2C]=0x01000000u; ram[0x01000000u-0x18]=A; ram[0x01000004u]=0x08AEED18u; ram[0x01000008u]=2; CHECK(own()==ownIs(G23),"lock: machine outside RAM not taken");
+      ram[0x01000000u-0x18]=0; ram[0x01000004u]=0; ram[0x01000008u]=0; ram[MG+0x2C]=MA;
+      ram[0x089D69F8]=MG+2; ram[MG+2+0x28]=MB; ram[MG+2+0x2C]=MA; CHECK(own()==ownIs(G23),"lock: manager misaligned not taken"); ram[MG+2+0x28]=0; ram[MG+2+0x2C]=0;
+      ram[0x089D69F8]=0; CHECK(own()==ownIs(G23),"lock: no manager, the gauge as before");
+      ram[0x089D69F8]=MG; ram[MG+0x28]=MA; ram[MG+0x2C]=MB; CHECK(own()==ownIs(", Assist locked, 20 seconds left"),"lock: found in the first slot too");
+      for(uint32_t st: {0u,1u,3u,4u,0x102u}){ ram[MA+8]=st; CHECK(own()==ownIs(G23),(std::string("lock: state ")+std::to_string(st)+" is not the lock").c_str()); }
+      ram[MA+8]=2; run(2);
+      // The lock ending is said once; its start is left to the game's own line.
+      k=said.size(); ram[MA+8]=0; run(2); CHECK(said.size()==k+1 && said.back()=="Assist Lock over.","lock: own lock over");
+      run(20); CHECK(said.size()==k+1,"lock: over not repeated");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(G23,G40),"lock: where gives the gauge again");
+      k=said.size(); ram[MB+8]=2; run(5); CHECK(said.size()==k,"lock: foe lock starting is silent");
+      ram[MB+8]=0; run(2); CHECK(said.size()==k+1 && said.back()=="Foe Assist Lock over.","lock: foe lock over");
+      k=said.size(); ram[MB+8]=3; run(2); ram[MB+8]=4; run(2); ram[MB+8]=0; run(2); CHECK(said.size()==k,"lock: other states are silent");
+      // Unreadable frames keep the latch: a lock that ended unseen is said once it can be read.
+      ram[MA+8]=2; run(2); k=said.size(); ram[0x089D69F8]=0; run(2); ram[MA+8]=0; run(2); CHECK(said.size()==k,"lock: manager gone, silent");
+      ram[0x089D69F8]=MG; run(2); CHECK(said.size()==k+1 && said.back()=="Assist Lock over.","lock: over said once readable again");
+      ram[MA+8]=2; run(2); k=said.size(); ram[SA+0x08]=1; ram[MA+8]=0; run(2); CHECK(said.size()==k,"lock: HP not matching the HUD, silent");
+      ram[SA+0x08]=0; run(2); CHECK(said.size()==k+1 && said.back()=="Assist Lock over.","lock: over said once the HUD matches");
+      // A side with no assist says nothing, whatever its machine reads.
+      ram[MA+8]=2; ram[L+0x40]=0; run(2); a->command(oga::Command::WhereAmI); CHECK(said.back()==where("",G40),"lock: own side with no assist left out");
+      k=said.size(); ram[MA+8]=0; run(2); ram[MA+8]=2; run(2); CHECK(said.size()==k,"lock: side with no assist silent");
+      ram[L+0x40]=AA; run(2); k=said.size(); ram[MA+8]=0; run(2); CHECK(said.size()==k+1 && said.back()=="Assist Lock over.","lock: assist back, latch kept from before");
+      // A lock left in the last fight is not said over in the next.
+      ram[MA+8]=2; run(2); off(); run(2); ram[MA+8]=0; k=said.size(); on(); run(140); CHECK(said.size()==k,"lock: last fight's lock not said over in the next");
+      // A new fight joined during a lock; the player listed second has the second machine.
+      ram[MA+8]=2; ram[MB+8]=2; off(); run(2); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Assist")==std::string::npos,"lock: overlay gone, nothing about the assist");
+      k=said.size(); on(); run(140); CHECK(said.size()==k,"lock: next fight joined during a lock, silent");
+      ram[SA+0x08]=1090; ram[SA+0x0C]=1428; ram[SB+0x08]=0; ram[SB+0x0C]=1000; fl(SA+0x18,4567.0f); fl(SB+0x18,1000.0f); ram[P+0x14]=B; run(2);
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist locked, 20 seconds left",", Assist locked, 20 seconds left"),"lock: player listed second, both locked");
+      k=said.size(); ram[MB+8]=0; run(2); CHECK(said.size()==k+1 && said.back()=="Assist Lock over.","lock: player listed second, own over");
+      ram[MA+8]=0; run(2); CHECK(said.size()==k+2 && said.back()=="Foe Assist Lock over.","lock: player listed second, foe over");
+      ram[SA+0x08]=0; ram[SA+0x0C]=1000; ram[SB+0x08]=1090; ram[SB+0x0C]=1428; fl(SA+0x18,1000.0f); fl(SB+0x18,4567.0f); ram[P+0x14]=A; run(2);
+      // Through the real queue: both locks ending together are both heard.
+      { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false; cfg.est_base_ms=300; cfg.est_ms_per_byte=1;
+        oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+        h.announce_q=Q; h.now_ms=0;
+        auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+        // The foe's gauge line still speaking leaves both lock lines waiting together.
+        ram[MA+8]=2; ram[MB+8]=2; fl(SB+0x1C,0.0f); qrun(10); qsaid.clear();
+        fl(SB+0x1C,5000.0f); qrun(1); ram[MA+8]=0; ram[MB+8]=0; qrun(200);
+        auto heard=[&](const char*t){ for(auto&x:qsaid) if(x==t) return true; return false; };
+        CHECK(heard("Assist Lock over.") && heard("Foe Assist Lock over."),"queue: both lock lines heard");
+        h.announce_q=nullptr; oga::announce_destroy(Q); }
+      for(uint32_t m: {MA,MB}){ ram[m-0x18]=0; ram[m+4]=0; ram[m+8]=0; ram[m+0x10]=0; }
+      ram[0x089D69F8]=0; ram[MG+0x28]=0; ram[MG+0x2C]=0; ram[0x08B4B038]=0; ram[LT+0x28]=0; ram[PCT]=0;
+      ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
     // Addendum 101: Vaan's weapons. A fighter's current action is a pointer at fighter+0x101C
     // (0 between actions), its internal name 0x10 bytes before it. A switch action
     // ("BR_B_SWICH_KATA") that has run 10 frames says the weapon now held; once a fighter has

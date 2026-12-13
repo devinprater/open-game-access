@@ -2739,7 +2739,62 @@ static int AsBars(float g) { return g >= AS_FULL ? 2 : g >= AS_BAR ? 1 : 0; }
 // Which character an assist is (addendum 102): " Kuja," for Where Am I, or empty when the assist
 // can't be named. Defined beside the results screen's names, which it reads.
 static void AsWho(uint32_t a, char* out, size_t cap);
-static void AsReset(void) { g_asOwn = AsTrack{}; g_asFoe = AsTrack{}; }
+// ---- Assist Lock (addendum 116) ----
+// Each fighter has an assist state machine. The word at 0x089D69F8 points at the battle's assist
+// manager, whose words +0x28 and +0x2C each point at one fighter's machine (the same manager in
+// three fights read on the disc). A machine names its fighter at -0x18, its class word at +4 is
+// 0x08AEED18 (the battle program's), its state is at +8 and the time in that state, a float that
+// rises by one each frame, at +0x10. State 2 is the lock: Assist Change level 1 set it, the gauge
+// stayed frozen, and the game's own code ends it once the time reaches the limit (state 0), the
+// float at +0x28 of the table that 0x08B4B038 points at (1200) times the halfword at 0x09AFDE90
+// (100) over 100: 20 seconds, 1248 frames measured. "L + Circle: Use Assist" came 2 frames later.
+// State 0 read as ready, 3 while the assist was out, 4 on a side with no assist.
+static const uint32_t AL_MGR = 0x089D69F8u, AL_SLOTS = 0x28u;
+static const uint32_t AL_OWNER_BACK = 0x18u, AL_CLASS_AT = 0x04u, AL_STATE = 0x08u, AL_TIME = 0x10u;
+static const uint32_t AL_CLASS = 0x08AEED18u, AL_LOCKED = 2u;
+static const uint32_t AL_LIMIT_TAB = 0x08B4B038u, AL_LIMIT_OFF = 0x28u, AL_PCT = 0x09AFDE90u;
+struct AlTrack { bool locked = false; };
+static AlTrack g_alOwn, g_alFoe;
+// Fighter f's machine, or 0. f is a fighter whose assist AsRead has already read.
+static uint32_t AlMachine(uint32_t f)
+{
+    uint32_t x = u32(AL_MGR);
+    if (!PdmHeap(x)) return 0;
+    for (uint32_t i = 0; i < 2u; i++) {
+        uint32_t sm = u32(x + AL_SLOTS + 4u * i);
+        if (PdmHeap(sm) && u32(sm - AL_OWNER_BACK) == f && u32(sm + AL_CLASS_AT) == AL_CLASS) return sm;
+    }
+    return 0;
+}
+// 1 while fighter f's assist is locked, 0 when it isn't, -1 when f has no assist or its machine
+// can't be found. *secs gets the whole seconds of the lock left, or -1 when the limit or the time
+// can't be read.
+static int AlLocked(uint32_t f, int* secs)
+{
+    *secs = -1;
+    uint32_t sm = AlMachine(f);
+    if (!sm) return -1;
+    if (u32(sm + AL_STATE) != AL_LOCKED) return 0;
+    uint32_t tab = u32(AL_LIMIT_TAB);
+    if (!PdmHeap(tab)) return 1;
+    float lim = f32at(tab + AL_LIMIT_OFF), t = f32at(sm + AL_TIME);
+    int pct = S16(AL_PCT);
+    // A limit or percentage at or below zero, or a time past the limit, leaves no time to tell.
+    if (!(lim <= 36000.0f) || pct > 1000 || !(t >= 0.0f)) return 1;
+    float left = lim * (float) pct * 0.01f - t;
+    *secs = left > 0.0f ? (int) ceilf(left / 60.0f) : 0;
+    return 1;
+}
+static void AsReset(void) { g_asOwn = AsTrack{}; g_asFoe = AsTrack{}; g_alOwn = AlTrack{}; g_alFoe = AlTrack{}; }
+// One side's frame: a lock ending speaks ("Assist Lock over.", "Foe Assist Lock over."); a fight
+// joined during a lock says its end too. The lock starting is already said by the game's own line ("Assist
+// Gauge has been locked!") or its banner ("Assist Lock!"), which the readers above speak.
+static void AlStep(AlTrack& t, int locked, bool foe)
+{
+    if (locked < 0) return;   // unreadable this frame: keep the latch
+    if (t.locked && locked == 0) SayBattle(foe ? "Foe Assist Lock over." : "Assist Lock over.", foe ? kGroupAsFoe : kGroupAsOwn, oga::Priority::Normal);
+    t.locked = locked == 1;
+}
 // One side's frame: the first read primes silently; then a bar filled speaks. The player's first
 // bar brings up the game's own "L + Circle: Use Assist" on the same frame (measured twice), which
 // the battle line reader already speaks, so only the player's full gauge is said here ("Assist
@@ -2763,10 +2818,14 @@ static void AsFrame(const BattleHud& b)
     bool oo = AsRead(own, b.ownHP, &o), fo = AsRead(foe, b.foeHP, &f);
     AsStep(g_asOwn, oo ? &o : nullptr, false);
     AsStep(g_asFoe, fo ? &f : nullptr, true);
+    int secs;
+    AlStep(g_alOwn, oo ? AlLocked(own, &secs) : -1, false);
+    AlStep(g_alFoe, fo ? AlLocked(foe, &secs) : -1, true);
 }
 // ", Assist Kuja, gauge 46 percent", ", Assist Kuja, gauge 73 percent, 1 bar ready" or ", Assist
-// Kuja, gauge full" (", Assist gauge ..." when the assist can't be named); empty for a side with
-// no assist.
+// Kuja, gauge full" (", Assist gauge ..." when the assist can't be named); while locked ", Assist
+// Kuja, locked, 12 seconds left" (", Assist Kuja, locked" when the time can't be read); empty for
+// a side with no assist.
 static void AsPart(uint32_t f, int hudHP, char* out, size_t cap)
 {
     out[0] = 0;
@@ -2776,7 +2835,11 @@ static void AsPart(uint32_t f, int hudHP, char* out, size_t cap)
     int bars = AsBars(g);
     char who[64];
     AsWho(AsSlot(f), who, sizeof who);
-    if (bars == 2) snprintf(out, cap, ", Assist%s gauge full", who);
+    int secs;
+    if (AlLocked(f, &secs) == 1) {
+        if (secs > 0) snprintf(out, cap, ", Assist%s locked, %d second%s left", who, secs, secs == 1 ? "" : "s");
+        else snprintf(out, cap, ", Assist%s locked", who);
+    } else if (bars == 2) snprintf(out, cap, ", Assist%s gauge full", who);
     else if (bars == 1) snprintf(out, cap, ", Assist%s gauge %d percent, 1 bar ready", who, pc);
     else snprintf(out, cap, ", Assist%s gauge %d percent", who, pc);
 }
