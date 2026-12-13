@@ -18896,3 +18896,79 @@ slots, the other slot's mark, the list's count and the slot cursor's
 bound, a category past Trade, an empty list, Unequip's slots, a slot
 emptied, and Equipment's slots after Accessories' (2296 checks in all).
 19 of 19 sabotaged versions of the new code failed it.
+
+## Addendum 119: Assist's screen
+
+WHAT WAS MISSING: Cross on Assist in the customization list said
+"Assist. This screen isn't read yet." The screen shows the
+character's assist (its portrait, with its name drawn as a picture),
+its two Bravery attacks and two HP attacks, an info box with the
+highlighted attack's description, and one help line under it all.
+
+WHAT THE GAME KEEPS (Assist's part object P, 0x097F5500 on the disc,
+the word at block+0xC04; P+0x850 holds P+4, its working area): the row
+at P+0x5C4, 0 the assist and 1 to 4 the attacks, wrapping from 4 to 0
+(the code at 0x08AE36E0). The assist's fighter number is at P+0x5B4,
+copied from block+0x2BFC as the screen opens (0x08AE0278: the menu
+object's block, +0x2BFC). Laguna, Lightning's assist on this save, is
+27, the same number his own abilities carry (0x1B01 and on).
+
+The attacks are 0x18-byte entries from P+0x678: +0 the name's number
+in the abilities' name file (0x09B49108; -1 for none) and +0x14 the
+info box's line in the labels file's table 0. Rows 1 and 2 read entries
+0 and 1, rows 3 and 4 entries 4 and 5 (0x08AE3768 adds 2 past the
+Bravery attacks); entries 2 and 3 read -1. The info box was traced with
+an execute breakpoint on the message routine 0x0887B3EC: moving to
+Machine Gun called it from 0x08AF3A50 (the labels file, line 0x118)
+by way of 0x08AE0E8C, whose caller at 0x08AE37B4 takes the line from
+the row's entry. These lines are the assist's own: Machine Gun is 280,
+"[Mid] Fire machine gun.", where Laguna's own Machine Gun record gives
+264, which adds "Move with analog stick while holding button." On the
+disc: Machine Gun 280, Shotgun 281, Satellite Laser 277 and Ragnarok
+Blade 278.
+
+The assist's name ("Laguna Loire") and the "BRV ATTACK" and "HP
+ATTACK" headings are pictures: no copy of either heading or of "Laguna
+Loire" is anywhere in RAM. "Laguna" alone is the world map's message
+file (0x0972C7B0 on the disc, 14 tables), table 2, line 47: 63 fighter
+names, the line from the fighter map at 0x089CC020 (addendum 102), as
+in a fight. That file is first on the game's list of loaded message
+files at 0x09B48C60 (a count, 3 here, then from +8 a handle and a word
+each 8 bytes: the world map's file, then the help and labels files,
+the same handles as block+0x89C and +0x8A0). block+0x2E04 reads 0xFFFF
+on this screen; the help line is drawn straight from the help file's
+table 1, line 0x6A ("Displays assist character information.") on every
+row, line 0x62 ("Select an assist character to summon in battle.")
+being the top list's. "LOOK: ――" is the help file's table 3, line
+0x18, chosen while P+0x5A8 has bit 0x20; it isn't read. Cross, Triangle
+and Square on the assist's row changed nothing with one assist: the
+help file's "Change Assist" and "Remove Assist" (table 0, 0xAB and
+0xAC) are set in text objects when the screen opens but never showed.
+
+THE CHANGE: Assist's screen is read. Arriving: "Assist. Laguna.
+Displays assist character information." A move reads the row at once
+(the rows have no help line of their own to wait for): "BRV attack:
+Machine Gun. [Mid] Fire machine gun.", "HP attack: Ragnarok Blade.
+[Mid] Chop with energy blade. Effective against any height. Additional
+Effect: wall rush", "Laguna". Where Am I adds the place and the help
+line: "Customization, Assist, HP attack: Satellite Laser, 4 of 5. ..."
+The screen is Assist's only while P+0x850 is P+4, the row is under 5
+and the fighter number is the block's and on the fighter map; the
+name needs a loaded file of 14 tables whose table 2 has 63 lines.
+
+ON THE DISC (driver built from this tree, from the Accessories state):
+the top list's Assist row, Cross into the screen, the arrival, all
+five rows down and the wrap back to Laguna, Up to Ragnarok Blade,
+Where Am I on the assist and on Satellite Laser, and Circle back to
+the list were read as above. Not seen: a second assist (Change Assist,
+Remove Assist and their screens), a character with no assist ("No
+assist character selected.", help line 0x6B), and another Look.
+
+TESTS: the top list's row, the arrival, a move to each attack with its
+box, row 3 and 4 as entries 4 and 5 (2 and 3 hold a decoy), the wrap,
+both queries, the name following the fighter map, an attack with no
+box line, an empty entry, the loaded files' guards (none, too many, no
+handle, 13 tables, 62 names, misaligned), the screen's guards (work
+area, row 5, the fighter not the block's either way, another part
+object, fighter 0 and 35), and back on the list (2336 checks in all).
+17 of 17 sabotaged versions of the new code failed it.

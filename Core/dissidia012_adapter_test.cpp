@@ -3555,6 +3555,60 @@ int main(){
       ram[LC+0x10]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization list: a row not shown is not read");
       ram[AM]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
+    // Assist's screen (addendum 119): the row at P+0x5C4, the assist's fighter number at P+0x5B4
+    // (as block+0x2BFC), the attacks' 0x18-byte entries from P+0x678 (rows 3 and 4 are entries 4
+    // and 5), the name from the world map's message file found on the loaded files' list.
+    { const uint32_t PS=0x097f5500, RW=PS+0x5c4, WH=PS+0x5b4, EN=PS+0x678, WP=0x0972c7b0, WS=0x099fb5c0, ST=0x09b48c60, FM=0x089cc020+4*27;
+      const uint32_t NT=0x09b60000;
+      auto putN=[&](int m,const char* t){ uint32_t& o=offs[NT]; if(!o) o=0x100; std::vector<uint32_t> u=txt(t);
+        ram[NT+2+2*m]=o; uint32_t ad=NT+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+        for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+      putN(12,"Machine Gun"); putN(13,"Shotgun"); putN(14,"Satellite Laser"); putN(15,"Ragnarok Blade"); putN(16,"Decoy");
+      put(P2,0,150,txt("[Mid] Fire machine gun.")); put(P2,0,151,txt("[Close] Fire shotgun.")); put(P2,0,152,txt("[Long] Fire laser from orbiting\nsatellite."));
+      put(P2,0,153,txt("[Mid] Chop with energy blade.")); put(P2,0,154,txt("A decoy."));
+      put(P1,1,0x62,txt("Select an assist character to summon in battle.")); put(P1,1,0x6a,txt("Displays assist character information."));
+      ram[WP]=0x7373656d; ram[WP+4]=0x6b617020; ram[WP+0xa]=14; for(uint32_t t=0;t<14;t++){ ram[WP+0x10+8*t]=0x100+0x2000*t; ram[WP+0x100+0x2000*t]=t==2?63:10; }
+      put(WP,2,47,txt("Laguna")); put(WP,2,46,txt("Kain"));
+      ram[WS]=WP; ram[ST]=3; ram[ST+8]=H1; ram[ST+0x10]=H2; ram[ST+0x18]=WS; ram[FM]=47;
+      const uint32_t ent[][2]={ {12,150}, {13,151}, {16,154}, {16,154}, {14,152}, {15,153} };
+      for(uint32_t i=0;i<6;i++){ ram[EN+0x18*i]=ent[i][0]; ram[EN+0x18*i+0x14]=ent[i][1]; }
+      ram[PS+0x850]=PS+4; ram[RW]=0; ram[WH]=27; ram[B+0x2bfc]=27; ram[B+0xc04]=PS;
+      ram[C+4]=4; ram[B+0x2e04]=0x62; frames(8); CHECK(said.back()=="Assist, unavailable. Select an assist character to summon in battle.","customization assist: the top list's row");
+      ram[B+0xb3c]=9; ram[B+0x2e04]=0xffff; k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1 && said.back()=="Assist. Laguna. Displays assist character information.","customization assist: arrival names the part, the assist and the help line");
+      frames(3); CHECK(said.size()==k+1,"customization assist: no repeat");
+      ram[RW]=1; a->on_frame(); CHECK(said.size()==k+2 && said.back()=="BRV attack: Machine Gun. [Mid] Fire machine gun.","customization assist: a move reads the attack at once, with its box");
+      ram[RW]=2; a->on_frame(); CHECK(said.back()=="BRV attack: Shotgun. [Close] Fire shotgun.","customization assist: the second Bravery attack");
+      ram[RW]=3; a->on_frame(); CHECK(said.back()=="HP attack: Satellite Laser. [Long] Fire laser from orbiting satellite.","customization assist: row 3 is the fifth entry");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist, HP attack: Satellite Laser, 4 of 5. [Long] Fire laser from orbiting satellite. Displays assist character information.","customization assist: query on an attack");
+      ram[RW]=4; a->on_frame(); CHECK(said.back()=="HP attack: Ragnarok Blade. [Mid] Chop with energy blade.","customization assist: row 4 is the sixth entry");
+      ram[RW]=0; a->on_frame(); CHECK(said.back()=="Laguna","customization assist: the wrap to the assist's row");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist: Laguna, 1 of 5. Displays assist character information.","customization assist: query on the assist");
+      k=said.size(); frames(3); CHECK(said.size()==k,"customization assist: no repeat after the query");
+      ram[FM]=46; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist: Kain, 1 of 5. Displays assist character information.","customization assist: the name follows the fighter map"); ram[FM]=47;
+      // An attack with no box line is read by name; one with no name is not read.
+      ram[RW]=2; ram[EN+0x18+0x14]=199; a->on_frame(); CHECK(said.back()=="BRV attack: Shotgun","customization assist: no box line, the name alone"); ram[EN+0x18+0x14]=151;
+      ram[EN+0x18]=0xffffffffu; ram[RW]=1; a->on_frame(); k=said.size(); ram[RW]=2; a->on_frame(); CHECK(said.size()==k,"customization assist: an empty entry is silent");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist. This screen isn't read yet.","customization assist: query on an empty entry"); ram[EN+0x18]=13;
+      ram[RW]=0; a->on_frame();
+      // The name's guards: with no world file the assist's row isn't read.
+      struct NG { uint32_t at, bad; const char* name; };
+      const NG ng[]={ {ST,0,"customization assist: no loaded files"}, {ST,9,"customization assist: too many loaded files"}, {ST+0x18,0,"customization assist: no world handle"},
+        {WP+0xa,13,"customization assist: a file of 13 tables"}, {WP+0x100+0x2000*2,62,"customization assist: names of 62 lines"}, {WS,0x0972c7b2,"customization assist: misaligned file"} };
+      for(const NG& g: ng){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist. This screen isn't read yet.",g.name);
+        ram[g.at]=keep; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist: Laguna, 1 of 5. Displays assist character information.",g.name); }
+      // The screen's guards: another screen is not Assist's.
+      const NG sg[]={ {PS+0x850,PS,"customization assist: work area not P+4"}, {RW,5,"customization assist: row past the five"}, {WH,26,"customization assist: fighter not the block's"},
+        {B+0x2bfc,26,"customization assist: block's fighter not the screen's"}, {B+0xc04,PS+0x100,"customization assist: another part object"} };
+      for(const NG& g: sg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; frames(20); CHECK(said.back()=="Assist. This screen isn't read yet.",g.name);
+        ram[g.at]=keep; a->on_frame(); CHECK(said.back()=="Laguna. Displays assist character information.",g.name); }
+      { ram[WH]=0; ram[B+0x2bfc]=0; frames(20); CHECK(said.back()=="Assist. This screen isn't read yet.","customization assist: fighter 0 is no assist");
+        ram[WH]=35; ram[B+0x2bfc]=35; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Assist. This screen isn't read yet.","customization assist: fighter past the map");
+        ram[WH]=27; ram[B+0x2bfc]=27; a->on_frame(); }
+      ram[B+0xb3c]=5; ram[B+0x2e04]=0x62; a->on_frame(); CHECK(said.back()=="Customization. Assist, unavailable. Select an assist character to summon in battle.","customization assist: back on the list");
+      for(uint32_t x: {WS,ST,ST+8,ST+0x10,ST+0x18,FM,B+0x2bfc}) ram.erase(x);
+      for(auto it=ram.begin(); it!=ram.end();){ if((it->first>=PS && it->first<PS+0x1000) || (it->first>=WP && it->first<WP+0x20000)) it=ram.erase(it); else ++it; }
+      ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     // Adjust Level (addendum 78): block state 7 with the row at block+0xB48; the overlay's task
     // (the word at 0x089D66BC), its arena and work area, the screen object and its data.
     { const uint32_t LT=0x089d66bc, T=0x09ae6450, W=0x096fb4c0, O=0x0970d300, D=0x0970d380;
