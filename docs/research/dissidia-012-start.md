@@ -18688,3 +18688,66 @@ Delete (2183 checks in all). 26 of 27 sabotaged versions of the new
 code failed it; the one left reads the slot's name from the Save
 screen's request instead of Export's, which gives the same here since
 Export's name ("FCard*") names no slot.
+
+## Addendum 116: Assist Lock in a fight
+
+An Assist Lock leaves the Assist gauge useless for a while. The game
+says when one starts ("Assist Gauge has been locked!", or the "Assist
+Lock!" and "Foe Assist Lock!" banners), which the adapter already
+spoke, but nothing said how long it lasts or when it ends, and Where Am
+I went on giving the frozen gauge as if it could be used.
+
+MEASURED (2026-12-13, on the disc; Lightning with Laguna in a story
+fight, Bartz against a foe with Jecht, Vaan against a foe with Kuja):
+- The word at 0x089D69F8 points at the battle's assist manager (the
+  same object, 0x08B86C94, in all three fights). Its words +0x28 and
+  +0x2C each point at one fighter's assist state machine.
+- A machine names its fighter at -0x18; its word +4 is 0x08AEED18 (in
+  the battle program); +8 is its state and +0xC the state before; +0x10
+  is a float, the time in the state, rising by one a frame while the
+  fight runs.
+- States read: 0 ready, 3 while the assist is out, 2 locked, 4 on a
+  side that brought no assist. Assist Change level 1 (L and Circle
+  with a bar) set 2 and froze the gauge at +0x1C of the live stats.
+- The lock ends in the battle program's own code (0x08AED664 to
+  0x08AED708): once the time reaches the limit it writes state 0. The
+  limit is the float at +0x28 of the table that 0x08B4B038 points at
+  (1200.0) times the halfword at 0x09AFDE90 (100, in all three fights)
+  times 0.01. 1200 ticks took 1248 frames (about 20 seconds); the time
+  does not rise on some frames, such as hit stop.
+- "L + Circle: Use Assist" came 2 frames after the state went to 0.
+- The assist objects themselves keep no lock flag at a fixed place:
+  the offsets that changed differed for each character.
+
+THE CHANGE: for a side with an assist, the adapter finds the machine
+whose fighter is that side's and whose class word matches. While it
+reads 2, Where Am I gives ", Assist Laguna, locked, 11 seconds left"
+in place of the gauge (", Assist Laguna, locked" when the limit, the
+percentage or the time is out of range or the time has passed it).
+When the lock ends it says "Assist Lock over." or "Foe Assist Lock
+over.", once, in that side's assist group. A fight joined during a
+lock says its end too; an unreadable frame keeps what was last read,
+and a lock left at the end of one fight is not said over in the next.
+
+ON THE DISC (driver built from this tree): from a saved lock, Where Am
+I said "Assist Laguna, locked, 11 seconds left" and then "1 second
+left"; "Assist Lock over." came on frame 1052 and the game's "L +
+Circle: Use Assist" 2 frames later; Where Am I then gave the gauge. A
+lock set on the foe's machine by writing state 2 was counted down by
+the game's own code; Where Am I said "Assist Jecht, locked, 19 seconds
+left" and "Foe Assist Lock over." came when the game ended it. A lock
+the CPU's assist fell into by itself, and Assist Break, were not seen.
+
+TESTS: joining a fight during a lock, the seconds left (rounded up,
+one second singular, at and past the limit), the percentage scaling
+the limit, each bound on the limit, the percentage and the time, the
+limit table missing, misaligned or outside RAM, the machine of another
+fighter, another class, a machine or manager misaligned or outside
+RAM, either slot, states other than 2, the lock over said once for
+each side, other states silent, the latch kept while the manager is
+gone or the HP doesn't match the HUD, a side with no assist, a new
+fight, a lock left in the last fight, the player listed second, and
+both lines heard through the real queue (2239 checks in all). 38 of 39
+sabotaged versions of the new code failed it; the one left drops the
+guard on a time far past the limit, where the seconds come out zero or
+below and are left out either way.
