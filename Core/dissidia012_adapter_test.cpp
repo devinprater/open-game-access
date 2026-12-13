@@ -946,6 +946,127 @@ int main(){
       a->detach(); CHECK(a->attach(&h),"party setup: attach again"); k=said.size(); a->on_frame();
       CHECK(said.size()==k+1&&said.back()=="Quick Battle (Party). Round-Robin. Enter Battle.","party setup: after attaching again, the heading again");
       ram[0x096b6200]=0; ram[0x096b6204]=0; a->on_frame(); }
+    // Friend Card Settings (Data Config, addendum 112): one object at 0x096b99b0, its pak at
+    // +0x26dc (tables 1, 2, 7, 9), the rows' widget at +0x16c0, {value, count} pairs from
+    // +0x1690, the card in the save at +0x1fdd8.
+    { const uint32_t PH3=0x099fb700, P3=0x09780000, F=0x09790000, HO=0x096b99b0, C=SV+0x1fdd8;
+      ram[0x096aeb6c]=0; ram[0x096aeb70]=0; ram[0x096ae5d0]=0; ram[0x096ae5d4]=0; ram[0x096b6200]=0; a->on_frame();
+      std::map<int,uint32_t> t3={{1,0x1000},{2,0x3000},{7,0x5000},{9,0x7000}};
+      std::map<int,uint32_t> n3;
+      ram[PH3]=P3; ram[P3]=0x7373656d; ram[P3+4]=0x6b617020; ram[P3+0xa]=13;
+      for(auto& t:t3){ ram[P3+0x10+8*t.first]=t.second; ram[P3+t.second]=420; n3[t.first]=0x200; }
+      auto put3=[&](int t,int m,const char* s){ uint32_t tb=P3+t3[t], off=n3[t]; ram[tb+2+2*m]=off; uint32_t ad=tb+2*off, u=0;
+        for(const char* c=s;*c;c++) ram[ad+2+2*u++]=(uint8_t)*c; ram[ad]=2*(u+1); ram[ad+2+2*u]=0; n3[t]=off+u+2; };
+      put3(1,107,"Set A"); put3(1,108,"Set B"); put3(1,109,"Set C"); put3(1,155,"Set D"); put3(1,156,"Set E");
+      put3(1,110,"Select a player icon."); put3(1,111,"Edit the message displayed on your Friend Card.");
+      put3(1,112,"Configure a solitary or party ghost character."); put3(1,203,"Configure original rule settings.");
+      put3(1,204,"Select the character that represents your ghost player."); put3(1,205,"Select a set to be used.");
+      put3(1,206,"Select an equipment set for your ghost player."); put3(1,168,"Rules Off"); put3(1,169,"Ghost");
+      put3(2,0,"Warrior"); put3(2,1,"Thief"); put3(2,412,"Quest: No Character");
+      put3(2,310,"Lightning"); put3(2,311,"Vaan"); put3(2,341,"Chaos"); put3(2,342,"Feral Chaos");
+      for(int i=0;i<5;i++){ char nm[16]; snprintf(nm,sizeof nm,"Party %c",'A'+i); put3(7,4+i,nm); }
+      put3(9,24,"Official"); put3(9,25,"Off. (Skill)"); put3(9,28,"BRV-Centric");
+      put3(9,29,"Not a set"); put3(7,9,"Not a party");   // lines past the last, so a missed bound would name them
+      ch(30,32,32); ch(31,23,23);
+      auto str=[&](uint32_t at,const char* s,uint32_t units){ for(uint32_t i=0;i<units;i++) ram[at+2*i]=0; for(uint32_t i=0;s[i];i++) ram[at+2*i]=(uint8_t)s[i]; };
+      ram[C]=0x444e5246; ram[C+4]=0x44524143; ram[C+0x24]=1; str(C+0x30,"PPSSPP",16); str(C+0x4a,"Hi.There",76); ram[C+0xe4]=0x100|31; ram[C+0xf0]=0xffff;
+      auto vals=[&](int r,uint32_t v,uint32_t cnt){ ram[F+0x1690+8*r]=v; ram[F+0x1694+8*r]=cnt; };
+      vals(0,1,56); vals(1,0,0); vals(2,0,1); vals(3,0,6); vals(4,0,16); vals(5,0,5);
+      ram[F]=0x08a1ab08; ram[F+0x16c0]=8; ram[F+0x16c4]=0; ram[F+0x16cc]=5; ram[F+0x26dc]=PH3; ram[F+0x10fc]=0;
+      ram[HO]=F; size_t k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Friend Card Settings. Icon: Thief, 2 of 56. Select a player icon.","friend card: arrival on Icon");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"friend card: no repeat");
+      ram[C+0x24]=412; vals(0,55,56); a->on_frame(); CHECK(said.back()=="Quest: No Character, 56 of 56.","friend card: the icon, a line of table 2");
+      ram[C+0x24]=0x10000|0; vals(0,0,56); a->on_frame(); CHECK(said.back()=="Warrior, 1 of 56.","friend card: the icon is a halfword");
+      ram[F+0x16c4]=1; a->on_frame(); CHECK(said.back()=="Edit message. Edit the message displayed on your Friend Card.","friend card: Edit message has no value");
+      ram[F+0x16c4]=2; a->on_frame(); CHECK(said.back()=="Ghost: Ghost, 1 of 1. Configure a solitary or party ghost character.","friend card: Ghost row");
+      ram[F+0x16c4]=3; a->on_frame(); CHECK(said.back()=="Rules: Rules Off, 1 of 6. Configure original rule settings.","friend card: Rules row");
+      vals(3,1,6); a->on_frame(); CHECK(said.back()=="Official, 2 of 6.","friend card: the first rule set");
+      vals(3,5,6); a->on_frame(); CHECK(said.back()=="BRV-Centric, 6 of 6.","friend card: the last rule set");
+      vals(3,6,6); k=said.size(); a->on_frame(); CHECK(said.size()==k,"friend card: value past the count, silent");
+      vals(3,6,7); a->on_frame(); CHECK(said.back()=="7 of 7.","friend card: a sixth rule set, its count alone");
+      vals(3,0,1000); k=said.size(); a->on_frame(); CHECK(said.size()==k,"friend card: a count too large, silent");
+      vals(3,0,6); a->on_frame(); CHECK(said.back()=="Rules Off, 1 of 6.","friend card: back to Rules Off");
+      ram[F+0x16c4]=4; a->on_frame(); CHECK(said.back()=="Character: Lightning, 1 of 16. Select the character that represents your ghost player.","friend card: Character row, the card's byte");
+      ram[C+0xe4]=30; a->on_frame(); CHECK(said.back()=="Vaan, 1 of 16.","friend card: the name follows the card at once");
+      vals(4,1,16); a->on_frame(); CHECK(said.back()=="Vaan, 2 of 16.","friend card: the value follows");
+      vals(4,1,17); a->on_frame(); CHECK(said.back()=="Vaan, 2 of 17.","friend card: the count follows on its own"); vals(4,1,16); a->on_frame();
+      ram[C+0xe4]=32; a->on_frame(); CHECK(said.back()=="Feral Chaos, 2 of 16.","friend card: Feral Chaos comes last");
+      ram[C+0xe4]=23; a->on_frame(); CHECK(said.back()=="Chaos, 2 of 16.","friend card: Chaos before it");
+      ram[C+0xe4]=5; a->on_frame(); CHECK(said.back()=="2 of 16.","friend card: a character not in the table, its count alone");
+      ram[C+0xe4]=31; a->on_frame();
+      ram[F+0x16c4]=5; vals(5,3,5); a->on_frame(); CHECK(said.back()=="Set: Set D, 4 of 5. Select an equipment set for your ghost player.","friend card: Set D");
+      vals(5,4,5); a->on_frame(); CHECK(said.back()=="Set E, 5 of 5.","friend card: Set E");
+      vals(5,2,5); a->on_frame(); CHECK(said.back()=="Set C, 3 of 5.","friend card: Set C");
+      vals(5,5,6); a->on_frame(); CHECK(said.back()=="6 of 6.","friend card: a sixth set, its count alone");
+      vals(5,0,5); a->on_frame(); CHECK(said.back()=="Set A, 1 of 5.","friend card: Set A");
+      // A party ghost: the party by name, its members on Character.
+      ram[F+0x16c4]=2; vals(2,1,2); ram[C+0xf0]=1; a->on_frame(); CHECK(said.back()=="Ghost: Team, 2 of 2. Configure a solitary or party ghost character.","friend card: a party ghost by its name");
+      party(PA,0,"Old",{}); ram[C+0xf0]=0; a->on_frame(); CHECK(said.back()=="Party A, 2 of 2.","friend card: an unused party, its label and not a name left in it");
+      party(PA+0x90,1,"",{{30,15}}); ram[C+0xf0]=2; a->on_frame(); CHECK(said.back()=="Party C, 2 of 2.","friend card: an unnamed party, its own label");
+      ram[C+0xf0]=5; a->on_frame(); CHECK(said.back()=="2 of 2.","friend card: a party out of range, the count alone");
+      ram[C+0xf0]=1; a->on_frame(); vals(4,0,2); party(PA,0,"",{});
+      ram[F+0x16c4]=4; a->on_frame(); CHECK(said.back()=="Character: Lightning, 1 of 2. Select a set to be used.","friend card: a party's member and its own help");
+      vals(4,1,2); a->on_frame(); CHECK(said.back()=="Vaan, 2 of 2.","friend card: the second member");
+      ram[PA+0x48+0x20+16]=31; vals(4,2,3); a->on_frame(); CHECK(said.back()=="3 of 3.","friend card: past the members, the count alone"); ram[PA+0x48+0x20+16]=0;
+      party(PA+5*0x48,1,"",{{31,0},{30,-1},{31,0}}); ram[C+0xf0]=5; a->on_frame(); CHECK(said.back()=="3 of 3.","friend card: a party out of range has no members");
+      ram[C+0xf0]=1; a->on_frame();
+      ram[C+0xf0]=0xffff; vals(4,0,16); vals(2,0,1); a->on_frame(); CHECK(said.back()=="Lightning, 1 of 16.","friend card: the lone ghost again");
+      a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="Friend Card Settings. PPSSPP's card. Message: Hi. There. Character: Lightning, 1 of 16. Select the character that represents your ghost player. Square: Export.","friend card: query, the message as two sentences");
+      str(C+0x4a,"Done!",76); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Message: Done! Character")!=std::string::npos,"friend card: query, no stop after a message's own");
+      str(C+0x4a,"This is your friend card.Personalize it with your message!",76); a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find("Message: This is your friend card. Personalize it with your message! Character")!=std::string::npos,"friend card: query, a message past a name's 16 reads whole");
+      str(C+0x30,"",16); str(C+0x4a,"",76); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Friend Card Settings. Character: Lightning, 1 of 16. Select the character that represents your ghost player. Square: Export.","friend card: query, no name or message");
+      str(C+0x30,"PPSSPP",16); str(C+0x4a,"Hi.There",76);
+      // The card's record checked: without it the icon has no name.
+      ram[F+0x16c4]=0; ram[C+4]=0; a->on_frame(); CHECK(said.back()=="Icon: 1 of 56. Select a player icon.","friend card: no card record, the icon's count alone");
+      ram[C+4]=0x44524143; a->on_frame(); CHECK(said.back()=="Warrior, 1 of 56.","friend card: the record again");
+      // Each guard on the object on its own, with the row moved so a missed guard would speak.
+      auto fguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[F+0x16c4]=ram[F+0x16c4]==3?5:3; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before,what); ram[ad]=was; a->on_frame(); };
+      fguard(F,0x08a1ab0c,"friend card: another object, silent");
+      fguard(F+0x16c0,9,"friend card: widget not a list, silent");
+      fguard(F+0x16cc,4,"friend card: widget not six rows, silent");
+      fguard(F+0x26dc,0,"friend card: no pak, silent");
+      fguard(F+0x26dc,PH3+2,"friend card: pak word not aligned, silent");
+      fguard(HO,F+2,"friend card: hold not aligned, silent");
+      ram[F+0x16c4]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k,"friend card: row out of range, silent");
+      ram[F+0x16c4]=0; a->on_frame(); CHECK(said.back()=="Friend Card Settings. Icon: Warrior, 1 of 56. Select a player icon.","friend card: back from no screen, the heading again");
+      // Edit message: the PSP's notice and then its keyboard, the message in the request.
+      const uint32_t RQ=HO+0xb0, FD=HO+0x130, FT=HO+4;
+      ram[F+0x16c4]=1; a->on_frame();
+      ram[0x096aebf4]=0; ram[RQ]=0x40; ram[RQ+0x30]=1; ram[RQ+0x34]=FD; ram[FD+0x10]=0x4|0x8|0x10000|0x20000; ram[FD+0x20]=0; ram[FD+0x28]=0; ram[FD+0x24]=78; ram[F+0x10fc]=2; k=said.size(); a->on_frame();
+      CHECK(said.size()==k,"friend card: the notice before the keyboard, nothing new");
+      str(FT,"Hi.There",78); ram[FD+0x20]=FT; ram[FD+0x28]=FT; a->on_frame();
+      CHECK(said.back()=="Edit message. Message: Hi.There. On 1.","friend card: the keyboard reads the message as text");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Edit message. Message: Hi.There. On 1, row 1, column 1. Start to finish.","friend card: keyboard query");
+      a->command(oga::Command::OskNextLang); CHECK(said.back()=="Russian. 1.","friend card: the request's input type decides the keyboards");
+      a->command(oga::Command::OskNextLang); CHECK(said.back()=="English. 1.","friend card: and back to English");
+      ram[FT+16]='y'; a->on_frame(); CHECK(said.back()=="y.","friend card: a typed character says only the key");
+      ram[FT+16]=0; a->on_frame(); CHECK(said.back()=="Deleted y.","friend card: a deletion says only that");
+      // A message as long as the request allows reads whole, past a name's 16.
+      { std::string m(78,'a'); str(FT,m.c_str(),78); ram[FT+156]=0; a->on_frame(); a->command(oga::Command::WhereAmI);
+        CHECK(said.back().rfind("Edit message. Message: "+m+". On ",0)==0,"friend card: a 78-character message reads whole"); }
+      str(FT,"Hi.There",78); a->on_frame();
+      const std::string again="Edit message. Message: Hi.There. On 1.";
+      auto kguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; a->on_frame(); ram[ad]=was; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before+1&&said.back()==again,what); };
+      kguard(FD+0x20,FT+2,"friend card: keyboard text read elsewhere, not the keyboard");
+      kguard(FD+0x28,FT+2,"friend card: keyboard text written elsewhere, not the keyboard");
+      kguard(RQ+0x34,FD+4,"friend card: request field elsewhere, not the keyboard");
+      kguard(RQ+0x30,2,"friend card: two fields, not the keyboard");
+      kguard(RQ,0x44,"friend card: another request size, not the keyboard");
+      kguard(F+0x10fc,0,"friend card: the screen's step not Edit message, not the keyboard");
+      kguard(F,0,"friend card: no screen, not the keyboard");
+      // Finished: the step goes back to 0 with the request left in place.
+      str(C+0x4a,"Hi.There!",76); ram[F+0x10fc]=0; a->on_frame(); CHECK(said.back()=="Message: Hi. There! Edit message.","friend card: back from the keyboard, the message and the row");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"friend card: back from the keyboard, said once");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Friend Card Settings. PPSSPP's card.",0)==0,"friend card: the request left behind is not the keyboard");
+      ram[F+0x10fc]=2; a->on_frame(); ram[F+0x10fc]=0; str(C+0x4a,"",76); a->on_frame(); CHECK(said.back()=="Edit message.","friend card: back with no message, the row alone");
+      ram[F+0x10fc]=2; a->on_frame(); a->detach(); CHECK(a->attach(&h),"friend card: attach on the keyboard"); ram[F+0x10fc]=0; k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Friend Card Settings. Edit message. Edit the message displayed on your Friend Card.","friend card: attaching again, the heading again");
+      ram[HO]=0; a->on_frame(); k=said.size(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Friend Card",0)!=0,"friend card: gone, not the query's"); }
     ram=saved; a->on_frame(); }
   // Field reader (static chain 0x089D83D8 -> controller -> +0x6D0)
   ram[0x096aebe8]=0; ram[0x096aebec]=0; ram[0x096aec14]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0;
