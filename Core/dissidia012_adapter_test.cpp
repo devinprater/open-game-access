@@ -651,7 +651,7 @@ int main(){
       for(uint32_t i=0;i<5;i++){ ram[r+0x20+8*i]= i<m.size()?m[i].first:0; ram[r+0x24+8*i]= i<m.size()?(uint32_t)m[i].second:0xffffffffu; } };
     const uint32_t PA=SV+0x3e75c;
     party(PA,0,"",{}); party(PA+0x48,1,"Team",{{31,0},{30,-1}}); party(PA+0x90,1,"",{{30,15}});
-    ram[0x096aeb6c]=PO; ram[0x096aeb70]=PO; ram[PO+0x714]=PH; ram[PO+0x718]=8; ram[PO+0x71c]=7; ram[PO+0x720]=9; ram[PO+0x724]=10;
+    ram[0x096aeb6c]=PO; ram[0x096aeb70]=PO; ram[PO+0x714]=PH; ram[PO+0x718]=8; ram[PO+0x71c]=7; ram[PO+0x720]=9; ram[PO+0x724]=10; ram[PO+0x728]=0; ram[PO+0x72c]=2; ram[PO+0x730]=6;
     ram[PO+4]=2; ram[PO+0x740]=0; size_t k=said.size(); a->on_frame();
     CHECK(said.size()==k+1&&said.back()=="Quick Battle (Party). Party A. Load party edit menu.","party: list arrival on an empty party");
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: no repeat");
@@ -674,6 +674,10 @@ int main(){
     ram[PO+0x740]=2; ram[PO+0x720]=8; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: other jobs table, silent"); ram[PO+0x720]=9;
     ram[PO+0x718]=7; a->on_frame(); CHECK(said.size()==k,"party: other labels table, silent"); ram[PO+0x718]=8;
     ram[PO+0x724]=9; a->on_frame(); CHECK(said.size()==k,"party: other help table, silent"); ram[PO+0x724]=10;
+    ram[PO+0x71c]=1; a->on_frame(); CHECK(said.size()==k,"party: other sets table, silent"); ram[PO+0x71c]=7;
+    ram[PO+0x728]=6; a->on_frame(); CHECK(said.size()==k,"party: other names table, silent"); ram[PO+0x728]=0;
+    ram[PO+0x72c]=5; a->on_frame(); CHECK(said.size()==k,"party: other descriptions table, silent"); ram[PO+0x72c]=2;
+    ram[PO+0x730]=4; a->on_frame(); CHECK(said.size()==k,"party: other looks table, silent"); ram[PO+0x730]=6;
     ram[PO+0x714]=PH+4; a->on_frame(); CHECK(said.size()==k,"party: no pak, silent"); ram[PO+0x714]=PH; ram[PO+0x740]=1;
     a->on_frame(); CHECK(said.back()=="Quick Battle (Party). Team. 1st Lightning, Freelancer. 2nd Vaan, Undecided.","party: back");
     // Editing Party B: Player Select's slots, the edit copy at +0x10ac.
@@ -743,6 +747,111 @@ int main(){
     CHECK(said.back()=="Quick Battle (Party). Party A. Load party edit menu.","party: gone and back, the heading again");
     a->detach(); CHECK(a->attach(&h),"party: attach again"); k=said.size(); a->on_frame();
     CHECK(said.size()==k+1&&said.back()=="Quick Battle (Party). Party A. Load party edit menu.","party: after attaching again, the heading again");
+    // Party Settings (Data Config, addendum 111): the same object held at 0x096ae5d0 with Data
+    // Config's own tables (labels 0, sets 1, jobs 2, job help 3, looks 4, descriptions 5, names
+    // 6), its Edit Party menu (P+4 3), Delete Party box (5) and Change Name keyboard (4).
+    { const uint32_t PH2=0x099fb600, P2=0x09760000;
+      std::map<int,uint32_t> t2={{0,0x1000},{1,0x3000},{2,0x5000},{3,0x7000},{4,0x9000},{5,0xb000},{6,0xd000}};
+      std::map<int,uint32_t> n2;
+      ram[PH2]=P2; ram[P2]=0x7373656d; ram[P2+4]=0x6b617020; ram[P2+0xa]=13;
+      for(auto& t:t2){ ram[P2+0x10+8*t.first]=t.second; ram[P2+t.second]=130; n2[t.first]=0x100; }
+      auto put2=[&](int t,int m,const char* s){ uint32_t tb=P2+t2[t], off=n2[t]; ram[tb+2+2*m]=off; uint32_t ad=tb+2*off, u=0;
+        for(const char* c=s;*c;c++){ if(*c=='#'||*c=='$'){ ram[ad+2+2*u++]=0x1e; ram[ad+2+2*u++]=*c=='#'?0x8001u:0x3001u; } else ram[ad+2+2*u++]=*c=='~'?0x3000u:(uint8_t)*c; }
+        ram[ad]=2*(u+1); ram[ad+2+2*u]=0; n2[t]=off+u+2; };
+      put2(0,0,"Edit Party"); put2(0,1,"Change Name"); put2(0,2,"Delete Party"); put2(0,14,"Do you wish to delete this party?");
+      put2(0,3,"Undecided"); for(int i=0;i<5;i++){ char nm[16]; snprintf(nm,sizeof nm,"Party %c",'A'+i); put2(0,4+i,nm); }
+      put2(0,9,"Load party edit menu"); put2(6,62,"Lightning"); put2(6,61,"Vaan"); put2(2,0,"Freelancer"); put2(2,15,"Sage");
+      put2(6,105,"Please choose a member."); put2(6,30,"Random"); put2(6,54,"#: One slot random\n$: All Random"); put2(5,29,"[Paradigm Commando]\n~Uses one of three roles.");
+      put2(1,0,"Set A"); put2(0,21,"Job Bonus Settings"); put2(3,0,"FL: No Bonus Effects");
+      auto dct=[&](uint32_t a,uint32_t b,uint32_t c,uint32_t d,uint32_t e,uint32_t f,uint32_t g){ ram[PO+0x718]=a; ram[PO+0x71c]=b; ram[PO+0x720]=c; ram[PO+0x724]=d; ram[PO+0x728]=e; ram[PO+0x72c]=f; ram[PO+0x730]=g; };
+      ram[0x096aeb6c]=0; ram[0x096aeb70]=0; a->on_frame();
+      ram[0x096ae5d0]=PO; ram[0x096ae5d4]=PO; ram[PO+0x714]=PH2; dct(0,1,2,3,6,5,4);
+      ram[PO+4]=2; ram[PO+0x740]=1; k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Party Settings. Team. 1st Lightning, Freelancer. 2nd Vaan, Undecided.","party settings: list arrival with its own tables");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Party Settings. Team. 1st Lightning, Freelancer. 2nd Vaan, Undecided.","party settings: query names no Triangle");
+      // Each table in Quick Battle's place, or Quick Battle's map at this hold, reads as no party screen.
+      ram[PO+0x740]=0; k=said.size();
+      const uint32_t dcm[7]={0,1,2,3,6,5,4};
+      for(int i=0;i<7;i++){ ram[PO+0x718+4*i]=dcm[i]+7; a->on_frame(); CHECK(said.size()==k,"party settings: a table not its own, silent"); ram[PO+0x718+4*i]=dcm[i]; }
+      ram[PO+0x714]=PH; dct(8,7,9,10,0,2,6); a->on_frame(); CHECK(said.size()==k,"party settings: Quick Battle's tables at this hold, silent");
+      ram[0x096ae5d0]=0; ram[0x096ae5d4]=0; ram[0x096aeb6c]=PO; ram[0x096aeb70]=PO; ram[PO+0x714]=PH2; dct(0,1,2,3,6,5,4);
+      a->on_frame(); CHECK(said.size()==k,"party settings: its tables at Quick Battle's hold, silent");
+      ram[0x096aeb6c]=0; ram[0x096aeb70]=0; ram[0x096ae5d0]=PO; ram[0x096ae5d4]=PO+8; a->on_frame(); CHECK(said.size()==k,"party settings: words apart, silent");
+      ram[0x096ae5d4]=PO; a->on_frame(); CHECK(said.back()=="Party Settings. Party A. Load party edit menu.","party settings: back, the heading again");
+      // Player Select, its grid and Job Bonus Settings read Data Config's tables.
+      party(RC,1,"",{}); ram[PO+4]=0xa; ram[PO+0x704]=E; ram[PO+0x708]=E; ram[E+4]=2; ram[PO+0x10f8]=0; ram[S+4]=0xa; ram[S+0x28]=G;
+      a->on_frame(); CHECK(said.back()=="Player Select. Please choose a member. 1st: empty.","party settings: Player Select arrival");
+      ram[G+0x590]=PH2; gst(0x2b11); gat(0,0); ram[E+4]=4; a->on_frame(); CHECK(said.back()=="Lightning.","party settings: grid, the character");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Select, 1st. Lightning. Paradigm Commando. Uses one of three roles.","party settings: grid query, the description");
+      { uint32_t o=TO+0x400; ram[G+0x594+4*6]=o; ram[o+4]=5; ram[o+0x10]=0x864au; } gat(1,1); a->on_frame(); gat(0,0); a->on_frame();
+      CHECK(said.back()=="Lightning. Set A.","party settings: grid, the set");
+      { uint32_t o=TO+0x400; ram[o+0x10]=0x824au; } gat(0xfffe,20); help(31); a->on_frame(); CHECK(said.back()=="Random. Cross: One slot random, Square: All Random.","party settings: the random cell and its buttons");
+      ram[S+4]=0xa; party(RC,1,"",{{31,0}}); party(J+0x8a0,1,"",{{31,0}}); ram[E+4]=8; ram[PO+0xfa4]=J; ram[PO+0xfa8]=J; ram[J+4]=2; ram[J+0x8ec]=0; ram[J+0x8c4]=0; a->on_frame();
+      CHECK(said.back()=="Job Bonus Settings. 1st Lightning: Freelancer. FL: No Bonus Effects.","party settings: Job Bonus Settings arrival");
+      ram[PO+4]=2; ram[PO+0x740]=0; a->on_frame(); CHECK(said.back()=="Party A. Load party edit menu.","party settings: back on the list");
+      // The Edit Party menu.
+      const uint32_t W=PO+0x744, B=PO+0x86c;
+      ram[PO+0x740]=1; a->on_frame(); ram[W]=8; ram[W+4]=0; ram[W+12]=2; ram[PO+4]=3; a->on_frame();
+      CHECK(said.back()=="Edit Party.","party settings: the menu, its row");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Party Settings. Team. Edit Party, 1 of 3.","party settings: menu query names the party");
+      ram[W+4]=2; a->on_frame(); CHECK(said.back()=="Delete Party.","party settings: menu, Delete Party");
+      ram[W+4]=3; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party settings: menu row out of range, silent");
+      ram[W+4]=1; ram[W]=9; a->on_frame(); CHECK(said.size()==k,"party settings: menu widget of another kind, silent");
+      ram[W]=8; ram[W+12]=1; a->on_frame(); CHECK(said.size()==k,"party settings: menu widget with another count, silent"); ram[W+12]=2;
+      a->on_frame(); CHECK(said.back()=="Change Name.","party settings: menu, Change Name");
+      // Delete Party's box: No first; No goes back to the menu, Yes to the list.
+      ram[W+4]=2; a->on_frame(); ram[B]=9; ram[B+4]=1; ram[B+12]=1; ram[PO+4]=5; a->on_frame();
+      CHECK(said.back()=="Do you wish to delete this party? No.","party settings: delete box arrival on No");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Do you wish to delete this party? No.","party settings: delete box query");
+      ram[B+4]=0; a->on_frame(); CHECK(said.back()=="Yes.","party settings: delete box, Yes");
+      ram[B+4]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party settings: box answer out of range, silent");
+      ram[B+4]=1; ram[B]=8; a->on_frame(); CHECK(said.size()==k,"party settings: box of another kind, silent"); ram[B]=9;
+      ram[B+12]=2; a->on_frame(); CHECK(said.size()==k,"party settings: box with another count, silent"); ram[B+12]=1;
+      a->on_frame(); CHECK(said.back()=="No.","party settings: delete box, No");
+      ram[PO+4]=3; a->on_frame(); a->detach(); CHECK(a->attach(&h),"party settings: attach again"); k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Delete Party.","party settings: attaching again forgets the wait");
+      ram[PO+4]=5; a->on_frame();
+      ram[PO+4]=3; k=said.size(); for(int i=0;i<8;i++) a->on_frame(); CHECK(said.size()==k,"party settings: the menu waits after the box");
+      a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Delete Party.","party settings: still the menu, its row");
+      ram[PO+4]=5; ram[B+4]=0; a->on_frame(); ram[PO+4]=3; a->on_frame(); ram[PO+4]=2; party(PA+0x48,0,"",{}); k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Party B. Load party edit menu.","party settings: Yes, the list with the party gone and no menu row");
+      party(PA+0x48,1,"Team",{{31,0},{30,-1}});
+      // Change Name: the PSP's notice and then its keyboard, the party's name in the request.
+      const uint32_t O=PO+0x7dc, D=PO+0x81c, TX=PO+0x770;
+      ram[PO+4]=3; ram[W+4]=1; a->on_frame(); a->on_frame();
+      ram[O]=0x40; ram[O+0x30]=1; ram[O+0x34]=D; ram[D+0x10]=0x4|0x8|0x10000|0x20000; ram[D+0x20]=0; ram[D+0x28]=0; ram[PO+4]=4; k=said.size(); a->on_frame();
+      CHECK(said.size()==k,"party settings: the notice before the keyboard, silent here");
+      a->command(oga::Command::WhereAmI); CHECK(!said.back().empty()&&said.back().rfind("Party",0)!=0,"party settings: the notice's query is not the party's");
+      { const char* nm="Team"; for(int i=0;nm[i];i++) ram[TX+2*i]=(uint8_t)nm[i]; ram[TX+8]=0; }
+      ram[D+0x20]=TX; ram[D+0x28]=TX; a->on_frame(); CHECK(said.back()=="Party Name Entry. Name T e a m. On 1.","party settings: the keyboard reads the party's name");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Party Name Entry. Name T e a m. On 1, row 1, column 1. Start to finish.","party settings: keyboard query");
+      a->command(oga::Command::OskNextLang); CHECK(said.back()=="Russian. 1.","party settings: the request's input type decides the keyboards");
+      a->command(oga::Command::OskNextLang); CHECK(said.back()=="English. 1.","party settings: and back to English");
+      ram[TX+8]='2'; ram[TX+10]=0; a->on_frame(); CHECK(said.back()=="2. Name T e a m 2.","party settings: a typed character");
+      // Each guard breaks the keyboard on its own: mending it brings the keyboard back anew.
+      const std::string again="Party Name Entry. Name T e a m 2. On 1.";
+      auto guard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; a->on_frame(); ram[ad]=was; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before+1&&said.back()==again,what); };
+      guard(D+0x20,TX+2,"party settings: keyboard text read elsewhere, not the keyboard");
+      guard(D+0x28,TX+2,"party settings: keyboard text written elsewhere, not the keyboard");
+      guard(O+0x34,D+4,"party settings: request field elsewhere, not the keyboard");
+      guard(O+0x30,2,"party settings: two fields, not the keyboard");
+      guard(O,0x44,"party settings: another request size, not the keyboard");
+      guard(PO+0x718,8,"party settings: another labels table, not the keyboard");
+      for(uint32_t i=0;i<14;i++) ram[PA+0x48+4+2*i]=0; { const char* nm="Team2"; for(int i=0;nm[i];i++) ram[PA+0x48+4+2*i]=(uint8_t)nm[i]; }
+      ram[PO+4]=3; a->on_frame(); CHECK(said.back()=="Team2. Change Name.","party settings: back from the keyboard, the new name and the row");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Party Settings. Team2. Change Name, 2 of 3.","party settings: the request left behind is not the keyboard on the menu");
+      ram[PO+4]=2; a->on_frame(); CHECK(said.back()=="Team2. 1st Lightning, Freelancer. 2nd Vaan, Undecided.","party settings: the list with the new name");
+      party(PA+0x48,1,"Team",{{31,0},{30,-1}});
+      ram[0x096ae5d0]=0; ram[0x096ae5d4]=0; ram[PO+0x714]=PH; dct(8,7,9,10,0,2,6); ram[PO+4]=2; ram[0x096aeb6c]=PO; ram[0x096aeb70]=PO; a->on_frame(); CHECK(said.back()=="Team. 1st Lightning, Freelancer. 2nd Vaan, Undecided.","party: Quick Battle's tables again, its list");
+      // Quick Battle's object has no menu, box or keyboard of its own: its states 3 to 5 with
+      // those words left in place read as no party screen.
+      put(8,1,"Change Name"); ram[W+4]=1; ram[PO+4]=3; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: Quick Battle in state 3, silent");
+      ram[PO+4]=5; a->on_frame(); CHECK(said.size()==k,"party: Quick Battle in state 5, silent");
+      ram[PO+4]=4; a->on_frame(); CHECK(said.size()==k,"party: Quick Battle in state 4, silent");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Party Name Entry",0)!=0,"party: Quick Battle in state 4 is not the keyboard");
+      k=said.size(); ram[PO+4]=2; a->on_frame(); CHECK(said.size()==k,"party: back from those states on the same row, nothing new");
+      ram[PO+0x740]=0; a->on_frame(); CHECK(said.back()=="Party A. Load party edit menu.","party: the list still reads"); }
     // The battle setup after CPU Select (addendum 105): one object at 0x096b6200 (twice), the
     // pak at +0x64c, a block of settings for each match 0x16dc apart from +0xa58.
     { const uint32_t SS=0x09730000, FW=0x09738000, OPT=0x08ab2344, OT=0x08ab2000, MB=0x16dc;
@@ -817,7 +926,7 @@ int main(){
       CHECK(said.back()=="1st: Vaan, Freelancer, against Lightning. Stage: Old Chaos Shrine.","party setup: box closed, the kept stage");
       // R: Job Bonus Settings in a party object held at 0x096aeb7c, its editing block at +0x1c00.
       const uint32_t X=0x09740000, XE=X+0x1c00, XJ=0x09744000;
-      ram[X+0x714]=PH; ram[X+0x718]=8; ram[X+0x71c]=7; ram[X+0x720]=9; ram[X+0x724]=10; ram[X+4]=0xa;
+      ram[X+0x714]=PH; ram[X+0x718]=8; ram[X+0x71c]=7; ram[X+0x720]=9; ram[X+0x724]=10; ram[X+0x728]=0; ram[X+0x72c]=2; ram[X+0x730]=6; ram[X+4]=0xa;
       ram[X+0x704]=XE; ram[X+0x708]=XE; ram[XE+4]=8; ram[XE+0x524]=XJ; ram[XE+0x528]=XJ; ram[XJ+4]=2; ram[XJ+0x8ec]=0;
       party(XE+0x62c,1,"",{{30,0},{31,1}}); party(XJ+0x8a0,1,"",{{30,0},{31,1}});
       ram[0x096b6200]=0; ram[0x096b6204]=0; ram[0x096aeb7c]=X; ram[0x096aeb80]=X; a->on_frame();
