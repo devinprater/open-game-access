@@ -3395,6 +3395,68 @@ int main(){
         lst(0,{{0,1,0}}); ram[ES+4]=1; ram[B+0x2e04]=0x27; ram[SH]=0x39; u16s(PE+0x16d8,"DEF+3"); a->on_frame(); ram[ES+4]=0; ram[B+0x2e04]=0x26; ram[SH]=0; u16s(PE+0x16d8,"ATK+4"); a->on_frame();
         CHECK(said.back()=="Weapon: Broadsword. Sword, Equip Level 1. ATK+4. Equip items that mainly raise attack.","customization gear: nothing new, no tag");
         ram[EM]=0; ram[EC+4]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
+      // Accessories' slots and item list (addendum 118): the slot cursor at P+0x1BC4, the item
+      // cursor at P+0x1BF0, one list for the three slots at P+0x1CB8 (its count at P+0x1CB4), the
+      // accessories worn at block+0xC80+0xA2, the box's accessory at P+0x3638 and its countdown at
+      // P+0x365C, the box's text in the game's message buffer at 0x09B48C88, the stats at P+0xC7A.
+      { const uint32_t AC=PE+0x1b98, AM=PE+0x1b80, AN=PE+0x46a8, AS=PE+0x1bc4, AI=PE+0x1bf0, AL=PE+0x1cb8, SH=PE+0x3638, RD=PE+0x365c, WN=B+0xc80+0xa2;
+        const uint32_t ID=0x09a9a800, ICN=0x09a99100, IN=0x09b71000, TX=0x09b48c88;
+        auto u16s=[&](uint32_t ad,const char* t){ uint32_t i=0; for(;t[i];i++) ram[ad+2*i]=(uint8_t)t[i]; ram[ad+2*i]=0; };
+        auto box=[&](std::vector<uint32_t> u){ for(size_t i=0;i<u.size();i++) ram[TX+2*(uint32_t)i]=u[i]; ram[TX+2*(uint32_t)u.size()]=0; };
+        const char* in[]={"Level 1-9","Reaper's Desire","Dragoon's Desire"}; const uint32_t iid[]={0x6f,0x125,0x131}, icat[]={1,3,3}; uint32_t o=0x10;
+        ram[0x09b49118]=3; ram[0x09b4911c]=IN; ram[IN]=3; ram[0x089d72bc]=ID; ram[0x089d72b8]=ICN; ram[ICN+8]=3;
+        for(uint32_t i=0;i<3;i++){ ram[IN+2+2*i]=o; uint32_t ad=IN+2*o; uint32_t len=(uint32_t)strlen(in[i]); ram[ad]=2*(len+1);
+          for(uint32_t c=0;c<len;c++) ram[ad+2+2*c]=(uint8_t)in[i][c]; ram[ad+2+2*len]=0; o+=len+2;
+          uint32_t d=ID+0x44*i; ram[d]=iid[i]; ram[d+2]=i; ram[d+0x12]=icat[i]; }
+        put(P1,0,0x25,txt("Basic")); put(P1,0,0x26,txt("Booster")); put(P1,0,0x27,txt("Special")); put(P1,0,0x28,txt("Trade")); put(P1,0,0x29,txt("Equip Level (descending)")); put(P1,0,0x30,txt("Remove all currently equipped accessories?"));
+        put(P1,1,2,txt("Equip accessories to boost stats.")); put(P1,1,0x34,txt("Equip accessories.")); put(P1,1,0x35,txt("Equip something to this slot."));
+        put(P1,1,0x36,txt("Select an accessory to equip.")); put(P1,1,0x3f,txt("Select an accessory to remove."));
+        auto lst=[&](std::vector<std::array<uint32_t,3>> e){ for(size_t i=0;i<e.size();i++){ ram[AL+8*(uint32_t)i]=e[i][0]; ram[AL+8*(uint32_t)i+2]=e[i][1]; ram[AL+8*(uint32_t)i+4]=e[i][2]; } ram[AL+8*(uint32_t)e.size()]=0x7fff; ram[AL-4]=(uint32_t)e.size(); };
+        lst({{0x6f,1,1},{0x125,1,1},{0x131,1,0}}); ram[WN]=0xffff; ram[WN+2]=0xffff; ram[WN+4]=0xffff;
+        const char* tot[]={"1061","331","101","11","13","11"};
+        for(uint32_t r=0;r<6;r++){ u16s(PE+0xc7a+0x180*r,tot[r]); u16s(PE+0xc7a+0x180*r+0x80,tot[r]); u16s(PE+0xc7a+0x180*r+0x100,"0"); }
+        // The buffer still holds another accessory's text: an empty slot leaves it out.
+        box(cat(cat(cat({0x1e,0x101,0x10,0x141,0xff41},txt("When your level is 9 or\nunder")),{0x1b,'\n',0x3000,0x3000}),cat(cat(txt("Effect:  "),{0x10,0x101,0xff81}),cat(txt("1.5 times"),{0x1b}))));
+        ram[AC]=8; ram[AC+4]=0; ram[AC+0x20]=0; ram[AC+0x24]=2; ram[AM]=0; for(uint32_t i=0;i<3;i++) ram[AN+i]=1;
+        ram[AS]=8; ram[AS+4]=0; ram[AS+0x20]=0; ram[AS+0x24]=2; ram[SH]=0xffff; ram[RD]=0;
+        ram[C+4]=2; ram[B+0x2e04]=2; a->on_frame();
+        ram[B+0xb3c]=9; ram[B+0x2e04]=0x34; frames(8); CHECK(said.back()=="Accessories. Equip. Equip accessories.","customization accessories: the first list");
+        ram[AM]=2; ram[B+0x2e04]=0x35; k=said.size(); frames(4); CHECK(said.size()==k,"customization accessories: the slots hold while they are drawn");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equip. Slot 1: empty. Equip something to this slot.","customization accessories: arrival names Equip and the empty slot, no tag for new items");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Equip: Slot 1: empty, 1 of 3. Equip something to this slot. Stats: HP 1061, CP 331, Bravery 101, Attack 11, Defense 13, Luck 11","customization accessories: query gives the three slots and the stats");
+        // Cross on a slot: the one list, the row's accessory read with its category and the box.
+        ram[AM]=6; ram[AI]=0xc; ram[AI+4]=0; ram[AI+0xc]=2; ram[AI+0x20]=0; ram[AI+0x24]=2; ram[SH]=0x6f; ram[B+0x2e04]=0x36; k=said.size(); frames(4); CHECK(said.size()==k,"customization accessories: the list holds while it is drawn");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Slot 1. Select an accessory to equip. Level 1-9 x1, new. Booster. When your level is 9 or under. Effect: 1.5 times","customization accessories: list arrival, the box's codes left out and its Effect line a sentence");
+        ram[AI+4]=1; ram[RD]=1; k=said.size(); frames(3); CHECK(said.size()==k,"customization accessories: a move waits for the box");
+        ram[SH]=0x125; frames(3); CHECK(said.size()==k,"customization accessories: the box's accessory is new but its text is still to be drawn");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Slot 1: Reaper's Desire x1, new, 2 of 3. Trade","customization accessories: the buffer is not read before the box is drawn");
+        box(cat(cat({0x10,0x141,0xff01},txt("LUK")),cat({0x1b},txt("+1")))); u16s(PE+0xc7a+0x180*5+0x80,"12"); ram[RD]=0; frames(2);
+        CHECK(said.size()==k+2 && said.back()=="Reaper's Desire x1, new. Luck 11 to 12. Trade. LUK+1","customization accessories: the row read once the box is drawn, with what equipping it changes");
+        // Equipped: back on the slots, the slot alone.
+        ram[WN]=0x125; ram[AM]=2; ram[B+0x2e04]=0x35; u16s(PE+0xc7a+0x180*5,"12"); k=said.size(); frames(6);
+        CHECK(said.size()==k+1 && said.back()=="Slot 1: Reaper's Desire. Trade. LUK+1. Equip something to this slot.","customization accessories: back from the list reads the slot alone");
+        ram[AS+4]=1; ram[SH]=0xffff; frames(7); CHECK(said.back()=="Slot 2: empty. Equip something to this slot.","customization accessories: slot 2");
+        // The other slots' list marks what another slot wears.
+        ram[AM]=6; ram[AI+4]=1; ram[SH]=0x125; ram[B+0x2e04]=0x36; frames(6);
+        CHECK(said.back()=="Slot 2. Select an accessory to equip. Reaper's Desire x1, new, in slot 1. Trade. LUK+1","customization accessories: worn in another slot");
+        ram[AI+4]=0; ram[SH]=0x6f; box(txt("When your level is 9 or under")); frames(8); CHECK(said.back()=="Level 1-9 x1, new. Booster. When your level is 9 or under","customization accessories: a move in the second slot's list");
+        { ram[AL-4]=4; frames(20); CHECK(said.back()=="Accessories. This screen isn't read yet.","customization accessories: a list not its count long is not read");
+          ram[AL-4]=3; frames(14); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization accessories: read again"); }
+        { ram[AS+0x24]=3; frames(20); CHECK(said.back()=="Accessories. This screen isn't read yet.","customization accessories: four slots is not Accessories");
+          ram[AS+0x24]=2; frames(14); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization accessories: read once more"); }
+        { uint32_t keep=ram[ID+0x12]; ram[ID+0x12]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Slot 2: Level 1-9 x1, new, 1 of 3. When your level is 9 or under","customization accessories: no category past Trade"); ram[ID+0x12]=keep; }
+        lst({}); ram[AI+4]=0; ram[AI+0xc]=0; ram[AI+0x24]=0; frames(8); CHECK(said.back()=="Slot 2. No items to equip.","customization accessories: an empty list");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Slot 2. No items to equip.","customization accessories: query on an empty list");
+        // Unequip's slots.
+        lst({{0x6f,1,1},{0x125,1,1},{0x131,1,0}}); ram[AM]=0; ram[AC+4]=1; ram[B+0x2e04]=0x3e; frames(8);
+        ram[AM]=2; ram[AS+4]=0; ram[SH]=0x125; box(cat(cat({0x10,0x141,0xff01},txt("LUK")),cat({0x1b},txt("+1")))); ram[B+0x2e04]=0x3f; frames(6);
+        CHECK(said.back()=="Unequip. Slot 1: Reaper's Desire. Trade. LUK+1. Select an accessory to remove.","customization accessories: Unequip's slots");
+        { ram[SH]=0x6f; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Unequip: Slot 1: Reaper's Desire, 1 of 3. Trade. Select an accessory to remove. Stats: HP 1061, CP 331, Bravery 101, Attack 11, Defense 13, Luck 12","customization accessories: the box on another accessory is not read for the slot"); ram[SH]=0x125; }
+        ram[WN]=0xffff; ram[SH]=0xffff; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Slot 1: empty. Select an accessory to remove.","customization accessories: a removed accessory is read");
+        // Equipment's slots after Accessories' at the same row: another screen.
+        ram[EM]=2; ram[EC+4]=1; ram[C+4]=1; ram[B+0x2e04]=0x31; frames(8); CHECK(said.back().rfind("Unequip. Weapon:",0)==0,"customization accessories: Equipment's slots are an arrival");
+        ram[EM]=0; ram[EC+4]=0; ram[C+4]=2;
+        ram[AM]=0; ram[AC+4]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     }
     // Abilities: the first list, the short list under a row (mode 0x40, cursor at P+0xF60), the
     // icons in its labels spaced from the words, and Remove All's box.
