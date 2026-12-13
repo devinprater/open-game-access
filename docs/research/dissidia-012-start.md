@@ -18522,7 +18522,8 @@ ON THE DISC (driver built from this tree): arrival from Data Config,
 Down and Up over empty slots, Right to the presets and Down, Where Am I
 there, Left back; on a save with two kept rules, the menu through all
 four items with Where Am I, Delete's box with Left, Right and Where Am
-I, Circle back; the menu on an empty slot ("Assign to Battles,
+I, Circle back, then Yes, which left "No Rule, 3 of 5."; the menu on
+an empty slot ("Assign to Battles,
 unavailable, 3 of 4.", Cross there doing nothing); Change Name through
 the notice to "Rule Name Entry. Name N o space N a m e. On 1.", a typed
 2, Start and back to "No Name2, 3 of 5. Last Update: 2026/12/07."; and
@@ -18536,7 +18537,9 @@ presets and their help, the columns, Where Am I on the list, the menu
 and the box, the menu's greyed items, each check on the menu and the
 box, deleting, something else open, the notice, the keyboard with each
 of its checks, back from the keyboard said once, the editor silent and
-back, each check on the object, and attaching again (2053 checks
+back, the start menu's words left under the screen kept silent, each
+check on the object (a whole copy of the screen outside the heap
+among them), and attaching again (2053 checks
 in all). All 71 sabotaged versions of the new code failed it.
 
 Not read yet: the rule editor (its categories, settings and values).
