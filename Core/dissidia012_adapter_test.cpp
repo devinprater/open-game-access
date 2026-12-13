@@ -1066,6 +1066,81 @@ int main(){
       ram[F+0x10fc]=2; a->on_frame(); ram[F+0x10fc]=0; str(C+0x4a,"",76); a->on_frame(); CHECK(said.back()=="Edit message.","friend card: back with no message, the row alone");
       ram[F+0x10fc]=2; a->on_frame(); a->detach(); CHECK(a->attach(&h),"friend card: attach on the keyboard"); ram[F+0x10fc]=0; k=said.size(); a->on_frame();
       CHECK(said.size()==k+1&&said.back()=="Friend Card Settings. Edit message. Edit the message displayed on your Friend Card.","friend card: attaching again, the heading again");
+      // Export (Square, addendum 115): a list save on the request at F + 0x3164 while the game's
+      // utility task word at 0x08baed10 holds a heap pointer.
+      { const uint32_t R=F+0x3164, L=F+0x2980, UT=0x08baed10;
+        auto put=[](uint32_t ad,const char*s){ size_t i=0; for(;s[i];i++) ram[ad+i]=(uint8_t)s[i]; ram[ad+i]=0; };
+        auto say=[&](oga::Command c){ a->command(c); return said.back(); };
+        using CC=oga::Command;
+        const std::string HEAD="Export your friend card. ", KEYS=" Up and Down choose a slot, Cross saves there, Circle goes back.";
+        const std::string SAVING="Saving. Circle goes back when it's done.";
+        auto exp=[&](uint32_t focus){ ram[R]=0x600; put(R+0x3c,"ULUS10566"); ram[R+0x30]=5; put(R+0x4c,"FCard*"); ram[R+0x1c]=0x801103c7;
+          ram[R+0x60]=L; ram[R+0x5c8]=focus; for(int i=0;i<100;i++){ char b[16]; snprintf(b,sizeof b,"FCard%02d",i); put(L+20*i,b); } put(L+2000,""); ram[UT]=0x08c14630; };
+        auto close=[&](){ ram[UT]=0; a->on_frame(); };
+        auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+        auto oldList=h.list_saves; h.list_saves=lsaves; g_dirs="ULUS10566GameData00\n";
+        k=said.size(); exp(7); a->on_frame();
+        CHECK(said.size()==k+1&&said.back()==HEAD+"Slot 1 of 100, empty."+KEYS,"export: arrival on the first empty slot");
+        a->on_frame(); CHECK(said.size()==k+1,"export: said once");
+        CHECK(say(CC::WhereAmI)==HEAD+"Slot 1 of 100, empty."+KEYS,"export: Where Am I");
+        run(42); CHECK(say(CC::MenuNext)=="Slot 2 of 100, empty.","export: Down");
+        CHECK(say(CC::MenuPrev)=="Slot 1 of 100, empty.","export: Up");
+        CHECK(say(CC::OskType)==SAVING,"export: Cross on an empty slot saves");
+        ram[R+0x1c]=0; close(); CHECK(said.back()=="Saved.","export: closed with the result 0, saved");
+        k=said.size(); a->command(CC::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Friend Card Settings.",0)==0,"export: back on Friend Card Settings");
+        // A friend card on the card: the overwrite question.
+        g_dirs="ULUS10566FCard00\nULUS10566GameData00\n"; exp(7); a->on_frame();
+        CHECK(said.back()==HEAD+"Slot 2 of 100, empty."+KEYS,"export: the first empty slot after a friend card");
+        run(42); CHECK(say(CC::MenuPrev)=="Slot 1 of 100, a friend card.","export: a saved friend card");
+        CHECK(say(CC::OskType)=="Do you want to overwrite the data? No","export: Cross on a friend card asks on No");
+        CHECK(say(CC::OskDelete)=="Slot 1 of 100, a friend card.","export: Circle back to the list");
+        k=said.size(); ram[R+0x1c]=1; close(); CHECK(said.size()==k,"export: Circle out of the list, silent");
+        // The sizing's result left in place, or a cancel after Cross, is not a save.
+        exp(7); a->on_frame(); run(42); say(CC::OskType); k=said.size(); close(); CHECK(said.size()==k,"export: the sizing's result still there, not saved");
+        exp(7); a->on_frame(); run(42); say(CC::OskType); k=said.size(); ram[R+0x1c]=1; close(); CHECK(said.size()==k,"export: cancelled after Cross, not saved");
+        // The PSP's own box (the task word 0) and back: the screen again.
+        exp(7); a->on_frame(); run(42); say(CC::MenuNext); ram[UT]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"export: the task word gone, silent");
+        ram[UT]=0x08c14578; a->on_frame(); CHECK(said.back()==HEAD+"Slot 2 of 100, empty."+KEYS,"export: back from a box, the screen again");
+        // The game's own box on top while the task word still reads: the box speaks, then the screen again.
+        { const uint32_t MD=0x08b84b54u;
+          ram[MD]=0x2c4; ram[MD+0x34]=1; put(MD+0x3c,"Saving."); ram[MD+0x23c]=0x80; ram[MD+0x240]=0; a->on_frame();
+          CHECK(said.back()=="Saving.","export: the game's box on top speaks");
+          CHECK(say(CC::WhereAmI)=="Saving.","export: Where Am I on the box");
+          ram[MD+0x240]=1; a->on_frame(); CHECK(said.back()==HEAD+"Slot 2 of 100, empty."+KEYS,"export: the screen again once the box is gone");
+          for(uint32_t i=0;i<0x2c4;i++) ram.erase(MD+i); a->on_frame(); }
+        // The end of the hundred names.
+        run(42); for(int i=0;i<98;i++) a->command(CC::MenuNext);
+        CHECK(said.back()=="Slot 100 of 100, empty.","export: the hundredth slot");
+        CHECK(say(CC::MenuNext)=="Slot 100 of 100, empty.","export: Down stops at the last slot");
+        a->detach(); CHECK(a->attach(&h),"export: attach on the list"); k=said.size(); a->on_frame();
+        CHECK(said.size()==k+1&&said.back()==HEAD+"Slot 2 of 100, empty."+KEYS,"export: after attaching, the screen again"); close();
+        h.list_saves=nullptr; exp(7); a->on_frame(); CHECK(said.back()=="Export your friend card. Cross saves, Circle goes back.","export: no host list, no slots");
+        run(42); k=said.size(); a->command(CC::MenuNext); CHECK(said.size()==k,"export: no host list, Down silent"); close(); h.list_saves=lsaves;
+        // Each piece of the witness on its own.
+        auto eoff=[&](const char* what,std::function<void()> f){ exp(7); f(); size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2;
+          a->command(CC::WhereAmI); CHECK(quiet&&said.back().rfind("Export",0)!=0,what); close(); for(uint32_t i=0;i<16;i++){ ram.erase(R+0x3c+i); ram.erase(R+0x4c+i); }
+          ram[HO]=F; ram[F]=0x08a1ab08; a->on_frame(); };
+        eoff("export: no task",[&](){ ram[UT]=0; });
+        eoff("export: task outside RAM",[&](){ ram[UT]=0x0a000000; });
+        eoff("export: task not aligned",[&](){ ram[UT]=0x08c14632; });
+        eoff("export: no screen held",[&](){ ram[HO]=0; });
+        eoff("export: screen not aligned",[&](){ ram[HO]=F+2; });
+        eoff("export: another object",[&](){ ram[F]=0x08a1ab0c; });
+        eoff("export: other request size",[&](){ ram[R]=0x5fc; });
+        eoff("export: the other game's code",[&](){ put(R+0x3c,"ULUS10437"); });
+        eoff("export: the sizing step",[&](){ ram[R+0x30]=8; });
+        eoff("export: a list load",[&](){ ram[R+0x30]=4; });
+        eoff("export: another name",[&](){ put(R+0x4c,"FCard00"); });
+        eoff("export: the game's save name",[&](){ put(R+0x4c,"GameData*"); });
+        eoff("export: a name that runs on",[&](){ put(R+0x4c,"FCard*0"); });
+        // A whole screen and request, but at a hold not aligned: silent.
+        { const uint32_t G=F+2, RG=G+0x3164; exp(7); for(uint32_t i=0;i<0x600;i++) ram.erase(R+i); ram[HO]=G; ram[G]=0x08a1ab08; ram[RG]=0x600; put(RG+0x3c,"ULUS10566"); ram[RG+0x30]=5; put(RG+0x4c,"FCard*");
+          ram[RG+0x1c]=0x801103c7; ram[RG+0x60]=L; ram[RG+0x5c8]=7; size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2;
+          a->command(CC::WhereAmI); CHECK(quiet&&said.back().rfind("Export",0)!=0,"export: a whole request at a hold not aligned"); close();
+          for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=ad==G||(ad>=RG&&ad<RG+0x600); it=drop?ram.erase(it):std::next(it); }
+          ram[HO]=F; a->on_frame(); }
+        for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=L&&ad<R+0x600)||ad==UT; it=drop?ram.erase(it):std::next(it); }
+        h.list_saves=oldList; g_dirs=""; a->on_frame(); }
       ram[HO]=0; a->on_frame(); k=said.size(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Friend Card",0)!=0,"friend card: gone, not the query's"); }
     // Original Rules (Data Config, addendum 113): one object at 0x096b6c10, its pak at +0xd4
     // (tables 2 and 7), the rows' widget at +0x52d0 and the columns' at +0x52fc, the state at
@@ -3793,7 +3868,7 @@ int main(){
       g_dirs="ULUS10566GameData001\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. 1 of 1: your save, GameData001."+DKEYS,"delete: a slot name too long"); close();
       g_dirs="ULUS10566\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. 1 of 1: your save, ULUS10566."+DKEYS,"delete: the code alone"); close();
       g_dirs="ULUS10566GameData00"; del(); a->on_frame(); CHECK(said.back()=="Delete. Cross deletes, Circle goes back.","delete: a folder not ended"); close();
-      { std::string many; for(int i=0;i<65;i++){ char b[24]; snprintf(b,sizeof b,"F%02d\n",i); many+=b; } g_dirs=many; }
+      { std::string many; for(int i=0;i<257;i++){ char b[24]; snprintf(b,sizeof b,"F%03d\n",i); many+=b; } g_dirs=many; }
       del(); a->on_frame(); CHECK(said.back()=="Delete. Cross deletes, Circle goes back.","delete: too many folders"); close();
       g_dirs=std::string(40,'A')+"\n"; del(); a->on_frame(); CHECK(said.back()=="Delete. Cross deletes, Circle goes back.","delete: a name too long"); close();
       g_dirs="B\na\nC\n"; del(); ram[SD+0x5C8]=2; a->on_frame(); CHECK(said.back()=="Delete. 3 of 3: another game's save, C."+DKEYS,"delete: the last, names sorted without case"); close();
