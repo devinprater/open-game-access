@@ -3413,19 +3413,25 @@ static void AsWho(uint32_t a, char* out, size_t cap)
         return;
     }
 }
-// The name of definition number id in a sorted table.
-static bool ResNamed(const ResNames& t, int32_t id, char* out, size_t* n, size_t cap)
+// Definition number id in a sorted table: its address, 0 when not found.
+static uint32_t ResDef(const ResNames& t, int32_t id)
 {
     uint32_t defs = u32(t.defs), cnt = u32(u32(t.countAt) + 8u);
-    if (!RamPtr(defs) || !RamPtr(u32(t.countAt)) || cnt > 4096u || id < 0 || id > 0x7FFF) return false;
+    if (!RamPtr(defs) || !RamPtr(u32(t.countAt)) || cnt > 4096u || id < 0 || id > 0x7FFF) return 0;
     uint32_t lo = 0, hi = cnt;
     while (lo < hi) {
         uint32_t mid = (lo + hi) / 2u, d = defs + t.size * mid;
         int32_t k = s16(d);
-        if (k == id) return ResPlain(t.handle, s16(d + t.lineAt), out, n, cap);
+        if (k == id) return d;
         if (k < id) lo = mid + 1u; else hi = mid;
     }
-    return false;
+    return 0;
+}
+// The name of definition number id in a sorted table.
+static bool ResNamed(const ResNames& t, int32_t id, char* out, size_t* n, size_t cap)
+{
+    uint32_t d = ResDef(t, id);
+    return d && ResPlain(t.handle, s16(d + t.lineAt), out, n, cap);
 }
 static bool ResSummon(int32_t id, char* out, size_t* n, size_t cap)
 {
@@ -7049,6 +7055,47 @@ static bool AbilEnabled(uint32_t x, int k, int i)
         if (g_host->read8(g_host->ctx, a + 2u * j) == (uint32_t) i) return true;
     return false;
 }
+// ---- Equipment's slots and item lists (addendum 117) ----
+// Cross on Equip or Unequip (mode 2) shows the four slots, Weapon, Hand, Head and Body, as
+// icons: a cursor at P+0x2594 (flags 8, +4 the row, bounds 0 and 3). The character record at
+// block+0xC80 keeps the gear number in each slot at +0x9A (2 bytes a slot, 0xFFFF empty).
+// Cross on a slot under Equip (mode 6) shows the slot's item list: a cursor at P+0x25C0 (flags
+// 0xC, +4 the row, +0xC and +0x24 the last row, +0x20 the first, 0). Each slot has its list in
+// P, 0x15F8 bytes apart from P+0x26BC: 8 bytes an entry, +0 the gear number (0x7FFF ends the
+// list), +2 how many, +4 1 while it is new (the slot's NEW tag means its list has a new
+// entry). P+0x95CC is the gear number the info box shows (0xFFFF none); the box's effects
+// are drawn at P+0x16D8, and each stat row's numbers at P+0xD58+0x180*row in three 0x80-byte
+// buffers: on the slots the total, the base and the bonus; on a list the value now, the value
+// with the highlighted piece on, and the difference. A gear definition (0x68 bytes) has its
+// kind at +0xD (31 kinds, each a fixed line of the help file) and its equip level at +0xE.
+static const uint32_t EQ_SLOT_CURSOR = 0x2594u, EQ_ITEM_CURSOR = 0x25C0u, EQ_LISTS = 0x26BCu, EQ_LIST_SIZE = 0x15F8u;
+static const uint32_t EQ_SHOWN = 0x95CCu, EQ_REDRAW = 0x95F0u, EQ_EFFECTS = 0x16D8u, EQ_STATS = 0xD58u, EQ_STAT_SIZE = 0x180u, EQ_WORN = 0xC80u + 0x9Au;
+static const uint32_t EQ_ENTRIES = 703u, EQ_MODE_SLOTS = 2u, EQ_MODE_ITEMS = 6u;
+static const char* const kEqSlots[4] = { "Weapon", "Hand", "Head", "Body" };
+static const uint16_t kGearKinds[31] = { 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71,
+    0x72, 0x73, 0x74, 0x7C, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7 };
+static uint32_t EqList(uint32_t p, int slot) { return p + EQ_LISTS + EQ_LIST_SIZE * (uint32_t) slot; }
+static int EqListLen(uint32_t p, int slot)
+{
+    uint32_t l = EqList(p, slot);
+    for (uint32_t i = 0; i < EQ_ENTRIES; i++)
+        if (g_host->read16(g_host->ctx, l + 8u * i) == 0x7FFFu) return (int) i;
+    return -1;
+}
+static int EqWorn(const CustView& v, int slot) { return (int) g_host->read16(g_host->ctx, v.b + EQ_WORN + 2u * (uint32_t) slot); }
+static void CustGearView(CustView& v, uint32_t mode, int r)
+{
+    uint32_t p = v.p, slots = p + EQ_SLOT_CURSOR, items = p + EQ_ITEM_CURSOR;
+    if (r > 1 || !CustCursorOk(slots, 8u, 4)) return;
+    int s = (int) u32(slots + 4u);
+    if (mode == EQ_MODE_SLOTS) { v.kind = 7; v.sub = r; v.row = s; v.rows = 4; return; }
+    if (mode != EQ_MODE_ITEMS || r != 0) return;
+    uint32_t last = u32(items + 0xCu), row = u32(items + 4u);
+    int n = EqListLen(p, s);
+    if (u32(items) != 0xCu || u32(items + 0x20u) != 0 || u32(items + 0x24u) != last || last >= EQ_ENTRIES || row > last) return;
+    if (n < 0 || (n == 0 ? last != 0 : last != (uint32_t) n - 1u)) return;
+    v.kind = 8; v.sub = s; v.row = n ? (int) row : -1; v.rows = n;
+}
 static int g_custGroup = -1;   // the slot group (0 Land, 1 Air) last named
 static CustView CustPart(uint32_t b, int top)
 {
@@ -7070,6 +7117,7 @@ static CustView CustPart(uint32_t b, int top)
         v.kind = 2; v.sub = r; v.row = (int) u32(p + CUST_SUB_CURSOR + 4u); v.rows = kCustSubRows[r];
     }
     if (top == 0) CustAbilityView(v, mode, r);
+    if (top == 1) CustGearView(v, mode, r);
     return v;
 }
 static bool CustRowOn(const CustView& v)
@@ -7114,6 +7162,128 @@ static void AddSentence(char* out, size_t cap, const char* text)
     size_t n = strlen(out);
     const char* sep = n == 0 ? "" : strchr(".!?", out[n - 1]) ? " " : ". ";
     snprintf(out + n, n < cap ? cap - n : 0, "%s%s", sep, text);
+}
+// A text buffer the Equipment screen draws (UTF-16, up to 0x40 units), trimmed.
+static void EqText(uint32_t a, char* out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (uint32_t k = 0; k < 0x40u; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u * k);
+        if (!ch) break;
+        if (!ResPut(out, &n, cap, ch)) break;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    if (n < cap) out[n] = 0;
+}
+// A piece's name, kind and equip level, then its effects when the info box shows it.
+static bool EqPiece(const CustView& v, int id, char* name, size_t ncap, char* info, size_t icap)
+{
+    size_t n = 0;
+    if (!ResNamed(kResGear, id, name, &n, ncap)) return false;
+    name[n < ncap ? n : ncap - 1] = 0;
+    info[0] = 0;
+    uint32_t d = ResDef(kResGear, id);
+    char kind[64] = "", lvl[64];
+    int k = (int) g_host->read8(g_host->ctx, d + 0xDu), level = (int) g_host->read8(g_host->ctx, d + 0xEu);
+    if (k < 31 && CustFixed(v.b, kGearKinds[k], kind, sizeof kind)) snprintf(info, icap, "%s", kind);
+    if (!CustFixed(v.b, 0x57, lvl, sizeof lvl)) snprintf(lvl, sizeof lvl, "Equip Level");
+    size_t m = strlen(info);
+    snprintf(info + m, m < icap ? icap - m : 0, "%s%s %d", m ? ", " : "", lvl, level);
+    if ((int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN) == id) {
+        char fx[160];
+        EqText(v.p + EQ_EFFECTS, fx, sizeof fx);
+        AddSentence(info, icap, fx);
+    }
+    return true;
+}
+// The item list's entry on the row: the one the info box shows when it is in the list (the box
+// follows the row as drawn), else the list's entry at the row.
+static uint32_t EqItemAt(const CustView& v)
+{
+    uint32_t l = EqList(v.p, v.sub);
+    int shown = (int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN);
+    for (int i = 0; i < v.rows && shown != 0xFFFF; i++)
+        if ((int) g_host->read16(g_host->ctx, l + 8u * (uint32_t) i) == shown) return l + 8u * (uint32_t) i;
+    return l + 8u * (uint32_t) v.row;
+}
+// The piece on the row: the one in the slot, or the item list's entry; -1 elsewhere.
+static int EqRowPiece(const CustView& v)
+{
+    if (v.kind == 7) return EqWorn(v, v.row);
+    if (v.kind == 8 && v.rows > 0) return (int) g_host->read16(g_host->ctx, EqItemAt(v));
+    return -1;
+}
+// Whether the info box has caught up with the row: on the disc P+0x95CC changes with the
+// cursor and P+0x95F0 counts down from 2, the box's text drawn again when it reaches 0.
+static bool EqSettled(const CustView& v)
+{
+    if (v.kind != 7 && v.kind != 8) return true;
+    int id = EqRowPiece(v);
+    if (g_host->read16(g_host->ctx, v.p + EQ_REDRAW) != 0) return false;   // the box is still to be drawn
+    return id < 0 || (int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN) == id;
+}
+// A slot row or an item row of Equipment. mode as for CustViewLine.
+static bool CustGearLine(const CustView& v, int mode, const char* part, char* out, size_t cap)
+{
+    char name[96], info[320], help[320], head[256] = "", pos[32] = "", row[256];
+    CustHelpText(v.b, help, sizeof help);
+    if (v.kind == 7) {
+        int id = EqWorn(v, v.row), n = EqListLen(v.p, v.row);
+        if (n < 0) return false;
+        bool fresh = false;
+        for (int i = 0; i < n && !fresh; i++) fresh = g_host->read8(g_host->ctx, EqList(v.p, v.row) + 8u * (uint32_t) i + 4u) == 1;
+        if (id == 0xFFFF) { snprintf(name, sizeof name, "empty"); info[0] = 0; }
+        else if (!EqPiece(v, id, name, sizeof name, info, sizeof info)) return false;
+        char over[96];
+        if (!CustFixed(v.b, kCustParts[1].labels[v.sub], over, sizeof over)) snprintf(over, sizeof over, v.sub ? "Unequip" : "Equip");
+        if (mode == 2) { snprintf(head, sizeof head, "Customization, %s, %s: ", part, over); snprintf(pos, sizeof pos, ", %d of 4", v.row + 1); }
+        else if (mode != 0) snprintf(head, sizeof head, "%s. ", over);
+        snprintf(out, cap, "%s%s: %s%s%s", head, kEqSlots[v.row], name, fresh ? ", new items" : "", pos);
+        AddSentence(out, cap, info);
+        AddSentence(out, cap, help);
+        if (mode == 2) {   // the stats panel: the totals
+            char stats[256] = "", num[32];
+            for (int k = 0; k < 6; k++) {
+                EqText(v.p + EQ_STATS + EQ_STAT_SIZE * (uint32_t) k, num, sizeof num);
+                if (!num[0]) continue;
+                size_t m = strlen(stats);
+                snprintf(stats + m, sizeof stats - m, "%s%s %s", m ? ", " : "Stats: ", kOiStats[k], num);
+            }
+            AddSentence(out, cap, stats);
+        }
+        return true;
+    }
+    if (v.rows == 0) {
+        snprintf(out, cap, "%s%s. No items to equip.", mode == 2 ? "Customization, Equipment, " : "", kEqSlots[v.sub]);
+        return true;
+    }
+    uint32_t e = EqItemAt(v);
+    int id = (int) g_host->read16(g_host->ctx, e), count = (int) g_host->read16(g_host->ctx, e + 2u);
+    if (!EqPiece(v, id, name, sizeof name, info, sizeof info)) return false;
+    snprintf(row, sizeof row, "%s x%d%s%s", name, count, g_host->read8(g_host->ctx, e + 4u) == 1 ? ", new" : "", EqWorn(v, v.sub) == id ? ", equipped" : "");
+    char change[256] = "";
+    if ((int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN) == id) {   // what equipping it changes
+        for (int k = 0; k < 6; k++) {
+            char now[32], then[32];
+            uint32_t a = v.p + EQ_STATS + EQ_STAT_SIZE * (uint32_t) k;
+            EqText(a, now, sizeof now); EqText(a + 0x80u, then, sizeof then);
+            if (!now[0] || !then[0] || !strcmp(now, then)) continue;
+            size_t m = strlen(change);
+            snprintf(change + m, sizeof change - m, "%s%s %s to %s", m ? ", " : "", kOiStats[k], now, then);
+        }
+    }
+    if (mode == 2) { snprintf(head, sizeof head, "Customization, %s, %s: ", part, kEqSlots[v.sub]); snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows); }
+    else if (mode != 0) {
+        snprintf(head, sizeof head, "%s", kEqSlots[v.sub]);
+        AddSentence(head, sizeof head, help);
+        size_t m = strlen(head);
+        snprintf(head + m, sizeof head - m, "%s ", strchr(".!?", head[m - 1]) ? "" : ".");
+    }
+    snprintf(out, cap, "%s%s%s", head, row, pos);
+    AddSentence(out, cap, change);
+    AddSentence(out, cap, info);
+    return true;
 }
 // A slot row or a list row of Abilities (addendum 77). mode as for CustViewLine.
 static bool CustAbilityLine(const CustView& v, int mode, const char* part, char* out, size_t cap)
@@ -7196,8 +7366,8 @@ static bool CustViewLine(const CustView& v, int mode, char* out, size_t cap)
         return true;
     }
     const CustPartDef& d = kCustParts[v.part];
-    if (v.kind == 5 || v.kind == 6) {
-        if (CustAbilityLine(v, mode, part, out, cap)) return true;
+    if (v.kind >= 5 && v.kind <= 8) {
+        if (v.kind <= 6 ? CustAbilityLine(v, mode, part, out, cap) : CustGearLine(v, mode, part, out, cap)) return true;
         if (mode != 2) return false;   // a row not read stays silent; Where Am I says so
         snprintf(out, cap, "Customization, %s. This screen isn't read yet.", part);
         return true;
@@ -7231,6 +7401,8 @@ static int CustViewKey(const CustView& v)
     if (v.kind == 2) return 200 + v.part * 10 + v.sub;
     if (v.kind == 5) return 400 + v.sub;
     if (v.kind == 6) return 500 + v.sub * 10 + (v.slot > 0 ? 1 : 0);
+    if (v.kind == 7) return 700 + v.sub;
+    if (v.kind == 8) return 800 + v.sub;
     return 300 + v.kind * 10 + v.part;
 }
 // ---- Adjust Level (addendum 78) ----
@@ -7350,7 +7522,7 @@ static bool SayCust(bool where, oga::Priority pri)
 // a part waits for a new help line (up to CUST_SETTLE frames), and a screen not read yet has
 // to hold for CUST_SETTLE_DEEP frames before it is named.
 static const int CUST_SETTLE = 8, CUST_SETTLE_DEEP = 20;
-static bool CustHelped(int kind) { return kind == 1 || kind == 2 || kind == 5 || kind == 6; }
+static bool CustHelped(int kind) { return kind == 1 || kind == 2 || (kind >= 5 && kind <= 8); }
 static const int CUST_HOLD = 4;
 static int g_custPara = -1, g_custParaWait = 0;   // the paradigm on Abilities' slots, -1 elsewhere
 static int CustParadigm(const CustView& v)
@@ -7359,7 +7531,10 @@ static int CustParadigm(const CustView& v)
     uint32_t pd = x ? u32(x + ABIL_PARADIGM) : 0xFFFFFFFFu;
     return pd < 3u ? (int) pd : -1;
 }
-static int g_custHold = 0;
+static int g_custHold = 0, g_custTries = 0;
+static const int CUST_TRIES = 10;   // how many times a row waits two frames for Equipment's info box
+static int g_custReal = 0;          // the kind of screen inside a part last read on arriving
+static int g_custPiece = -1;        // the piece on Equipment's row, so a change on the same row is read
 static int g_custKey = -1, g_custPend = 0, g_custHelp0 = -1, g_custArrive = 1, g_custLastHelp = -1, g_custKind = 0;
 static bool g_custSpoke = false;   // a line inside this visit to a part was spoken
 static void CustFrame(void)
@@ -7384,6 +7559,7 @@ static void CustFrame(void)
     int lastHelp = g_custLastHelp, lastKind = g_custKind;
     g_custLastHelp = b ? (int) g_host->read16(g_host->ctx, b + CUST_HELP) : -1;
     g_custKind = k == 3 ? v.kind : 0;
+    int realKind = g_custReal;   // the last screen whose arrival was read
     if (k != g_custSaid || key != g_custKey) {
         if (g_custSaid != 3) { g_custArrive = 3; g_custSpoke = false; }
         else if (g_custSpoke) g_custArrive = 1;
@@ -7396,32 +7572,39 @@ static void CustFrame(void)
         g_custPara = CustParadigm(v); g_custParaWait = 0;
         // Opening Abilities' slots or a list rewrites the enabled abilities a frame or two after
         // the help line changes on the disc: their first line holds CUST_HOLD frames more.
-        g_custHold = k == 3 && (v.kind == 5 || v.kind == 6) ? CUST_HOLD : 0;
+        g_custHold = k == 3 && v.kind >= 5 && v.kind <= 8 ? CUST_HOLD : 0;
+        g_custTries = 0; g_custPiece = k == 3 ? EqRowPiece(v) : -1;
+        if (k == 3 && v.kind == 7 && realKind == 8) g_custArrive = 0;   // back from a slot's list: the slot alone
         if (g_custPend == 0 && g_custHold) { g_custPend = -1; return; }
         if (g_custPend == 0) {
             if (k == 1 && CustIntroLine(b, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
             if (k == 2 && CustRowLine(b, row, true, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
             if (k == 3 && CustViewLine(v, g_custArrive, line, sizeof line)) {
                 SayGrouped(line, kGroupCust, oga::Priority::Normal);
-                g_custSpoke = true;
+                g_custSpoke = true; g_custReal = v.kind;
                 g_promptQueued = v.kind == 3;   // the box's question rides on this line
             }
         }
         return;
     }
+    // Unequipping a piece, or sorting a list, changes the row under the cursor: read it again.
+    int piece = k == 3 ? EqRowPiece(v) : -1;
+    bool pieceMoved = piece != g_custPiece && vrow == g_custRow && g_custPiece >= 0 && piece >= 0;
+    g_custPiece = piece;
     if (g_custPend > 0) {
         if (--g_custPend > 0 && (v.kind == 4 || h == 0xFFFF || h == g_custHelp0)) return;
         g_custPend = g_custHold ? -1 : 0;
         if (g_custPend) return;
         g_custRow = vrow; g_custHelp = h;
-        if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; }
+        if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; g_custReal = v.kind; }
         return;
     }
     if (g_custPend < 0) {
         if (--g_custHold > 0) return;
-        g_custPend = 0; g_custHold = 0;
+        if (k == 3 && !EqSettled(v) && g_custTries < CUST_TRIES) { g_custTries++; g_custHold = 2; return; }
+        g_custPend = 0; g_custHold = 0; g_custTries = 0;
         g_custRow = vrow; g_custHelp = h;
-        if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; }
+        if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; g_custReal = v.kind; }
         return;
     }
     if (k == 3 && v.kind == 3) {
@@ -7452,15 +7635,19 @@ static void CustFrame(void)
         return;
     }
     if (!helped) return;
+    if (pieceMoved && vrow == g_custRow) g_custWait = 1;
     // A wrap from the last row to the first set the help line a frame after the cursor on the
     // disc: a new row waits up to CUST_HELP_WAIT frames for its own help line.
-    if (vrow != g_custRow) { g_custRow = vrow; g_custWait = CUST_HELP_WAIT; if (h == g_custHelp) return; }
+    if (vrow != g_custRow) { g_custRow = vrow; g_custWait = CUST_HELP_WAIT; g_custTries = 0; if (h == g_custHelp) return; }
     else if (h == g_custHelp && (g_custWait <= 0 || --g_custWait > 0)) return;
     g_custHelp = h; g_custWait = 0;
+    // Equipment's info box is drawn a frame or two after its cursor: a row waits for it.
+    if (k == 3 && !EqSettled(v) && g_custTries < CUST_TRIES) { g_custTries++; g_custWait = 2; return; }
+    g_custTries = 0;
     if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custPara = -1; g_custParaWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
+static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {

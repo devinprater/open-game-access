@@ -18751,3 +18751,81 @@ both lines heard through the real queue (2239 checks in all). 38 of 39
 sabotaged versions of the new code failed it; the one left drops the
 guard on a time far past the limit, where the seconds come out zero or
 below and are left out either way.
+
+## Addendum 117: Equipment's slots and item lists
+
+Inside Customization's Equipment part, the first list (Equip, Unequip,
+Remove All, Optimize) was read, but Cross on Equip or Unequip led to a
+screen that only said "This screen isn't read yet." The slots are icons
+with the pieces' names beside them, and the item list's stat changes
+are numbers and arrows in a panel.
+
+MEASURED (2026-12-13, on the disc; Lightning's Equipment screen after
+the first gateways, holding a Broadsword and a Buckler):
+- The part object P (block+0xC04) keeps its mode at P+0x255C: 0 on the
+  first list, 2 on the slots (for Equip, first-list row 0, and Unequip,
+  row 1), 6 on a slot's item list.
+- The slots' cursor is at P+0x2594: flags 8, +4 the row, bounds 0 and
+  3. The rows are Weapon, Hand, Head and Body; the game draws only
+  icons for them, so the names are the adapter's own.
+- The character record at block+0xC80 keeps the gear number in each
+  slot at +0x9A, 2 bytes a slot (0xFFFF empty); the code at 0x088B7B18
+  reads it there.
+- The item list's cursor is at P+0x25C0: flags 0xC, +4 the row, +0xC
+  and +0x24 the last row, +0x20 the first (0). It is 0xFBFB-filled
+  until the list first opens; an empty list has its last row 0.
+- Each slot has a list in P, 0x15F8 bytes apart from P+0x26BC: 8 bytes
+  an entry, +0 the gear number (0x7FFF ends the list), +2 how many, +4
+  1 while it is new. The slot's NEW tag shows while its list has a new
+  entry.
+- P+0x95CC is the gear number the info box shows (0xFFFF none). When
+  the cursor moves it changes on the same frame, and P+0x95F0 goes to 2
+  and counts down; the box's text (the effects at P+0x16D8, "ATK+4")
+  is drawn again three frames later, when it reaches 0.
+- Each stat row (HP, CP, BRV, ATK, DEF, LUK) has three 0x80-byte UTF-16
+  buffers at P+0xD58+0x180*row: on the slots the total, the base and
+  the bonus; on a list the value now, the value with the highlighted
+  piece on, and the difference.
+- A gear definition (0x68 bytes) has its slot at +0xC, its kind at +0xD
+  and its equip level at +0xE (Broadsword 0 0 1, Buckler 1 0x0C 1,
+  Kunai 1 0x0B 1, Rapier 0 0 30, Ribbon 2 0x12 60). The overlay's table
+  at 0x08B0166C maps the 31 kinds to fixed lines of the help file
+  (0x63 Sword to 0xA7 Chestplate). The help lines are 0x26 to 0x29 on
+  the slots ("Equip items that mainly raise attack."), 0x2A on a list
+  ("Select an item to equip.") and 0x31 on Unequip's slots ("Select
+  something to unequip."); 0x57 is "Equip Level".
+
+THE CHANGE: the slots read as "Equip. Weapon: Broadsword, new items.
+Sword, Equip Level 1. ATK+4. Equip items that mainly raise attack.",
+then each slot on a move ("Head: empty. Equip items that mainly raise
+bravery."). Where Am I adds the place and the stats panel's totals.
+A slot's list reads "Hand. Select an item to equip. Buckler x1, new,
+equipped. Shield, Equip Level 1. DEF+3", each item with what equipping
+it changes ("Attack 11 to 15"), and "No items to equip." when the list
+is empty. A row waits for the info box (its piece and its countdown)
+before it is read, up to ten times two frames, and leaves the effects
+out if the box never shows it. Back from a list the slot is read alone,
+and taking a piece off under Unequip reads the slot again ("Hand:
+empty"). The item read is the one the box shows when it is in the list,
+so the line follows the row as drawn.
+
+ON THE DISC (driver built from this tree): moving through the four
+slots read each piece with its own effects (before the countdown the
+effects were the last slot's); Cross on Weapon read "Weapon. Select an
+item to equip. Broadsword x1, new. Attack 11 to 15. Sword, Equip Level
+1. ATK+4", and equipping it read the slot again; the Hand and Head
+lists, Unequip's slots and taking the Buckler off ("Hand: empty, new
+items.") were read as above. Not seen: a list of more than one piece
+(the save holds one per slot, and entries written into the list were
+not drawn, so the drawn list may be kept somewhere else), Triangle's
+sort, and the Characters button, which may redraw the slots without
+moving the cursor.
+
+TESTS: the arrival and its hold, the wait for the box's piece and for
+its countdown, a box never drawn, an empty slot, the query with the
+stats, the list's arrival, a move in a list with its stat changes and
+the query, the row taken from the box, the list's length and the
+cursor's bound against the list, back to the slots, a piece taken off,
+an empty list, Unequip's slots, the slot cursor's flags, a list with
+no end, and the NEW tag (2271 checks in all). 18 of 18 sabotaged
+versions of the new code failed it.

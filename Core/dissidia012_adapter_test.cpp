@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -3327,7 +3328,74 @@ int main(){
       ram[SG]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Summons: Equip, 1 of 4. Equip Summonstones.","customization summons: list on");
       put(P1,1,0x43,txt("Remove currently equipped Summonstones.")); ram[SG+1]=0;
       ram[SC+4]=1; ram[B+0x2e04]=0x43; a->on_frame(); CHECK(said.back()=="Unequip. Remove currently equipped Summonstones.","customization summons: one byte for every row");
-      ram[B+0xb3c]=5; ram[C+4]=0; a->on_frame(); }
+      ram[B+0xb3c]=5; ram[C+4]=0; a->on_frame();
+      // Equipment's slots and item lists (addendum 117): the slot cursor at P+0x2594, the item
+      // cursor at P+0x25C0, a list per slot from P+0x26BC, the pieces worn at block+0xC80+0x9A,
+      // the info box's piece at P+0x95CC and its countdown at P+0x95F0, the drawn numbers.
+      { const uint32_t ES=PE+0x2594, EI=PE+0x25c0, SH=PE+0x95cc, RD=PE+0x95f0, WN=B+0xc80+0x9a, GD=0x09a99e00, GCN=0x09a99000, GN=0x09b70000;
+        auto L=[&](int sl){ return PE+0x26bc+0x15f8*(uint32_t)sl; };
+        auto u16s=[&](uint32_t ad,const char* t){ uint32_t i=0; for(;t[i];i++) ram[ad+2*i]=(uint8_t)t[i]; ram[ad+2*i]=0; };
+        const char* gn[]={"Broadsword","Kunai","Buckler"}; const uint32_t gid[]={0,0x35,0x39}, gk[]={0,0xb,0xc}; uint32_t o=0x10;
+        ram[0x09b4e828]=3; ram[0x09b4e82c]=GN; ram[GN]=3; ram[0x089d740c]=GD; ram[0x089d7408]=GCN; ram[GCN+8]=3;
+        for(uint32_t i=0;i<3;i++){ ram[GN+2+2*i]=o; uint32_t ad=GN+2*o; uint32_t len=(uint32_t)strlen(gn[i]); ram[ad]=2*(len+1);
+          for(uint32_t c=0;c<len;c++) ram[ad+2+2*c]=(uint8_t)gn[i][c]; ram[ad+2+2*len]=0; o+=len+2;
+          uint32_t d=GD+0x68*i; ram[d]=gid[i]; ram[d+2]=i; ram[d+0xd]=gk[i]; ram[d+0xe]=1; }
+        put(P1,0,0x57,txt("Equip Level")); put(P1,0,0x63,txt("Sword")); put(P1,0,0x6e,txt("Parrying")); put(P1,0,0x6f,txt("Shield"));
+        put(P1,1,0x26,txt("Equip items that mainly raise attack.")); put(P1,1,0x27,txt("Equip items that mainly raise defense."));
+        put(P1,1,0x28,txt("Equip items that mainly raise bravery.")); put(P1,1,0x2a,txt("Select an item to equip.")); put(P1,1,0x31,txt("Select something to unequip."));
+        auto lst=[&](int sl,std::vector<std::array<uint32_t,3>> e){ for(size_t i=0;i<e.size();i++){ ram[L(sl)+8*(uint32_t)i]=e[i][0]; ram[L(sl)+8*(uint32_t)i+2]=e[i][1]; ram[L(sl)+8*(uint32_t)i+4]=e[i][2]; } ram[L(sl)+8*(uint32_t)e.size()]=0x7fff; };
+        lst(0,{{0,1,1}}); lst(1,{{0x39,1,1},{0x35,2,0}}); lst(2,{}); lst(3,{});
+        ram[WN]=0; ram[WN+2]=0x39; ram[WN+4]=0xffff; ram[WN+6]=0xffff;
+        const char* tot[]={"1061","331","101","15","16","11"};
+        for(uint32_t r=0;r<6;r++){ u16s(PE+0xd58+0x180*r,tot[r]); u16s(PE+0xd58+0x180*r+0x80,tot[r]); u16s(PE+0xd58+0x180*r+0x100,"0"); }
+        ram[ES]=8; ram[ES+4]=0; ram[ES+0x20]=0; ram[ES+0x24]=3; ram[SH]=0; ram[RD]=0; u16s(PE+0x16d8,"ATK+4 ");
+        ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame();
+        ram[EC+4]=0; ram[EM]=0; ram[B+0xb3c]=9; ram[B+0x2e04]=0x25; frames(8); CHECK(said.back()=="Equipment. Equip. Equip items.","customization gear: the first list");
+        ram[EM]=2; ram[B+0x2e04]=0x26; k=said.size(); frames(4); CHECK(said.size()==k,"customization gear: the slots hold while they are drawn");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equip. Weapon: Broadsword, new items. Sword, Equip Level 1. ATK+4. Equip items that mainly raise attack.","customization gear: arrival names Equip, the slot, its piece, kind, level and effects");
+        // The info box is drawn after the cursor: the row waits for it.
+        ram[ES+4]=1; ram[B+0x2e04]=0x27; ram[RD]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"customization gear: a move waits for the info box");
+        ram[RD]=0; frames(2); CHECK(said.size()==k,"customization gear: the box still shows the old piece");
+        ram[SH]=0x39; ram[RD]=1; frames(2); CHECK(said.size()==k,"customization gear: the box's piece is new but its text is still to be drawn");
+        ram[RD]=0; u16s(PE+0x16d8,"DEF+3"); a->on_frame(); CHECK(said.size()==k,"customization gear: and waits two frames");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Hand: Buckler, new items. Shield, Equip Level 1. DEF+3. Equip items that mainly raise defense.","customization gear: the slot read once its box is drawn");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment, Equip: Hand: Buckler, new items, 2 of 4. Shield, Equip Level 1. DEF+3. Equip items that mainly raise defense. Stats: HP 1061, CP 331, Bravery 101, Attack 15, Defense 16, Luck 11","customization gear: query gives the place and the stats");
+        ram[ES+4]=2; ram[B+0x2e04]=0x28; ram[SH]=0xffff; a->on_frame(); CHECK(said.back()=="Head: empty. Equip items that mainly raise bravery.","customization gear: an empty slot");
+        { uint32_t keep=ram[SH]; ram[ES+4]=0; ram[B+0x2e04]=0x26; k=said.size(); for(int i=0;i<21;i++) a->on_frame();
+          CHECK(said.size()==k+1 && said.back()=="Weapon: Broadsword, new items. Sword, Equip Level 1. Equip items that mainly raise attack.","customization gear: a box never drawn leaves the effects out"); ram[SH]=keep; }
+        ram[ES+4]=1; ram[B+0x2e04]=0x27; ram[SH]=0x39; a->on_frame(); CHECK(said.back().rfind("Hand: Buckler",0)==0,"customization gear: back on Hand");
+        // Cross on a slot: its item list.
+        ram[EM]=6; ram[EI]=0xc; ram[EI+4]=0; ram[EI+0xc]=1; ram[EI+0x20]=0; ram[EI+0x24]=1; ram[B+0x2e04]=0x2a; k=said.size(); frames(4); CHECK(said.size()==k,"customization gear: the list holds while it is drawn");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Hand. Select an item to equip. Buckler x1, new, equipped. Shield, Equip Level 1. DEF+3","customization gear: list arrival with the slot, the help, the piece worn");
+        ram[EI+4]=1; ram[SH]=0x35; u16s(PE+0xd58+0x180*3+0x80,"17"); u16s(PE+0xd58+0x180*4+0x80,"14"); u16s(PE+0x16d8,"ATK+2 DEF+1"); k=said.size(); frames(6); CHECK(said.size()==k,"customization gear: the help stays, the move waits");
+        a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Kunai x2. Attack 15 to 17, Defense 16 to 14. Parrying, Equip Level 1. ATK+2 DEF+1","customization gear: an item with what equipping it changes");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment, Hand: Kunai x2, 2 of 2. Attack 15 to 17, Defense 16 to 14. Parrying, Equip Level 1. ATK+2 DEF+1","customization gear: query in the list");
+        ram[SH]=0x39; u16s(PE+0xd58+0x180*3+0x80,"15"); u16s(PE+0xd58+0x180*4+0x80,"16"); u16s(PE+0x16d8,"DEF+3");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment, Hand: Buckler x1, new, equipped, 2 of 2. Shield, Equip Level 1. DEF+3","customization gear: the row is the piece the box shows");
+        { uint32_t keep=ram[EI+0xc]; ram[EI+0xc]=2; ram[EI+0x24]=2; frames(20); CHECK(said.back()=="Equipment. This screen isn't read yet.","customization gear: a list not the cursor's length is not read");
+          ram[EI+0xc]=keep; ram[EI+0x24]=keep; ram[SH]=0x35; frames(14); CHECK(said.back().rfind("Hand. Select an item to equip. Kunai x2",0)==0,"customization gear: read again"); }
+        { ram[EI+0x24]=0; frames(20); CHECK(said.back()=="Equipment. This screen isn't read yet.","customization gear: the cursor's bound not its last row is not read");
+          ram[EI+0x24]=1; frames(14); CHECK(said.back().rfind("Hand. Select an item to equip. Kunai x2",0)==0,"customization gear: read once more"); }
+        // Back on the slots: the slot alone, not Equip again.
+        ram[EM]=2; ram[B+0x2e04]=0x27; ram[SH]=0x39; u16s(PE+0x16d8,"DEF+3"); k=said.size(); frames(5); CHECK(said.size()==k+1 && said.back()=="Hand: Buckler, new items. Shield, Equip Level 1. DEF+3. Equip items that mainly raise defense.","customization gear: back from the list reads the slot alone");
+        // Unequipping: the row's piece changes under the cursor.
+        ram[WN+2]=0xffff; ram[SH]=0xffff; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Hand: empty, new items. Equip items that mainly raise defense.","customization gear: a piece taken off is read");
+        a->on_frame(); a->on_frame(); CHECK(said.size()==k+1,"customization gear: no repeat");
+        // A slot with nothing to equip.
+        ram[ES+4]=2; ram[B+0x2e04]=0x28; a->on_frame(); ram[EM]=6; ram[EI+4]=0; ram[EI+0xc]=0; ram[EI+0x24]=0; ram[B+0x2e04]=0x2a; frames(5);
+        CHECK(said.back()=="Head. No items to equip.","customization gear: an empty list");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment, Head. No items to equip.","customization gear: query on an empty list");
+        // Unequip's slots.
+        ram[EM]=0; ram[EC+4]=1; ram[EN+1]=1; ram[B+0x2e04]=0x30; frames(8); ram[WN+2]=0x39;
+        ram[EM]=2; ram[ES+4]=0; ram[SH]=0; u16s(PE+0x16d8,"ATK+4"); ram[B+0x2e04]=0x31; frames(5);
+        CHECK(said.back()=="Unequip. Weapon: Broadsword, new items. Sword, Equip Level 1. ATK+4. Select something to unequip.","customization gear: Unequip's slots");
+        a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Customization, Equipment, Unequip: Weapon: Broadsword, new items, 1 of 4.",0)==0,"customization gear: query names Unequip");
+        { uint32_t keep=ram[ES]; ram[ES]=9; frames(20); CHECK(said.back()=="Equipment. This screen isn't read yet.","customization gear: slot cursor flags"); ram[ES]=keep; frames(8); }
+        { uint32_t keep=ram[L(0)+8]; ram[L(0)+8]=0; frames(20); CHECK(said.back()=="Equipment. This screen isn't read yet.","customization gear: a list with no end is not read"); ram[L(0)+8]=keep; frames(8); }
+        lst(0,{{0,1,0}}); ram[ES+4]=1; ram[B+0x2e04]=0x27; ram[SH]=0x39; u16s(PE+0x16d8,"DEF+3"); a->on_frame(); ram[ES+4]=0; ram[B+0x2e04]=0x26; ram[SH]=0; u16s(PE+0x16d8,"ATK+4"); a->on_frame();
+        CHECK(said.back()=="Weapon: Broadsword. Sword, Equip Level 1. ATK+4. Equip items that mainly raise attack.","customization gear: nothing new, no tag");
+        ram[EM]=0; ram[EC+4]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
+    }
     // Abilities: the first list, the short list under a row (mode 0x40, cursor at P+0xF60), the
     // icons in its labels spaced from the words, and Remove All's box.
     { const uint32_t PA=0x09742dc0, AC=PA+0xf34, AM=PA+0xf28, SUB=PA+0xf60;
