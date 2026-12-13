@@ -1067,6 +1067,158 @@ int main(){
       ram[F+0x10fc]=2; a->on_frame(); a->detach(); CHECK(a->attach(&h),"friend card: attach on the keyboard"); ram[F+0x10fc]=0; k=said.size(); a->on_frame();
       CHECK(said.size()==k+1&&said.back()=="Friend Card Settings. Edit message. Edit the message displayed on your Friend Card.","friend card: attaching again, the heading again");
       ram[HO]=0; a->on_frame(); k=said.size(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Friend Card",0)!=0,"friend card: gone, not the query's"); }
+    // Original Rules (Data Config, addendum 113): one object at 0x096b6c10, its pak at +0xd4
+    // (tables 2 and 7), the rows' widget at +0x52d0 and the columns' at +0x52fc, the state at
+    // +0x3d8 and what is open over the list at +0x3dc, the five rules in the save at +0x3e0b0.
+    { const uint32_t PH4=0x099fb800, P4=0x097a0000, O=0x097b0000, HO=0x096b6c10, R=SV+0x3e0b0, AS=SV+0x3e754, BOX=0x096b4b80;
+      ram[0x096b99b0]=0; ram[0x096aebe8]=0; a->on_frame();   // no start menu left under it from the tests before
+      std::map<int,uint32_t> t4={{2,0x1000},{7,0x3000}};
+      std::map<int,uint32_t> n4;
+      ram[PH4]=P4; ram[P4]=0x7373656d; ram[P4+4]=0x6b617020; ram[P4+0xa]=13;
+      for(auto& t:t4){ ram[P4+0x10+8*t.first]=t.second; ram[P4+t.second]=420; n4[t.first]=0x200; }
+      auto put4=[&](int t,int m,const char* s){ uint32_t tb=P4+t4[t], off=n4[t]; ram[tb+2+2*m]=off; uint32_t ad=tb+2*off, u=0;
+        for(const char* c=s;*c;c++) ram[ad+2+2*u++]=(uint8_t)*c; ram[ad]=2*(u+1); ram[ad+2+2*u]=0; n4[t]=off+u+2; };
+      put4(2,27,"My Rules"); put4(2,28,"Preset Rules"); put4(2,30,"Last Update: \x0d");
+      put4(2,31,"Edit"); put4(2,32,"Change Name"); put4(2,33,"Assign to Battles"); put4(2,34,"Delete"); put4(2,35,"Not a menu item");
+      put4(2,36,"Delete this rule?"); put4(2,41,"No Rule"); put4(2,42,"No Name");
+      put4(7,24,"Official"); put4(7,25,"Off. (Skill)"); put4(7,26,"EX-Centric"); put4(7,27,"AST-Centric"); put4(7,28,"BRV-Centric"); put4(7,29,"Not a preset");
+      put4(7,47,"Standard rule for Group Battles."); put4(7,48,"A technical rule."); put4(7,49,"EX help."); put4(7,50,"AST help."); put4(7,51,"BRV help");
+      put4(7,52,"Choose original battle rules of your own design."); put4(7,53,"Not a help line.");
+      auto rule=[&](int k,const char* nm,uint32_t stamp){ uint32_t r=R+0x154*(uint32_t)k; for(uint32_t i=0;i<13;i++) ram[r+2*i]=0;
+        for(uint32_t i=0;nm[i];i++) ram[r+2*i]=(uint8_t)nm[i]; ram[r+0x150]=stamp; };
+      for(int i=0;i<5;i++) rule(i,"",0);
+      rule(1,"Duel",0x7eac384e); ram[R+0x154*2+0x150]=0; ram[R+0x154*2]='X';   // an empty slot with a name left in it
+      ram[AS]=0xffffffffu;
+      ram[O+0xd4]=PH4; ram[O+0x3d8]=2; ram[O+0x3dc]=0;
+      ram[O+0x52d0]=8; ram[O+0x52d4]=0; ram[O+0x52dc]=4; ram[O+0x52fc]=9; ram[O+0x5300]=0; ram[O+0x5308]=1;
+      ram[O+0x5328]=8; ram[O+0x532c]=0; ram[O+0x5334]=3; ram[BOX]=9; ram[BOX+4]=1; ram[BOX+0xc]=1;
+      ram[HO]=O; size_t k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Original Rules. My Rules. No Rule, 1 of 5. Choose original battle rules of your own design.","original rules: arrival on an empty slot");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: no repeat");
+      ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/12/07.","original rules: a kept rule, its name and last update");
+      ram[AS]=1; a->on_frame(); CHECK(said.back()=="Duel, assigned, 2 of 5. Last Update: 2026/12/07.","original rules: the rule assigned to battles");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: assigned, no repeat");
+      rule(1,"",0x7eac384e); a->on_frame(); CHECK(said.back()=="No Name, assigned, 2 of 5. Last Update: 2026/12/07.","original rules: no name, the game's own");
+      rule(1,"Duel",0x7eac384e); ram[AS]=0xffffffffu; a->on_frame();
+      { std::string nm(12,'a'); rule(1,nm.c_str(),0x7eac384e); ram[R+0x154+26]='b'; a->on_frame();
+        CHECK(said.back()=="aaaaaaaaaaaa, 2 of 5. Last Update: 2026/12/07.","original rules: a name of 12, not what follows its end");
+        ram[R+0x154+26]=0; ram[R+0x154+24]='b'; a->on_frame(); CHECK(said.back()=="No Name, 2 of 5. Last Update: 2026/12/07.","original rules: a name with no end, the game's own");
+        ram[R+0x154+24]=0; ram[R+0x154+26]=0; }
+      rule(1,"Duel",0x7ea0384e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5.","original rules: month 0, no last update");
+      rule(1,"Duel",0x7ead384e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5.","original rules: month 13, no last update");
+      rule(1,"Duel",0x7eac384e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/12/07.","original rules: the last update again");
+      rule(1,"Duel",0x7eac004e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5.","original rules: day 0, no last update");
+      rule(1,"Duel",0x7eacf84e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/12/31.","original rules: day 31");
+      rule(1,"Duel",0x7ea1084e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/01/01.","original rules: January the 1st");
+      rule(1,"Duel",0x7eac384e); a->on_frame();
+      ram[O+0x52d4]=2; ram[AS]=2; a->on_frame(); CHECK(said.back()=="No Rule, 3 of 5. Choose original battle rules of your own design.","original rules: empty, not assigned, no name left in it");
+      ram[AS]=0xffffffffu; ram[O+0x52d4]=4; a->on_frame(); CHECK(said.back()=="No Rule, 5 of 5. Choose original battle rules of your own design.","original rules: the last slot");
+      // The save gone: no rule is kept.
+      ram[0x089d712c]=0; ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="No Rule, 2 of 5. Choose original battle rules of your own design.","original rules: no save, no rule kept");
+      ram[0x089d712c]=SV+2; ram[O+0x52d4]=0; a->on_frame(); ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="No Rule, 2 of 5. Choose original battle rules of your own design.","original rules: save not aligned, no rule kept");
+      { const uint32_t LO=0x01000000; for(uint32_t i=0;i<13;i++) ram[LO+0x3e0b0+0x154+2*i]=0; ram[LO+0x3e0b0+0x154]='L'; ram[LO+0x3e0b0+0x154+0x150]=0x7eac384e;
+        ram[0x089d712c]=LO; ram[O+0x52d4]=0; a->on_frame(); ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="No Rule, 2 of 5. Choose original battle rules of your own design.","original rules: a save outside the heap, no rule kept"); }
+      ram[0x089d712c]=SV; a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/12/07.","original rules: the save again");
+      // Preset Rules: the game's five, never assigned.
+      ram[O+0x5300]=1; ram[AS]=1; a->on_frame(); CHECK(said.back()=="Preset Rules. Off. (Skill), 2 of 5. A technical rule.","original rules: the presets, the column first");
+      ram[O+0x52d4]=0; a->on_frame(); CHECK(said.back()=="Official, 1 of 5. Standard rule for Group Battles.","original rules: Official");
+      ram[O+0x52d4]=4; a->on_frame(); CHECK(said.back()=="BRV-Centric, 5 of 5. BRV help.","original rules: the last preset, a stop after its help");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Original Rules. Preset Rules. BRV-Centric, 5 of 5. BRV help.","original rules: query on a preset");
+      ram[O+0x52d4]=1; ram[O+0x5300]=0; a->on_frame(); CHECK(said.back()=="My Rules. Duel, assigned, 2 of 5. Last Update: 2026/12/07.","original rules: back to My Rules, the column again");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Original Rules. My Rules. Duel, assigned, 2 of 5. Last Update: 2026/12/07.","original rules: query on a kept rule");
+      ram[AS]=0xffffffffu; a->on_frame();
+      // The slot menu.
+      ram[O+0x3dc]=0x80000; a->on_frame(); CHECK(said.back()=="Edit, 1 of 4.","original rules: the slot menu opens on Edit");
+      ram[O+0x532c]=3; a->on_frame(); CHECK(said.back()=="Delete, 4 of 4.","original rules: Delete on a kept rule");
+      ram[O+0x532c]=2; a->on_frame(); CHECK(said.back()=="Assign to Battles, 3 of 4.","original rules: Assign to Battles");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: menu, no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Original Rules. My Rules. Duel, 2 of 5. Last Update: 2026/12/07. Assign to Battles, 3 of 4.","original rules: query on the menu");
+      ram[O+0x3dc]=0; a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/12/07.","original rules: menu closed, the slot again");
+      ram[O+0x52d4]=0; a->on_frame(); ram[O+0x3dc]=0x80000; a->on_frame(); CHECK(said.back()=="Assign to Battles, unavailable, 3 of 4.","original rules: an empty slot greys Assign to Battles");
+      ram[O+0x532c]=3; a->on_frame(); CHECK(said.back()=="Delete, unavailable, 4 of 4.","original rules: and Delete");
+      ram[O+0x532c]=1; a->on_frame(); CHECK(said.back()=="Change Name, 2 of 4.","original rules: not Change Name");
+      ram[O+0x532c]=0; a->on_frame(); CHECK(said.back()=="Edit, 1 of 4.","original rules: nor Edit");
+      auto mguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[O+0x532c]=ram[O+0x532c]==0?1:0; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before,what); ram[ad]=was; a->on_frame(); };
+      mguard(O+0x5328,9,"original rules: menu widget not a list, silent");
+      mguard(O+0x5334,4,"original rules: menu not four items, silent");
+      mguard(O+0x5300,1,"original rules: no menu over the presets, silent");
+      ram[O+0x532c]=4; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: menu cursor out of range, silent");
+      ram[O+0x532c]=0; ram[O+0x3dc]=0; ram[O+0x52d4]=1; a->on_frame();
+      CHECK(said.back()=="Original Rules. My Rules. Duel, 2 of 5. Last Update: 2026/12/07.","original rules: back from a screen it could not read, the heading again");
+      // Delete this rule?
+      ram[O+0x3dc]=0x400000; a->on_frame(); CHECK(said.back()=="Delete this rule? No.","original rules: Delete's box opens on No");
+      ram[BOX+4]=0; a->on_frame(); CHECK(said.back()=="Yes.","original rules: Yes");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: box, no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Original Rules. My Rules. Duel, 2 of 5. Last Update: 2026/12/07. Delete this rule? Yes.","original rules: query on the box");
+      ram[BOX+4]=1; a->on_frame(); CHECK(said.back()=="No.","original rules: No");
+      auto bguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[BOX+4]=ram[BOX+4]==0?1:0; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before,what); ram[ad]=was; ram[BOX+4]=1; a->on_frame(); a->on_frame(); };
+      bguard(BOX,8,"original rules: box widget not a row, silent");
+      bguard(BOX+0xc,2,"original rules: box not two answers, silent");
+      bguard(O+0x5300,1,"original rules: no box over the presets, silent");
+      ram[O+0x3dc]=0x400000; ram[BOX+4]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: box cursor out of range, silent");
+      ram[BOX+4]=1; a->on_frame(); a->on_frame();
+      ram[O+0x3dc]=0; rule(1,"",0); ram[R+0x154]='D'; a->on_frame(); CHECK(said.back()=="No Rule, 2 of 5. Choose original battle rules of your own design.","original rules: deleted, the slot empty");
+      rule(1,"Duel",0x7eac384e); a->on_frame(); CHECK(said.back()=="Duel, 2 of 5. Last Update: 2026/12/07.","original rules: kept again");
+      ram[O+0x3dc]=0x1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: something else open, silent");
+      ram[O+0x3dc]=0x80000|0x400000; a->on_frame(); CHECK(said.size()==k,"original rules: two things open, silent");
+      ram[O+0x3dc]=0; a->on_frame(); CHECK(said.back()=="Original Rules. My Rules. Duel, 2 of 5. Last Update: 2026/12/07.","original rules: back from what it could not read, the heading again");
+      ram[O+0x5300]=1; a->on_frame(); ram[O+0x3dc]=0x800000; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: no Change Name over the presets, silent");
+      ram[O+0x3dc]=0; a->on_frame(); CHECK(said.back()=="Original Rules. Preset Rules. Off. (Skill), 2 of 5. A technical rule.","original rules: and the heading again after it");
+      ram[O+0x5300]=0; a->on_frame();
+      // The start menu's words left under the screen don't speak through it.
+      ram[0x096aebe8]=8; k=said.size(); for(int i=0;i<30;i++) a->on_frame(); CHECK(said.size()==k,"original rules: the start menu under it, silent"); ram[0x096aebe8]=0; a->on_frame();
+      // Change Name: the PSP's notice, then its keyboard on the request at +0x5710.
+      const uint32_t RQ=O+0x5710, FD=O+0x5790, FT=O+0x54fc;
+      ram[O+0x3dc]=0x800000; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: the notice before the keyboard, nothing from the list");
+      a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Original Rules",0)!=0,"original rules: the notice, not the list's query");
+      auto nstr=[&](uint32_t at,const char* s,uint32_t units){ for(uint32_t i=0;i<units;i++) ram[at+2*i]=0; for(uint32_t i=0;s[i];i++) ram[at+2*i]=(uint8_t)s[i]; };
+      ram[0x096aebf4]=0; ram[RQ]=0x40; ram[RQ+0x30]=1; ram[RQ+0x34]=FD; ram[FD+0x10]=1; ram[FD+0x20]=0; ram[FD+0x28]=0; ram[FD+0x24]=0x101; ram[FD+0x30]=12;
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: request without text, not yet the keyboard");
+      nstr(FT,"Duel",13); ram[FD+0x20]=FT; ram[FD+0x28]=FT; a->on_frame();
+      CHECK(said.back().rfind("Rule Name Entry. ",0)==0&&said.back().find("D u e l")!=std::string::npos,"original rules: the keyboard, its title and the name");
+      const std::string again=said.back();
+      a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Rule Name Entry. ",0)==0&&said.back().find("Start to finish.")!=std::string::npos,"original rules: keyboard query");
+      auto oguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; a->on_frame(); ram[ad]=was; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before+1&&said.back()==again,what); };
+      oguard(FD+0x20,FT+2,"original rules: keyboard text read elsewhere, not the keyboard");
+      oguard(FD+0x28,FT+2,"original rules: keyboard text written elsewhere, not the keyboard");
+      oguard(RQ+0x34,FD+4,"original rules: request field elsewhere, not the keyboard");
+      oguard(RQ+0x30,2,"original rules: two fields, not the keyboard");
+      oguard(RQ,0x44,"original rules: another request size, not the keyboard");
+      oguard(O+0x3dc,0x80000,"original rules: the menu, not the keyboard");
+      oguard(O+0x3d8,7,"original rules: the editor, not the keyboard");
+      oguard(HO,0,"original rules: no screen, not the keyboard");
+      // Finished: the name kept and the list back, said once.
+      rule(1,"Rival",0x7eac384e); ram[O+0x3dc]=0; a->on_frame(); CHECK(said.back()=="Rival, 2 of 5. Last Update: 2026/12/07.","original rules: back from the keyboard, the new name");
+      k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: back from the keyboard, said once");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Original Rules. My Rules. Rival",0)==0,"original rules: the request left behind is not the keyboard");
+      // The rule editor isn't read yet: silent, and the list again after it.
+      ram[O+0x3d8]=7; ram[O+0x52d4]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: the editor, silent");
+      a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Original Rules",0)!=0,"original rules: the editor, not the list's query");
+      ram[O+0x3d8]=2; ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="Rival, 2 of 5. Last Update: 2026/12/07.","original rules: back from the editor, the slot");
+      // Each guard on the object on its own, with the row moved so a missed guard would speak.
+      auto oog=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[O+0x52d4]=ram[O+0x52d4]==1?3:1; size_t before=said.size(); a->on_frame();
+        CHECK(said.size()==before,what); ram[ad]=was; a->on_frame(); };
+      oog(O+0x52d0,9,"original rules: rows not a list, silent");
+      oog(O+0x52dc,5,"original rules: rows not five, silent");
+      oog(O+0x52fc,8,"original rules: columns not a row, silent");
+      oog(O+0x5308,2,"original rules: columns not two, silent");
+      oog(O+0x5300,2,"original rules: column out of range, silent");
+      oog(O+0xd4,0,"original rules: no pak, silent");
+      oog(O+0xd4,PH4+2,"original rules: pak word not aligned, silent");
+      oog(O+0x3d8,3,"original rules: another state, silent");
+      oog(HO,O+2,"original rules: hold not aligned, silent");
+      { std::vector<std::pair<uint32_t,uint32_t>> cp; for(auto& e:ram) if(e.first>=O&&e.first<O+0x6000) cp.push_back(e);
+        for(auto& e:cp) ram[e.first-O+0x01bd8000]=e.second;
+        ram[0x01bd8000+0x52d4]=4; ram[HO]=0x01bd8000; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: the hold's word off the screen, a copy of the screen there, silent");
+        ram[HO]=O; a->on_frame(); }
+      ram[O+0x52d4]=5; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: row out of range, silent");
+      ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="Original Rules. My Rules. Rival, 2 of 5. Last Update: 2026/12/07.","original rules: back from no screen, the heading again");
+      a->detach(); CHECK(a->attach(&h),"original rules: attach again"); k=said.size(); a->on_frame();
+      CHECK(said.size()==k+1&&said.back()=="Original Rules. My Rules. Rival, 2 of 5. Last Update: 2026/12/07.","original rules: attaching again, the heading again");
+      ram[HO]=0; a->on_frame(); k=said.size(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Original Rules",0)!=0,"original rules: gone, not the query's"); }
     ram=saved; a->on_frame(); }
   // Field reader (static chain 0x089D83D8 -> controller -> +0x6D0)
   ram[0x096aebe8]=0; ram[0x096aebec]=0; ram[0x096aec14]=0; ram[0x096aec1c]=0; ram[0x096aea6c]=0; ram[0x096aea78]=0;

@@ -145,7 +145,14 @@ static uint32_t PtyRenameOsk(void);
 static uint32_t FcMsgOsk(void);
 // The request's field for whichever of the game's own keyboards is up, 0 for none (the
 // nickname keyboard is read from the setup's own words).
-static uint32_t GameOsk(void) { uint32_t d = PtyRenameOsk(); return d ? d : FcMsgOsk(); }
+// Original Rules' Change Name brings it up for a rule's name (addendum 113).
+static uint32_t OrRenameOsk(void);
+static uint32_t GameOsk(void)
+{
+    uint32_t d = PtyRenameOsk();
+    if (!d) d = FcMsgOsk();
+    return d ? d : OrRenameOsk();
+}
 static int NameStep(void)
 {
     if (GameOsk()) return NAME_KBD;
@@ -5719,6 +5726,213 @@ static bool SayFc(oga::Priority pri)
     return true;
 }
 
+// ---- Data Config's Original Rules (addendum 113) ----
+// One object O, its address at 0x096B6C10 while the screen is up (another screen's word
+// otherwise). O+0xD4 is the pak handle (table 2 the labels: 27 "My Rules", 28 "Preset Rules",
+// 30 "Last Update:", 31 to 34 the slot menu, 36 "Delete this rule?", 41 "No Rule", 42 "No
+// Name"; table 7 the help lines and the preset rules' names, 24 to 28). Two columns of five:
+// the rows' widget at O+0x52D0 (tag 8, cursor +4, max 4 at +0xC) and the columns' at
+// O+0x52FC (tag 9, cursor +4: 0 My Rules, 1 Preset Rules; max 1 at +0xC). O+0x3D8 reads 2
+// on the list and 7 in the rule editor. O+0x3DC holds what is open over the list: 0x80000
+// the slot menu (Edit, Change Name, Assign to Battles, Delete; Cross on a slot of My Rules,
+// its widget at O+0x5328, tag 8, max 3), 0x400000 "Delete this rule?" (its Yes/No box at
+// 0x096B4B80, tag 9, cursor +4 with 0 Yes and 1 No, max 1 at +0xC; it opens on No), and
+// 0x800000 Change Name's PSP notice and keyboard (the request at O+0x5710, its one field at
+// O+0x5790, whose text pointers point at O+0x54FC once the keyboard is up). The help line:
+// 52 under an empty slot, "Last Update: 2026/12/07" under a kept one, 47 to 51 under the
+// presets. The save keeps the five rules from *(0x089D712C) + 0x3E0B0, 0x154 bytes each: the
+// name at +0 (UTF-16, 12 units and its end), the settings from +0x1A as halfwords, and the
+// last update at +0x150 (year << 20 | month << 16 | day << 11 | ..., 0 for an empty slot).
+// The rule assigned to battles (a check mark on the list) is the word at +0x3E754, -1 for
+// none. Measured on the disc 2026-12-13.
+static const uint32_t OR_HOLD = 0x096B6C10u, OR_PAK = 0xD4u, OR_STATE = 0x3D8u, OR_FLAGS = 0x3DCu;
+static const uint32_t OR_ROWS = 0x52D0u, OR_COLS = 0x52FCu, OR_MENU = 0x5328u, OR_BOX = 0x096B4B80u;
+static const uint32_t OR_OSK = 0x5710u, OR_OSK_DATA = 0x5790u, OR_OSK_TEXT = 0x54FCu;
+static const uint32_t OR_ON_LIST = 2u, OR_ON_EDITOR = 7u;
+static const uint32_t OR_F_MENU = 0x80000u, OR_F_DELETE = 0x400000u, OR_F_RENAME = 0x800000u;
+static const uint32_t OR_SAVE_RULES = 0x3E0B0u, OR_RULE_SIZE = 0x154u, OR_RULE_STAMP = 0x150u, OR_ASSIGNED = 0x3E754u;
+static const uint32_t OR_NAME_UNITS = 12u;
+static const int OR_RULES = 5, OR_MENU_ITEMS = 4;
+static const int OR_T_LABELS = 2, OR_T_HELP = 7;
+static const int OR_MY_RULES = 27, OR_LAST_UPDATE = 30, OR_MENU_LINE = 31, OR_ASK_DELETE = 36, OR_NO_RULE = 41, OR_NO_NAME = 42;
+static const int OR_PRESET = 24, OR_PRESET_HELP = 47, OR_MY_HELP = 52;
+enum OrScreen { OR_S_NONE = -1, OR_S_LIST, OR_S_MENU, OR_S_DELETE, OR_S_RENAME, OR_S_EDITOR };
+
+struct OrView {
+    int screen = OR_S_NONE;
+    int col = -1, row = -1;
+    int menu = -1;        // the slot menu's cursor
+    int box = -1;         // Delete's Yes (0) or No (1)
+    char slot[160] = "";  // the row as said: "No Name, assigned, 3 of 5."
+    char help[192] = "";
+};
+static OrView g_or;
+
+static uint32_t OrObj(uint32_t* pakOut)
+{
+    if (!g_host) return 0;
+    uint32_t o = u32(OR_HOLD);
+    if (!PdmHeap(o)) return 0;
+    uint32_t st = u32(o + OR_STATE);
+    if (st != OR_ON_LIST && st != OR_ON_EDITOR) return 0;
+    if (u32(o + OR_ROWS) != 8u || u32(o + OR_ROWS + 0xCu) != (uint32_t) (OR_RULES - 1) || u32(o + OR_ROWS + 4u) >= (uint32_t) OR_RULES) return 0;
+    if (u32(o + OR_COLS) != 9u || u32(o + OR_COLS + 0xCu) != 1u || u32(o + OR_COLS + 4u) > 1u) return 0;
+    uint32_t pak = u32(o + OR_PAK);
+    if (!PakTable(pak, (uint32_t) OR_T_HELP)) return 0;
+    *pakOut = pak;
+    return o;
+}
+static uint32_t OrRenameOsk(void)
+{
+    uint32_t pak = 0, o = OrObj(&pak);
+    if (!o || u32(o + OR_STATE) != OR_ON_LIST || (u32(o + OR_FLAGS) & OR_F_RENAME) == 0) return 0;
+    uint32_t d = o + OR_OSK_DATA;
+    if (u32(o + OR_OSK) != 0x40u || u32(o + OR_OSK + 0x30u) != 1u || u32(o + OR_OSK + 0x34u) != d) return 0;
+    if (u32(d + 0x20u) != o + OR_OSK_TEXT || u32(d + 0x28u) != o + OR_OSK_TEXT) return 0;
+    return d;
+}
+static void OrLine(uint32_t pak, int t, int line, char* out, size_t cap)
+{
+    size_t shown;
+    if (!MsgLine(PakTable(pak, (uint32_t) t), line, out, cap, &shown)) out[0] = 0;
+}
+// Slot k's record in the save, 0 when the save isn't there.
+static uint32_t OrRule(int k)
+{
+    uint32_t base = u32(QB_SAVE);
+    if (!PdmHeap(base) || k < 0 || k >= OR_RULES) return 0;
+    return base + OR_SAVE_RULES + OR_RULE_SIZE * (uint32_t) k;
+}
+static bool OrKept(int k) { uint32_t r = OrRule(k); return r && u32(r + OR_RULE_STAMP) != 0; }
+static bool OrAssigned(int k)
+{
+    uint32_t base = u32(QB_SAVE);
+    return PdmHeap(base) && OrKept(k) && u32(base + OR_ASSIGNED) == (uint32_t) k;
+}
+// The row: "No Rule, 1 of 5.", "No Name, assigned, 3 of 5." or "Official, 1 of 5.".
+static void OrSlot(uint32_t pak, int col, int row, char* out, size_t cap)
+{
+    char name[NAME_TEXT_MAX] = "";
+    if (col == 1) OrLine(pak, OR_T_HELP, OR_PRESET + row, name, sizeof name);
+    else if (!OrKept(row)) OrLine(pak, OR_T_LABELS, OR_NO_RULE, name, sizeof name);
+    else {
+        if (!NameTextAt(OrRule(row), name, sizeof name, OR_NAME_UNITS)) name[0] = 0;
+        if (!name[0]) OrLine(pak, OR_T_LABELS, OR_NO_NAME, name, sizeof name);
+    }
+    out[0] = 0;
+    if (!name[0]) { snprintf(out, cap, "%d of %d.", row + 1, OR_RULES); return; }
+    snprintf(out, cap, "%s%s, %d of %d.", name, col == 0 && OrAssigned(row) ? ", assigned" : "", row + 1, OR_RULES);
+}
+// The help line under the list: the preset's own words, the slot's last update, or the
+// line under an empty slot.
+static void OrHelp(uint32_t pak, int col, int row, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (col == 1) { OrLine(pak, OR_T_HELP, OR_PRESET_HELP + row, out, cap); PtyStop(out, cap); return; }
+    if (!OrKept(row)) { OrLine(pak, OR_T_HELP, OR_MY_HELP, out, cap); PtyStop(out, cap); return; }
+    uint32_t t = u32(OrRule(row) + OR_RULE_STAMP), y = t >> 20, m = (t >> 16) & 0xFu, d = (t >> 11) & 0x1Fu;
+    char lead[64];
+    OrLine(pak, OR_T_LABELS, OR_LAST_UPDATE, lead, sizeof lead);
+    if (lead[0] && m >= 1 && m <= 12 && d >= 1 && d <= 31) snprintf(out, cap, "%s %04u/%02u/%02u.", lead, y, m, d);
+}
+static bool OrRead(OrView* v, uint32_t* pakOut)
+{
+    *v = OrView();
+    uint32_t pak = 0, o = OrObj(&pak);
+    if (!o) return false;
+    *pakOut = pak;
+    v->col = (int) u32(o + OR_COLS + 4u);
+    v->row = (int) u32(o + OR_ROWS + 4u);
+    if (u32(o + OR_STATE) == OR_ON_EDITOR) { v->screen = OR_S_EDITOR; return true; }
+    uint32_t f = u32(o + OR_FLAGS);
+    OrSlot(pak, v->col, v->row, v->slot, sizeof v->slot);
+    OrHelp(pak, v->col, v->row, v->help, sizeof v->help);
+    if (f == 0) v->screen = OR_S_LIST;
+    else if (f == OR_F_MENU && v->col == 0) {
+        uint32_t m = o + OR_MENU;
+        if (u32(m) != 8u || u32(m + 0xCu) != (uint32_t) (OR_MENU_ITEMS - 1) || u32(m + 4u) >= (uint32_t) OR_MENU_ITEMS) return false;
+        v->screen = OR_S_MENU;
+        v->menu = (int) u32(m + 4u);
+    } else if (f == OR_F_DELETE && v->col == 0) {
+        if (u32(OR_BOX) != 9u || u32(OR_BOX + 0xCu) != 1u || u32(OR_BOX + 4u) > 1u) return false;
+        v->screen = OR_S_DELETE;
+        v->box = (int) u32(OR_BOX + 4u);
+    } else if (f == OR_F_RENAME && v->col == 0) v->screen = OR_S_RENAME;
+    else return false;
+    return true;
+}
+// "Edit, 1 of 4." An empty slot greys Assign to Battles and Delete, and Cross on them does
+// nothing: "Delete, unavailable, 4 of 4."
+static const int OR_MENU_KEPT_ONLY = 2;
+static void OrMenuItem(uint32_t pak, int row, int i, char* out, size_t cap)
+{
+    char s[64];
+    OrLine(pak, OR_T_LABELS, OR_MENU_LINE + i, s, sizeof s);
+    const char* off = i >= OR_MENU_KEPT_ONLY && !OrKept(row) ? "unavailable, " : "";
+    if (s[0]) snprintf(out, cap, "%s, %s%d of %d.", s, off, i + 1, OR_MENU_ITEMS);
+    else snprintf(out, cap, "%s%d of %d.", off, i + 1, OR_MENU_ITEMS);
+}
+static void OrDelete(uint32_t pak, const OrView& v, bool ask, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (ask) OrLine(pak, OR_T_LABELS, OR_ASK_DELETE, out, cap);
+    QbAdd(out, cap, v.box == 0 ? "Yes." : "No.");
+}
+// "My Rules." or "Preset Rules."
+static void OrColumn(uint32_t pak, int col, char* out, size_t cap)
+{
+    OrLine(pak, OR_T_LABELS, OR_MY_RULES + col, out, cap);
+    PtyStop(out, cap);
+}
+static void OrReset(void) { g_or = OrView(); }
+// True while Original Rules is up.
+static bool OrFrame(void)
+{
+    OrView v;
+    uint32_t pak = 0;
+    if (!OrRead(&v, &pak)) { g_or = v; return false; }
+    char line[1024], s[256];
+    line[0] = 0;
+    bool fresh = g_or.screen == OR_S_NONE;
+    if (v.screen == OR_S_RENAME || v.screen == OR_S_EDITOR) { g_or = v; return true; }   // the keyboard's reader speaks; the editor isn't read yet
+    if (v.screen == OR_S_LIST) {
+        if (fresh) {
+            snprintf(line, sizeof line, "Original Rules.");
+            OrColumn(pak, v.col, s, sizeof s); QbAdd(line, sizeof line, s);
+            QbAdd(line, sizeof line, v.slot); QbAdd(line, sizeof line, v.help);
+        } else if (v.col != g_or.col) {
+            OrColumn(pak, v.col, line, sizeof line);
+            QbAdd(line, sizeof line, v.slot); QbAdd(line, sizeof line, v.help);
+        } else if (v.row != g_or.row || g_or.screen != OR_S_LIST || strcmp(v.slot, g_or.slot) != 0 || strcmp(v.help, g_or.help) != 0) {
+            snprintf(line, sizeof line, "%s", v.slot);
+            QbAdd(line, sizeof line, v.help);
+        }
+    } else if (v.screen == OR_S_MENU) {
+        if (v.menu != g_or.menu) OrMenuItem(pak, v.row, v.menu, line, sizeof line);
+    } else if (v.screen == OR_S_DELETE) {
+        if (v.box != g_or.box) OrDelete(pak, v, g_or.screen != OR_S_DELETE, line, sizeof line);   // menu and box are -1 off their screens
+    }
+    g_or = v;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+// Where Am I: "Original Rules. My Rules. No Name, assigned, 3 of 5. Last Update: 2026/12/07."
+// with the slot menu's item or Delete's question after it.
+static bool SayOr(oga::Priority pri)
+{
+    OrView v;
+    uint32_t pak = 0;
+    if (!OrRead(&v, &pak) || v.screen == OR_S_RENAME || v.screen == OR_S_EDITOR) return false;
+    char line[1024], s[256];
+    snprintf(line, sizeof line, "Original Rules.");
+    OrColumn(pak, v.col, s, sizeof s); QbAdd(line, sizeof line, s);
+    QbAdd(line, sizeof line, v.slot); QbAdd(line, sizeof line, v.help);
+    if (v.screen == OR_S_MENU) { OrMenuItem(pak, v.row, v.menu, s, sizeof s); QbAdd(line, sizeof line, s); }
+    if (v.screen == OR_S_DELETE) { OrDelete(pak, v, true, s, sizeof s); QbAdd(line, sizeof line, s); }
+    SayLine(line, pri);
+    return true;
+}
+
 // ---- Quick Battle (Party)'s battle setup (addendum 105) ----
 // After CPU Select, the setup hangs one object S in the menu arena, its pointer twice at
 // 0x096B6200. S+0x64C is the pak handle (Quick Battle's own) and S+0x650.. the numbers of the
@@ -7227,7 +7441,7 @@ static void KbdArrivalLine(char* out, size_t cap, bool where)
     if (g_kbd.lang != oga::OskLanguage::English || g_kbd.layout != OskLayout::LatinLower)
         snprintf(kb, sizeof kb, " %s, %s.", OskEcho::languageName(g_kbd.lang), OskEcho::caseName(g_kbd.layout));
     if (g_kbd.layout == OskLayout::Korean) snprintf(kb, sizeof kb, " Korean.");
-    const char* title = PtyRenameOsk() ? "Party Name Entry." : FcMsgOsk() ? "Edit message." : "Player Name Entry.";
+    const char* title = PtyRenameOsk() ? "Party Name Entry." : FcMsgOsk() ? "Edit message." : OrRenameOsk() ? "Rule Name Entry." : "Player Name Entry.";
     if (where)
         snprintf(out, cap, "%s %s On %s, row %d, column %d.%s Start to finish.", title, name, key,
                  g_kbd.idx / g_kbd.cols() + 1, g_kbd.idx % g_kbd.cols() + 1, kb);
@@ -7828,6 +8042,7 @@ static void OnFrame(void)
     qb = PsFrame() || qb;
     qb = OptFrame() || qb;
     qb = FcFrame() || qb;
+    qb = OrFrame() || qb;
     int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -8023,7 +8238,7 @@ static void Command(oga::Command cmd)
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
         if (SayOpt(oga::Priority::High)) return;
-        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High)) return;
+        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High) || SayOr(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -8044,7 +8259,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); }
 
 } // namespace dissidia012
 
