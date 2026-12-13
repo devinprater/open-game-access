@@ -6913,7 +6913,7 @@ static const uint32_t CUST_SUB_CURSOR = 0xF60u, CUST_MODE_NEW = 0x1000u, CUST_MO
 static const uint16_t kCustSubs[2][3] = { { 0x35, 0x36, 0 }, { 0x38, 0x39, 0x3A } };
 static const int kCustSubRows[2] = { 2, 3 };
 // What is up inside a part. kind: 0 not a part, 1 its first list, 2 Abilities' short list,
-// 3 a Yes/No box, 4 a screen not read yet.
+// 3 a Yes/No box, 4 a screen not read yet, 9 Assist's screen.
 // 5 Abilities' slot list (sub 0 Bravery Attacks, 1 HP Attacks), 6 the list of abilities to
 // enable (sub is the list, 0 to 6; slot the slot row it was opened from, -1 for Basic Abilities).
 struct CustView { int kind, part, sub, row, rows; uint32_t b, p; int slot; };
@@ -7123,9 +7123,76 @@ static void CustGearView(CustView& v, uint32_t mode, int r)
     v.kind = 8; v.sub = s; v.row = n ? (int) row : -1; v.rows = n;
 }
 static int g_custGroup = -1;   // the slot group (0 Land, 1 Air) last named
+// ---- Assist's screen (addendum 119) ----
+// Cross on Assist shows the character's assist and its four attacks, one row each: the part
+// object P (block+0xC04, with its working area at P+4, the word at P+0x850) keeps the row at
+// P+0x5C4 (0 the assist, 1 and 2 its Bravery attacks, 3 and 4 its HP attacks, wrapping from 4 to
+// 0) and the assist's fighter number at P+0x5B4, copied from block+0x2BFC as the screen opens.
+// The attacks are 0x18-byte entries from P+0x678: +0 the name's number in the abilities' name
+// file (-1 for none) and +0x14 the line of the info box in the labels file's table 0 (the
+// assist's own, shorter than the fighter's: "[Mid] Fire machine gun."). Rows 1 and 2 are
+// entries 0 and 1, rows 3 and 4 entries 4 and 5 (the code at 0x08AE3768 adds 2 past the
+// Bravery attacks); entries 2 and 3 read -1. The assist's name and the "BRV
+// ATTACK" and "HP ATTACK" headings are pictures; the name is the fighter's line in the world
+// map's message file (table 2, 63 lines, the line from the fighter map above), found on the
+// game's list of loaded message files at 0x09B48C60 (a count, then a handle and a word each 8
+// bytes from +8). The help line under the screen is the help file's line 0x6A for every row.
+// Measured on the disc with Laguna, Lightning's only assist: Cross, Triangle and Square did nothing.
+static const uint32_t AS_ROW = 0x5C4u, AS_WHO = 0x5B4u, AS_WORK = 0x850u, AS_ATTACKS = 0x678u, AS_ATTACK_SIZE = 0x18u, AS_DESC = 0x14u;
+static const uint32_t CUST_ASSIST = 0x2BFCu, MSG_STACK = 0x09B48C60u, MSG_STACK_MAX = 8u;
+static const int AS_ROWS = 5, AS_HELP = 0x6A, WORLD_TABLES = 14, WORLD_NAMES = 2, WORLD_NAME_LINES = 63;
+static void AddSentence(char* out, size_t cap, const char* text);
+static void AssistView(CustView& v, uint32_t p)
+{
+    uint32_t row = u32(p + AS_ROW), who = u32(p + AS_WHO);
+    if (u32(p + AS_WORK) != p + 4u || row >= (uint32_t) AS_ROWS || who != u32(v.b + CUST_ASSIST)) return;
+    if (who == 0 || who >= (uint32_t) RES_FIGHTERS) return;
+    v.p = p; v.kind = 9; v.row = (int) row; v.rows = AS_ROWS;
+}
+// The fighter's name from the world map's message file, if it is loaded.
+static bool WorldFighterName(uint32_t f, char* out, size_t cap)
+{
+    uint32_t n = u32(MSG_STACK);
+    if (n > MSG_STACK_MAX || f == 0 || f >= (uint32_t) RES_FIGHTERS) return false;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t h = u32(MSG_STACK + 8u + 8u * i), pk = PdmHeap(h) ? u32(h) : 0;
+        if (!PdmHeap(pk) || g_host->read16(g_host->ctx, pk + 0x0Au) != (uint32_t) WORLD_TABLES) continue;
+        uint32_t t = PakTable(h, (uint32_t) WORLD_NAMES);
+        if (!t || g_host->read16(g_host->ctx, t) != (uint32_t) WORLD_NAME_LINES) continue;
+        size_t shown;
+        return MsgLine(t, (int) u32(RES_FIGHTER_MAP + 4u * f), out, cap, &shown) && out[0];
+    }
+    return false;
+}
+// mode 0 a move, 1 arriving, 2 Where Am I, 3 arriving from the top list. "Laguna" on the
+// assist's row, "BRV attack: Machine Gun. [Mid] Fire machine gun." on an attack's.
+static bool AssistLine(const CustView& v, int mode, const char* part, char* out, size_t cap)
+{
+    char row[160], desc[400] = "", help[320] = "", pos[24] = "";
+    size_t shown;
+    if (v.row == 0) {
+        if (!WorldFighterName(u32(v.p + AS_WHO), row, sizeof row)) return false;
+    } else {
+        uint32_t slot = (uint32_t) (v.row - 1) + (v.row > 2 ? 2u : 0u), e = v.p + AS_ATTACKS + AS_ATTACK_SIZE * slot;
+        char name[96];
+        if (!AbilName((int) u32(e), name, sizeof name)) return false;
+        snprintf(row, sizeof row, "%s attack: %s", v.row > 2 ? "HP" : "BRV", name);
+        if (!MsgLine(PakTable(u32(v.b + CUST_LABEL_FILE), 0u), (int) u32(e + AS_DESC), desc, sizeof desc, &shown)) desc[0] = 0;
+    }
+    if (mode != 0 && !MsgLine(PakTable(u32(v.b + CUST_HELP_FILE), 1u), AS_HELP, help, sizeof help, &shown)) help[0] = 0;
+    if (mode == 2) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    char head[128] = "";
+    if (mode == 2) snprintf(head, sizeof head, "Customization, %s%s", part, v.row == 0 ? ": " : ", ");
+    else if (mode == 3) snprintf(head, sizeof head, "%s. ", part);
+    snprintf(out, cap, "%s%s%s", head, row, pos);
+    AddSentence(out, cap, desc);
+    AddSentence(out, cap, help);
+    return true;
+}
 static CustView CustPart(uint32_t b, int top)
 {
     CustView v = { 4, top, -1, -1, 0, b, 0 };
+    if (top == 4) { AssistView(v, u32(b + CUST_PART_OBJ)); return v; }
     if (top < 0 || top >= 4) return v;
     uint32_t p = u32(b + CUST_PART_OBJ);
     const CustPartDef& d = kCustParts[top];
@@ -7437,6 +7504,12 @@ static bool CustViewLine(const CustView& v, int mode, char* out, size_t cap)
         snprintf(out, cap, mode == 2 ? "Customization, %s. This screen isn't read yet." : "%s. This screen isn't read yet.", part);
         return true;
     }
+    if (v.kind == 9) {
+        if (AssistLine(v, mode, part, out, cap)) return true;
+        if (mode != 2) return false;   // a row not read stays silent; Where Am I says so
+        snprintf(out, cap, "Customization, %s. This screen isn't read yet.", part);
+        return true;
+    }
     const CustPartDef& d = kCustParts[v.part];
     if (v.kind >= 5 && v.kind <= 8) {
         if (v.kind <= 6 ? CustAbilityLine(v, mode, part, out, cap) : CustGearLine(v, mode, part, out, cap)) return true;
@@ -7679,8 +7752,13 @@ static void CustFrame(void)
         if (CustViewLine(v, g_custArrive, line, sizeof line)) { SayGrouped(line, kGroupCust, oga::Priority::Normal); g_custSpoke = true; g_custReal = v.kind; }
         return;
     }
-    if (k == 3 && v.kind == 3) {
+    if (k == 3 && v.kind == 9) {   // Assist's rows have no help line of their own: read at once
         if (vrow == g_custRow) return;
+        g_custRow = vrow;
+        if (CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+        return;
+    }
+    if (k == 3 && v.kind == 3) {
         g_custRow = vrow;
         if (CustViewLine(v, KeepPrompt() ? 1 : 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
         return;
