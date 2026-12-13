@@ -7074,25 +7074,51 @@ static const uint32_t EQ_ENTRIES = 703u, EQ_MODE_SLOTS = 2u, EQ_MODE_ITEMS = 6u;
 static const char* const kEqSlots[4] = { "Weapon", "Hand", "Head", "Body" };
 static const uint16_t kGearKinds[31] = { 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F, 0x70, 0x71,
     0x72, 0x73, 0x74, 0x7C, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7A, 0x7B, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7 };
-static uint32_t EqList(uint32_t p, int slot) { return p + EQ_LISTS + EQ_LIST_SIZE * (uint32_t) slot; }
-static int EqListLen(uint32_t p, int slot)
+// ---- Accessories' slots and item list (addendum 118) ----
+// Accessories works the same way with its own offsets: three slots (a cursor at P+0x1BC4,
+// flags 8, bounds 0 and 2), the worn accessory in each at block+0xC80+0xA2 (2 bytes a slot,
+// 0xFFFF empty), and one item list for the three slots (a cursor at P+0x1BF0 laid out as
+// Equipment's) at P+0x1CB8, its entries counted at P+0x1CB4. The entries are numbers of the
+// items' table. P+0x3638 is the accessory the info box shows and P+0x365C counts down to its
+// drawing, and the stat rows are at P+0xC7A+0x180*row. The box's text is not kept in P: the
+// game expands it into its one message buffer at 0x09B48C88 (UTF-16, with the message codes:
+// 0x10 and two words start a color, 0x1E and a word an icon, 0x1B ends a color, a line break
+// then 0x3000 starts the Effect line), which other text can use too, so it is read only once
+// the box has been drawn with the row's accessory. An item's definition has the accessory's
+// category at +0x12: 0 Basic, 1 Booster, 2 Special, 3 Trade (the help file's fixed lines 0x25
+// to 0x28, the names of Triangle's sorts).
+struct GearPart {
+    uint32_t slotCursor, itemCursor, list, listSize, shown, redraw, stats, worn;
+    int slots;
+    uint32_t entries;
+    const ResNames* names;
+};
+static const GearPart kGearParts[2] = {
+    { EQ_SLOT_CURSOR, EQ_ITEM_CURSOR, EQ_LISTS, EQ_LIST_SIZE, EQ_SHOWN, EQ_REDRAW, EQ_STATS, EQ_WORN, 4, EQ_ENTRIES, &kResGear },
+    { 0x1BC4u, 0x1BF0u, 0x1CB8u, 0u, 0x3638u, 0x365Cu, 0xC7Au, 0xC80u + 0xA2u, 3, 590u, &kResItem },
+};
+static const uint32_t ACC_TEXT = 0x09B48C88u, ACC_TEXT_UNITS = 0x100u, ACC_CATEGORY = 0x12u;
+static const GearPart& GP(const CustView& v) { return kGearParts[v.part == 2 ? 1 : 0]; }
+static uint32_t EqList(const CustView& v, int slot) { const GearPart& g = GP(v); return v.p + g.list + g.listSize * (uint32_t) slot; }
+static int EqListLen(const CustView& v, int slot)
 {
-    uint32_t l = EqList(p, slot);
-    for (uint32_t i = 0; i < EQ_ENTRIES; i++)
-        if (g_host->read16(g_host->ctx, l + 8u * i) == 0x7FFFu) return (int) i;
+    uint32_t l = EqList(v, slot);
+    for (uint32_t i = 0; i < GP(v).entries; i++)
+        if (g_host->read16(g_host->ctx, l + 8u * i) == 0x7FFFu) return GP(v).listSize || u32(l - 4u) == i ? (int) i : -1;
     return -1;
 }
-static int EqWorn(const CustView& v, int slot) { return (int) g_host->read16(g_host->ctx, v.b + EQ_WORN + 2u * (uint32_t) slot); }
+static int EqWorn(const CustView& v, int slot) { return (int) g_host->read16(g_host->ctx, v.b + GP(v).worn + 2u * (uint32_t) slot); }
 static void CustGearView(CustView& v, uint32_t mode, int r)
 {
-    uint32_t p = v.p, slots = p + EQ_SLOT_CURSOR, items = p + EQ_ITEM_CURSOR;
-    if (r > 1 || !CustCursorOk(slots, 8u, 4)) return;
+    const GearPart& g = GP(v);
+    uint32_t p = v.p, slots = p + g.slotCursor, items = p + g.itemCursor;
+    if (r > 1 || !CustCursorOk(slots, 8u, g.slots)) return;
     int s = (int) u32(slots + 4u);
-    if (mode == EQ_MODE_SLOTS) { v.kind = 7; v.sub = r; v.row = s; v.rows = 4; return; }
+    if (mode == EQ_MODE_SLOTS) { v.kind = 7; v.sub = r; v.row = s; v.rows = g.slots; return; }
     if (mode != EQ_MODE_ITEMS || r != 0) return;
     uint32_t last = u32(items + 0xCu), row = u32(items + 4u);
-    int n = EqListLen(p, s);
-    if (u32(items) != 0xCu || u32(items + 0x20u) != 0 || u32(items + 0x24u) != last || last >= EQ_ENTRIES || row > last) return;
+    int n = EqListLen(v, s);
+    if (u32(items) != 0xCu || u32(items + 0x20u) != 0 || u32(items + 0x24u) != last || last >= g.entries || row > last) return;
     if (n < 0 || (n == 0 ? last != 0 : last != (uint32_t) n - 1u)) return;
     v.kind = 8; v.sub = s; v.row = n ? (int) row : -1; v.rows = n;
 }
@@ -7117,7 +7143,7 @@ static CustView CustPart(uint32_t b, int top)
         v.kind = 2; v.sub = r; v.row = (int) u32(p + CUST_SUB_CURSOR + 4u); v.rows = kCustSubRows[r];
     }
     if (top == 0) CustAbilityView(v, mode, r);
-    if (top == 1) CustGearView(v, mode, r);
+    if (top == 1 || top == 2) CustGearView(v, mode, r);
     return v;
 }
 static bool CustRowOn(const CustView& v)
@@ -7177,12 +7203,45 @@ static void EqText(uint32_t a, char* out, size_t cap)
     if (n < cap) out[n] = 0;
 }
 // A piece's name, kind and equip level, then its effects when the info box shows it.
+// The info box's text of Accessories, from the game's message buffer (addendum 118).
+static void AccText(char* out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (uint32_t k = 0; k < ACC_TEXT_UNITS; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, ACC_TEXT + 2u * k);
+        if (!ch) break;
+        if (ch == 0x10u) { k += 2; continue; }
+        if (ch == 0x11u || ch == 0x1Eu) { k += 1; continue; }
+        if (ch == '\n' && g_host->read16(g_host->ctx, ACC_TEXT + 2u * (k + 1u)) == 0x3000u) {   // a new line of its own
+            while (n && out[n - 1] == ' ') n--;
+            if (n && !strchr(".!?:", out[n - 1]) && n + 1 < cap) out[n++] = '.';
+            if (n < cap) out[n] = 0;
+            ch = ' ';
+        }
+        if (!ResPut(out, &n, cap, ch)) break;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    if (n < cap) out[n] = 0;
+}
 static bool EqPiece(const CustView& v, int id, char* name, size_t ncap, char* info, size_t icap)
 {
     size_t n = 0;
-    if (!ResNamed(kResGear, id, name, &n, ncap)) return false;
+    const GearPart& g = GP(v);
+    if (!ResNamed(*g.names, id, name, &n, ncap)) return false;
     name[n < ncap ? n : ncap - 1] = 0;
     info[0] = 0;
+    if (v.part == 2) {   // an accessory: its category, then the box's text once it is drawn
+        uint32_t d = ResDef(kResItem, id);
+        int cat = d ? (int) g_host->read8(g_host->ctx, d + ACC_CATEGORY) : 4;
+        if (cat < 4) CustFixed(v.b, 0x25 + cat, info, icap);
+        if ((int) g_host->read16(g_host->ctx, v.p + g.shown) == id && g_host->read16(g_host->ctx, v.p + g.redraw) == 0) {
+            char fx[320];
+            AccText(fx, sizeof fx);
+            AddSentence(info, icap, fx);
+        }
+        return true;
+    }
     uint32_t d = ResDef(kResGear, id);
     char kind[64] = "", lvl[64];
     int k = (int) g_host->read8(g_host->ctx, d + 0xDu), level = (int) g_host->read8(g_host->ctx, d + 0xEu);
@@ -7201,8 +7260,8 @@ static bool EqPiece(const CustView& v, int id, char* name, size_t ncap, char* in
 // follows the row as drawn), else the list's entry at the row.
 static uint32_t EqItemAt(const CustView& v)
 {
-    uint32_t l = EqList(v.p, v.sub);
-    int shown = (int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN);
+    uint32_t l = EqList(v, v.sub);
+    int shown = (int) g_host->read16(g_host->ctx, v.p + GP(v).shown);
     for (int i = 0; i < v.rows && shown != 0xFFFF; i++)
         if ((int) g_host->read16(g_host->ctx, l + 8u * (uint32_t) i) == shown) return l + 8u * (uint32_t) i;
     return l + 8u * (uint32_t) v.row;
@@ -7220,32 +7279,40 @@ static bool EqSettled(const CustView& v)
 {
     if (v.kind != 7 && v.kind != 8) return true;
     int id = EqRowPiece(v);
-    if (g_host->read16(g_host->ctx, v.p + EQ_REDRAW) != 0) return false;   // the box is still to be drawn
-    return id < 0 || (int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN) == id;
+    if (g_host->read16(g_host->ctx, v.p + GP(v).redraw) != 0) return false;   // the box is still to be drawn
+    return id < 0 || (int) g_host->read16(g_host->ctx, v.p + GP(v).shown) == id;
 }
-// A slot row or an item row of Equipment. mode as for CustViewLine.
+// A slot's name: Equipment's four by what they hold, Accessories' three by number.
+static void EqSlotName(const CustView& v, int slot, char* out, size_t cap)
+{
+    if (v.part == 2) snprintf(out, cap, "Slot %d", slot + 1);
+    else snprintf(out, cap, "%s", slot >= 0 && slot < 4 ? kEqSlots[slot] : "Slot");
+}
+// A slot row or an item row of Equipment or Accessories. mode as for CustViewLine.
 static bool CustGearLine(const CustView& v, int mode, const char* part, char* out, size_t cap)
 {
-    char name[96], info[320], help[320], head[256] = "", pos[32] = "", row[256];
+    char name[96], info[320], help[320], head[256] = "", pos[32] = "", row[256], slot[32];
+    const GearPart& g = GP(v);
     CustHelpText(v.b, help, sizeof help);
     if (v.kind == 7) {
-        int id = EqWorn(v, v.row), n = EqListLen(v.p, v.row);
+        int id = EqWorn(v, v.row), n = EqListLen(v, v.row);
         if (n < 0) return false;
         bool fresh = false;
-        for (int i = 0; i < n && !fresh; i++) fresh = g_host->read8(g_host->ctx, EqList(v.p, v.row) + 8u * (uint32_t) i + 4u) == 1;
+        for (int i = 0; i < n && !fresh && v.part == 1; i++) fresh = g_host->read8(g_host->ctx, EqList(v, v.row) + 8u * (uint32_t) i + 4u) == 1;   // Accessories' slots show no tag
         if (id == 0xFFFF) { snprintf(name, sizeof name, "empty"); info[0] = 0; }
         else if (!EqPiece(v, id, name, sizeof name, info, sizeof info)) return false;
         char over[96];
-        if (!CustFixed(v.b, kCustParts[1].labels[v.sub], over, sizeof over)) snprintf(over, sizeof over, v.sub ? "Unequip" : "Equip");
-        if (mode == 2) { snprintf(head, sizeof head, "Customization, %s, %s: ", part, over); snprintf(pos, sizeof pos, ", %d of 4", v.row + 1); }
+        if (!CustFixed(v.b, kCustParts[v.part].labels[v.sub], over, sizeof over)) snprintf(over, sizeof over, v.sub ? "Unequip" : "Equip");
+        if (mode == 2) { snprintf(head, sizeof head, "Customization, %s, %s: ", part, over); snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows); }
         else if (mode != 0) snprintf(head, sizeof head, "%s. ", over);
-        snprintf(out, cap, "%s%s: %s%s%s", head, kEqSlots[v.row], name, fresh ? ", new items" : "", pos);
+        EqSlotName(v, v.row, slot, sizeof slot);
+        snprintf(out, cap, "%s%s: %s%s%s", head, slot, name, fresh ? ", new items" : "", pos);
         AddSentence(out, cap, info);
         AddSentence(out, cap, help);
         if (mode == 2) {   // the stats panel: the totals
             char stats[256] = "", num[32];
             for (int k = 0; k < 6; k++) {
-                EqText(v.p + EQ_STATS + EQ_STAT_SIZE * (uint32_t) k, num, sizeof num);
+                EqText(v.p + g.stats + EQ_STAT_SIZE * (uint32_t) k, num, sizeof num);
                 if (!num[0]) continue;
                 size_t m = strlen(stats);
                 snprintf(stats + m, sizeof stats - m, "%s%s %s", m ? ", " : "Stats: ", kOiStats[k], num);
@@ -7254,28 +7321,33 @@ static bool CustGearLine(const CustView& v, int mode, const char* part, char* ou
         }
         return true;
     }
+    EqSlotName(v, v.sub, slot, sizeof slot);
     if (v.rows == 0) {
-        snprintf(out, cap, "%s%s. No items to equip.", mode == 2 ? "Customization, Equipment, " : "", kEqSlots[v.sub]);
+        snprintf(out, cap, "%s%s%s%s. No items to equip.", mode == 2 ? "Customization, " : "", mode == 2 ? part : "", mode == 2 ? ", " : "", slot);
         return true;
     }
     uint32_t e = EqItemAt(v);
     int id = (int) g_host->read16(g_host->ctx, e), count = (int) g_host->read16(g_host->ctx, e + 2u);
     if (!EqPiece(v, id, name, sizeof name, info, sizeof info)) return false;
-    snprintf(row, sizeof row, "%s x%d%s%s", name, count, g_host->read8(g_host->ctx, e + 4u) == 1 ? ", new" : "", EqWorn(v, v.sub) == id ? ", equipped" : "");
+    char worn[48] = "";
+    if (EqWorn(v, v.sub) == id) snprintf(worn, sizeof worn, ", equipped");
+    else for (int k = 0; k < g.slots && v.part == 2; k++)   // an accessory worn in another slot
+        if (EqWorn(v, k) == id) { snprintf(worn, sizeof worn, ", in slot %d", k + 1); break; }
+    snprintf(row, sizeof row, "%s x%d%s%s", name, count, g_host->read8(g_host->ctx, e + 4u) == 1 ? ", new" : "", worn);
     char change[256] = "";
-    if ((int) g_host->read16(g_host->ctx, v.p + EQ_SHOWN) == id) {   // what equipping it changes
+    if ((int) g_host->read16(g_host->ctx, v.p + g.shown) == id) {   // what equipping it changes
         for (int k = 0; k < 6; k++) {
             char now[32], then[32];
-            uint32_t a = v.p + EQ_STATS + EQ_STAT_SIZE * (uint32_t) k;
+            uint32_t a = v.p + g.stats + EQ_STAT_SIZE * (uint32_t) k;
             EqText(a, now, sizeof now); EqText(a + 0x80u, then, sizeof then);
             if (!now[0] || !then[0] || !strcmp(now, then)) continue;
             size_t m = strlen(change);
             snprintf(change + m, sizeof change - m, "%s%s %s to %s", m ? ", " : "", kOiStats[k], now, then);
         }
     }
-    if (mode == 2) { snprintf(head, sizeof head, "Customization, %s, %s: ", part, kEqSlots[v.sub]); snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows); }
+    if (mode == 2) { snprintf(head, sizeof head, "Customization, %s, %s: ", part, slot); snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows); }
     else if (mode != 0) {
-        snprintf(head, sizeof head, "%s", kEqSlots[v.sub]);
+        snprintf(head, sizeof head, "%s", slot);
         AddSentence(head, sizeof head, help);
         size_t m = strlen(head);
         snprintf(head + m, sizeof head - m, "%s ", strchr(".!?", head[m - 1]) ? "" : ".");
@@ -7401,8 +7473,8 @@ static int CustViewKey(const CustView& v)
     if (v.kind == 2) return 200 + v.part * 10 + v.sub;
     if (v.kind == 5) return 400 + v.sub;
     if (v.kind == 6) return 500 + v.sub * 10 + (v.slot > 0 ? 1 : 0);
-    if (v.kind == 7) return 700 + v.sub;
-    if (v.kind == 8) return 800 + v.sub;
+    if (v.kind == 7) return 700 + v.part * 10 + v.sub;
+    if (v.kind == 8) return 800 + v.part * 10 + v.sub;
     return 300 + v.kind * 10 + v.part;
 }
 // ---- Adjust Level (addendum 78) ----

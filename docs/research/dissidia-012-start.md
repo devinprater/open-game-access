@@ -18829,3 +18829,70 @@ cursor's bound against the list, back to the slots, a piece taken off,
 an empty list, Unequip's slots, the slot cursor's flags, a list with
 no end, and the NEW tag (2271 checks in all). 18 of 18 sabotaged
 versions of the new code failed it.
+
+## Addendum 118: Accessories' slots and item list
+
+WHAT WAS MISSING: Cross on Equip or Unequip under Accessories said
+"Accessories. This screen isn't read yet.", and so did the list of
+accessories under a slot.
+
+WHAT THE GAME KEEPS (Accessories' part object P, 0x097C6200 on the
+disc, the word at block+0xC04): the mode word at P+0x1B80 is 2 on the
+slots and 6 on the item list, as for Equipment. The three slots have a
+cursor at P+0x1BC4 (flags 8, +4 the row, bounds 0 and 2); the screen
+draws them as three bars with no names, so they are read as Slot 1 to
+Slot 3. The character record at block+0xC80 keeps the accessory in each
+slot at +0xA2 (2 bytes a slot, 0xFFFF empty), right after the four
+gear slots. The three slots share one item list at P+0x1CB8 (8 bytes
+an entry: +0 the item's number, +2 how many, +4 1 while it is new,
+0x7FFF ends it), its count at P+0x1CB4; the item cursor at P+0x1BF0 is
+laid out as Equipment's (flags 0xC, +4 the row, +0xC and +0x24 the last
+row). An accessory stays in the list after it is equipped (x1, still
+NEW). The slots show no NEW tag. P+0x3638 is the accessory the info
+box shows (0xFFFF none) and P+0x365C counts down from 1 to its drawing;
+the stat rows are at P+0xC7A+0x180*row (the total, the base and the
+bonus on the slots; now, with the row equipped, and the difference on
+the list). The items' table (0x44-byte records sorted by number from
+the word at 0x089D72BC) has the accessory's category at +0x12: 0 Basic,
+1 Booster, 2 Special, 3 Trade, which are also the help file's fixed
+lines 0x25 to 0x28 (Triangle's sorts). The box's text is not kept in
+P: the routine at 0x0887A940 expands the accessory's description into
+the game's one message buffer, a fixed address (lui 0x09B5, addiu
+-0x7378: 0x09B48C88), in the message codes (0x10 and two words start a
+color, 0x1E and a word an icon, 0x1B ends a color, a line break then
+0x3000 starts the "Effect:" line). The buffer keeps the last text after
+the box empties, so it is read only when the box shows the row's
+accessory and its countdown is 0. The help lines are 0x34 on the first
+list, 0x35 on the slots ("Equip something to this slot."), 0x36 on the
+list ("Select an accessory to equip.") and 0x3F on Unequip's slots.
+Not found: where the RANK column's mark (a star for Level 1-9, B for
+the Desires) comes from.
+
+THE CHANGE: Equipment's reader takes a table of the two parts'
+offsets, so the same kinds read both. The slots read as "Equip. Slot 1:
+empty. Equip something to this slot.", a worn one as "Slot 1: Level
+1-9. Booster. When your level is 9 or under. Effect: 1.5 times." The
+list reads "Slot 3. Select an accessory to equip. Level 1-9 x1, new.
+Booster. When your level is 9 or under. Effect: 1.5 times", a move
+"Reaper's Desire x1, new. Luck 11 to 12. Trade. LUK+1", and an
+accessory worn in another slot says so ("in slot 1"). Where Am I gives
+the place and, on the slots, the stats. A screen's key now carries the
+part, so going from one part's slots to the other's is an arrival.
+
+ON THE DISC (driver built from this tree, the save's four accessories):
+the three slots, the list of four with each move read with its own box
+text and stat change, equipping Level 1-9 and Reaper's Desire, the
+second slot's list marking Reaper's Desire "in slot 1", Unequip's slots
+and taking Level 1-9 off ("Slot 1: empty."), and Remove All's question
+were read as above. Not seen: Triangle's sort menu (Default, Rank,
+Basic, Booster, Special and Trade), which still says the screen isn't
+read, and an accessory whose description needs a fuller expansion.
+
+TESTS: the first list, the slots' hold and arrival, the query with the
+stats, the list's arrival with the codes left out, the wait for the box
+and its countdown, the buffer not read before the box is drawn or for
+another accessory, the stat change, back to the slots, a move on the
+slots, the other slot's mark, the list's count and the slot cursor's
+bound, a category past Trade, an empty list, Unequip's slots, a slot
+emptied, and Equipment's slots after Accessories' (2296 checks in all).
+19 of 19 sabotaged versions of the new code failed it.
