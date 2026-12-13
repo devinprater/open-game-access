@@ -18445,8 +18445,8 @@ checks in all). 55 of 56 sabotaged versions of the new code failed it.
 The one that passes drops Where Am I's own check on the keyboard, which
 the keyboard's reader already answers first.
 
-Not read yet: the ghost panel's Level, Rank and Behavior and the Export
-save screen (the Original Rules screen is addendum 113).
+Not read yet: the ghost panel's Level, Rank and Behavior (the Original
+Rules screen is addendum 113, the Export save screen addendum 115).
 
 ## Addendum 113: Data Config's Original Rules
 
@@ -18632,3 +18632,59 @@ which the list's reader already holds while the editor is up.
 Not read yet: the item, accessory and Summonstone lists (the second to
 fourth categories), empty on the save measured; for now those say only
 their category.
+
+## Addendum 115: Friend Card Settings' Export
+
+Square on Friend Card Settings (addendum 112) exports the friend card to
+the memory stick through the PSP's own save screen, which the adapter
+said nothing about.
+
+MEASURED (2026-12-13, on the disc, F the screen at 0x096B99B0):
+- Square sizes the card first and then opens a list save, both on the
+  request at F+0x3164 (size 0x600, ULUS10566): mode 8, then mode 5 with
+  the name "FCard*" and a list at F+0x2980 of 100 names, FCard00 to
+  FCard99, 20 bytes apart; the focus word reads 7 (the first empty
+  slot). A saved card is the folder ULUS10566FCard01 and so on.
+- The request's result keeps the sizing step's 0x801103C7 (no data)
+  while the list is up, reads 1 after Circle and 0 after a save once
+  the screen closes ("Save completed").
+- The game's utility task word at 0x08BAED10 holds a heap pointer
+  (0x08C14578 while sizing, 0x08C14630 on the list) until the screen
+  closes, and 0 under the PSP's message boxes before and after it.
+- Circle from the list asks "Data has not been saved. Proceed to the
+  save and deletion screens?"; No leads to "Abort saving?". Cross on a
+  saved card asks "Do you want to overwrite the data?" on No. The
+  message box reader already says those.
+- F+0x10FC reads 64 after Export; it is not used.
+
+THE CHANGE: the Data Management save reader (addendum 109) also follows
+this request while the task word holds a heap pointer and the screen,
+its request size, code, mode and name all match. It says "Export your
+friend card. Slot 1 of 100, empty. Up and Down choose a slot, Cross
+saves there, Circle goes back." A slot with a card says "Slot 1 of 100,
+a friend card."; Cross on it gives the overwrite question; Cross on an
+empty slot says "Saving. Circle goes back when it's done." and the
+screen closing with the result 0 says "Saved." The reader's limit on
+folders and names rose from 64 to 256, so a card with 100 friend cards
+and the game's saves still lists.
+
+ON THE DISC (driver built from this tree): Square, the arrival line,
+Down and Up, Cross on an empty slot and "Saved." after Circle, back on
+Friend Card Settings with Where Am I; a second Export arriving on
+"Slot 2 of 100, empty.", Up to "Slot 1 of 100, a friend card." and
+Cross to "Do you want to overwrite the data? No"; Where Am I on the
+list.
+
+TESTS: arrival, said once, Where Am I, Down and Up, a save and
+"Saved.", back on Friend Card Settings, a saved card and the overwrite
+question, Circle out silent, the sizing's result and a cancel not
+counted as saves, the task word gone and back, the game's box on top
+and the screen again after it, the hundredth slot, attaching again, no
+host list, each part of the witness on its own (the task word missing,
+outside RAM or not aligned, no screen, another object, the request's
+size, code, mode, a list load, other names, a name that runs on, a
+whole request at a hold not aligned), and 257 folders now too many for
+Delete (2183 checks in all). 26 of 27 sabotaged versions of the new
+code failed it; the one left reads the slot's name from the Save
+screen's request instead of Export's, which gives the same here since
+Export's name ("FCard*") names no slot.

@@ -7842,9 +7842,18 @@ static const int DM_HOLD = 28;       // frames a held Up or Down is trusted (the
 // ignored and one 39 frames after was taken (measured on the disc). A press within two frames of
 // that edge may have gone either way, so it only widens what the cursor might be.
 static const int DM_FADE = 39, DM_EDGE = 2;
-static const int DM_MAX = 64, DM_NAME = 40;
+static const int DM_MAX = 256, DM_NAME = 40;   // folders on the card, and a list's names (Export has 100)
 static const uint32_t DM_PAD_UP = 1u << 6, DM_PAD_DOWN = 1u << 7;   // the host's player pad bits
-enum { DM_OFF, DM_SAVE, DM_DELETE };
+// Friend Card Settings' Export (Square, addendum 115) is a list save too, on the request at
+// F+0x3164 (F the screen at FC_HOLD): mode 5, name "FCard*", the 100 names FCard00 to FCard99,
+// focus 7 (the first empty slot). The game sizes the card on the same request first (mode 8)
+// and leaves that step's result in it (0x801103C7 with no friend card saved), so the result
+// says nothing while the screen is up. What does is the game's utility task word at 0x08BAED10:
+// a heap pointer from the sizing until the screen closes, 0 otherwise (the PSP's message boxes
+// before and after the list leave it 0). Measured on the disc 2026-12-13.
+static const uint32_t FC_EXPORT = 0x3164u, UTIL_TASK = 0x08BAED10u;
+enum { DM_OFF, DM_SAVE, DM_DELETE, DM_FCARD };
+static uint32_t g_dmParam = SD_PARAM;   // the request the open screen follows
 enum { DMS_LIST, DMS_CONFIRM, DMS_WRITE, DMS_UNSURE, DMS_NODATA };
 static int g_dmKind = DM_OFF, g_dmSub = DMS_LIST, g_dmCount = 0, g_dmLo = 0, g_dmHi = -1, g_dmFrames = 0, g_dmHeld = 0;
 static bool g_dmYes = false, g_dmKnown = false;
@@ -7860,6 +7869,16 @@ static int DmUp(void)
     if (mode == SD_LISTSAVE && AsciiAt(SD_PARAM + SD_NAME, "GameData00", true)) return DM_SAVE;
     if (mode == SD_LISTALLDELETE && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)) return DM_DELETE;
     return DM_OFF;
+}
+static int DmFcardUp(void)
+{
+    if (!g_host || !PdmHeap(u32(UTIL_TASK))) return DM_OFF;
+    uint32_t f = u32(FC_HOLD);
+    if (!PdmHeap(f) || u32(f) != FC_VTABLE) return DM_OFF;
+    uint32_t r = f + FC_EXPORT;
+    if (u32(r) != SD_SIZE || !AsciiAt(r + SD_CODE, SD_SELF, true)) return DM_OFF;
+    if (u32(r + SD_MODE) != SD_LISTSAVE || !AsciiAt(r + SD_NAME, "FCard*", true)) return DM_OFF;
+    return DM_FCARD;
 }
 // strcasecmp's order: bytes compared with ASCII letters folded to lower case.
 static int DmCaseCmp(const char* a, const char* b)
@@ -7901,7 +7920,7 @@ static int DmFolders(char (*out)[DM_NAME], int max)
 // The Save list's names (GameData00, ...): their count, or -1 when the list can't be read.
 static int DmSaveNames(void)
 {
-    uint32_t list = u32(SD_PARAM + SD_LIST);
+    uint32_t list = u32(g_dmParam + SD_LIST);
     if (list < 0x08800000u || list >= 0x0A000000u) return -1;
     for (uint32_t e = 0; e < (uint32_t) DM_MAX; e++) {
         uint32_t len = 0;
@@ -7920,6 +7939,7 @@ static int DmSaveNames(void)
 static void DmOpen(int kind)
 {
     g_dmKind = kind;
+    g_dmParam = kind == DM_FCARD ? u32(FC_HOLD) + FC_EXPORT : SD_PARAM;
     g_dmSub = DMS_LIST;
     g_dmYes = false;
     g_dmFrames = 0;
@@ -7930,7 +7950,7 @@ static void DmOpen(int kind)
     static char dirs[DM_MAX][DM_NAME];
     int nd = DmFolders(dirs, DM_MAX);
     if (nd < 0) return;
-    uint32_t focus = u32(SD_PARAM + SD_FOCUS);
+    uint32_t focus = u32(g_dmParam + SD_FOCUS);
     if (kind == DM_DELETE) {
         for (int i = 0; i < nd; i++) memcpy(g_dmName[i], dirs[i], DM_NAME);
         g_dmCount = nd;
@@ -7954,7 +7974,7 @@ static void DmOpen(int kind)
         if (g_dmHas[i]) { if (first < 0) first = i; last = i; }
         else { if (firstEmpty < 0) firstEmpty = i; lastEmpty = i; }
     }
-    for (int i = n - 1; i >= 0; i--) if (AsciiAt(SD_PARAM + SD_NAME, g_dmName[i], true)) named = i;
+    for (int i = n - 1; i >= 0; i--) if (AsciiAt(g_dmParam + SD_NAME, g_dmName[i], true)) named = i;
     g_dmCount = n;
     g_dmKnown = true;
     int at = -1;
@@ -7974,8 +7994,8 @@ static void DmOpen(int kind)
 // One entry of the list: "Slot 1 of 16, your save." or "1 of 2: your save, slot 1."
 static void DmEntry(int i, char* out, size_t cap)
 {
-    if (g_dmKind == DM_SAVE) {
-        snprintf(out, cap, "Slot %d of %d, %s.", i + 1, g_dmCount, g_dmHas[i] ? "your save" : "empty");
+    if (g_dmKind != DM_DELETE) {
+        snprintf(out, cap, "Slot %d of %d, %s.", i + 1, g_dmCount, g_dmHas[i] ? (g_dmKind == DM_FCARD ? "a friend card" : "your save") : "empty");
         return;
     }
     const char* f = g_dmName[i];
@@ -7996,14 +8016,14 @@ static void DmEntry(int i, char* out, size_t cap)
 }
 static void DmLine(bool whole, char* out, size_t cap)
 {
-    const bool save = g_dmKind == DM_SAVE;
-    const char* head = save ? "Save. " : "Delete. ";
+    const bool save = g_dmKind != DM_DELETE;
+    const char* head = g_dmKind == DM_FCARD ? "Export your friend card. " : save ? "Save. " : "Delete. ";
     const char* keys = save ? " Up and Down choose a slot, Cross saves there, Circle goes back."
                             : " Up and Down choose a save, Cross deletes it, Circle goes back.";
     char e[DM_NAME + 96];
     out[0] = 0;
     if (!g_dmKnown) {
-        snprintf(out, cap, "%s", save ? "Save. Cross saves, Circle goes back." : "Delete. Cross deletes, Circle goes back.");
+        snprintf(out, cap, "%s", g_dmKind == DM_FCARD ? "Export your friend card. Cross saves, Circle goes back." : save ? "Save. Cross saves, Circle goes back." : "Delete. Cross deletes, Circle goes back.");
         return;
     }
     switch (g_dmSub) {
@@ -8067,7 +8087,7 @@ static bool DmCommand(oga::Command cmd)
     if (!g_dmKnown || g_dmFrames < DM_FADE - DM_EDGE) return true;   // the screen ignores the pad while it fades in
     const bool edge = g_dmFrames < DM_FADE + DM_EDGE;
     char line[DM_NAME + 256];
-    const bool save = g_dmKind == DM_SAVE;
+    const bool save = g_dmKind != DM_DELETE;
     switch (g_dmSub) {
     case DMS_LIST:
         if (cmd == C::MenuPrev || cmd == C::MenuNext) {
@@ -8143,6 +8163,7 @@ static bool DlgFrame(void)
         g_sdFrames++;
     }
     int dm = md || sd ? DM_OFF : DmUp();
+    if (dm == DM_OFF && !md && !sd) dm = DmFcardUp();
     if (dm != DM_OFF && dm != g_dmKind) {
         DmOpen(dm);
         DmLine(true, line, sizeof line);
@@ -8152,7 +8173,7 @@ static bool DlgFrame(void)
         DmHoldFrame();
     } else if (g_dmKind != DM_OFF) {
         // Closed: with a save written and the result still 0, the save is done ("Save completed").
-        if (g_dmKind == DM_SAVE && g_dmSub == DMS_WRITE && !md && u32(SD_PARAM + SD_RESULT) == 0u)
+        if (g_dmKind != DM_DELETE && g_dmSub == DMS_WRITE && !md && u32(g_dmParam + SD_RESULT) == 0u)
             SayLine("Saved.", oga::Priority::Normal);
         g_dmKind = DM_OFF;
     }
