@@ -18445,5 +18445,98 @@ checks in all). 55 of 56 sabotaged versions of the new code failed it.
 The one that passes drops Where Am I's own check on the keyboard, which
 the keyboard's reader already answers first.
 
-Not read yet: the ghost panel's Level, Rank and Behavior, the Export
-save screen, and the Original Rules screen.
+Not read yet: the ghost panel's Level, Rank and Behavior and the Export
+save screen (the Original Rules screen is addendum 113).
+
+## Addendum 113: Data Config's Original Rules
+
+Data Config's last row opens Original Rules: two columns of five, My
+Rules (the player's own, kept in the save) and Preset Rules (the game's
+five), a help line under them, a menu on Cross over a slot of My Rules,
+and the rule editor. Only the Data Config row ("Original Rules.") and
+the PSP's own notice before Change Name's keyboard were read; the rest
+was silent.
+
+MEASURED (US disc, 2026-12-13, a copy of the save card): one object O,
+held at 0x096B6C10 (O was 0x09741E80 each time; the word holds
+0x01BD8000 with the screen off, Data Config included), its pak handle at
+O+0xD4. The pak's tables used: 2 the screen's labels, 7 the preset
+rules' names and the help lines.
+
+- O+0x3D8 reads 2 on the list (with its menu, Change Name and Delete's
+  box over it) and 7 in the rule editor.
+- The rows' widget is at O+0x52D0: tag 8, cursor +4 (0 to 4), max 4 at
+  +0xC. The columns' is at O+0x52FC: tag 9, cursor +4 (0 My Rules, 1
+  Preset Rules), max 1 at +0xC. Left and Right swap the column and keep
+  the row.
+- O+0x3DC holds what is open over the list: 0 nothing, 0x80000 the slot
+  menu, 0x400000 "Delete this rule?", 0x800000 Change Name's notice and
+  keyboard.
+- The slot menu (Cross on any slot of My Rules) is Edit, Change Name,
+  Assign to Battles and Delete (table 2, 31 to 34). Its widget is at
+  O+0x5328: tag 8, cursor +4, max 3 at +0xC. On an empty slot Assign to
+  Battles and Delete are drawn greyed; the cursor still lands on them
+  and Cross there does nothing.
+- Delete puts up "Delete this rule?" (table 2, 36) with Yes and No. Its
+  widget is a global at 0x096B4B80: tag 9, cursor +4 (0 Yes, 1 No), max
+  1 at +0xC. It opens on No; Left and Right move it.
+- Table 2 also has "My Rules" 27, "Preset Rules" 28, "Last Update: <13>"
+  30, "No Rule" 41 and "No Name" 42. Table 7 has the presets, Official,
+  Off. (Skill), EX-Centric, AST-Centric and BRV-Centric (24 to 28), their
+  help (47 to 51) and the help under an empty slot (52 "Choose original
+  battle rules of your own design."). Under a kept rule the help line
+  reads "Last Update: 2026/12/07".
+- The save keeps the five rules at *(0x089D712C) + 0x3E0B0, 0x154 bytes
+  each: the name at +0 (UTF-16, 12 units and its end; the game writes
+  "No Name" on a new rule, and old letters can follow the end), the
+  settings as halfwords from +0x1A, and the last update at +0x150, 0 for
+  an empty slot: year in bits 20 up, month in 16 to 19, day in 11 to 15
+  (0x7EAC384E is 2026/12/07). The rule assigned to battles is the word
+  at +0x3E754, -1 for none; Assign to Battles toggles it, and the list
+  draws a check mark on that slot.
+- Change Name puts up the PSP's notice and then its keyboard. The
+  request is at O+0x5710 (a copy at O+0x5750), size 0x40, one field at
+  O+0x5790. The field's text pointers (+0x20, +0x28) read 0 during the
+  notice and O+0x54FC once the keyboard is up; its limit at +0x30 is 12.
+- Circle in the editor with nothing changed goes straight back to the
+  list; after a change it keeps the rule (a new one as "No Name" with a
+  Last Update). Cross on a preset opens it read only.
+
+NOW (this addendum): arriving says "Original Rules. My Rules. No Rule, 1
+of 5. Choose original battle rules of your own design." Each move says
+the slot and its help: a kept rule by its name, with "assigned" on the
+one assigned to battles and its last update ("Duel, assigned, 2 of 5.
+Last Update: 2026/12/07."), a preset by its name and help ("Preset
+Rules. Off. (Skill), 2 of 5. A technical rule for those who wish to
+focus on skilled action battles."). A change of column says the column
+first. The slot menu says its item ("Change Name, 2 of 4."), with
+"unavailable" on the greyed two of an empty slot ("Delete, unavailable,
+4 of 4."). Delete says "Delete this rule? No." and then Yes or No as it
+moves; a slot emptied by Delete reads "No Rule" again. Change Name's
+keyboard is the nickname keyboard's reader on the request's field,
+titled "Rule Name Entry."; back on the list it says the new name. Where
+Am I says the screen, the column, the slot, its help and the menu's item
+or Delete's question. The rule editor stays silent for now.
+
+ON THE DISC (driver built from this tree): arrival from Data Config,
+Down and Up over empty slots, Right to the presets and Down, Where Am I
+there, Left back; on a save with two kept rules, the menu through all
+four items with Where Am I, Delete's box with Left, Right and Where Am
+I, Circle back; the menu on an empty slot ("Assign to Battles,
+unavailable, 3 of 4.", Cross there doing nothing); Change Name through
+the notice to "Rule Name Entry. Name N o space N a m e. On 1.", a typed
+2, Start and back to "No Name2, 3 of 5. Last Update: 2026/12/07."; and
+a save with a rule assigned ("No Name, assigned, 3 of 5.").
+
+TESTS: arrival, no repeat, a kept rule, assigned and its change, no
+name, a name of 12 and one with no end, the last update's bounds (month
+0 and 13, day 0 and 31, January the 1st) and a change of it alone, an
+empty slot with a name left in it, the save missing or not aligned, the
+presets and their help, the columns, Where Am I on the list, the menu
+and the box, the menu's greyed items, each check on the menu and the
+box, deleting, something else open, the notice, the keyboard with each
+of its checks, back from the keyboard said once, the editor silent and
+back, each check on the object, and attaching again (2053 checks
+in all). All 71 sabotaged versions of the new code failed it.
+
+Not read yet: the rule editor (its categories, settings and values).
