@@ -18345,4 +18345,105 @@ request left behind on the menu, and Quick Battle's object in states 3
 to 5 (1891 checks in all). All 45 sabotaged versions of the new code
 failed it.
 
-Not read yet: the Friend Card and Original Rules screens.
+Not read yet: the Original Rules screen (the Friend Card's is addendum 112).
+
+## Addendum 112: Data Config's Friend Card Settings
+
+Data Config's Friend Card row opens Friend Card Settings: the player's
+card (icon, name, message, play time, ID colour) over six rows, Icon,
+Edit message, Ghost, Rules, Character and Set, with a help line under
+them and an Export corner on Square. Only the PSP's own notice before
+the message keyboard was read; the rest was silent.
+
+MEASURED (US disc, 2026-12-13, a copy of the save card): one object F,
+held at 0x096B99B0 (0 while the screen is off; F was 0x0974D500 by two
+different paths), its first word 0x08A1AB08 and its pak handle at
+F+0x26DC (0x099FB5C0). The pak's tables used: 1 the screen's own lines,
+2 the icon names, 7 the party labels, 9 the rule settings.
+
+- The rows' widget is at F+0x16C0: tag 8, cursor +4 (0 to 5), max 5 at
+  +0xC. Up and Down wrap.
+- Each row keeps {value, count} at F+0x1690 + 8 * row; Edit message
+  reads 0, 0. The screen draws "value, N of M" (Icon 1 of 56, Ghost 1 of
+  1, or 1 of 2 with one party set up, Rules 1 of 6, Character 1 of 16,
+  Set 1 of 5).
+- The card is the save's FRNDCARD record at *(0x089D712C) + 0x1FDD8.
+  +0x24 the icon, a halfword that is a line of table 2 ("Warrior" 0,
+  "Thief" 1; value 55 read 412, "Quest: No Character"); +0x30 the name
+  and +0x4A the message, UTF-16 (the message field runs to +0xE4; the
+  keyboard takes 75); +0xE4 the lone ghost's character, a byte that is
+  the save's character id (WoL 1, Firion 3, ... Kain 24, Tifa 26, Vaan
+  30, Lightning 31); +0xF0 the party the ghost is, a halfword (-1 for
+  the lone ghost, 1 for Party B). Each takes a change at once.
+- Rules: 0 is "Rules Off" (table 1, 168); 1 to 5 the rule sets,
+  Official, Off. (Skill), EX-Centric, AST-Centric and BRV-Centric (table
+  9, 24 to 28).
+- Ghost: 0 is "Ghost" (169); the rest are the parties with members, by
+  name. Under a party ghost the panel reads "My Party" and Character
+  lists its members (Vaan, 1 of 1).
+- Character's names come from table 2, where the 012 cast runs in Quick
+  Battle's select order from line 310 (Lightning, Vaan, Laguna, Yuna,
+  Kain, Tifa, Warrior of Light, ..., Gilgamesh 339), then Cosmos 340,
+  Chaos 341 and Feral Chaos 342. The ghost's own list here held the 16
+  unlocked heroes.
+- Set: Set A to C (107 to 109), Set D and E (155, 156).
+- The help line: Icon 110 "Select a player icon.", Edit message 111,
+  Ghost 112, Rules 203, Character 204 (205 "Select a set to be used."
+  under a party ghost), Set 206.
+- Edit message puts up the PSP's notice ("Other players can see the
+  information on your friend card ...") and then the PSP's keyboard,
+  titled "Edit message." (line 114, the field's description pointer).
+  The request is at H+0xB0 (H the hold; a copy at H+0xF0), size 0x40,
+  one field at H+0x130. The field's text pointers (+0x20, +0x28) read 0
+  during the notice and H+4 once the keyboard is up, and stay H+4 after
+  it closes; its length at +0x24 reads 78. F+0x10FC reads 2 from the
+  notice until the keyboard goes, 0 on the rows. Start keeps the text
+  and the card's message takes it.
+- Square (Export) opens the PSP's save screen ("NEW DATA"); Circle
+  there asks "Data has not been saved. Proceed to the save and deletion
+  screens?".
+
+THE CHANGE: a Friend Card reader. On arrival it says the heading, the
+row and its help ("Friend Card Settings. Icon: Warrior, 1 of 56. Select
+a player icon."). A new row says the row and its help ("Rules: Rules
+Off, 1 of 6. Configure original rule settings."); a new value says the
+value ("Official, 2 of 6."); a party ghost reads by its name and its
+members. Where Am I adds the card: "Friend Card Settings. PPSSPP's
+card. Message: This is your friend card. Personalize it with your
+message! Icon: Warrior, 1 of 56. Select a player icon. Square: Export."
+The message reads with a space where the card's own wrapping ran two
+sentences together. The message keyboard is the nickname keyboard's
+reader on the request's field, with the message read as text rather
+than letter by letter: "Edit message. Message: .... On 1."; a typed key
+says only the key and a deletion only that; Where Am I reads the whole
+message. The keyboard's text now runs to the request's own length (up
+to 80 units) rather than a name's 16. Back on the rows it says the
+message as saved and the row.
+
+ON THE DISC (driver built from this tree): arrival, every row and its
+help, Icon Right and Left (Thief, then wrapping to "Quest: No
+Character, 56 of 56"), all six Rules values, Character through Warrior
+of Light, Firion and Onion Knight, Set A to E, Ghost to Party B with
+"Character: Vaan, 1 of 1. Select a set to be used." and back, Where Am
+I, and Edit message twice: the notice, "Edit message. Message: This is
+your friend card.Personalize it with your message! On 1.", Cross "1.",
+Circle "Deleted 1.", Start "Message: This is your friend card.
+Personalize it with your message!1. Edit message.", then Circle back to
+"Data Config. Select a category to edit. Friend Card."
+
+TESTS: arrival, every row, each value's name and its count alone where
+the name can't be read, the icon as a halfword, the rule sets and a
+sixth, a count too large, the card's character byte and its change at
+once, Feral Chaos and Chaos, a character not in the table, the sets, a
+party ghost by name, an unused party's label, a party out of range, the
+members and their help, Where Am I with and without the name and
+message, a card without its record, each of the object's checks, the
+keyboard with each of its checks (the step word among them), a
+78-character message, the request's input type, a message past a name's
+16 units, back from the keyboard said once, and attaching again (1961
+checks in all). 55 of 56 sabotaged versions of the new code failed it.
+The one that passes drops Where Am I's own check on the keyboard, which
+the keyboard's reader already answers first.
+
+Not read yet: the ghost panel's Level, Rank and Behavior, the Export
+save screen, and the Original Rules screen.

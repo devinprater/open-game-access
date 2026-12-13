@@ -141,9 +141,14 @@ enum { NAME_NONE = 0, NAME_MSG = 1, NAME_KBD = 2 };
 // Party Settings' Change Name brings up the same keyboard for a party's name (addendum 111):
 // its request's one field, 0 when that keyboard is not up.
 static uint32_t PtyRenameOsk(void);
+// Friend Card Settings' Edit message brings it up for the card's message (addendum 112).
+static uint32_t FcMsgOsk(void);
+// The request's field for whichever of the game's own keyboards is up, 0 for none (the
+// nickname keyboard is read from the setup's own words).
+static uint32_t GameOsk(void) { uint32_t d = PtyRenameOsk(); return d ? d : FcMsgOsk(); }
 static int NameStep(void)
 {
-    if (PtyRenameOsk()) return NAME_KBD;
+    if (GameOsk()) return NAME_KBD;
     if (!g_host || TitleIndex() >= 0 || u32(SETUP_ID) != SETUP_ID_NAME) return NAME_NONE;
     uint32_t tag = u32(CFG_CURSOR - 4);
     if (tag != 8u && tag != 9u) return NAME_NONE;
@@ -171,16 +176,19 @@ static bool PutUtf8(char* out, size_t* n, size_t cap, uint32_t ch)
     return true;
 }
 
-static const size_t NAME_TEXT_MAX = 16 * 3 + 1;   // 16 UTF-16 units, at most 3 UTF-8 bytes each
-// False when the name runs past 16 units with no end (the text kept is the first 16).
-static bool NameTextAt(uint32_t buf, char* out, size_t cap)
+// 80 UTF-16 units (a friend card's message takes 78), at most 3 UTF-8 bytes each.
+static const uint32_t NAME_UNITS = 16u, KBD_UNITS_MAX = 80u;
+static const size_t NAME_TEXT_MAX = KBD_UNITS_MAX * 3 + 1;
+// False when the text runs past `units` UTF-16 units with no end (the text kept is the first
+// `units`); names take 16.
+static bool NameTextAt(uint32_t buf, char* out, size_t cap, uint32_t units = NAME_UNITS)
 {
     size_t n = 0;
     out[0] = 0;
-    for (int i = 0; i < 17; i++) {
-        uint32_t ch = g_host->read16(g_host->ctx, buf + 2u * (uint32_t) i);
+    for (uint32_t i = 0; i <= units; i++) {
+        uint32_t ch = g_host->read16(g_host->ctx, buf + 2u * i);
         if (ch == 0) { out[n] = 0; return true; }
-        if (i == 16) break;
+        if (i == units) break;
         if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
         else if (ch == 0x3000) ch = ' ';
         else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) ch = '?';  // control or lone surrogate
@@ -189,13 +197,17 @@ static bool NameTextAt(uint32_t buf, char* out, size_t cap)
     out[n] = 0;
     return false;
 }
-// The keyboard's text: the party's name under Change Name, otherwise the nickname.
+// The keyboard's text: the party's name under Change Name, the card's message under Edit
+// message, otherwise the nickname. A request's text runs to its own length (+0x24), when it
+// gives one up to 80 units.
 static void NameText(char* out, size_t cap)
 {
-    uint32_t d = PtyRenameOsk();
-    NameTextAt(d ? u32(d + 0x28u) : u32(NAME_BUF), out, cap);
+    uint32_t d = GameOsk();
+    if (!d) { NameTextAt(u32(NAME_BUF), out, cap); return; }
+    uint32_t len = u32(d + 0x24u);
+    NameTextAt(u32(d + 0x28u), out, cap, len >= 1 && len <= KBD_UNITS_MAX ? len : NAME_UNITS);
 }
-static uint32_t KbdInputType(void) { uint32_t d = PtyRenameOsk(); return d ? u32(d + 0x10u) : u32(NAME_INPUTTYPE); }
+static uint32_t KbdInputType(void) { uint32_t d = GameOsk(); return d ? u32(d + 0x10u) : u32(NAME_INPUTTYPE); }
 
 static int ConfigIndex(void)
 {
@@ -5474,6 +5486,239 @@ static bool SayPty(oga::Priority pri)
     return true;
 }
 
+// ---- Data Config's Friend Card Settings (addendum 112) ----
+// One object F, held at 0x096B99B0 (0 while the screen is off), its first word 0x08A1AB08 and
+// its pak handle at F+0x26DC (tables: 1 the screen's lines, 2 the icons, 7 the party labels,
+// 9 the rule settings). The rows' widget is at F+0x16C0 (tag 8, cursor +4, max 5 at +0xC):
+// Icon, Edit message, Ghost, Rules, Character, Set; Up and Down wrap. Each row keeps {value,
+// count} at F+0x1690 + 8 * row (Edit message 0, 0) and the screen draws "value, N of M".
+// The card itself is the save's FRNDCARD record, *(0x089D712C) + 0x1FDD8: +0x24 the icon (a
+// line of table 2), +0x30 the name and +0x4A the message (UTF-16), +0xE4 the lone ghost's
+// character (a byte, the save's character id) and +0xF0 the party the ghost is (-1 for the
+// lone ghost); each takes a change at once.
+// The values' names: Rules 0 "Rules Off" (table 1, 168), then the five rule sets (table 9,
+// 24 to 28); Ghost 0 "Ghost" (169), then the party by its name; Character the ghost's own
+// character, or under a party ghost its members; Set A to C (107 to 109), D and E (155, 156).
+// The help line under each row: 110, 111, 112, 203, 204 (205 under a party ghost) and 206.
+// Edit message puts up the PSP's notice and then its keyboard: the request at H+0xB0 (H the
+// hold), its one field at H+0x130, whose text pointers (+0x20 in, +0x28 out) point at H+4
+// once the keyboard is up and stay so after it; +0x24 holds the length, 78. F+0x10FC reads 2
+// from the notice until the keyboard goes (0 on the list). Square (Export) opens the PSP's
+// save screen. Measured on the disc 2026-12-13.
+static const uint32_t FC_HOLD = 0x096B99B0u, FC_VTABLE = 0x08A1AB08u, FC_PAK = 0x26DCu;
+static const uint32_t FC_ROWS = 0x16C0u, FC_VALUES = 0x1690u;
+static const uint32_t FC_OSK = 0xB0u, FC_OSK_DATA = 0x130u, FC_OSK_TEXT = 4u, FC_STEP = 0x10FCu, FC_STEP_MSG = 2u;
+static const uint32_t FC_CARD = 0x1FDD8u, FC_ICON = 0x24u, FC_NAME = 0x30u, FC_MSG = 0x4Au, FC_CHAR = 0xE4u, FC_PARTY = 0xF0u;
+static const uint32_t FC_MAGIC0 = 0x444E5246u, FC_MAGIC1 = 0x44524143u;   // "FRNDCARD"
+static const uint32_t FC_MSG_UNITS = 76u;   // the field runs 0x9A bytes to +0xE4; the keyboard takes 75
+static const int FC_T_LINES = 1, FC_T_ICONS = 2, FC_T_PARTY = 7, FC_T_RULES = 9;
+static const int FC_ROW_COUNT = 6, FC_ROW_ICON = 0, FC_ROW_MSG = 1, FC_ROW_GHOST = 2, FC_ROW_RULES = 3, FC_ROW_CHAR = 4, FC_ROW_SET = 5;
+static const int FC_RULES_OFF = 168, FC_GHOST = 169, FC_RULE_SET = 24, FC_RULE_SETS = 5, FC_PARTY_A = 4;
+static const int kFcSets[5] = { 107, 108, 109, 155, 156 };
+static const int kFcHelp[FC_ROW_COUNT] = { 110, 111, 112, 203, 204, 206 };
+static const int FC_HELP_PARTY_CHAR = 205;
+// The 012 cast's names in table 2 run in Quick Battle's select order from line 310
+// (Lightning first; Gilgamesh, 29, at 339), then Cosmos, Chaos and Feral Chaos.
+static const int FC_CAST = 310, FC_CAST_CHAOS = 341, FC_CAST_FERAL = 342;
+static const char* const kFcRows[FC_ROW_COUNT] = { "Icon", "Edit message", "Ghost", "Rules", "Character", "Set" };
+
+struct FcView {
+    bool up = false;
+    bool kbd = false;       // the message's keyboard is up
+    uint32_t f = 0, pak = 0;
+    int row = -1;
+    int val = -1, count = 0;   // the row's value and how many it has
+    bool party = false;     // the ghost is a party
+    char value[128] = "";   // the row's value as drawn
+};
+static FcView g_fc;
+static bool g_fcBack = false;   // the keyboard went down: say the message with the row
+
+static uint32_t FcObj(void)
+{
+    if (!g_host) return 0;
+    uint32_t f = u32(FC_HOLD);
+    if (!PdmHeap(f) || u32(f) != FC_VTABLE) return 0;
+    if (u32(f + FC_ROWS) != 8u || u32(f + FC_ROWS + 0xCu) != (uint32_t) (FC_ROW_COUNT - 1)) return 0;
+    if (u32(f + FC_ROWS + 4u) >= (uint32_t) FC_ROW_COUNT) return 0;
+    if (!PdmHeap(u32(f + FC_PAK))) return 0;
+    return f;
+}
+static uint32_t FcMsgOsk(void)
+{
+    uint32_t f = FcObj();
+    if (!f || u32(f + FC_STEP) != FC_STEP_MSG) return 0;
+    uint32_t r = FC_HOLD + FC_OSK, d = FC_HOLD + FC_OSK_DATA, t = FC_HOLD + FC_OSK_TEXT;
+    if (u32(r) != 0x40u || u32(r + 0x30u) != 1u || u32(r + 0x34u) != d) return 0;
+    if (u32(d + 0x20u) != t || u32(d + 0x28u) != t) return 0;
+    return d;
+}
+// The save's friend card, 0 when its record isn't there.
+static uint32_t FcCard(void)
+{
+    uint32_t base = u32(QB_SAVE);
+    if (!PdmHeap(base)) return 0;
+    uint32_t c = base + FC_CARD;
+    return u32(c) == FC_MAGIC0 && u32(c + 4u) == FC_MAGIC1 ? c : 0;
+}
+static void FcLine(uint32_t pak, int t, int line, char* out, size_t cap)
+{
+    size_t shown;
+    if (line < 0 || !MsgLine(PakTable(pak, (uint32_t) t), line, out, cap, &shown)) out[0] = 0;
+}
+// A save character id's name, "" when it isn't one.
+static void FcCharName(uint32_t pak, uint32_t id, char* out, size_t cap)
+{
+    out[0] = 0;
+    for (uint32_t i = 0; i < QB_CHAR_MAX; i++) {
+        uint32_t e = QbChar(i);
+        if (!e || (uint32_t) s16(e + 8u) != id) continue;
+        int line = i < 30u ? FC_CAST + (int) i : i == 30u ? FC_CAST_FERAL : FC_CAST_CHAOS;
+        FcLine(pak, FC_T_ICONS, line, out, cap);
+        return;
+    }
+}
+// The party the ghost is, by its name ("Party B" or the name it was given).
+static void FcPartyName(uint32_t pak, int c, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t base = u32(QB_SAVE);
+    if (!PdmHeap(base) || c < 0 || c > 4) return;
+    uint32_t rec = base + PTY_SAVE_PARTIES + PTY_PARTY_SIZE * (uint32_t) c;
+    if (g_host->read16(g_host->ctx, rec) != 0 && !NameTextAt(rec + PTY_NAME, out, cap, PTY_NAME_MAX - 1)) out[0] = 0;
+    if (!out[0]) FcLine(pak, FC_T_PARTY, FC_PARTY_A + c, out, cap);
+}
+static bool FcRead(FcView* v)
+{
+    *v = FcView();
+    uint32_t f = FcObj();
+    if (!f) return false;
+    v->up = true;
+    v->f = f;
+    v->pak = u32(f + FC_PAK);
+    v->kbd = FcMsgOsk() != 0;
+    v->row = (int) u32(f + FC_ROWS + 4u);
+    uint32_t card = FcCard();
+    v->party = u32(f + FC_VALUES + 8u * FC_ROW_GHOST) != 0;
+    if (v->row == FC_ROW_MSG) return true;
+    uint32_t val = u32(f + FC_VALUES + 8u * (uint32_t) v->row), count = u32(f + FC_VALUES + 8u * (uint32_t) v->row + 4u);
+    if (count == 0 || count > 999u || val >= count) return true;
+    v->val = (int) val; v->count = (int) count;
+    switch (v->row) {
+    case FC_ROW_ICON:
+        if (card) FcLine(v->pak, FC_T_ICONS, g_host->read16(g_host->ctx, card + FC_ICON), v->value, sizeof v->value);
+        break;
+    case FC_ROW_GHOST:
+        if (val == 0) FcLine(v->pak, FC_T_LINES, FC_GHOST, v->value, sizeof v->value);
+        else if (card) FcPartyName(v->pak, s16(card + FC_PARTY), v->value, sizeof v->value);
+        break;
+    case FC_ROW_RULES:
+        if (val == 0) FcLine(v->pak, FC_T_LINES, FC_RULES_OFF, v->value, sizeof v->value);
+        else if ((int) val <= FC_RULE_SETS) FcLine(v->pak, FC_T_RULES, FC_RULE_SET + (int) val - 1, v->value, sizeof v->value);
+        break;
+    case FC_ROW_CHAR:   // a party ghost lists its members
+        if (!card) break;
+        if (!v->party) { FcCharName(v->pak, g_host->read8(g_host->ctx, card + FC_CHAR), v->value, sizeof v->value); break; }
+        if (int c = s16(card + FC_PARTY); c >= 0 && c <= 4) {
+            uint32_t rec = u32(QB_SAVE) + PTY_SAVE_PARTIES + PTY_PARTY_SIZE * (uint32_t) c;
+            if (val < PtyMembers(rec)) FcCharName(v->pak, PtyMemberId(rec, val), v->value, sizeof v->value);
+        }
+        break;
+    case FC_ROW_SET:
+        if (val < 5u) FcLine(v->pak, FC_T_LINES, kFcSets[val], v->value, sizeof v->value);
+        break;
+    default: break;
+    }
+    return true;
+}
+// "Thief, 2 of 56." (the count alone when the name can't be read).
+static void FcValue(const FcView& v, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (v.val < 0) return;
+    if (v.value[0]) snprintf(out, cap, "%s, %d of %d.", v.value, v.val + 1, v.count);
+    else snprintf(out, cap, "%d of %d.", v.val + 1, v.count);
+}
+// "Icon: Warrior, 1 of 56." or "Edit message."
+static void FcRow(const FcView& v, char* out, size_t cap)
+{
+    char val[192];
+    FcValue(v, val, sizeof val);
+    if (v.row < 0 || v.row >= FC_ROW_COUNT) { out[0] = 0; return; }
+    if (val[0]) snprintf(out, cap, "%s: %s", kFcRows[v.row], val);
+    else snprintf(out, cap, "%s.", kFcRows[v.row]);
+}
+static void FcHelp(const FcView& v, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (v.row < 0 || v.row >= FC_ROW_COUNT) return;
+    FcLine(v.pak, FC_T_LINES, v.party && v.row == FC_ROW_CHAR ? FC_HELP_PARTY_CHAR : kFcHelp[v.row], out, cap);
+}
+// The card's message. The card wraps it on its own, so the default runs "card.Personalize":
+// a space goes in where a sentence ends against a letter, so it reads as two sentences.
+static void FcMessage(char* out, size_t cap)
+{
+    uint32_t card = FcCard();
+    out[0] = 0;
+    char raw[NAME_TEXT_MAX];
+    if (!card || cap == 0) return;
+    NameTextAt(card + FC_MSG, raw, sizeof raw, FC_MSG_UNITS);
+    size_t n = 0;
+    for (size_t i = 0; raw[i] && n + 2 < cap; i++) {
+        out[n++] = raw[i];
+        char c = raw[i], next = raw[i + 1];
+        if ((c == '.' || c == '!' || c == '?') && ((next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z'))) out[n++] = ' ';
+    }
+    out[n] = 0;
+}
+static void FcReset(void) { g_fc = FcView(); g_fcBack = false; }
+// True while Friend Card Settings is up.
+static bool FcFrame(void)
+{
+    FcView v;
+    if (!FcRead(&v)) { g_fc = v; g_fcBack = false; return false; }
+    if (v.kbd) { if (!g_fc.kbd) g_fcBack = true; g_fc = v; return true; }   // the keyboard reader speaks
+    char line[1024], s[512];
+    line[0] = 0;
+    if (!g_fc.up) {
+        snprintf(line, sizeof line, "Friend Card Settings.");
+        FcRow(v, s, sizeof s); QbAdd(line, sizeof line, s);
+        FcHelp(v, s, sizeof s); QbAdd(line, sizeof line, s);
+    } else if (g_fcBack) {   // back from the keyboard: the message as it stands
+        char m[NAME_TEXT_MAX];
+        FcMessage(m, sizeof m);
+        if (m[0]) { snprintf(line, sizeof line, "Message: %s", m); PtyStop(line, sizeof line); }
+        FcRow(v, s, sizeof s); QbAdd(line, sizeof line, s);
+    } else if (v.row != g_fc.row) {
+        FcRow(v, line, sizeof line);
+        FcHelp(v, s, sizeof s); QbAdd(line, sizeof line, s);
+    } else if (v.val != g_fc.val || v.count != g_fc.count || strcmp(v.value, g_fc.value) != 0) {
+        FcValue(v, line, sizeof line);
+    }
+    g_fcBack = false;
+    g_fc = v;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+// Where Am I: "Friend Card Settings. PPSSPP's card. Message: .... Icon: Warrior, 1 of 56.
+// Select a player icon. Square: Export."
+static bool SayFc(oga::Priority pri)
+{
+    FcView v;
+    if (!FcRead(&v) || v.kbd) return false;
+    char line[1400], s[512], m[NAME_TEXT_MAX];
+    snprintf(line, sizeof line, "Friend Card Settings.");
+    uint32_t card = FcCard();
+    if (card && NameTextAt(card + FC_NAME, m, sizeof m) && m[0]) { snprintf(s, sizeof s, "%s's card.", m); QbAdd(line, sizeof line, s); }
+    FcMessage(m, sizeof m);
+    if (m[0]) { snprintf(s, sizeof s, "Message: %s", m); PtyStop(s, sizeof s); QbAdd(line, sizeof line, s); }
+    FcRow(v, s, sizeof s); QbAdd(line, sizeof line, s);
+    FcHelp(v, s, sizeof s); QbAdd(line, sizeof line, s);
+    QbAdd(line, sizeof line, "Square: Export.");
+    SayLine(line, pri);
+    return true;
+}
+
 // ---- Quick Battle (Party)'s battle setup (addendum 105) ----
 // After CPU Select, the setup hangs one object S in the menu arena, its pointer twice at
 // 0x096B6200. S+0x64C is the pak handle (Quick Battle's own) and S+0x650.. the numbers of the
@@ -6908,6 +7153,12 @@ static void KbdSpell(const char* name, char* out, size_t cap)
 
 static void KbdNameLine(const char* name, char* out, size_t cap)
 {
+    // A message is read as text, not letter by letter: it runs to 78 characters.
+    if (FcMsgOsk()) {
+        if (!name[0]) snprintf(out, cap, "Message empty.");
+        else { snprintf(out, cap, "Message: %s", name); PtyStop(out, cap); }
+        return;
+    }
     if (!name[0]) { snprintf(out, cap, "Name empty."); return; }
     char sp[NAME_TEXT_MAX * 4];
     KbdSpell(name, sp, sizeof sp);
@@ -6948,16 +7199,20 @@ static void KbdEditLine(const char* before, const char* now, char* out, size_t c
 {
     char name[NAME_TEXT_MAX * 4 + 16], last[5], word[48];
     KbdNameLine(now, name, sizeof name);
+    // On a message a typed key or a deletion says only that; Where Am I reads the message.
+    bool msg = FcMsgOsk() != 0;
+    const char* sep = msg ? "" : " ";
+    const char* tail = msg ? "" : name;
     size_t lb = strlen(before), ln = strlen(now);
     if (ln > lb && strncmp(before, now, lb) == 0 && KbdLastChar(now, last) == lb) {
         KbdPinCursor(last);
         KbdKeyName(last, word, sizeof word);
-        snprintf(out, cap, "%s. %s", word, name);
+        snprintf(out, cap, "%s.%s%s", word, sep, tail);
         return;
     }
     if (lb > ln && strncmp(before, now, ln) == 0 && KbdLastChar(before, last) == ln) {
         KbdKeyName(last, word, sizeof word);
-        snprintf(out, cap, "Deleted %s. %s", word, name);
+        snprintf(out, cap, "Deleted %s.%s%s", word, sep, tail);
         return;
     }
     snprintf(out, cap, "%s", name);
@@ -6972,7 +7227,7 @@ static void KbdArrivalLine(char* out, size_t cap, bool where)
     if (g_kbd.lang != oga::OskLanguage::English || g_kbd.layout != OskLayout::LatinLower)
         snprintf(kb, sizeof kb, " %s, %s.", OskEcho::languageName(g_kbd.lang), OskEcho::caseName(g_kbd.layout));
     if (g_kbd.layout == OskLayout::Korean) snprintf(kb, sizeof kb, " Korean.");
-    const char* title = PtyRenameOsk() ? "Party Name Entry." : "Player Name Entry.";
+    const char* title = PtyRenameOsk() ? "Party Name Entry." : FcMsgOsk() ? "Edit message." : "Player Name Entry.";
     if (where)
         snprintf(out, cap, "%s %s On %s, row %d, column %d.%s Start to finish.", title, name, key,
                  g_kbd.idx / g_kbd.cols() + 1, g_kbd.idx % g_kbd.cols() + 1, kb);
@@ -7572,6 +7827,7 @@ static void OnFrame(void)
     qb = PtyFrame() || qb;
     qb = PsFrame() || qb;
     qb = OptFrame() || qb;
+    qb = FcFrame() || qb;
     int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -7767,7 +8023,7 @@ static void Command(oga::Command cmd)
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
         if (SayOpt(oga::Priority::High)) return;
-        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High)) return;
+        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -7788,7 +8044,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); }
 
 } // namespace dissidia012
 
