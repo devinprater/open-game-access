@@ -1072,7 +1072,7 @@ int main(){
     // +0x3d8 and what is open over the list at +0x3dc, the five rules in the save at +0x3e0b0.
     { const uint32_t PH4=0x099fb800, P4=0x097a0000, O=0x097b0000, HO=0x096b6c10, R=SV+0x3e0b0, AS=SV+0x3e754, BOX=0x096b4b80;
       ram[0x096b99b0]=0; ram[0x096aebe8]=0; a->on_frame();   // no start menu left under it from the tests before
-      std::map<int,uint32_t> t4={{2,0x1000},{7,0x3000}};
+      std::map<int,uint32_t> t4={{1,0x5000},{2,0x1000},{7,0x3000}};
       std::map<int,uint32_t> n4;
       ram[PH4]=P4; ram[P4]=0x7373656d; ram[P4+4]=0x6b617020; ram[P4+0xa]=13;
       for(auto& t:t4){ ram[P4+0x10+8*t.first]=t.second; ram[P4+t.second]=420; n4[t.first]=0x200; }
@@ -1194,10 +1194,124 @@ int main(){
       rule(1,"Rival",0x7eac384e); ram[O+0x3dc]=0; a->on_frame(); CHECK(said.back()=="Rival, 2 of 5. Last Update: 2026/12/07.","original rules: back from the keyboard, the new name");
       k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: back from the keyboard, said once");
       a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Original Rules. My Rules. Rival",0)==0,"original rules: the request left behind is not the keyboard");
-      // The rule editor isn't read yet: silent, and the list again after it.
+      // The rule editor with none of its screen there: silent, and the list again after it.
       ram[O+0x3d8]=7; ram[O+0x52d4]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"original rules: the editor, silent");
       a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1&&said.back().rfind("Original Rules",0)!=0,"original rules: the editor, not the list's query");
       ram[O+0x3d8]=2; ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="Rival, 2 of 5. Last Update: 2026/12/07.","original rules: back from the editor, the slot");
+      // The rule editor (addendum 114): state 7, the categories' widget at +0x428 and the rows'
+      // at +0x454, the rule copied at +0x5364 with its 21 balance values from +0x1a, the value
+      // kept for the row at +0x54cc, the step while changing at +0x54d4 (+0x54d8 to +0x54dc).
+      { put4(1,120,"Adjusts battle system and balance settings."); put4(1,121,"Disables selected items"); put4(1,122,"Disables selected accessories.");
+        put4(1,123,"Disables selected Summonstones."); put4(1,124,"Disables selected battle settings."); put4(1,125,"This is a confirmation screen. Preset rules cannot be altered.");
+        const int nm[21]={0,1,2,3,4,5,6,7,8,9,10,11,29,30,31,36,37,38,39,40,35};
+        const int hp[21]={12,13,14,15,16,17,18,19,20,21,22,23,32,33,34,41,42,43,44,45,46};
+        for(int i=0;i<21;i++){ char b[24]; snprintf(b,sizeof b,"Name %d",i); put4(7,nm[i],b); snprintf(b,sizeof b,"Help %d",i); put4(7,hp[i],b); }
+        put4(2,35,"Return category settings to default?"); put4(2,39,"Calendar Bonus"); put4(2,40,"Artifacts");
+        put4(2,44,"Disable all calendar bonuses."); put4(2,45,"Disable artifacts");
+        const uint32_t RU=O+0x5364, VA=RU+0x1a;
+        auto rname=[&](const char* s){ for(uint32_t i=0;i<13;i++) ram[RU+2*i]=0; for(uint32_t i=0;s[i];i++) ram[RU+2*i]=(uint8_t)s[i]; };
+        auto val=[&](int r,int v){ ram[VA+2*(uint32_t)r]=(uint32_t)v&0xffffu; };
+        rname("Rival"); for(int i=0;i<21;i++) val(i,100+i);
+        ram[O+0x428]=10; ram[O+0x42c]=0; ram[O+0x434]=4; ram[O+0x454]=12; ram[O+0x458]=0; ram[O+0x460]=20;
+        ram[O+0x54c8]=0xffffffffu; ram[O+0x54cc]=0; ram[O+0x564]=0x3d; ram[O+0x566]=0; ram[O+0x56c]=0x3e; ram[O+0x56e]=0;
+        ram[O+0x52d4]=1; ram[O+0x3dc]=2; ram[O+0x3d8]=7; k=said.size(); a->on_frame();
+        CHECK(said.size()==k+1&&said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 100, 1 of 21. Help 0.","rule editor: arrival, the rule, the category and the first setting");
+        k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: no repeat");
+        for(int i=1;i<21;i++){ ram[O+0x458]=(uint32_t)i; a->on_frame(); char b[96]; snprintf(b,sizeof b,"Name %d: %d, %d of 21. Help %d.",i,100+i,i+1,i);
+          CHECK(said.back()==b,"rule editor: each balance setting, its name, value and help"); }
+        ram[O+0x458]=11; a->on_frame(); val(11,-10); a->on_frame(); CHECK(said.back()=="Name 11: -10.","rule editor: a value below zero");
+        ram[O+0x54c8]=11; ram[O+0x54cc]=7; a->on_frame(); CHECK(said.back()=="Name 11: 7.","rule editor: the value kept for the row, ahead of the copy");
+        ram[O+0x458]=12; a->on_frame(); CHECK(said.back()=="Name 12: 112, 13 of 21. Help 12.","rule editor: the kept value only for its own row");
+        ram[O+0x54c8]=0xffffffffu; ram[O+0x458]=0; a->on_frame();
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 100, 1 of 21. Help 0. Square: return the category to default.","rule editor: query on the rows");
+        // Changing a value: the step times the setting's size, from its base.
+        ram[O+0x54c8]=0; ram[O+0x54cc]=100; ram[O+0x54d4]=3; ram[O+0x54d8]=0; ram[O+0x54dc]=9; ram[O+0x3dc]=0x100002; a->on_frame();
+        CHECK(said.back()=="Changing: 30.","rule editor: changing, the value first");
+        ram[O+0x54d4]=4; a->on_frame(); CHECK(said.back()=="40.","rule editor: the value as it changes");
+        k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: changing, no repeat");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 40, 1 of 21. Help 0. Changing: 40. Left and Right to change, Square for the default, Cross to keep.","rule editor: query while changing");
+        auto eguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[O+0x54d4]=ram[O+0x54d4]==4?5:4; size_t before=said.size(); a->on_frame();
+          CHECK(said.size()==before,what); ram[ad]=was; ram[O+0x54d4]=4; a->on_frame(); };
+        eguard(O+0x54c8,1,"rule editor: changing another row, silent");
+        eguard(O+0x54d8,0xffffffffu,"rule editor: lowest step below zero, silent");
+        eguard(O+0x54dc,0xffffffffu,"rule editor: highest step below the lowest, silent");
+        eguard(O+0x54dc,10000,"rule editor: highest step too high, silent");
+        eguard(O+0x54d8,6,"rule editor: step below the lowest, silent");
+        eguard(O+0x54dc,3,"rule editor: step above the highest, silent");
+        ram[O+0x5300]=1; ram[O+0x54d4]=5; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: no changing on a preset, silent");
+        ram[O+0x5300]=0; ram[O+0x54d4]=4; a->on_frame(); a->on_frame();
+        ram[O+0x3dc]=2; ram[O+0x54cc]=40; a->on_frame(); CHECK(said.back()=="Name 0: 40.","rule editor: kept, the setting again");
+        ram[O+0x458]=1; ram[O+0x54c8]=1; ram[O+0x54d4]=99; ram[O+0x54dc]=99; ram[O+0x3dc]=0x100002; a->on_frame(); CHECK(said.back()=="Changing: 10000.","rule editor: a setting counted from 1, in hundreds");
+        ram[O+0x3dc]=2; ram[O+0x54cc]=10000; a->on_frame(); ram[O+0x458]=11; ram[O+0x54c8]=11; ram[O+0x54d4]=0; ram[O+0x3dc]=0x100002; a->on_frame();
+        CHECK(said.back()=="Changing: -100.","rule editor: Bravery Bonus counted from -100");
+        ram[O+0x3dc]=2; ram[O+0x54cc]=0xffffff9cu; a->on_frame(); CHECK(said.back()=="Name 11: -100.","rule editor: kept below zero");
+        ram[O+0x458]=9; ram[O+0x54c8]=9; ram[O+0x54d4]=19; ram[O+0x54dc]=29; ram[O+0x3dc]=0x100002; a->on_frame(); CHECK(said.back()=="Changing: 20.","rule editor: a setting counted from 1, in ones");
+        ram[O+0x3dc]=2; ram[O+0x54cc]=20; a->on_frame(); ram[O+0x458]=20; ram[O+0x54c8]=20; ram[O+0x54d4]=4; ram[O+0x3dc]=0x100002; a->on_frame(); CHECK(said.back()=="Changing: 5.","rule editor: the last setting counted from 1");
+        ram[0x096aebe8]=8; k=said.size(); for(int i=0;i<30;i++) a->on_frame(); CHECK(said.size()==k,"rule editor: the start menu under it, silent"); ram[0x096aebe8]=0; a->on_frame();
+        a->detach(); CHECK(a->attach(&h),"rule editor: attach while changing"); k=said.size(); a->on_frame();
+        CHECK(said.size()==k+1&&said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 20: 5, 21 of 21. Help 20. Changing: 5.","rule editor: attaching while changing, the heading and the value");
+        ram[O+0x3dc]=2; ram[O+0x54cc]=5; a->on_frame(); ram[O+0x458]=0; ram[O+0x54c8]=0; ram[O+0x54cc]=40; a->on_frame();
+        // Square: back to the defaults, asked first.
+        ram[BOX]=9; ram[BOX+4]=1; ram[BOX+0xc]=1; ram[O+0x3dc]=0x200002; a->on_frame(); CHECK(said.back()=="Return category settings to default? No.","rule editor: the default box opens on No");
+        ram[BOX+4]=0; a->on_frame(); CHECK(said.back()=="Yes.","rule editor: Yes");
+        k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: box, no repeat");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 40, 1 of 21. Help 0. Return category settings to default? Yes.","rule editor: query on the box");
+        auto dguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[BOX+4]=ram[BOX+4]==0?1:0; size_t before=said.size(); a->on_frame();
+          CHECK(said.size()==before,what); ram[ad]=was; ram[BOX+4]=0; a->on_frame(); };
+        dguard(BOX,8,"rule editor: box widget not a row, silent");
+        dguard(BOX+0xc,2,"rule editor: box not two answers, silent");
+        dguard(O+0x5300,1,"rule editor: no box on a preset, silent");
+        ram[BOX+4]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: box cursor out of range, silent");
+        ram[BOX+4]=1; a->on_frame(); a->detach(); CHECK(a->attach(&h),"rule editor: attach on the box"); k=said.size(); a->on_frame();
+        CHECK(said.size()==k+1&&said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 40, 1 of 21. Help 0. Return category settings to default? No.","rule editor: attaching on the box, the heading and the question");
+        ram[O+0x3dc]=2; ram[O+0x54cc]=100; a->on_frame(); CHECK(said.back()=="Name 0: 100.","rule editor: back to the default, the value again");
+        ram[O+0x3dc]=1; ram[O+0x458]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: something else open, silent");
+        ram[O+0x3dc]=2; ram[O+0x3d8]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: its words left over the list, silent"); ram[O+0x3d8]=7;
+        ram[O+0x3dc]=2; a->on_frame(); CHECK(said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 2: 102, 3 of 21. Help 2.","rule editor: back from what it could not read, the heading again");
+        // L and R: the categories. The lists in the middle say only the category.
+        ram[O+0x42c]=1; ram[O+0x460]=6; ram[O+0x458]=0; a->on_frame(); CHECK(said.back()=="Category 2 of 5. Disables selected items.","rule editor: the items category, its help with a stop");
+        ram[O+0x458]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: items not read, silent");
+        ram[O+0x3dc]=0x100002; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: no changing outside the balance settings, silent");
+        ram[O+0x3dc]=2; a->on_frame();
+        ram[O+0x42c]=3; ram[O+0x458]=0; a->on_frame(); CHECK(said.back()=="Category 4 of 5. Disables selected Summonstones.","rule editor: Summonstones");
+        // The battle settings: disabled by the row's look.
+        ram[O+0x42c]=4; ram[O+0x460]=1; a->on_frame(); CHECK(said.back()=="Category 5 of 5. Disables selected battle settings. Calendar Bonus, 1 of 2. Disable all calendar bonuses.","rule editor: the battle settings");
+        ram[O+0x566]=0x32; a->on_frame(); CHECK(said.back()=="Calendar Bonus, disabled.","rule editor: Calendar Bonus disabled");
+        ram[O+0x566]=0; a->on_frame(); CHECK(said.back()=="Calendar Bonus. Enabled.","rule editor: and enabled again");
+        ram[O+0x56e]=0x32; ram[O+0x458]=1; a->on_frame(); CHECK(said.back()=="Artifacts, disabled, 2 of 2. Disable artifacts.","rule editor: Artifacts, disabled, its help with a stop");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Rival. Category 5 of 5. Disables selected battle settings. Artifacts, disabled, 2 of 2. Disable artifacts. Square: return the category to default.","rule editor: query on a battle setting");
+        auto cguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[O+0x56e]=ram[O+0x56e]==0x32?0:0x32; size_t before=said.size(); a->on_frame();
+          CHECK(said.size()==before,what); ram[ad]=was; ram[O+0x56e]=0x32; a->on_frame(); };
+        cguard(O+0x56c,0x3d,"rule editor: the row's look for another slot, silent");
+        cguard(O+0x460,2,"rule editor: not two battle settings, silent");
+        cguard(O+0x3dc,0x100002,"rule editor: no changing a battle setting, silent");
+        ram[O+0x42c]=0; ram[O+0x458]=0; ram[O+0x460]=20; a->on_frame(); CHECK(said.back()=="Category 1 of 5. Adjusts battle system and balance settings. Name 0: 100, 1 of 21. Help 0.","rule editor: back to the balance settings");
+        // Each guard on the object on its own, with the row moved so a missed guard would speak.
+        auto rguard=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[O+0x458]=ram[O+0x458]==0?1:0; size_t before=said.size(); a->on_frame();
+          CHECK(said.size()==before,what); ram[ad]=was; ram[O+0x458]=0; a->on_frame(); a->on_frame(); };
+        rguard(O+0x428,11,"rule editor: categories not a row, silent");
+        rguard(O+0x434,3,"rule editor: not five categories, silent");
+        rguard(O+0x42c,5,"rule editor: category out of range, silent");
+        rguard(O+0x454,8,"rule editor: rows not a list, silent");
+        rguard(O+0x460,19,"rule editor: not 21 balance settings, silent");
+        rguard(O+0x3d8,3,"rule editor: another state, silent");
+        rguard(P4+0x18,0x80000000u,"rule editor: table of categories out of reach, silent");
+        rguard(O+0x52d0,9,"rule editor: the list under it not there, silent");
+        ram[O+0x458]=21; k=said.size(); a->on_frame(); CHECK(said.size()==k,"rule editor: row past the last, silent");
+        ram[O+0x458]=0; a->on_frame(); a->on_frame();
+        rname(""); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("No Name. Category 1 of 5.",0)==0,"rule editor: no name, the game's own");
+        { rname(""); for(uint32_t i=0;i<13;i++) ram[RU+2*i]='z'; val(0,0); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("No Name. Category 1 of 5.",0)==0,"rule editor: a name with no end in its 12, the game's own"); val(0,100); }
+        rname("Rival");
+        // A preset: shown only, its line said, nothing to change.
+        ram[O+0x3d8]=2; ram[O+0x3dc]=0; a->on_frame(); ram[O+0x5300]=1; a->on_frame(); ram[O+0x3d8]=7; ram[O+0x3dc]=2; rname("Official"); a->on_frame();
+        CHECK(said.back()=="Official. This is a confirmation screen. Preset rules cannot be altered. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 100, 1 of 21. Help 0.","rule editor: a preset, its line after its name");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Official. This is a confirmation screen. Preset rules cannot be altered. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 100, 1 of 21. Help 0.","rule editor: query on a preset, no Square");
+        ram[O+0x458]=1; a->on_frame(); CHECK(said.back()=="Name 1: 101, 2 of 21. Help 1.","rule editor: a preset's settings");
+        ram[O+0x3d8]=2; ram[O+0x3dc]=0; a->on_frame(); ram[O+0x5300]=0; a->on_frame(); ram[O+0x3d8]=7; ram[O+0x3dc]=2; rname("Rival"); ram[O+0x458]=0; a->on_frame();
+        a->detach(); CHECK(a->attach(&h),"rule editor: attach again"); k=said.size(); a->on_frame();
+        CHECK(said.size()==k+1&&said.back()=="Rival. Category 1 of 5. Adjusts battle system and balance settings. Name 0: 100, 1 of 21. Help 0.","rule editor: attaching again, the heading again");
+        ram[O+0x3d8]=2; ram[O+0x3dc]=0; ram[O+0x52d4]=1; a->on_frame(); CHECK(said.back()=="Rival, 2 of 5. Last Update: 2026/12/07.","rule editor: back to the list, the slot");
+        ram[O+0x428]=0; ram[O+0x454]=0; a->on_frame(); }
       // Each guard on the object on its own, with the row moved so a missed guard would speak.
       auto oog=[&](uint32_t ad,uint32_t bad,const char* what){ uint32_t was=ram[ad]; ram[ad]=bad; ram[O+0x52d4]=ram[O+0x52d4]==1?3:1; size_t before=said.size(); a->on_frame();
         CHECK(said.size()==before,what); ram[ad]=was; a->on_frame(); };

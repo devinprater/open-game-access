@@ -18542,4 +18542,93 @@ check on the object (a whole copy of the screen outside the heap
 among them), and attaching again (2053 checks
 in all). All 71 sabotaged versions of the new code failed it.
 
-Not read yet: the rule editor (its categories, settings and values).
+The rule editor is read from addendum 114.
+
+## Addendum 114: Original Rules' rule editor
+
+Edit on a slot of My Rules, or Cross on a preset, opens the rule editor:
+the rule's name at the top, five categories switched with L and R, a
+list of settings with a slider each, and a help line. Addendum 113 left
+it silent.
+
+MEASURED (US disc, 2026-12-13, a copy of the save card; O as in 113,
+0x09741E80):
+
+- O+0x3D8 reads 7. The categories' widget is at O+0x428 (tag 10,
+  cursor +4 from 0 to 4, max 4 at +0xC). L wraps from the first to the
+  fifth. Their names are the help lines of table 1, 120 to 124
+  ("Adjusts battle system and balance settings.", "Disables selected
+  items", ... "Disables selected battle settings.").
+- The settings' widget is at O+0x454 (tag 12, cursor +4, max at +0xC):
+  21 rows in the first category, 2 in the fifth.
+- The rule being edited is copied at O+0x5364 in the save's layout (the
+  name at +0, 12 units; the 21 balance settings as halfwords from +0x1A,
+  in the rows' order). The setting under the cursor is at O+0x54C8 and
+  its value as kept at O+0x54CC; the copy takes a change a little later.
+- O+0x3DC reads 2 on the rows, 0x100002 while a value changes (Cross)
+  and 0x200002 with "Return category settings to default?" up (Square;
+  table 2, 35; Yes and No on the box at 0x096B4B80, as for Delete).
+- While a value changes its step is at O+0x54D4, between O+0x54D8 and
+  O+0x54DC. The value drawn is (step + base) x size: base 0 and size 10
+  for most percentages, size 100 for Banish Trap Damage, EX Force
+  Absorption, Stage Bravery, Assist Break Rate, EX Break Rate, Assist
+  Gauge Depletion Rate and EX Damage from Assist Attack; Stage Bravery
+  Recovery Time from 1 in hundreds (100 to 10000; it starts at 10000);
+  Critical Damage from 1 in tens; EX Core Appearance Rate in ones; EX
+  Mode Duration and EX Revenge Duration from 1 in seconds; Wall Rush
+  Damage in ones; Bravery Bonus from -100 in ones. Right past the top
+  wraps to the bottom. Square while changing puts the setting's default
+  back, and Cross or Circle keeps the value.
+- The settings' names are table 7, 0 to 11, 29 to 31 and 35 to 40, and
+  their help lines 12 to 23, 32 to 34 and 41 to 46.
+- The battle settings (fifth category) are Calendar Bonus and Artifacts
+  (table 2, 39 and 40, help 44 and 45). Cross toggles one; the row's
+  look, the halfword at O+0x566 + 8 x row beside its id 0x3D + row,
+  reads 0x32 when it is disabled. The saved rule keeps them as bits at
+  +0x44 (bit 0 Calendar Bonus, bit 1 Artifacts), written on save.
+- On a preset O+0x5300 stays 1, Cross and Square do nothing, and the
+  bottom line reads table 1, 125 ("This is a confirmation screen.
+  Preset rules cannot be altered.").
+
+NOW (this addendum): arriving says the rule's name (or "No Name"), the
+preset line on a preset, the category, the setting with its value and
+its help: "No Name. Category 1 of 5. Adjusts battle system and balance
+settings. Initial Stage Bravery: 100, 1 of 21. Stage bravery at start
+of battle changes based on set percentage. Does not apply to Story
+Mode." Up and Down say each setting the same way; L and R say the
+category, then its first setting. Cross says "Changing: 100.", each
+Left and Right the new value ("110."), and keeping it the setting
+again ("Initial Stage Bravery: 110."). Square says "Return category
+settings to default? No." and then Yes or No. A battle setting reads
+"Calendar Bonus, disabled." after Cross and "Calendar Bonus. Enabled."
+after another. Where Am I says all of the arrival line, with how to
+change a value while one is changing, the question while it is up, and
+"Square: return the category to default." on the rows of a rule of
+your own.
+
+ON THE DISC (driver built from this tree): a new rule, every one of the
+21 settings changed once and kept, with the values the screen drew
+(10000 wrapping to 100 on Stage Bravery Recovery Time); Square while
+changing; the default box with Left, Right and Where Am I; L and R
+through the five categories; Calendar Bonus and Artifacts disabled and
+enabled; Circle back to the list ("Original Rules. My Rules. No Name, 3
+of 5. Last Update: 2026/12/07."); and the preset Off. (Skill), read
+only, its preset line and values.
+
+TESTS: arrival, no repeat, all 21 settings' names, values and help, a
+value below zero, the kept value and only for its own row, Where Am I
+on the rows, while changing and on the box, each step's base and size
+on four settings, each check on the step, no changing on a preset or
+outside the balance settings, the default box and each of its checks,
+the categories in the middle saying only themselves, the battle
+settings disabled and enabled and their checks, each check on the
+object, a name with no end in its 12, a preset, the start menu's words
+under it kept silent, the editor's words left over the list kept
+silent, and attaching again on the rows, while changing and on the box
+(2143 checks in all). 73 of 74 sabotaged versions of the new code
+failed it; the one left drops the editor's own hold on the start menu,
+which the list's reader already holds while the editor is up.
+
+Not read yet: the item, accessory and Summonstone lists (the second to
+fourth categories), empty on the save measured; for now those say only
+their category.
