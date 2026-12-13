@@ -321,6 +321,124 @@ int main(){
   ram[0x096aea40]=0; ram[0x096aea44]=0; ram[0x096aea4c]=0; ram[0x09765630]=0; ram[0x0976564d]=0;
   k=said.size(); ram[0x096aec1c]=28; a->on_frame(); CHECK(said.size()==k,"system save dialog (id 28) silent");
   ram[0x096aea6c]=0; ram[0x096aea78]=0;
+  // Data Config's editor (start menu > Data Config, addendum 110): id 6, the cursor's max 7.
+  { const std::string DQ="Data Config. Select a category to edit.";
+    using C=oga::Command;
+    auto nm=[&](const char*t){ size_t i=0; for(;t[i];i++) ram[0x096aecea+2*i]=(uint8_t)t[i]; ram[0x096aecea+2*i]=0; };
+    auto where=[&](){ a->command(C::WhereAmI); return said.back(); };
+    nm("PPSSPP"); ram[0x096aec34]=1; ram[0x096aec3c]=0; ram[0x096aec40]=0; ram[0x096aec44]=0; ram[0x096aec18]=0;
+    ram[0x096aea6c]=8; ram[0x096aea78]=7; ram[0x096aea70]=0; k=said.size(); ram[0x096aec1c]=6; a->on_frame();
+    CHECK(said.size()==k+1&&said.back()==DQ+" Player Name: PPSSPP.","data config: arrival with the question");
+    a->on_frame(); CHECK(said.size()==k+1,"data config: said once");
+    const char* rows[8]={"Player Name: PPSSPP.","Play Plan: Casual.","Bonus Day: Mon.","Battle Mode: Action-style.","Story Mode: Standard.","Party.","Friend Card.","Original Rules."};
+    for(int i=1;i<8;i++){ ram[0x096aea70]=i; a->on_frame(); CHECK(said.back()==rows[i],rows[i]); }
+    ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()=="Player Name: PPSSPP.","data config: Down from the last row to the first");
+    CHECK(where()==DQ+" Player Name: PPSSPP, 1 of 8.","data config: Where Am I");
+    ram[0x096aea70]=7; CHECK(where()==DQ+" Original Rules, 8 of 8.","data config: Where Am I on the last row");
+    // The values.
+    ram[0x096aea70]=1; ram[0x096aec3c]=1; a->on_frame(); CHECK(said.back()=="Play Plan: Average.","data config: Play Plan 1");
+    ram[0x096aec3c]=2; CHECK(where()==DQ+" Play Plan: Hardcore, 2 of 8.","data config: Play Plan 2");
+    ram[0x096aec3c]=3; CHECK(where()==DQ+" Play Plan, 2 of 8.","data config: Play Plan out of range, the label alone");
+    ram[0x096aec3c]=0;
+    ram[0x096aea70]=2; ram[0x096aec34]=0; a->on_frame(); CHECK(said.back()=="Bonus Day: Sun.","data config: Bonus Day 0 is Sunday");
+    ram[0x096aec34]=2; CHECK(where()==DQ+" Bonus Day: Tue, 3 of 8.","data config: Bonus Day 2");
+    ram[0x096aec34]=6; CHECK(where()==DQ+" Bonus Day: Sat, 3 of 8.","data config: Bonus Day 6");
+    ram[0x096aec34]=7; CHECK(where()==DQ+" Bonus Day, 3 of 8.","data config: Bonus Day out of range");
+    ram[0x096aec34]=1;
+    ram[0x096aea70]=3; ram[0x096aec40]=1; a->on_frame(); CHECK(said.back()=="Battle Mode: RPG Mode.","data config: Battle Mode 1");
+    ram[0x096aec40]=2; CHECK(where()==DQ+" Battle Mode, 4 of 8.","data config: Battle Mode out of range");
+    ram[0x096aec40]=0;
+    ram[0x096aea70]=4; ram[0x096aec44]=2; a->on_frame(); CHECK(said.back()=="Story Mode: Moderate.","data config: Story Mode 2");
+    ram[0x096aec44]=1; CHECK(where()==DQ+" Story Mode: Strong, 5 of 8.","data config: Story Mode 1");
+    ram[0x096aec44]=3; CHECK(where()==DQ+" Story Mode, 5 of 8.","data config: Story Mode out of range");
+    ram[0x096aec44]=0;
+    ram[0x096aea70]=0; a->on_frame();
+    nm("Kain"); CHECK(where()==DQ+" Player Name: Kain, 1 of 8.","data config: the name as it is now");
+    nm(""); CHECK(where()==DQ+" Player Name, 1 of 8.","data config: no name, the label alone");
+    nm("ABCDEFGHIJKLMNOP"); CHECK(where()==DQ+" Player Name: ABCDEFGHIJKLMNOP, 1 of 8.","data config: a 16-letter name");
+    for(int i=0;i<17;i++) ram[0x096aecea+2*i]='A'; ram[0x096aecea+34]=0; CHECK(where()==DQ+" Player Name, 1 of 8.","data config: a name with no end in 16");
+    nm("x"); ram[0x096aecea]=0xFF21; CHECK(where()==DQ+" Player Name: A, 1 of 8.","data config: a full-width letter");
+    nm("PPSSPP");
+    // Every check fails closed: silent, and Where Am I gives no Data Config line.
+    auto off=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2;
+      CHECK(quiet&&where().rfind("Data Config.",0)!=0,what); ram[ad]=old; a->on_frame(); CHECK(said.back()==DQ+" Player Name: PPSSPP.","data config: back after a failed check"); };
+    off("data config: another screen id",0x096aec1c,7); off("data config: the substate not idle",0x096aec18,0x20);
+    off("data config: tag 9",0x096aea6c,9); off("data config: max 6",0x096aea78,6); off("data config: cursor past the last row",0x096aea70,8);
+    // Play Plan's own screen, its box and its "changed." line.
+    ram[0x096aea70]=1; a->on_frame();
+    ram[0x096aec1c]=10; ram[0x096aea78]=2; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()=="What sort of gamer are you? Casual","data config: Play Plan's screen");
+    ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="Average","data config: Play Plan's screen, Down");
+    const std::string PQ="This will change your play plan. Proceed?";
+    ram[0x096aea40]=9; ram[0x096aea44]=1; ram[0x096aea4c]=1; k=said.size(); ram[0x096aec18]=2; a->on_frame();
+    CHECK(said.size()==k+1&&said.back()==PQ+" No","data config: the box opens on No");
+    a->on_frame(); CHECK(said.size()==k+1,"data config: the box said once");
+    CHECK(where()==PQ+" No","data config: Where Am I on the box");
+    ram[0x096aea44]=0; a->on_frame(); CHECK(said.back()=="Yes","data config: Left to Yes");
+    ram[0x096aea44]=1; a->on_frame(); CHECK(said.back()=="No","data config: Right to No");
+    k=said.size(); ram[0x096aec18]=6; a->on_frame(); CHECK(said.size()==k,"data config: the box shutting, silent");
+    ram[0x096aec18]=0; a->on_frame(); CHECK(said.size()==k+1&&said.back()=="What sort of gamer are you? Average","data config: No, back to the screen");
+    a->on_frame(); CHECK(said.size()==k+1,"data config: back to the screen said once");
+    ram[0x096aec18]=0xa; a->on_frame(); ram[0x096aec18]=0; a->on_frame(); CHECK(said.size()==k+1,"data config: a box that never opened, silent");
+    ram[0x096aec18]=6; ram[0x096aec1c]=14; ram[0x096aea78]=1; ram[0x096aea70]=0; a->on_frame(); k=said.size(); ram[0x096aec18]=0; a->on_frame();
+    CHECK(said.size()==k,"data config: Battle Mode's screen after substate 6, nothing more");
+    ram[0x096aec1c]=10; ram[0x096aea78]=2; ram[0x096aea70]=1; a->on_frame();
+    ram[0x096aec18]=2; a->on_frame(); CHECK(said.back()==PQ+" No","data config: the box again");
+    ram[0x096aea44]=0; a->on_frame(); k=said.size(); ram[0x096aec18]=6; a->on_frame(); ram[0x096aec18]=0x80; ram[0x096aec3c]=1; a->on_frame();
+    CHECK(said.size()==k+1&&said.back()=="Play plan changed.","data config: Yes, changed");
+    a->on_frame(); CHECK(said.size()==k+1,"data config: changed said once");
+    CHECK(where()=="Play plan changed.","data config: Where Am I on the changed line");
+    ram[0x096aec18]=0x40; a->on_frame(); k=said.size(); ram[0x096aec18]=0; ram[0x096aec1c]=5; a->on_frame(); ram[0x096aec18]=0x20; ram[0x096aec1c]=6; ram[0x096aea78]=7; ram[0x096aea70]=1; a->on_frame(); CHECK(said.size()==k,"data config: on the way back, silent");
+    ram[0x096aec18]=0; a->on_frame(); CHECK(said.back()==DQ+" Play Plan: Average.","data config: back on the list with the new value");
+    // Bonus Day's.
+    ram[0x096aea70]=2; a->on_frame(); ram[0x096aec1c]=12; ram[0x096aea78]=6; ram[0x096aea70]=0; a->on_frame();
+    CHECK(said.back()=="Which day of the week do you play the most? Mon","data config: Bonus Day's screen");
+    ram[0x096aea70]=1; a->on_frame(); ram[0x096aea44]=1; ram[0x096aec18]=2; a->on_frame();
+    CHECK(said.back()=="This will change your Bonus Day. Proceed? No","data config: Bonus Day's box");
+    ram[0x096aea44]=0; a->on_frame(); ram[0x096aec18]=0x80; a->on_frame(); CHECK(said.back()=="Bonus Day changed.","data config: Bonus Day changed");
+    // The box and the line need their screen.
+    ram[0x096aec18]=0; a->on_frame();
+    auto nobox=[&](const char* what,std::function<void()> f){ ram[0x096aec1c]=10; ram[0x096aea78]=2; ram[0x096aea6c]=8; ram[0x096aea40]=9; ram[0x096aea44]=1; ram[0x096aea4c]=1; ram[0x096aec18]=0; a->on_frame();
+      f(); size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2||said.back().find("Proceed?")==std::string::npos;
+      CHECK(quiet&&where().find("Proceed?")==std::string::npos,what); };
+    nobox("data config box: Battle Mode's screen",[&](){ ram[0x096aec1c]=14; ram[0x096aea78]=1; ram[0x096aec18]=2; });
+    nobox("data config box: tag 8",[&](){ ram[0x096aea40]=8; ram[0x096aec18]=2; });
+    nobox("data config box: max 2",[&](){ ram[0x096aea4c]=2; ram[0x096aec18]=2; });
+    nobox("data config box: cursor 2",[&](){ ram[0x096aea44]=2; ram[0x096aec18]=2; });
+    nobox("data config box: another substate",[&](){ ram[0x096aec18]=3; });
+    auto noline=[&](const char* what,std::function<void()> f){ ram[0x096aec1c]=10; ram[0x096aea78]=2; ram[0x096aea6c]=8; ram[0x096aec18]=0; a->on_frame();
+      f(); size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2||said.back().find("changed.")==std::string::npos;
+      CHECK(quiet&&where().find("changed.")==std::string::npos,what); };
+    noline("data config changed: Battle Mode's screen",[&](){ ram[0x096aec1c]=14; ram[0x096aea78]=1; ram[0x096aec18]=0x80; });
+    noline("data config changed: Play Plan with Bonus Day's max",[&](){ ram[0x096aea78]=6; ram[0x096aec18]=0x80; });
+    noline("data config changed: Bonus Day with Play Plan's max",[&](){ ram[0x096aec1c]=12; ram[0x096aec18]=0x80; });
+    noline("data config changed: tag 9",[&](){ ram[0x096aea6c]=9; ram[0x096aec18]=0x80; });
+    noline("data config changed: substate 0x81",[&](){ ram[0x096aec18]=0x81; });
+    // Back on the list, with the title's words on screen: the title's, not Data Config's.
+    ram[0x096aec18]=0; ram[0x096aec1c]=6; ram[0x096aea78]=7; ram[0x096aea6c]=8; ram[0x096aea70]=1; a->on_frame();
+    CHECK(said.back()==DQ+" Play Plan: Average.","data config: back on the list");
+    { k=said.size(); std::map<uint32_t,uint32_t> keep; for(uint32_t ad=0x096ae204; ad<=0x096ae224; ad+=4) keep[ad]=ram.count(ad)?ram[ad]:0;
+      ram[0x096ae204]=0; ram[0x096ae208]=0x711a0001u; ram[0x096ae214]=0xFFFFFFFFu; ram[0x096ae218]=0x096edcc0u; ram[0x096ae21c]=0xbe43; ram[0x096ae220]=0x096f9b80u; ram[0x096ae224]=0x5482; ram[0x096ae20c]=0;
+      a->on_frame(); a->on_frame(); ram[0x096aea70]=2; a->on_frame();
+      bool none=true; for(size_t j=k;j<said.size();j++) if(said[j].find("Bonus Day")!=std::string::npos||said[j].rfind("Data Config",0)==0) none=false;
+      std::string w=where(); CHECK(none&&w.rfind("Data Config",0)!=0,"data config: the title up, silent");
+      for(auto&kv:keep) ram[kv.first]=kv.second; ram[0x096aea70]=1; a->on_frame(); }
+    // Attaching again on the list, or on the box, says it whole.
+    k=said.size(); a->detach(); setfp(); a->attach(&h); a->on_frame(); CHECK(said.size()==k+1&&said.back()==DQ+" Play Plan: Average.","data config: said again after attaching");
+    ram[0x096aec1c]=10; ram[0x096aea78]=2; ram[0x096aea70]=1; ram[0x096aea40]=9; ram[0x096aea44]=1; ram[0x096aea4c]=1; ram[0x096aec18]=2; a->on_frame();
+    k=said.size(); a->detach(); setfp(); a->attach(&h); a->on_frame(); CHECK(said.size()>=k+1&&said.back()==PQ+" No","data config: the box said again after attaching");
+    // Through the real queue: the list's question waits behind "Play plan changed.", and a
+    // row moved to before it is heard carries it.
+    { oga::AnnounceConfig cfg{}; cfg.host_reports_done=false;
+      oga::AnnounceSink sink{}; sink.speak=qspk; oga::AnnounceQueue* Q=oga::announce_create(sink,cfg);
+      h.announce_q=Q; h.now_ms=0; qsaid.clear();
+      auto qrun=[&](int f){ for(int i=0;i<f;i++){ h.now_ms+=16; a->on_frame(); oga::announce_tick(Q,h.now_ms);} };
+      qrun(200); ram[0x096aea44]=0; qrun(60); ram[0x096aec18]=0x80; qrun(1); CHECK(!qsaid.empty()&&qsaid.back()=="Play plan changed.","data config queue: changed speaking");
+      ram[0x096aec18]=0; ram[0x096aec1c]=6; ram[0x096aea78]=7; ram[0x096aea70]=1; qrun(1); ram[0x096aea70]=2; qrun(300);
+      CHECK(qsaid.back()==DQ+" Bonus Day: Mon.","data config queue: the moved row carries the question");
+      h.announce_q=nullptr; oga::announce_destroy(Q); }
+    for(uint32_t i=0;i<40;i++) ram.erase(0x096aecea+i);
+    for(uint32_t ad: {0x096aec18u,0x096aec34u,0x096aec3cu,0x096aec40u,0x096aec44u,0x096aea40u,0x096aea44u,0x096aea4cu}) ram.erase(ad);
+    ram[0x096aec1c]=0; ram[0x096aea70]=0; a->on_frame(); }
   // Main menu
   ram[0x096aec1c]=0; ram[0x096aea70]=0; ram[0x096aea6c]=0; ram[0x096aebe8]=8;
   ram[0x096aebec]=0; ram[0x096aec14]=0; k=said.size(); for(int i=0;i<23;i++) a->on_frame();

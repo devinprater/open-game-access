@@ -168,20 +168,24 @@ static bool PutUtf8(char* out, size_t* n, size_t cap, uint32_t ch)
 }
 
 static const size_t NAME_TEXT_MAX = 16 * 3 + 1;   // 16 UTF-16 units, at most 3 UTF-8 bytes each
-static void NameText(char* out, size_t cap)
+// False when the name runs past 16 units with no end (the text kept is the first 16).
+static bool NameTextAt(uint32_t buf, char* out, size_t cap)
 {
     size_t n = 0;
-    uint32_t buf = u32(NAME_BUF);
-    for (int i = 0; i < 16; i++) {
+    out[0] = 0;
+    for (int i = 0; i < 17; i++) {
         uint32_t ch = g_host->read16(g_host->ctx, buf + 2u * (uint32_t) i);
-        if (ch == 0) break;
+        if (ch == 0) { out[n] = 0; return true; }
+        if (i == 16) break;
         if (ch >= 0xFF01 && ch <= 0xFF5E) ch = ch - 0xFF01 + 0x21;
         else if (ch == 0x3000) ch = ' ';
         else if (ch < 0x20 || ch == 0x7F || (ch >= 0xD800 && ch <= 0xDFFF)) ch = '?';  // control or lone surrogate
         if (!PutUtf8(out, &n, cap, ch)) break;
     }
     out[n] = 0;
+    return false;
 }
+static void NameText(char* out, size_t cap) { NameTextAt(u32(NAME_BUF), out, cap); }
 
 static int ConfigIndex(void)
 {
@@ -307,6 +311,105 @@ static void SayXfer(int xi, bool withPrompt, oga::Priority pri)
     char line[160];
     snprintf(line, sizeof line, "%s %s", kXferMsg, row);
     SayLine(line, pri);
+}
+
+// ---- Data Config's editor (start menu > Data Config; addendum 110) ----
+// The same setup object as the first boot's screens: screen id 6 at 0x096AEC1C, the cursor at
+// 0x096AEA70 (tag 8 at -4, max 7 at +8), rows Player Name, Play Plan, Bonus Day, Battle Mode,
+// Story Mode, Party, Friend Card, Original Rules (screenshots; Down read 0 to 6, Up back). The
+// substate at 0x096AEC18 reads 0 on the list, 2 under the Yes/No box that Play Plan and Bonus
+// Day put up before a change (0xA for 9 frames while it opens, 6 for 12 while it shuts), 0x80
+// under its "changed." line, then 0x40, and 0x20 on the way back to the list.
+// The values the list shows (measured on the disc 2026-12-12, each changed and read back): the
+// name, UTF-16 at 0x096AECEA; Bonus Day at 0x096AEC34 (Sun 0 to Sat 6: Mon read 1, Tue 2); Play
+// Plan at 0x096AEC3C (Casual 0, Average 1); Battle Mode at 0x096AEC40 (Action-style 0, RPG
+// Mode 1); Story Mode at 0x096AEC44 (Standard 0, Strong 1, Moderate 2).
+static const uint32_t DCFG_ID = 6u, DCFG_MAX = 7u;
+static const uint32_t DCFG_BONUS = 0x096AEC34u, DCFG_PLAN = 0x096AEC3Cu, DCFG_STYLE = 0x096AEC40u, DCFG_STORY = 0x096AEC44u;
+static const uint32_t DCFG_NAME = 0x096AECEAu;
+static const uint32_t DCFG_SUB_BOX = 2u, DCFG_SUB_SHUT = 6u, DCFG_SUB_DONE = 0x80u;
+static const char* const kDcfgRows[8] = { "Player Name", "Play Plan", "Bonus Day", "Battle Mode", "Story Mode",
+                                          "Party", "Friend Card", "Original Rules" };
+static const char* const kDcfgPrompt = "Data Config. Select a category to edit.";
+// The list's row, or -1 off it. On the main menu these words are its submenu's (addendum 95),
+// and the substate there holds 8, so the two never match together.
+static int DcfgIndex(void)
+{
+    if (!g_host || TitleIndex() >= 0) return -1;
+    if (u32(SETUP_ID) != DCFG_ID || u32(NAME_SUB) != 0u) return -1;
+    if (u32(CFG_CURSOR - 4) != 8u || u32(CFG_CURSOR + 8) != DCFG_MAX) return -1;
+    uint32_t i = u32(CFG_CURSOR);
+    return i <= DCFG_MAX ? (int) i : -1;
+}
+static const char* DcfgPick(uint32_t ad, const char* const* names, uint32_t n)
+{
+    uint32_t v = u32(ad);
+    return v < n ? names[v] : nullptr;
+}
+// "Play Plan: Casual"; the label alone when the value can't be read.
+static void DcfgRow(int i, char* out, size_t cap)
+{
+    char name[NAME_TEXT_MAX];
+    const char* v = nullptr;
+    switch (i) {
+    case 0: if (NameTextAt(DCFG_NAME, name, sizeof name) && name[0]) v = name; break;
+    case 1: v = DcfgPick(DCFG_PLAN, kSetup[0].rows, 3); break;
+    case 2: { uint32_t d = u32(DCFG_BONUS); if (d < 7) v = kSetup[1].rows[(d + 6) % 7]; break; }   // rows run Mon to Sun
+    case 3: v = DcfgPick(DCFG_STYLE, kSetup[2].rows, 2); break;
+    case 4: v = DcfgPick(DCFG_STORY, kSetup[3].rows, 3); break;
+    default: break;
+    }
+    if (v) snprintf(out, cap, "%s: %s", kDcfgRows[i], v);
+    else snprintf(out, cap, "%s", kDcfgRows[i]);
+}
+static void SayDcfg(int i, bool withPrompt, bool count, oga::Priority pri)
+{
+    char row[NAME_TEXT_MAX + 32], line[NAME_TEXT_MAX + 112], of[24] = "";
+    DcfgRow(i, row, sizeof row);
+    if (count) snprintf(of, sizeof of, ", %d of 8", i + 1);
+    snprintf(line, sizeof line, "%s%s%s%s.", withPrompt ? kDcfgPrompt : "", withPrompt ? " " : "", row, of);
+    SayLine(line, pri);
+}
+// Play Plan's and Bonus Day's Yes/No box over their screen (ids 10 and 12): the box's own
+// cursor at 0x096AEA44 (tag 9 at -4, max 1 at +8), 0 Yes, 1 No; it opens on No and Left and
+// Right move it (measured on the disc). The text is the setup module's own (its table at
+// 0x096AF0EE). -1 when no box is up.
+static const uint32_t DCFG_BOX = 0x096AEA44u;
+static int DcfgBox(void)
+{
+    if (!g_host || TitleIndex() >= 0 || u32(NAME_SUB) != DCFG_SUB_BOX) return -1;
+    uint32_t id = u32(SETUP_ID);
+    if (id != 10u && id != 12u) return -1;
+    if (u32(DCFG_BOX - 4) != 9u || u32(DCFG_BOX + 8) != 1u) return -1;
+    uint32_t c = u32(DCFG_BOX);
+    return c <= 1 ? (int) c : -1;
+}
+static const char* DcfgBoxText(void)
+{
+    return u32(SETUP_ID) == 10u ? "This will change your play plan. Proceed?" : "This will change your Bonus Day. Proceed?";
+}
+// The line after Yes, up until Cross: "Play plan changed." / "Bonus Day changed."; null otherwise.
+static const char* DcfgDone(void)
+{
+    if (!g_host || TitleIndex() >= 0 || u32(NAME_SUB) != DCFG_SUB_DONE) return nullptr;
+    uint32_t id = u32(SETUP_ID);
+    if (u32(CFG_CURSOR - 4) != 8u) return nullptr;
+    if (id == 10u && u32(CFG_CURSOR + 8) == 2u) return "Play plan changed.";
+    if (id == 12u && u32(CFG_CURSOR + 8) == 6u) return "Bonus Day changed.";
+    return nullptr;
+}
+static bool SayDcfgBox(bool whole, oga::Priority pri)
+{
+    int b = DcfgBox();
+    if (b >= 0) {
+        char line[96];
+        snprintf(line, sizeof line, "%s%s%s", whole ? DcfgBoxText() : "", whole ? " " : "", b == 0 ? "Yes" : "No");
+        SayLine(line, pri);
+        return true;
+    }
+    const char* d = DcfgDone();
+    if (d) { SayLine(d, pri); return true; }
+    return false;
 }
 
 // ---- Main menu (RUNTIME-CONFIRMED headless from a savestate, ONE boot; labels by screenshot) ----
@@ -6798,6 +6901,9 @@ static bool KbdCommand(oga::Command cmd)
 static int g_lastName = 0;
 static char g_lastNameText[NAME_TEXT_MAX] = "";
 static int g_lastSetupId = -1, g_lastSetupIdx = -1;
+static int g_lastDcfg = -1, g_lastDcfgBox = -1;
+static const char* g_lastDcfgDone = nullptr;
+static uint32_t g_lastDcfgSub = 0xFFFFFFFFu;
 static int g_lastCfg = -1;
 
 static void SayTitle(int i, oga::Priority pri)
@@ -7468,6 +7574,36 @@ static void OnFrame(void)
         g_lastCfg = c;
         if (c >= 0) SayLine(kCfgEntries[c], oga::Priority::Normal);
     }
+    // Data Config's list says its question on arrival (from the start menu, or back from a
+    // row's own screen with the new value), then the row; the box and the "changed." line on top.
+    int dc = DcfgIndex();   // never with the main menu: its submenu holds 8 in the substate
+    if (dc != g_lastDcfg) {
+        int prev = g_lastDcfg;
+        g_lastDcfg = dc;
+        if (dc >= 0) {
+            bool withPrompt = prev < 0 || KeepPrompt();
+            SayDcfg(dc, withPrompt, false, oga::Priority::Normal);
+            g_promptQueued = withPrompt;
+        }
+    }
+    int bx = DcfgBox();
+    if (bx != g_lastDcfgBox) {
+        int prev = g_lastDcfgBox;
+        g_lastDcfgBox = bx;
+        if (bx >= 0) SayDcfgBox(prev < 0, oga::Priority::Normal);
+    }
+    // No (or Circle) shuts the box (substate 6 for 12 frames, then 0) and leaves the row's
+    // screen with its cursor where it was: said again. Yes goes from 6 to 0x80 instead.
+    uint32_t ds = (sc && (sc->id == 10u || sc->id == 12u)) ? u32(NAME_SUB) : 0xFFFFFFFFu;
+    if (ds != g_lastDcfgSub) {
+        if (ds == 0u && g_lastDcfgSub == DCFG_SUB_SHUT) SaySetup(sc, si, true, oga::Priority::Normal);
+        g_lastDcfgSub = ds;
+    }
+    const char* dd = DcfgDone();
+    if (dd != g_lastDcfgDone) {
+        g_lastDcfgDone = dd;
+        if (dd) SayLine(dd, oga::Priority::Normal);
+    }
 }
 
 static void Command(oga::Command cmd)
@@ -7498,6 +7634,7 @@ static void Command(oga::Command cmd)
         if (SayFightEnd(oga::Priority::High)) return;
         int t = g_titleMute ? -1 : TitleIndex();
         if (t >= 0) { SayTitle(t, oga::Priority::High); return; }
+        if (SayDcfgBox(true, oga::Priority::High)) return;
         int si = -1;
         const SetupScreen* sc = SetupNow(&si);
         if (sc) { SaySetup(sc, si, true, oga::Priority::High); return; }
@@ -7527,6 +7664,8 @@ static void Command(oga::Command cmd)
         if (m >= 0) { if (MainShowing(m) || MenuSlot(kMainRows[m].slot)) SayMain(m, oga::Priority::High); return; }
         int c = ConfigIndex();
         if (c >= 0) { SayLine(kCfgEntries[c], oga::Priority::High); return; }
+        int dc = DcfgIndex();
+        if (dc >= 0) { SayDcfg(dc, true, true, oga::Priority::High); return; }
         SayLine("Not on the field.", oga::Priority::High);
     }
     if (cmd == oga::Command::NextAlly || cmd == oga::Command::NextEnemy) {
@@ -7537,7 +7676,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); }
 
 } // namespace dissidia012
 
