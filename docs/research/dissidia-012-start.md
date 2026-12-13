@@ -18277,3 +18277,72 @@ in all). All 41 sabotaged versions of the new code failed it.
 
 Not read yet: the Party, Friend Card and Original Rules screens, and
 what 0x096AEC38 holds (it went 0 to 1 after the Bonus Day change).
+
+## Addendum 111: Data Config's Party Settings
+
+Data Config's Party row opens Party Settings: the list of five parties,
+Player Select with its grid, and Job Bonus Settings, the same screens
+Quick Battle (Party) uses (addendum 104), plus a menu, a delete box and
+a name keyboard of its own. Only the PSP's own notice before the
+keyboard was read; the rest was silent.
+
+MEASURED (US disc, 2026-12-13, a copy of the save card): it is Quick
+Battle (Party)'s object class again, held twice at 0x096AE5D0 and
+0x096AE5D4 (0x096F6180 in this run), with the same pak at +0x714. The
+seven table numbers at +0x718 differ: Quick Battle's read 8, 7, 9, 10,
+0, 2, 6 (labels, sets, jobs, job help, names, descriptions, looks) and
+Party Settings' read 0, 1, 2, 3, 6, 5, 4. The lines in them are the
+same. The state at +4 reads 2 on the list and 0xA while editing, as in
+Quick Battle, and three states of its own:
+
+- 3, the menu Cross puts up on a party with members: Edit Party, Change
+  Name, Delete Party (label lines 0 to 2). Its widget sits at +0x744
+  (tag 8, cursor +4, max 2 at +0xC) and wraps. Cross on an empty party
+  goes straight to Player Select. The list shows no Triangle corner.
+- 5, Delete Party's box, "Do you wish to delete this party?" (label line
+  14): tag 9 at +0x86C, cursor +4 (0 Yes, 1 No, opening on No), max 1 at
+  +0xC. Left and Right move it; Up and Down do nothing. No and Circle go
+  back to the menu; Yes shows the menu for a frame or two and then the
+  list with that party empty.
+- 4, Change Name: first the PSP's notice ("Any information entered here
+  can be seen by other players during wireless play. ..."), then the
+  PSP's keyboard. The request sits at +0x7DC (size 0x40, one field, its
+  pointer at +0x34 to +0x81C). In the field, the input type is at +0x10
+  (0 here), the text pointers at +0x20 (in) and +0x28 (out) and the limit
+  at +0x30 (12). Both text pointers read 0 during the notice and +0x770
+  once the keyboard is up. Start keeps the name and the menu comes back;
+  the save's party record holds the new name at once.
+
+THE CHANGE: the party reader takes each object's table map from the
+words at +0x718 and requires Data Config's map at 0x096AE5D0 only and
+Quick Battle's at its own holds. The list's heading is "Party
+Settings." there, and its Where Am I drops the Triangle line. The menu
+says its row ("Change Name."), and Where Am I adds the screen and the
+party ("Party Settings. Party B. Change Name, 2 of 3."). The box says
+its question and answer ("Do you wish to delete this party? No.") and
+then each answer. The menu row after the box waits 8 frames, so Yes
+goes straight to the list's row. The name keyboard is the nickname
+keyboard's reader on the request's field: "Party Name Entry. Name P a r
+t y space B. On 1.", typing, Where Am I, and the field's input type for
+L and R. Back on the menu it says the name as saved and the row ("Party
+B2. Change Name.").
+
+ON THE DISC (driver built from this tree): the list, Player Select, its
+grid with look and set, and Job Bonus Settings as before; the menu rows
+and its query; the box on No, Left to Yes, Right to No, No back to
+"Delete Party.", and Yes back to "Party B. Load party edit menu." with
+the party gone; Change Name's notice, "Party Name Entry. Name P a r t y
+space B. On 1.", Right "2", Cross "2. Name P a r t y space B 2.", Start
+"Party B2. Change Name.", and Circle "Party B2. 1st Vaan, Freelancer."
+with no Triangle in Where Am I.
+
+TESTS: the list with Data Config's tables, each table and either map at
+the other's hold, Player Select, the grid's set, the random cell's
+buttons and Job Bonus Settings through Data Config's tables, the menu
+and box rows and their checks, the wait after the box and attaching
+during it, the keyboard with each of its checks, its input type, the
+request left behind on the menu, and Quick Battle's object in states 3
+to 5 (1891 checks in all). All 45 sabotaged versions of the new code
+failed it.
+
+Not read yet: the Friend Card and Original Rules screens.
