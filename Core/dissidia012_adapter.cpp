@@ -5894,7 +5894,7 @@ static bool OrFrame(void)
     char line[1024], s[256];
     line[0] = 0;
     bool fresh = g_or.screen == OR_S_NONE;
-    if (v.screen == OR_S_RENAME || v.screen == OR_S_EDITOR) { g_or = v; return true; }   // the keyboard's reader speaks; the editor isn't read yet
+    if (v.screen == OR_S_RENAME || v.screen == OR_S_EDITOR) { g_or = v; return true; }   // the keyboard's reader and the editor's speak
     if (v.screen == OR_S_LIST) {
         if (fresh) {
             snprintf(line, sizeof line, "Original Rules.");
@@ -5929,6 +5929,204 @@ static bool SayOr(oga::Priority pri)
     QbAdd(line, sizeof line, v.slot); QbAdd(line, sizeof line, v.help);
     if (v.screen == OR_S_MENU) { OrMenuItem(pak, v.row, v.menu, s, sizeof s); QbAdd(line, sizeof line, s); }
     if (v.screen == OR_S_DELETE) { OrDelete(pak, v, true, s, sizeof s); QbAdd(line, sizeof line, s); }
+    SayLine(line, pri);
+    return true;
+}
+
+// ---- Original Rules' rule editor (addendum 114) ----
+// Edit on a slot of My Rules, or Cross on a preset, turns O+0x3D8 to 7: the rule's settings
+// in five categories, L and R switching them (their widget at O+0x428: tag 10, cursor +4, max
+// 4 at +0xC; their names are the help lines of table 1, 120 to 124). The rows' widget is at
+// O+0x454 (tag 12, cursor +4, max at +0xC). The rule being edited is copied at O+0x5364 in
+// the save's layout: the 21 balance settings as halfwords from +0x1A, in the rows' order. On a
+// preset the editor only shows (O+0x5300 still 1) and the bottom line reads table 1, 125. O+0x3DC
+// reads 2 on the rows, 0x100002 while a value is being changed and 0x200002 with "Return
+// category settings to default?" up (Square; table 2, 35; the Yes/No box at 0x096B4B80 as for
+// Delete). The row's setting is at O+0x54C8 and its value as kept at O+0x54CC (the copy takes a
+// change later). While a value changes its step is at
+// O+0x54D4, from O+0x54D8 to O+0x54DC; the value shown is (step + base) * size, per setting.
+// Right past the top wraps to the bottom, and Square there puts the setting's default back.
+// The battle settings (category 5) are Calendar Bonus and Artifacts (table 2, 39 and 40;
+// help 44 and 45); a row's look is the halfword at O+0x566 + 8 * row, 0x32 when disabled,
+// beside its slot's id 0x3D + row at O+0x564. The item, accessory and Summonstone lists
+// (categories 2 to 4) were empty on the save measured and are not read yet. Measured on the
+// disc 2026-12-13.
+static const uint32_t ORE_CATS = 0x428u, ORE_ROWS = 0x454u, ORE_RULE = 0x5364u, ORE_VALUES = 0x1Au;
+static const uint32_t ORE_EDIT_ROW = 0x54C8u, ORE_VALUE = 0x54CCu, ORE_STEP = 0x54D4u, ORE_STEP_MIN = 0x54D8u, ORE_STEP_MAX = 0x54DCu;
+static const uint32_t ORE_LOOKS = 0x564u, ORE_LOOK_ID = 0x3Du, ORE_LOOK_OFF = 0x32u;
+static const uint32_t ORE_F_ROWS = 2u, ORE_F_EDIT = 0x100002u, ORE_F_DEFAULT = 0x200002u;
+static const int ORE_CAT_COUNT = 5, ORE_BALANCE = 0, ORE_BATTLE = 4, ORE_BALANCE_ROWS = 21, ORE_BATTLE_ROWS = 2;
+static const int ORE_T_CATS = 1, ORE_CAT_HELP = 120, ORE_PRESET_LINE = 125, ORE_ASK_DEFAULT = 35;
+static const int ORE_BATTLE_NAME = 39, ORE_BATTLE_HELP = 44;
+// Each balance setting: its name and help in table 7, and how its step becomes the value shown.
+struct OreSetting { int name, help, base, size; };
+static const OreSetting kOreBalance[ORE_BALANCE_ROWS] = {
+    { 0, 12, 0, 10 }, { 1, 13, 1, 100 }, { 2, 14, 0, 100 }, { 3, 15, 0, 10 }, { 4, 16, 0, 10 },
+    { 5, 17, 1, 10 }, { 6, 18, 0, 1 }, { 7, 19, 0, 10 }, { 8, 20, 0, 100 }, { 9, 21, 1, 1 },
+    { 10, 22, 0, 1 }, { 11, 23, -100, 1 }, { 29, 32, 0, 100 }, { 30, 33, 0, 100 }, { 31, 34, 0, 100 },
+    { 36, 41, 0, 10 }, { 37, 42, 0, 10 }, { 38, 43, 0, 10 }, { 39, 44, 0, 100 }, { 40, 45, 0, 100 },
+    { 35, 46, 1, 1 },
+};
+enum OreScreen { ORE_S_NONE = -1, ORE_S_ROWS, ORE_S_EDIT, ORE_S_DEFAULT };
+struct OreView {
+    int screen = ORE_S_NONE;
+    int cat = -1, row = -1, rows = 0;
+    bool preset = false;
+    int box = -1;            // the default box's Yes (0) or No (1)
+    int value = 0;           // the balance setting's value, saved or being changed
+    bool hasValue = false;
+    bool off = false;        // a battle setting disabled
+    char name[96] = "";
+};
+static OreView g_ore;
+static uint32_t OreObj(uint32_t* pakOut)
+{
+    uint32_t o = OrObj(pakOut);
+    if (!o || u32(o + OR_STATE) != OR_ON_EDITOR) return 0;
+    if (u32(o + ORE_CATS) != 10u || u32(o + ORE_CATS + 0xCu) != (uint32_t) (ORE_CAT_COUNT - 1) || u32(o + ORE_CATS + 4u) >= (uint32_t) ORE_CAT_COUNT) return 0;
+    if (u32(o + ORE_ROWS) != 12u || u32(o + ORE_ROWS + 4u) > u32(o + ORE_ROWS + 0xCu)) return 0;
+    if (!PakTable(*pakOut, (uint32_t) ORE_T_CATS)) return 0;
+    return o;
+}
+static bool OreRead(OreView* v, uint32_t* pakOut)
+{
+    *v = OreView();
+    uint32_t pak = 0, o = OreObj(&pak);
+    if (!o) return false;
+    *pakOut = pak;
+    uint32_t f = u32(o + OR_FLAGS);
+    v->cat = (int) u32(o + ORE_CATS + 4u);
+    v->row = (int) u32(o + ORE_ROWS + 4u);
+    v->rows = (int) u32(o + ORE_ROWS + 0xCu) + 1;
+    v->preset = u32(o + OR_COLS + 4u) == 1u;
+    if (v->cat == ORE_BALANCE) {
+        if (v->rows != ORE_BALANCE_ROWS) return false;
+        const OreSetting& s = kOreBalance[v->row];
+        OrLine(pak, OR_T_HELP, s.name, v->name, sizeof v->name);
+        // The row's value as kept: O+0x54CC follows the row (the copy at O+0x5364 takes a
+        // change only later).
+        if (u32(o + ORE_EDIT_ROW) == (uint32_t) v->row) v->value = (int32_t) u32(o + ORE_VALUE);
+        else v->value = s16(o + ORE_RULE + ORE_VALUES + 2u * (uint32_t) v->row);
+        v->hasValue = true;
+        if (f == ORE_F_EDIT) {
+            int32_t st = (int32_t) u32(o + ORE_STEP), lo = (int32_t) u32(o + ORE_STEP_MIN), hi = (int32_t) u32(o + ORE_STEP_MAX);
+            if (u32(o + ORE_EDIT_ROW) != (uint32_t) v->row || lo < 0 || hi > 9999 || st < lo || st > hi) return false;
+            v->value = (st + s.base) * s.size;
+        }
+    } else if (v->cat == ORE_BATTLE) {
+        if (v->rows != ORE_BATTLE_ROWS) return false;
+        uint32_t look = o + ORE_LOOKS + 8u * (uint32_t) v->row;
+        if (g_host->read16(g_host->ctx, look) != ORE_LOOK_ID + (uint32_t) v->row) return false;
+        OrLine(pak, OR_T_LABELS, ORE_BATTLE_NAME + v->row, v->name, sizeof v->name);
+        v->off = g_host->read16(g_host->ctx, look + 2u) == ORE_LOOK_OFF;
+    }
+    if (f == ORE_F_ROWS) v->screen = ORE_S_ROWS;
+    else if (f == ORE_F_EDIT && v->cat == ORE_BALANCE && !v->preset) v->screen = ORE_S_EDIT;
+    else if (f == ORE_F_DEFAULT && !v->preset) {
+        if (u32(OR_BOX) != 9u || u32(OR_BOX + 0xCu) != 1u || u32(OR_BOX + 4u) > 1u) return false;
+        v->screen = ORE_S_DEFAULT;
+        v->box = (int) u32(OR_BOX + 4u);
+    } else return false;
+    return true;
+}
+// "Category 1 of 5. Adjusts battle system and balance settings."
+static void OreCategory(uint32_t pak, const OreView& v, char* out, size_t cap)
+{
+    char s[160];
+    OrLine(pak, ORE_T_CATS, ORE_CAT_HELP + v.cat, s, sizeof s);
+    PtyStop(s, sizeof s);
+    snprintf(out, cap, "Category %d of %d.", v.cat + 1, ORE_CAT_COUNT);
+    QbAdd(out, cap, s);
+}
+// "Initial Stage Bravery: 100, 1 of 21." or "Calendar Bonus, disabled, 1 of 2." Nothing for the
+// lists not read.
+static void OreRow(const OreView& v, bool pos, char* out, size_t cap)
+{
+    out[0] = 0;
+    char where[24] = "";
+    if (pos) snprintf(where, sizeof where, ", %d of %d", v.row + 1, v.rows);
+    if (v.cat == ORE_BALANCE) {
+        if (v.name[0]) snprintf(out, cap, "%s: %d%s.", v.name, v.value, where);
+        else snprintf(out, cap, "%d%s.", v.value, where);
+    } else if (v.cat == ORE_BATTLE) {
+        snprintf(out, cap, "%s%s%s.", v.name[0] ? v.name : "", v.off ? (v.name[0] ? ", disabled" : "Disabled") : "", where);
+        if (!v.name[0] && !v.off && pos) snprintf(out, cap, "%d of %d.", v.row + 1, v.rows);
+    }
+}
+static void OreHelp(uint32_t pak, const OreView& v, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (v.cat == ORE_BALANCE) OrLine(pak, OR_T_HELP, kOreBalance[v.row].help, out, cap);
+    else if (v.cat == ORE_BATTLE) OrLine(pak, OR_T_LABELS, ORE_BATTLE_HELP + v.row, out, cap);
+    PtyStop(out, cap);
+}
+static void OreDefault(uint32_t pak, const OreView& v, bool ask, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (ask) OrLine(pak, OR_T_LABELS, ORE_ASK_DEFAULT, out, cap);
+    QbAdd(out, cap, v.box == 0 ? "Yes." : "No.");
+}
+// The rule's name, from the copy being edited.
+static void OreTitle(uint32_t pak, char* out, size_t cap)
+{
+    uint32_t o = u32(OR_HOLD);
+    if (!NameTextAt(o + ORE_RULE, out, cap, OR_NAME_UNITS) || !out[0]) OrLine(pak, OR_T_LABELS, OR_NO_NAME, out, cap);
+    PtyStop(out, cap);
+}
+static void OreArrival(uint32_t pak, const OreView& v, char* line, size_t cap)
+{
+    char s[512];
+    OreTitle(pak, line, cap);
+    if (v.preset) { OrLine(pak, ORE_T_CATS, ORE_PRESET_LINE, s, sizeof s); PtyStop(s, sizeof s); QbAdd(line, cap, s); }
+    OreCategory(pak, v, s, sizeof s); QbAdd(line, cap, s);
+    OreRow(v, true, s, sizeof s); QbAdd(line, cap, s);
+    OreHelp(pak, v, s, sizeof s); QbAdd(line, cap, s);
+}
+static void OreReset(void) { g_ore = OreView(); }
+// True while the rule editor is up.
+static bool OreFrame(void)
+{
+    OreView v;
+    uint32_t pak = 0;
+    if (!OreRead(&v, &pak)) { g_ore = v; return false; }
+    char line[1400], s[512];
+    line[0] = 0;
+    const OreView& w = g_ore;
+    if (w.screen == ORE_S_NONE) {
+        OreArrival(pak, v, line, sizeof line);
+        if (v.screen == ORE_S_EDIT) { snprintf(s, sizeof s, "Changing: %d.", v.value); QbAdd(line, sizeof line, s); }
+        if (v.screen == ORE_S_DEFAULT) { OreDefault(pak, v, true, s, sizeof s); QbAdd(line, sizeof line, s); }
+    } else if (v.cat != w.cat) {
+        OreCategory(pak, v, line, sizeof line);
+        OreRow(v, true, s, sizeof s); QbAdd(line, sizeof line, s);
+        OreHelp(pak, v, s, sizeof s); QbAdd(line, sizeof line, s);
+    } else if (v.screen == ORE_S_EDIT) {
+        if (w.screen != ORE_S_EDIT) snprintf(line, sizeof line, "Changing: %d.", v.value);
+        else if (v.value != w.value) snprintf(line, sizeof line, "%d.", v.value);
+    } else if (v.screen == ORE_S_DEFAULT) {
+        if (v.box != w.box) OreDefault(pak, v, w.screen != ORE_S_DEFAULT, line, sizeof line);
+    } else if (v.row != w.row) {
+        OreRow(v, true, line, sizeof line);
+        OreHelp(pak, v, s, sizeof s); QbAdd(line, sizeof line, s);
+    } else if (w.screen != ORE_S_ROWS || v.value != w.value || v.off != w.off) {
+        OreRow(v, false, line, sizeof line);   // the value kept or put back, the default, Cross on a battle setting
+        if (v.cat == ORE_BATTLE && !v.off) QbAdd(line, sizeof line, "Enabled.");
+    }
+    g_ore = v;
+    if (line[0]) SayLine(line, oga::Priority::Normal);
+    return true;
+}
+// Where Am I: the rule, the category, the row and its help, and what is open over it.
+static bool SayOre(oga::Priority pri)
+{
+    OreView v;
+    uint32_t pak = 0;
+    if (!OreRead(&v, &pak)) return false;
+    char line[1400], s[512];
+    OreArrival(pak, v, line, sizeof line);
+    if (v.screen == ORE_S_EDIT) { snprintf(s, sizeof s, "Changing: %d. Left and Right to change, Square for the default, Cross to keep.", v.value); QbAdd(line, sizeof line, s); }
+    if (v.screen == ORE_S_DEFAULT) { OreDefault(pak, v, true, s, sizeof s); QbAdd(line, sizeof line, s); }
+    if (v.screen == ORE_S_ROWS && !v.preset) QbAdd(line, sizeof line, "Square: return the category to default.");
     SayLine(line, pri);
     return true;
 }
@@ -8043,6 +8241,7 @@ static void OnFrame(void)
     qb = OptFrame() || qb;
     qb = FcFrame() || qb;
     qb = OrFrame() || qb;
+    qb = OreFrame() || qb;
     int t = g_titleMute ? -1 : TitleIndex();
     if (t != g_lastTitle) {
         g_lastTitle = t;
@@ -8238,7 +8437,7 @@ static void Command(oga::Command cmd)
         if (FieldPlayer()) { SayField(true); return; }
         if (SayStory(oga::Priority::High)) return;
         if (SayOpt(oga::Priority::High)) return;
-        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High) || SayOr(oga::Priority::High)) return;
+        if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High) || SayOr(oga::Priority::High) || SayOre(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -8259,7 +8458,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
 
 } // namespace dissidia012
 
