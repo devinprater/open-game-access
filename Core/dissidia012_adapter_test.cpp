@@ -1481,6 +1481,59 @@ int main(){
     ram[0x6c]=0; ram[0x58]=0; ram[WM+0x210]=0; ram[WM+0x108+0x6c]=PT; ram[WM+0x108+0x58]=CP; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","world object 0 is manager+0x108");
     ram[WM+0x108+0x6c]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","world object 0 read at +0x108");
     ram[WM+0x210]=0xFFFFFFFFu;
+    { // Routes on foot (addendum 128): the world object's collision mesh, ground faces 0x2Dxx.
+      // A wall at z 40..44 from x 30 eastward stands between her (58, 20) and the gate ahead.
+      const uint32_t HD=0x09650000u, PS=0x09651000u, FC=0x09652000u;
+      auto P=[&](int i,float x,float z){ ram[PS+16*i]=F(x); ram[PS+16*i+4]=0; ram[PS+16*i+8]=F(z); ram[PS+16*i+12]=F(1); };
+      auto Q=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+      P(0,0,0); P(1,150,0); P(2,150,40); P(3,0,40); P(4,30,40); P(5,30,44); P(6,0,44); P(7,150,44); P(8,150,100); P(9,0,100);
+      Q(0,0x2d00,2,{0,1,2,3}); Q(1,0x2d05,2,{3,4,5,6}); Q(2,0x2d00,1,{6,7,8}); Q(3,0x2d00,1,{6,9,8}); Q(4,0x0c00,2,{4,2,7,5});   // the fourth wound the other way
+      ram[HD+0x10]=F(0); ram[HD+0x18]=F(0); ram[HD+0x1c]=F(150); ram[HD+0x24]=F(100); ram[HD+0x34]=10; ram[HD+0x40]=5;
+      const std::string flat="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.";
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==flat,"routes: no mesh, straight lines");
+      ram[WM+4]=HD; ram[WM+8]=PS; ram[WM+0x14]=FC;
+      const std::string way="On the field. Position 58, 20. Gateways: 40 units left; 86 units on foot: ahead left 35 units, then bear right.";
+      const std::string shut="On the field. Position 58, 20. Gateways: 40 units left; 60 units ahead, no way on foot.";
+      uint32_t nf=5; auto W=[&](const std::string& want,const char* m){ ram[HD+0x40]=++nf; a->command(oga::Command::WhereAmI); CHECK(said.back()==want,m); };
+      W(way,"routes: round the wall's end, a bend");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==way,"routes: the same mesh again");
+      ram[FC+24+8]=10; W(shut,"routes: a point past the count leaves the gap shut");
+      ram[FC+24+8]=3; ram[PS+16*4]=F(NAN); W(shut,"routes: a NaN point leaves the gap shut");
+      ram[PS+16*4]=F(30); ram[PS+16*4+8]=F(NAN); W(shut,"routes: a NaN Z leaves the gap shut");
+      ram[PS+16*4+8]=F(40); ram[FC+24+4]=3; W(shut,"routes: an unknown shape leaves the gap shut");
+      ram[FC+24+4]=2; ram[FC+24]=0x0c05; W(shut,"routes: a wall face isn't ground");
+      ram[FC+24]=0x2d05; W(way,"routes: the gap open again");
+      ram[FC+24*4]=0x2d00; W("On the field. Position 58, 20. Gateways: 40 units left; 60 units ahead.","routes: a clear line, straight");
+      ram[FC+24*4]=0x0c00;
+      // A gap one cell wide on a slant: its cells meet only at their corners, so no way through.
+      P(10,9.7f,40); P(11,10.3f,40); P(12,14.3f,44); P(13,13.7f,44); ram[HD+0x34]=14; ram[FC+24+8]=10; ram[FC+24+10]=11; ram[FC+24+12]=12; ram[FC+24+14]=13;
+      W(shut,"routes: no cutting between corners");
+      ram[HD+0x34]=10; ram[FC+24+8]=3; ram[FC+24+10]=4; ram[FC+24+12]=5; ram[FC+24+14]=6;
+      pt(3,60,40.5f); W("On the field. Position 58, 20. Gateways: 20 units ahead; 86 units on foot: ahead left 35 units, then bear right.","routes: a gate in the wall, the nearest ground before it");
+      pt(3,0.5f,80); W("On the field. Position 58, 20. Gateways: 84 units ahead left; 86 units on foot: ahead left 35 units, then bear right.","routes: a slight corner, one stretch");
+      pt(3,130,20); W("On the field. Position 58, 20. Gateways: 72 units right; 86 units on foot: ahead left 35 units, then bear right.","routes: the shorter way first");
+      ram[HD+0x40]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 60 units ahead, 72 units right.","routes: no faces, straight lines");
+      pt(3,18,20);
+      ram[FC]=0x0100; W(flat,"routes: off the ground, straight lines");
+      ram[FC]=0x2d00; W(way,"routes: back on the ground");
+      for (auto bad : std::vector<std::pair<uint32_t,uint32_t>>{{HD+0x34,0},{HD+0x34,20001},{HD+0x1c,F(-1)},{HD+0x24,F(0)},{HD+0x1c,F(511)},{HD+0x10,F(NAN)},{HD+0x24,F(NAN)},{HD+0x10,F(-30000)}}) {
+        uint32_t keep=ram[bad.first]; ram[bad.first]=bad.second; W(flat,"routes: a bad header, straight lines"); ram[bad.first]=keep; }
+      ram[HD+0x10]=F(-20000); ram[HD+0x1c]=F(-19900); W(flat,"routes: a far mesh, straight lines");
+      ram[HD+0x10]=F(0); ram[HD+0x1c]=F(150);
+      ram[HD+0x1c]=F(509); W(way,"routes: a wide mesh read");
+      ram[HD+0x1c]=F(150);
+      ram[HD+0x40]=20001; a->command(oga::Command::WhereAmI); CHECK(said.back()==flat,"routes: too many faces");
+      ram[HD+0x40]=20000; a->command(oga::Command::WhereAmI); CHECK(said.back()==way,"routes: 20000 faces allowed");
+      for (uint32_t slot : {WM+4,WM+8,WM+0x14}) {   // each with its table copied there, so it would read
+        const uint32_t keep=ram[slot]; const auto snap=ram;
+        for (uint32_t bad : {keep+2, 0x07000000u}) {
+          for (auto& e:snap) if(e.first>=keep&&e.first<keep+0x1000) ram[e.first-keep+bad]=e.second;
+          ram[slot]=bad; W(flat,bad&3?"routes: a mesh pointer not aligned":"routes: a mesh pointer off RAM"); ram=snap; }
+      }
+      W(way,"routes: the mesh again");
+      ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0;
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==flat,"routes: mesh gone");
+    }
     pt(3,18,NAN); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN point skipped");
     pt(3,NAN,20); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN X skipped");
     pt(3,18,30000); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","far Z skipped");

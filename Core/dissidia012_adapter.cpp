@@ -846,8 +846,14 @@ static int g_lastCellX = INT32_MIN, g_lastCellY = INT32_MIN;
 // turns, addendum 81). So "ahead left" is the stick's up-left.
 static const uint32_t CTRL_GATES = 0x88u, WORLD_MGR = 0x09AEF8D8u, FIELD_CAM = 0x08BAEA90u;
 static const uint32_t GATE_MAX = 32u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
-struct FieldGate { float dist, ang; int key; };
+struct FieldGate { float dist, ang, x, z; int key; };
 static bool FieldPtr(uint32_t a) { return RamPtr(a) && !(a & 3u); }
+// The world object the manager's +0x210 picks; 0 when it picks neither.
+static uint32_t FieldWorld(void)
+{
+    uint32_t idx = u32(WORLD_MGR + 0x210u);
+    return idx == 0xFFFFFFFFu ? WORLD_MGR : idx == 0u ? WORLD_MGR + 0x108u : 0u;
+}
 // The open gateways nearest (px, pz) first, at most cap; the count.
 static int FieldGates(float px, float pz, FieldGate* out, int cap)
 {
@@ -855,8 +861,7 @@ static int FieldGates(float px, float pz, FieldGate* out, int cap)
     if (!FieldPtr(gm)) return 0;
     uint32_t n = u32(gm);
     if (n > GATE_MAX) return 0;
-    uint32_t idx = u32(WORLD_MGR + 0x210u);
-    uint32_t wo = idx == 0xFFFFFFFFu ? WORLD_MGR : idx == 0u ? WORLD_MGR + 0x108u : 0u;
+    uint32_t wo = FieldWorld();
     if (!wo) return 0;
     uint32_t pts = u32(wo + 0x6Cu), cp = u32(wo + 0x58u);
     if (!FieldPtr(pts) || !FieldPtr(cp)) return 0;
@@ -872,7 +877,7 @@ static int FieldGates(float px, float pz, FieldGate* out, int cap)
         uint32_t q = pts + POINT_SIZE * (uint32_t) pt;
         float gx = f32at(q + 0x24u), gz = f32at(q + 0x2Cu);
         if (!(gx == gx && gz == gz) || fabsf(gx) > 20000.0f || fabsf(gz) > 20000.0f) continue;
-        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px),
+        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px), gx, gz,
                         (int16_t) g_host->read16(g_host->ctx, a + 4u) };
         if (got == cap && g.dist >= out[cap - 1].dist) continue;
         int i = got < cap ? got++ : cap - 1;
@@ -899,6 +904,194 @@ static const char* FieldSide(float rel)
     const float pi = 3.14159265f;
     int s = (int) floorf(rel / (pi / 4.0f) + 0.5f);
     return kSides[(s + 8) & 7];
+}
+
+// ---- Routes on foot (addendum 128) ----
+// The world object (as FieldGates picks it) keeps the field's collision mesh: +4 a header,
+// +8 the points (16 bytes each: x, y, z, 1) and +0x14 the faces (24 bytes each). In the
+// header, floats +0x10/+0x18 are the mesh's least x and z and +0x1C/+0x24 its greatest,
+// u32 +0x34 the point count and +0x40 the face count. A face is u16 flags, u16, u16 shape
+// (1 a triangle, 2 a four-sided face), u16 plane, then three or four point numbers from +8.
+// The flags' high byte 0x2D marks ground she can walk on; mountains, cliffs and water are
+// other faces (0x0C, 0x0D, 0x01) or no face at all. Measured on the disc after Crescent
+// Lake: the straight line to Sage's Path Gateway runs into mountains, and the way the
+// ground faces leave, round to the west, walked her there.
+// The ground is drawn into a grid of one-unit cells; a search over the grid from her cell
+// finds the way to each gateway, and the way is pulled straight between its corners.
+static const uint32_t COL_HEAD = 4u, COL_POINTS = 8u, COL_FACES = 0x14u, COL_MIN = 0x10u, COL_MAX = 0x1Cu;
+static const uint32_t COL_NPOINTS = 0x34u, COL_NFACES = 0x40u, FACE_SIZE = 24u, COL_LIMIT = 20000u;
+static const int WALK_MAX = 512, GROUND_KIND = 0x2D, SNAP_CELLS = 4;
+static uint8_t g_walk[WALK_MAX * WALK_MAX];       // 1 ground, 0 not
+static uint8_t g_walkFrom[WALK_MAX * WALK_MAX];   // the search: 0 unreached, 9 the start, else the step in plus one
+static int32_t g_walkQ[WALK_MAX * WALK_MAX];
+static int g_walkW = 0, g_walkH = 0;
+static float g_walkX0 = 0.0f, g_walkZ0 = 0.0f;
+static uint32_t g_walkKey[5] = { 0, 0, 0, 0, 0 };
+static const int kStepX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, kStepZ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+static bool WalkCell(int i, int k) { return i >= 0 && k >= 0 && i < g_walkW && k < g_walkH && g_walk[k * g_walkW + i]; }
+static void WalkTriangle(const float* x, const float* z)
+{
+    float lo = fminf(x[0], fminf(x[1], x[2])), hi = fmaxf(x[0], fmaxf(x[1], x[2]));
+    float zlo = fminf(z[0], fminf(z[1], z[2])), zhi = fmaxf(z[0], fmaxf(z[1], z[2]));
+    int i0 = (int) floorf(lo - g_walkX0), i1 = (int) floorf(hi - g_walkX0);
+    int k0 = (int) floorf(zlo - g_walkZ0), k1 = (int) floorf(zhi - g_walkZ0);
+    if (i0 < 0) i0 = 0;
+    if (k0 < 0) k0 = 0;
+    if (i1 >= g_walkW) i1 = g_walkW - 1;
+    if (k1 >= g_walkH) k1 = g_walkH - 1;
+    float area = (x[1] - x[0]) * (z[2] - z[0]) - (z[1] - z[0]) * (x[2] - x[0]);
+    if (area == 0.0f) return;
+    for (int k = k0; k <= k1; k++)
+        for (int i = i0; i <= i1; i++) {
+            float px = g_walkX0 + (float) i + 0.5f, pz = g_walkZ0 + (float) k + 0.5f;
+            bool in = true;
+            for (int e = 0; e < 3 && in; e++) {
+                int f = (e + 1) % 3;
+                float c = (x[f] - x[e]) * (pz - z[e]) - (z[f] - z[e]) * (px - x[e]);
+                in = area > 0.0f ? c >= 0.0f : c <= 0.0f;
+            }
+            if (in) g_walk[k * g_walkW + i] = 1;
+        }
+}
+// Draws the ground of the world object wo into the grid (kept while the mesh is the same);
+// false when the mesh doesn't read.
+static bool WalkGrid(uint32_t wo)
+{
+    uint32_t head = u32(wo + COL_HEAD), pts = u32(wo + COL_POINTS), faces = u32(wo + COL_FACES);
+    if (!FieldPtr(head) || !FieldPtr(pts) || !FieldPtr(faces)) return false;
+    uint32_t np = u32(head + COL_NPOINTS), nf = u32(head + COL_NFACES);
+    if (!np || np > COL_LIMIT || nf > COL_LIMIT) return false;
+    float x0 = f32at(head + COL_MIN), z0 = f32at(head + COL_MIN + 8u), x1 = f32at(head + COL_MAX), z1 = f32at(head + COL_MAX + 8u);
+    if (!(x1 > x0 && z1 > z0) || !(x1 - x0 < (float) (WALK_MAX - 1)) || !(z1 - z0 < (float) (WALK_MAX - 1))) return false;
+    uint32_t key[5] = { head, pts, faces, np, nf };
+    if (g_walkW && !memcmp(key, g_walkKey, sizeof key)) return true;
+    g_walkX0 = x0; g_walkZ0 = z0;
+    g_walkW = (int) ceilf(x1 - x0) + 1; g_walkH = (int) ceilf(z1 - z0) + 1;
+    memset(g_walk, 0, sizeof g_walk);
+    for (uint32_t f = 0; f < nf; f++) {
+        uint32_t a = faces + FACE_SIZE * f;
+        if ((g_host->read16(g_host->ctx, a) >> 8) != GROUND_KIND) continue;
+        uint32_t shape = g_host->read16(g_host->ctx, a + 4u), n = shape == 1u ? 3u : shape == 2u ? 4u : 0u;
+        float x[4], z[4];
+        bool ok = n > 0;
+        for (uint32_t v = 0; v < n && ok; v++) {
+            uint32_t p = g_host->read16(g_host->ctx, a + 8u + 2u * v);
+            x[v] = f32at(pts + 16u * p); z[v] = f32at(pts + 16u * p + 8u);
+            ok = p < np && fabsf(x[v]) < 20000.0f && fabsf(z[v]) < 20000.0f;   // also false for NaN
+        }
+        if (!ok) continue;
+        WalkTriangle(x, z);
+        if (n == 4) { float qx[3] = { x[0], x[2], x[3] }, qz[3] = { z[0], z[2], z[3] }; WalkTriangle(qx, qz); }
+    }
+    memcpy(g_walkKey, key, sizeof key);
+    return true;
+}
+// The ground cell nearest (x, z), at most SNAP_CELLS away; false when none.
+static bool WalkSnap(float x, float z, int* ci, int* ck)
+{
+    int i = (int) floorf(x - g_walkX0), k = (int) floorf(z - g_walkZ0);
+    int best = -1;
+    for (int dk = -SNAP_CELLS; dk <= SNAP_CELLS; dk++)
+        for (int di = -SNAP_CELLS; di <= SNAP_CELLS; di++) {
+            int d = di * di + dk * dk;
+            if (WalkCell(i + di, k + dk) && (best < 0 || d < best)) { best = d; *ci = i + di; *ck = k + dk; }
+        }
+    return best >= 0;
+}
+// Searches the ground from her cell; false when she isn't on it.
+static bool WalkSearch(float x, float z)
+{
+    int si, sk;
+    if (!WalkSnap(x, z, &si, &sk)) return false;
+    memset(g_walkFrom, 0, sizeof g_walkFrom);
+    int head = 0, tail = 0;
+    g_walkFrom[sk * g_walkW + si] = 9;
+    g_walkQ[tail++] = sk * g_walkW + si;
+    while (head < tail) {
+        int c = g_walkQ[head++], i = c % g_walkW, k = c / g_walkW;
+        for (int d = 0; d < 8; d++) {
+            int ni = i + kStepX[d], nk = k + kStepZ[d];
+            if (!WalkCell(ni, nk) || g_walkFrom[nk * g_walkW + ni]) continue;
+            if (d >= 4 && (!WalkCell(ni, k) || !WalkCell(i, nk))) continue;   // no cutting a corner
+            g_walkFrom[nk * g_walkW + ni] = (uint8_t) (d + 1);
+            g_walkQ[tail++] = nk * g_walkW + ni;
+        }
+    }
+    return true;
+}
+// Whether the straight line between two points stays on the ground.
+static bool WalkClear(float ax, float az, float bx, float bz)
+{
+    float dx = bx - ax, dz = bz - az;
+    int n = (int) (sqrtf(dx * dx + dz * dz) * 4.0f) + 1;
+    for (int s = 0; s <= n; s++) {
+        float t = (float) s / (float) n;
+        if (!WalkCell((int) floorf(ax + dx * t - g_walkX0), (int) floorf(az + dz * t - g_walkZ0))) return false;
+    }
+    return true;
+}
+struct FieldRoute { float len, leg, ang, turn; bool bend; };
+// The way on foot from (x, z), where the last search started, to (gx, gz): its length, its
+// first stretch (until it turns more than an eighth) and that stretch's first heading, and
+// whether it bends after it (and which way, relative to that heading). False when the search never reached the gateway.
+static bool WalkRoute(float x, float z, float gx, float gz, FieldRoute* r)
+{
+    int ti, tk;
+    if (!WalkSnap(gx, gz, &ti, &tk)) return false;
+    // The cells from the gateway back to her, into the queue's room (its search is done).
+    int n = 0, c = tk * g_walkW + ti;
+    while (n < WALK_MAX * WALK_MAX) {
+        g_walkQ[n++] = c;
+        uint8_t from = g_walkFrom[c];
+        if (from == 9) break;
+        if (from < 1 || from > 8) return false;   // 0: the search never got there
+        c -= kStepZ[from - 1] * g_walkW + kStepX[from - 1];
+    }
+    // Pull the way straight: from each corner, on to the farthest cell still in sight.
+    float cx = x, cz = z, len = 0.0f;
+    int at = n - 1, legs = 0;
+    r->bend = false;
+    while (true) {
+        int j = at;
+        float ex = gx, ez = gz;
+        if (!WalkClear(cx, cz, gx, gz)) {
+            while (j > 0) {
+                int q = g_walkQ[j - 1];
+                if (!WalkClear(cx, cz, g_walkX0 + (float) (q % g_walkW) + 0.5f, g_walkZ0 + (float) (q / g_walkW) + 0.5f)) break;
+                j--;
+            }
+            if (j == at && j > 0) j--;   // a cell next to the last always counts as in sight
+            ex = g_walkX0 + (float) (g_walkQ[j] % g_walkW) + 0.5f; ez = g_walkZ0 + (float) (g_walkQ[j] / g_walkW) + 0.5f;
+        } else j = 0;
+        float dx = ex - cx, dz = ez - cz, d = sqrtf(dx * dx + dz * dz), ang = atan2f(dz, dx);
+        if (d > 0.0f) {
+            if (legs == 0) { r->leg = d; r->ang = ang; }
+            else if (!r->bend) {
+                // Corners the pull leaves within an eighth of the first heading (on the disc it
+                // turned by 15 degrees at a time round the foothills) are the same stretch.
+                float t = ang - r->ang;
+                while (t > 3.14159265f) t -= 6.2831853f;
+                while (t < -3.14159265f) t += 6.2831853f;
+                if (fabsf(t) < 3.14159265f / 8.0f) r->leg += d;
+                else { r->turn = t; r->bend = true; }
+            }
+            legs++; len += d;
+        }
+        cx = ex; cz = ez;
+        if (j == 0) break;
+        at = j;
+    }
+    if (!legs) { r->leg = 0.0f; r->ang = atan2f(gz - z, gx - x); }
+    r->len = len;
+    return true;
+}
+// A turn's word, from its side.
+static const char* FieldTurn(float rel)
+{
+    static const char* const kTurns[8] = { "straight on", "bear left", "left", "sharp left", "back", "sharp right", "right", "bear right" };
+    const float pi = 3.14159265f;
+    int s = (int) floorf(rel / (pi / 4.0f) + 0.5f);
+    return kTurns[(s + 8) & 7];
 }
 
 // ---- The gateway panel (addendum 83) ----
@@ -1128,18 +1321,43 @@ static void SayField(bool high)
         SayLine("Not on the field.", high ? oga::Priority::High : oga::Priority::Normal);
         return;
     }
-    char line[256];
+    char line[512];
     int len = snprintf(line, sizeof line, "On the field. Position %d, %d.", (int) x, (int) z);
-    FieldGate g[3];
-    int n = FieldGates(x, z, g, 3);
+    FieldGate g[GATE_MAX];
+    int n = FieldGates(x, z, g, (int) GATE_MAX);
+    // With the ground read (addendum 128), each gateway's way on foot, the nearest that way
+    // first; those it can't reach after them, nearest first.
+    FieldRoute rt[GATE_MAX];
+    bool reach[GATE_MAX];
+    uint32_t wo = FieldWorld();
+    bool routes = n > 0 && wo && WalkGrid(wo) && WalkSearch(x, z);
+    for (int i = 0; i < n; i++) reach[i] = routes && WalkRoute(x, z, g[i].x, g[i].z, &rt[i]);
+    if (routes)
+        for (int i = 1; i < n; i++)
+            for (int j = i; j > 0; j--) {
+                bool swap = reach[j] && (!reach[j - 1] || rt[j].len < rt[j - 1].len);
+                if (!swap) break;
+                FieldGate tg = g[j]; g[j] = g[j - 1]; g[j - 1] = tg;
+                FieldRoute tr = rt[j]; rt[j] = rt[j - 1]; rt[j - 1] = tr;
+                bool tb = reach[j]; reach[j] = reach[j - 1]; reach[j - 1] = tb;
+            }
+    if (n > 3) n = 3;
     float cam = 0.0f;
     bool dir = FieldHeading(&cam);
     char names[3][96];
     bool named = false;
     for (int i = 0; i < n; i++) named |= GateName(g[i].key, names[i], sizeof names[i]);
-    for (int i = 0; i < n && len > 0 && (size_t) len < sizeof line; i++)
-        len += snprintf(line + len, sizeof line - (size_t) len, "%s%s%s%d units%s%s", i ? (named ? "; " : ", ") : n > 1 ? " Gateways: " : " Gateway: ",
-                        names[i], names[i][0] ? ", " : "", (int) (g[i].dist + 0.5f), dir ? " " : "", dir ? FieldSide(g[i].ang - cam) : "");
+    for (int i = 0; i < n && len > 0 && (size_t) len < sizeof line; i++) {
+        const char* lead = i ? (named || routes ? "; " : ", ") : n > 1 ? " Gateways: " : " Gateway: ";
+        size_t room = sizeof line - (size_t) len;
+        if (reach[i] && rt[i].bend)
+            len += snprintf(line + len, room, "%s%s%s%d units on foot: %s%s%d units, then %s", lead, names[i], names[i][0] ? ", " : "",
+                            (int) (rt[i].len + 0.5f), dir ? FieldSide(rt[i].ang - cam) : "", dir ? " " : "", (int) (rt[i].leg + 0.5f), FieldTurn(rt[i].turn));
+        else
+            len += snprintf(line + len, room, "%s%s%s%d units%s%s%s", lead, names[i], names[i][0] ? ", " : "",
+                            (int) ((reach[i] ? rt[i].len : g[i].dist) + 0.5f), dir ? " " : "", dir ? FieldSide((reach[i] ? rt[i].ang : g[i].ang) - cam) : "",
+                            routes && !reach[i] ? ", no way on foot" : "");
+    }
     if (n && len > 0 && (size_t) len < sizeof line - 1) { line[len++] = '.'; line[len] = 0; }
     char talk[96];
     if (len > 0 && (size_t) len < sizeof line && TalkPromptLine(talk, sizeof talk))
