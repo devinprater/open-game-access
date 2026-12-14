@@ -2431,7 +2431,11 @@ static bool NeighbourDisc(const BoardDef* def, int grid, int dx, int dz, int* ou
 // The disc she stood on when this board went live. A table's entryGrid only
 // fingerprints the board: the prologue lands her on A from the field (addendum 87)
 // where session 9 saw B, so the disc spoken as "the entry disc" is the one seen.
+// Only a board seen going live counts (addendum 129): attached with a board already
+// up (a save state loaded mid-board), the disc she stands on is not where she came
+// in, and none is called the entry disc until she enters a board again.
 static int g_boardEntry = -1;
+static bool g_boardSeenOff = false;   // a frame without a live board since attaching
 
 static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
 {
@@ -2566,7 +2570,7 @@ static bool BoardFrame(void)
             g_boardDef = def;
             g_boardState = st;
             g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
-            g_boardEntry = grid;
+            g_boardEntry = g_boardSeenOff ? grid : -1;
         }
         if (grid != g_boardGrid) {
             g_boardGrid = grid;
@@ -2613,6 +2617,7 @@ static bool BoardFrame(void)
         return false;
     }
     if (!g_boardWasLive) BoardReset();
+    g_boardSeenOff = true;
     // Otherwise a board state whose cells disagree -- the entry transition, a
     // battle inside a state-21 board, or the shell after Pause -> Exit: the
     // reader stays silent and keeps its baselines for the return to the board.
@@ -9487,7 +9492,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
 
 } // namespace dissidia012
 
