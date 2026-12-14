@@ -19228,3 +19228,57 @@ cursor refused; Abilities' four rows, the sort in use, a five-row
 cursor refused, only from List, and a sort in use out of range
 (2444 checks in all). All 17 sabotaged versions of the new code failed
 them.
+
+## Addendum 125: Start's manual, and guide pages of more than one text
+
+WHAT WAS MISSING: Start in Customization (the top list, or inside a
+part such as Abilities) opens the help manual for that screen: a list
+of topics (ten on the top list, "Introduction", "Viewing Your Stats",
+"Chocobos and Play Plans" ...), each opening on a page that Left and
+Right turn. The adapter said nothing while it was open, and closing it
+read the screen under it again. The guide pages of Addendum 123 also
+read only a page's first text, so the second half of a two-text page
+("ATK (attack power) ...") was never heard.
+
+WHAT THE GAME KEEPS: the manual is the guide's own window (holder
+0x08B84B4C, the same P as Addendum 123's, at another address per
+screen), on table 2 of the help file. P+8 is 2 on the list of topics,
+5 on a page and 0 once closed. P+0x14 is the heading's line (0
+"Customization Menu", 29 "Abilities") and s16 P+0x18 the number of
+topics. The list's cursor sits at P+0x10A0 (flags 0xC, +4 the row,
++0xC and +0x24 the last row, +0x20 the first), and its row is the
+page index the guide reads its record by. P+0x10EC is which of the
+record's texts shows (s16 at +0x24 + 2*j); it holds leftovers until a
+page has been opened, so on the list only the record's title is read.
+
+THE CHANGE: "Manual, Customization Menu. Introduction" on opening,
+the topic's title alone on a move, "Viewing Your Stats, page 1 of 2.
+<text>" on opening a page, "Page 2 of 2. <text>" on a turn, the title
+alone again on going back to the list, and the screen under it once
+the manual closes. Where Am I gives "Manual, Customization Menu:
+Viewing Your Stats, 2 of 10" on the list and the heading, title, page
+and text on a page. Pages of one text carry no page count. The
+introduction's guide pages (Addendum 123) now read the text that
+shows, with "page j of n" when there is more than one.
+
+ON THE DISC (driver built from this tree): the top list's manual
+opened, moved to Viewing Your Stats, Where Am I, its page opened and
+turned both ways, back to the list, down to Chocobos and Play Plans,
+its page opened, then closed back to the top list; Abilities' manual
+opened on "Abilities: Basics", down to Command Chart Icons, pages 1 to
+3 of 6 turned, back to the list and closed to Abilities. The
+introduction's guide pages read as before. Not read: the command
+chart's picture codes, which the manual's text shows as icons with no
+words.
+
+TESTS: arrival, no repeat, a move, Where Am I on the list and on a
+page, a two-text page opened and turned, back to the list, a page of
+one text, a page opened on its second text, another topic's page with
+no list frame between, a heading that can't be read, over a part, not
+while the introduction's flag is clear, the guards (another state, no
+topics or 31 with a cursor to match, another cursor, another first
+row, bounds that disagree, a row past the last, a page past the
+topics, another file's window, another table, no window), the last row
+having to be the topics', a text past the page's, closing back to the
+list and opening again on the same topic (2479 checks in all). All 27
+sabotaged versions of the new code failed them.
