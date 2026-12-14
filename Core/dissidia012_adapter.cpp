@@ -2504,6 +2504,22 @@ static int g_boardState = -1;           // ctrl state the board went live at (20
 static const BoardDef* g_boardDef = nullptr;  // board identified for this visit
 static int g_boardKP = -1, g_boardGil = -1;   // KP/Gil baselines (-1 = not yet read)
 
+// The board's own mode word (addendum 131): the board object (controller +0x84) holds it at
+// +0x40. Measured on Sage's Path and the prologue board: 6 at rest and while hopping, 0x18 for
+// three frames as an Engage prompt opens (the focus pointer is already on the target), 0x19
+// while it is up, 0x21 in Scan Mode, 0x1C in Customization. The focus pointer keeps the
+// target after Cancel, so a prompt reopened on the same disc is told only by this word.
+static const uint32_t BOARD_MODE = 0x40u, BOARD_MODE_OPENING = 0x18u, BOARD_MODE_PROMPT = 0x19u;
+static bool g_boardPromptOpen = false;  // the prompt now up has been announced
+static int BoardMode(void)              // -1 when the board object can't be read
+{
+    uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+    uint32_t board = RamPtr(ctrl) ? u32(ctrl + BOARD_OF_CTRL) : 0;
+    if (!RamPtr(board) || (board & 3u)) return -1;
+    return (int) u32(board + BOARD_MODE);
+}
+static bool BoardPromptUp(int mode) { return mode == (int) BOARD_MODE_OPENING || mode == (int) BOARD_MODE_PROMPT; }
+
 static void BoardReset(void)
 {
     g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
@@ -2582,12 +2598,16 @@ static bool BoardFrame(void)
         int fg = GridForRecord(u32(BOARD_FOCUS));
         char pline[320];
         bool finish = false;
+        int mode = BoardMode();
+        bool up = BoardPromptUp(mode);
+        if (mode >= 0 && !up) g_boardPromptOpen = false;
         if (fg >= 0 && fg != grid && BoardPromptLine(def, fg, pline, sizeof pline, &finish)) {
-            if (g_boardPrompt != fg) {
+            if (g_boardPrompt != fg || (up && !g_boardPromptOpen)) {
                 g_boardPrompt = fg;
                 g_boardStigmaSeen = finish;
                 SayBoard(pline, oga::Priority::Normal);
             }
+            if (up) g_boardPromptOpen = true;
         } else if (fg == grid) {
             g_boardPrompt = -1;
         }
@@ -9460,6 +9480,19 @@ static void Command(oga::Command cmd)
         int bst = BoardCtrlState();
         if ((bst == 20 || bst == 21) && BoardCells(&bg, &bdef)) {
             char bl[384];
+            // An open Engage prompt, or the disc under the Scan Mode cursor, before the disc
+            // she stands on (addendum 131).
+            int fg = GridForRecord(u32(BOARD_FOCUS));
+            bool finish = false;
+            if (BoardPromptUp(BoardMode()) && fg >= 0 && fg != bg && BoardPromptLine(bdef, fg, bl, sizeof bl, &finish)) {
+                SayBoard(bl, oga::Priority::High);
+                return;
+            }
+            int sg = GridForRecord(u32(BOARD_SCAN_PTR));
+            if (sg >= 0) {
+                BoardScanLine(bdef, sg, bl, sizeof bl);
+                if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
+            }
             BoardArrival(bdef, bg, bl, sizeof bl);
             if (bl[0]) { SayBoard(bl, oga::Priority::High); return; }
         }

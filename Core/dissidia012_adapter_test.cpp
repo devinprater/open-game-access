@@ -1720,6 +1720,28 @@ int main(){
   ram[0x095cd410]=0x08b82ae0u; a->on_frame();             // cancel: focus back to her disc
   ram[0x095cd410]=0x08b82ae8u; a->on_frame(); CHECK(said.back()=="Treasure Chest — Contains helpful items. Engage / Cancel","chest prompt again");
   ram[0x095cd410]=0x08b82ae0u; a->on_frame();
+  // Addendum 131: the board's mode word (board +0x40, the board at controller +0x84). After
+  // Cancel the focus keeps the target, so only the mode tells a prompt reopened on that disc.
+  { const std::string chest="Treasure Chest — Contains helpful items. Engage / Cancel", onC="On C. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.";
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k,"board mode: at rest, silent");
+    ram[0x095cd410]=0x08b82ae8u; ram[0x095cd0c0]=0x18; a->on_frame(); CHECK(said.size()==k+1 && said.back()==chest,"board mode: prompt opens once");
+    ram[0x095cd0c0]=0x19; a->on_frame(); CHECK(said.size()==k+1,"board mode: prompt up, no repeat");
+    ram[0x08b83714+0x84]=0; a->on_frame(); ram[0x08b83714+0x84]=0x095cd080u; a->on_frame(); CHECK(said.size()==k+1,"board mode: board unreadable a frame, no repeat");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==chest,"board mode: query reads the open prompt");
+    ram[0x095cd0c0]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k,"board mode: cancel silent, focus kept");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==onC,"board mode: after cancel the query reads her disc");
+    k=said.size(); ram[0x095cd0c0]=0x18; a->on_frame(); CHECK(said.size()==k+1 && said.back()==chest,"board mode: prompt reopened on the same disc");
+    ram[0x095cd0c0]=0x19; a->on_frame(); ram[0x095cd0c0]=6; a->on_frame();
+    k=said.size(); ram[0x095cd0c0]=0x19; a->on_frame(); CHECK(said.size()==k+1 && said.back()==chest,"board mode: prompt reopened straight to up");
+    ram[0x095cd410]=0x08b82ae0u; a->command(oga::Command::WhereAmI); CHECK(said.back()==onC,"board mode: focus on her disc, query reads her disc");
+    ram[0x095cd410]=0x08b82ae8u; ram[0x08b83714+0x84]=0x095cd082u; ram[0x095cd0c2]=0x19; a->command(oga::Command::WhereAmI); CHECK(said.back()==onC,"board mode: misaligned board, no prompt");
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=0x21; ram[0x095cd41c]=0x08b82ae8u; a->on_frame();
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Scan: D. Treasure Chest — Contains helpful items.","board mode: query reads the scan cursor");
+    ram[0x095cd41c]=0xFFFFFFFFu; ram[0x095cd0c0]=6; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()==onC,"board mode: scan off, query reads her disc");
+    ram[0x095cd0c2]=0; ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=0x19; ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82ae8u; a->on_frame();
+    a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("On D.",0)==0,"board mode: focus on the chest disc she stands on, query reads her disc");
+    ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd0c0]=6; a->on_frame();
+    ram[0x095cd410]=0x08b82ae0u; ram[0x08b83714+0x84]=0; ram[0x095cd0c0]=0; a->on_frame(); }
   ram[0x095cd41c]=0x08b82ae0u; a->on_frame(); CHECK(said.back()=="Scan: C.","scan on C");
   ram[0x095cd41c]=0x08b82ae8u; a->on_frame(); CHECK(said.back()=="Scan: D. Treasure Chest — Contains helpful items.","scan chest");
   ram[0x095cd41c]=0x08b82af0u; a->on_frame(); CHECK(said.back()=="Scan: E. Enemy manikin.","scan manikin");

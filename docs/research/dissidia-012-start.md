@@ -19492,3 +19492,48 @@ TESTS: the defeat menu's arrival, a move, the query, three choices, and
 a choice whose label is out of the table (2536 checks in all). All 7
 remaining sabotaged versions of the change failed them; an eighth, a
 check for no rows that the pause already makes, was taken out.
+
+## Addendum 131: Engage prompts reopened after Cancel, and Where am I on the board
+
+WHAT WAS WRONG: on a gateway board, an Engage prompt (a foe, a chest,
+an assist character) was spoken when it opened, but after Cancel the
+same prompt opened again in silence: pressing Down at Fleeting Flash on
+Sage's Path, Circle, then Down again showed the panel with nothing
+said. The same held for the prologue board's chest. And Where am I,
+with a prompt up or in Scan Mode, read the disc she stood on rather
+than the prompt or the scanned disc.
+
+WHY: prompts are announced when the focus pointer (0x095CD410) moves to
+a new target, because at rest it keeps the last target. After Cancel it
+stays on that disc, so reopening the same prompt changes nothing there.
+
+WHAT THE GAME KEEPS: the board object (field controller +0x84,
+0x095CD080 on both boards seen) has a mode word at +0x40. Sampled each
+frame on Sage's Path: 6 at rest and while hopping; on a press toward a
+piece the focus pointer moves first, then the mode reads 0x18 for three
+frames and 0x19 while the panel is up; Cancel puts it back to 6. Scan
+Mode reads 0x21 and Customization 0x1C. The prologue board's chest
+prompt read 0x19 too.
+
+THE CHANGE: a prompt is spoken when the focus moves to a new target, as
+before, or when the mode turns to 0x18 or 0x19 and this opening hasn't
+been spoken yet; leaving those modes clears that. Where am I reads the
+open prompt (mode 0x18 or 0x19, focus on another disc), else the disc
+under the Scan Mode cursor, else her disc. Where the board object can't
+be read, everything works as before.
+
+ON THE DISC (driver built from this tree): on Sage's Path disc 22, Down,
+Circle, Down speaks "Fleeting Flash — Lv 6. Battle stage: Order's
+Sanctuary. KP chance: Win battle. Engage / Cancel" both times, and Where
+am I with it up repeats it; after Circle it reads "On disc 22. ...". In
+Scan Mode, Where am I reads "Scan: disc 12. Idle Sky Pirate — Lv 6.
+...". On the prologue board, Circle then Right at the chest speaks the
+chest prompt again. Engaging still starts the fight. Not checked: other
+boards' board object address (the chain is read, not assumed).
+
+TESTS: the prompt opening once, no repeat while up or across a frame
+the board can't be read, Cancel silent, reopening (through 0x18 or
+straight to 0x19), the query with a prompt up, after Cancel, in Scan
+Mode, with a misaligned board pointer and with the focus on her own
+disc (2550 checks in all). All 12 sabotaged versions of the change
+failed them; two redundant checks were taken out.
