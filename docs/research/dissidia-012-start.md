@@ -19365,3 +19365,65 @@ TESTS: a manual page with the four item kinds as a list after a blank
 line, a Summonstone mid-sentence, the combination mark after a blank
 line and "Press Cross and face buttons" (2491 checks in all). All 8
 sabotaged versions of the new cases failed them.
+
+## Addendum 128: Routes on foot round the world map's mountains
+
+WHAT WAS MISSING: Where Am I gave each gateway's straight-line distance
+and side. After Crescent Lake the next gate, Sage's Path Gateway, is 87
+units ahead in a straight line, but mountains stand across that line.
+Walking at the gate stopped her against the rock about 50 units in, and
+nothing said which way round.
+
+WHAT THE GAME KEEPS: the world object that holds the gate points (the
+manager at 0x09AEF8D8, or its +0x108, picked by +0x210) also holds the
+field's collision mesh. +4 is a header: floats +0x10 and +0x18 are the
+mesh's least x and z, +0x1C and +0x24 its greatest (-0.5, -0.5 to
+377.75, 336 here), u32 +0x34 the point count (4708), +0x38 the plane
+count (5472) and +0x40 the face count (5647). +8 is the points, 16
+bytes each (x, y, z, 1.0), +0xC the planes (nx, ny, nz, d) and +0x14
+the faces, 24 bytes each: u16 flags, u16, u16 shape (1 a triangle, 2 a
+four-sided face), u16 plane, then three or four u16 point numbers from
++8 (0xFFFF after a triangle's three). The flags' high byte is 0x2D on
+3732 faces that cover the grass and roads; mountains, cliffs and water
+are 0x0C, 0x0D and 0x01, or no face at all. The game's ground query
+(0x088978C4, through 0x0889C708) walks the same tables.
+
+THE CHANGE: on Where Am I the adapter draws the 0x2D faces into a grid
+of one-unit cells (kept until the mesh's pointers or counts change),
+searches it from her cell in eight directions without cutting corners,
+and pulls each gateway's way straight between its corners. Gateways are
+then listed nearest on foot first, at most three. A way with no corner
+reads as before ("Gateway to Departure, 40 units left"). A way that
+bends gives its length on foot, the first stretch's side and length,
+and the turn after it: "Sage's Path Gateway, 109 units on foot: ahead
+62 units, then bear left". A stretch runs on until the way turns more
+than an eighth away from where it started. A gateway the search can't
+reach keeps its straight line and adds "no way on foot". With no mesh,
+or one that doesn't read, the line is as it was. With a route, the
+gateways are parted by semicolons, since the route lines have commas.
+
+ON THE DISC (driver built from this tree, from after-lake.state at
+323, 280): "Gateways: Sage's Path Gateway, 109 units on foot: ahead 62
+units, then bear left; Gateway of Fools and Hope, 141 units on foot:
+...; Gateway to Departure, 209 units on foot: ahead 80 units, then bear
+left." A script that read only that line, pushed the stick toward the
+first stretch's side for at most 8 units and asked again reached the
+gate in 18 asks (about 1200 frames), where the panel came up. Rerun at
+the gate, at the mountain wall (344, 234) and at three points on the
+way, the lines matched the way walked. The field camera swings round
+as she walks, so the side words change between asks; each was right
+for the camera at the time. Not seen: any other world map, and a pass
+narrower than a cell, which the grid would shut.
+
+TESTS: a synthetic mesh with a wall across the way to the gate ahead
+and a gap at its west end: the bend line, the gap shut by a bad point
+number, a NaN point, an unknown shape or a wall face, a clear line once
+the wall is ground, the shorter way listed first, standing off the
+ground, eight bad headers, a far mesh, a mesh 509 units wide, 20000
+faces read and 20001 refused, unaligned and off-RAM mesh pointers, and
+the mesh gone, a slanted gap whose cells meet only at their corners, a
+gate inside the wall (the nearest ground before it), a slight corner
+kept as one stretch and a triangle wound the other way (2528 checks in
+all). 29 of 30 sabotaged versions of the new code failed them; the
+other dropped the check that the mesh's greatest z is above its least,
+which leaves a grid with no rows and so the straight lines anyway.
