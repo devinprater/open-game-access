@@ -1708,6 +1708,12 @@ int main(){
   ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u;
   a->on_frame(); CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","hop to C");
   a->command(oga::Command::WhereAmI); CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","board query");
+  // Addendum 129: attached with the board already up (a save state loaded mid-board), no disc is the entry disc.
+  a->detach(); setfp(); CHECK(a->attach(&h),"board: attach mid-board"); a->on_frame();
+  CHECK(said.back()=="On C. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.","attached mid-board: no entry disc");
+  ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82ad8u; ram[0x095cd410]=0x08b82ad8u;
+  a->on_frame(); CHECK(said.back()=="On B. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","attached mid-board: B not the entry either");
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u; a->on_frame();
   ram[0x095cd410]=0x08b82ae8u;                            // chest prompt opens (target D)
   a->on_frame(); CHECK(said.back()=="Treasure Chest — Contains helpful items. Engage / Cancel","chest prompt");
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"prompt no repeat");

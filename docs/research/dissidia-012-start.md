@@ -19427,3 +19427,34 @@ kept as one stretch and a triangle wound the other way (2528 checks in
 all). 29 of 30 sabotaged versions of the new code failed them; the
 other dropped the check that the mesh's greatest z is above its least,
 which leaves a grid with no rows and so the straight lines anyway.
+
+## Addendum 129: No entry disc after attaching mid-board
+
+WHAT WAS WRONG: the disc spoken as "the entry disc" is the one she
+stands on when the adapter first sees the board go live. Attached with a
+board already up, as when a save state is loaded in the middle of
+Sage's Path, that was simply where she stood: loaded on disc 22, the
+adapter said "On disc 22, the entry disc" though she came in on disc 20
+(the disc under the pillar of light).
+
+WHAT THE GAME KEEPS: no word found in the board manager or the disc
+records names the entry disc. The manager's +0x44 points at a position
+that matched the entry on Sage's Path but held another disc on the
+prologue board and was 0 on Chapter 1's, so it isn't used.
+
+THE CHANGE: the board's entry is taken only when a frame without a live
+board has been seen since attaching. Attached mid-board, no disc is the
+entry disc for the rest of that visit; the next board she enters is
+read as before.
+
+ON THE DISC (driver built from this tree): loading the Sage's Path
+state on disc 22 reads "On disc 22. Left: disc 21, empty. ...", and the
+prologue state on C reads "On C. Left: B, empty. ...". Walking in at
+Sage's Path Gateway from the world map still reads "On disc 20, the
+entry disc." Not seen: whether the app re-attaches the adapter when a
+save state is loaded.
+
+TESTS: a detach and attach on disc C of the prologue table, then a hop
+to B, both without "the entry disc"; the board entered again after the
+Stigma exit still names its entry (2531 checks in all). All 4
+sabotaged versions of the change failed them.
