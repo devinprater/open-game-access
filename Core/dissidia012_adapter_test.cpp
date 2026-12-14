@@ -1709,6 +1709,24 @@ int main(){
   ram[0x095cd41c]=0xFFFFFFFFu;
   ram[0x08b82a24]=45; ram[0x095d123c]=0x08b82a30u+8u*45u; ram[0x095cd410]=0x08b82a30u+8u*45u;
   a->on_frame(); CHECK(said.back()=="On disc 45. Left: nothing. Right: nothing. Up: disc 35, empty. Down: Stigma of Chaos on disc 55.","lake disc 45");
+  // Addendum 122: a disc past 59 that the table leaves out (the chest disc 62 below 52)
+  // comes from the live disc objects, as a neighbour and as the disc she stands on.
+  ram[0x08b82a30+8*62]=1; ram[0x095cd570+0x40*62]=0xC1200000u; ram[0x095cd570+0x40*62+8]=0x41400000u;   // disc 62 at (-10,12)
+  ram[0x08b82a24]=52; ram[0x095d123c]=0x08b82a30u+8u*52u; ram[0x095cd410]=0x08b82a30u+8u*52u;
+  a->on_frame(); CHECK(said.back()=="On disc 52. Delusory Dragoon here. Left: nothing. Right: nothing. Up: disc 42, empty. Down: disc 62, empty.","lake: the untabled disc below 52");
+  ram[0x08b82a24]=62; ram[0x095d123c]=0x08b82a30u+8u*62u; ram[0x095cd410]=0x08b82a30u+8u*62u;
+  a->on_frame(); CHECK(said.back()=="On disc 62. Left: nothing. Right: nothing. Up: Delusory Dragoon on disc 52. Down: nothing.","lake: standing on the untabled disc");
+  // A tabled disc whose live object sits there is not taken for it: the table placed it.
+  ram[0x08b82a30+8*62]=0; ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x41400000u;
+  ram[0x08b82a24]=52; ram[0x095d123c]=0x08b82a30u+8u*52u; ram[0x095cd410]=0x08b82a30u+8u*52u;
+  a->on_frame(); CHECK(said.back()=="On disc 52. Delusory Dragoon here. Left: nothing. Right: nothing. Up: disc 42, empty. Down: nothing.","lake: a tabled disc's live object is not an extra neighbour");
+  ram.erase(0x095cd570+0x40*42); ram.erase(0x095cd570+0x40*42+8);
+  // Standing on a grid that is neither in the table nor a live disc stays silent.
+  ram[0x08b82a24]=62; ram[0x095d123c]=0x08b82a30u+8u*62u; ram[0x095cd410]=0x08b82a30u+8u*62u;
+  k=said.size(); a->on_frame(); CHECK(said.size()==k,"lake: a grid that is no disc, silent");
+  ram.erase(0x095cd570+0x40*62); ram.erase(0x095cd570+0x40*62+8);
+  ram[0x08b82a24]=45; ram[0x095d123c]=0x08b82a30u+8u*45u; ram[0x095cd410]=0x08b82a30u+8u*45u;
+  a->on_frame();
   ram[0x095cd410]=0x08b82a30u+8u*55u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos — Engaging this piece finishes the level. Engage / Cancel","lake stigma prompt");
   ram[0x08b83714+0x68]=3; a->on_frame(); CHECK(said.back()=="Level finished.","lake exit to field");
   k=said.size(); a->on_frame(); CHECK(said.size()==k,"lake exit no repeat");

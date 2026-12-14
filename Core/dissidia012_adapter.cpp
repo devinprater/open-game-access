@@ -2024,7 +2024,7 @@ static bool BoardCells(int* gridOut, const BoardDef** defOut)
     if (u32(BOARD_MGR_CUR) != BOARD_RECORDS + 8u * g) return false;
     const BoardDef* def = IdentifyBoard();
     if (def) {
-        if (!DiscForGrid(def, (int) g)) return false;
+        if (!DiscForGrid(def, (int) g) && !DiscExists((int) g)) return false;
     } else {
         if (!DiscExists((int) g)) return false;
         def = &kGenericDef;
@@ -2172,21 +2172,25 @@ static bool PieceOnDisc(const BoardDef* def, int grid, DiscPiece* p)
 }
 
 // Neighbour lookup: a known board answers from its table; the generic board
-// answers from the live disc objects' coordinates.
+// answers from the live disc objects' coordinates, and so does a known board for
+// a disc its table leaves out (Crescent Lake's chest disc 62 below 52, addendum
+// 122: the fingerprint only covers discs 0 to 59).
 static bool NeighbourDisc(const BoardDef* def, int grid, int dx, int dz, int* outGrid)
 {
-    if (def && def->discs) {
-        const BoardDisc* cur = DiscForGrid(def, grid);
-        if (!cur) return false;
-        const BoardDisc* nd = DiscAt(def, cur->x + dx, cur->z + dz);
-        if (!nd) return false;
-        *outGrid = nd->grid;
-        return true;
-    }
+    bool tabled = def && def->discs;
     int cx, cz;
-    if (!DiscCoords(grid, &cx, &cz)) return false;
+    const BoardDisc* cur = tabled ? DiscForGrid(def, grid) : nullptr;
+    if (cur) {
+        cx = cur->x;
+        cz = cur->z;
+    } else if (!DiscCoords(grid, &cx, &cz)) return false;
+    if (tabled) {
+        const BoardDisc* nd = DiscAt(def, cx + dx, cz + dz);
+        if (nd) { *outGrid = nd->grid; return true; }
+    }
     for (int g = 0; g < 70; g++) {
         if (g == grid || !DiscExists(g)) continue;
+        if (tabled && DiscForGrid(def, g)) continue;
         int x, z;
         if (DiscCoords(g, &x, &z) && x == cx + dx && z == cz + dz) { *outGrid = g; return true; }
     }
