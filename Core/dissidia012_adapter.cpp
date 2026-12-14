@@ -6984,13 +6984,53 @@ static int CustNow(uint32_t* block, int* row)
     if (u32(b + CUST_BANNERS) == CUST_BANNERS_ON) return 5;   // the page or the list comes after them
     return EventFlag(FLAG_CUST_INTRO) == 0 ? 1 : 2;   // no flag words: no page to claim
 }
+// ---- The guide's pages (addendum 123) ----
+// Before the list, the guide can put up a run of pages: the introduction, then one for each
+// new thing (Equipping Accessories, Battlegen, ...), all while the introduction's flag is clear.
+// The page window is the word at 0x08B84B4C (P): P+0xEDC the help file's handle and P+0xEE0 the
+// table (2), P+0x10A4 the page showing. Page i is a 28-byte record from P+0x1A: s16 +0x20 how
+// many texts it has, +0x22 its title's line and +0x24 its first text's line in that table.
+static const uint32_t GUIDE_HOLDER = 0x08B84B4Cu, GUIDE_FILE = 0xEDCu, GUIDE_TABLE = 0xEE0u, GUIDE_PAGE = 0x10A4u;
+static const uint32_t GUIDE_REC = 28u, GUIDE_COUNT = 0x20u, GUIDE_TITLE = 0x22u, GUIDE_TEXT = 0x24u, GUIDE_PAGES = 0x96u;
+// The page showing and its lines; -1, with the lines untouched, when the window can't be read
+// (the fixed introduction lines then stand), -2 for a page with more than one text (which one shows is not measured,
+// so only its title is read).
+static int GuidePage(uint32_t b, int* title, int* text)
+{
+    uint32_t P = u32(GUIDE_HOLDER);
+    if (!PdmHeap(P) || u32(P + GUIDE_FILE) != u32(b + CUST_HELP_FILE) || u32(P + GUIDE_TABLE) != 2u) return -1;
+    uint32_t i = u32(P + GUIDE_PAGE);
+    if (i >= GUIDE_PAGES) return -1;
+    uint32_t r = P + GUIDE_REC * i;
+    int count = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_COUNT);
+    if (count < 1 || count > 9) return -1;
+    *title = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_TITLE);
+    *text = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_TEXT);
+    return count == 1 ? (int) i : -2;
+}
+// The page's lines as one number, so a new page reads as an arrival and the same page doesn't.
+static int GuideKey(uint32_t b)
+{
+    int tl = 1, xl = 14;   // left as they are when the window can't be read
+    GuidePage(b, &tl, &xl);
+    return (tl & 0x3FF) * 1024 + (xl & 0x3FF);
+}
 static bool CustIntroLine(uint32_t b, char* out, size_t cap)
 {
     uint32_t t = PakTable(u32(b + CUST_HELP_FILE), 2u);
     char title[96], text[1024];
     size_t shown;
-    if (!MsgLine(t, 14, text, sizeof text, &shown)) return false;
-    if (!MsgLine(t, 1, title, sizeof title, &shown)) snprintf(title, sizeof title, "Introduction");
+    int tl = 1, xl = 14, page = GuidePage(b, &tl, &xl);   // -1 leaves the introduction's lines
+    if (page == -2) {
+        if (!MsgLine(t, tl, title, sizeof title, &shown)) return false;
+        snprintf(out, cap, "Customization %s. Circle to close.", title);
+        return true;
+    }
+    if (!MsgLine(t, xl, text, sizeof text, &shown)) return false;
+    if (!MsgLine(t, tl, title, sizeof title, &shown)) {
+        if (tl != 1) return false;
+        snprintf(title, sizeof title, "Introduction");
+    }
     snprintf(out, cap, "Customization %s. %s Circle to close.", title, text);
     return true;
 }
@@ -7835,7 +7875,7 @@ static void CustFrame(void)
     g_lvlState = -1;
     CustView v = { 0, -1, -1, -1, 0, b, 0 };
     if (k == 3) v = CustPart(b, row);
-    int key = k == 3 ? CustViewKey(v) : k;
+    int key = k == 3 ? CustViewKey(v) : k == 1 ? 1 + 256 * GuideKey(b) : k;
     if (k == 1 || k == 2) CustKeepNames(b);
     int vrow = k == 3 ? v.row : row;
     bool helped = k == 2 || (k == 3 && CustHelped(v.kind));

@@ -3313,6 +3313,35 @@ int main(){
     size_t k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()==intro,"customization: introduction page read with its pictures and Start named");
     a->on_frame(); CHECK(said.size()==k+1,"customization: introduction no repeat");
     a->command(oga::Command::WhereAmI); CHECK(said.back()==intro,"customization: query reads the introduction");
+    // The guide's pages (addendum 123): the window at the word 0x08B84B4C, the page showing at
+    // +0x10A4, 28-byte records from +0x1A (+0x20 how many texts, +0x22 title, +0x24 first text).
+    { const uint32_t GH=0x08b84b4c, GP=0x09701640, GQ=0x09703002;
+      put(P1,2,9,cat({0x25c7},txt("Equipping Accessories"))); put(P1,2,24,txt("You got an accessory! Good!"));
+      put(P1,2,2,cat({0x25c6},txt("Viewing Your Stats")));
+      auto rec=[&](uint32_t i,int n,int t,int x){ uint32_t r=GP+28*i; ram[r+0x20]=(uint32_t)n; ram[r+0x22]=(uint32_t)t; ram[r+0x24]=(uint32_t)x; };
+      rec(0,1,1,14); rec(1,2,2,15); rec(2,2,99,15); rec(7,1,9,24); rec(8,1,99,24); rec(9,1,9,25);
+      ram[GH]=GP; ram[GP+0xedc]=H1; ram[GP+0xee0]=2; ram[GP+0x10a4]=0;
+      k=said.size(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"guide: the window on the introduction, no repeat");
+      const std::string acc="Customization Equipping Accessories. You got an accessory! Good! Circle to close.";
+      ram[GP+0x10a4]=7; a->on_frame(); CHECK(said.size()==k+1 && said.back()==acc,"guide: the next page is read as it comes up");
+      a->on_frame(); CHECK(said.size()==k+1,"guide: no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==acc,"guide: query reads the page showing");
+      ram[GP+0x10a4]=1; a->on_frame(); CHECK(said.back()=="Customization Viewing Your Stats. Circle to close.","guide: a page of two texts gives its title alone");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization Viewing Your Stats. Circle to close.","guide: query on a page of two texts");
+      ram[GP+0x10a4]=8; k=said.size(); a->on_frame(); CHECK(said.size()==k,"guide: a page whose title can't be read, silent");
+      ram[GP+0x10a4]=2; a->on_frame(); CHECK(said.size()==k,"guide: a page of two texts whose title can't be read, silent");
+      ram[GP+0x10a4]=7; a->on_frame(); put(P1,2,25,txt("Another accessory!")); ram[GP+0x10a4]=9; a->on_frame();
+      CHECK(said.back()=="Customization Equipping Accessories. Another accessory! Circle to close.","guide: a page with the same title and another text is read");
+      // Each guard leaves the window unread, so the fixed introduction lines stand.
+      struct GG { uint32_t at, bad; const char* m; } gg[]={ {GP+0xedc,H2,"guide: another file's window"}, {GP+0xee0,3,"guide: another table"},
+        {GP+0x10a4,0x96,"guide: a page past the records"}, {GP+0x7*28+0x20,0,"guide: a page with no text"}, {GP+0x7*28+0x20,10,"guide: a page with ten texts"},
+        {GH,GQ,"guide: an unaligned window"}, {GH,0,"guide: no window"} };
+      // The unaligned window leads on to a good-looking one, so only the alignment check stops it.
+      ram[GP+28*0x96+0x20]=1; ram[GP+28*0x96+0x22]=9; ram[GP+28*0x96+0x24]=24;   // a good-looking record past the last
+      ram[GQ+0xedc]=H1; ram[GQ+0xee0]=2; ram[GQ+0x10a4]=7; ram[GQ+7*28+0x20]=1; ram[GQ+7*28+0x22]=9; ram[GQ+7*28+0x24]=24;
+      for(const GG& g: gg){ ram[GP+0x10a4]=7; a->on_frame(); CHECK(said.back()==acc,g.m); uint32_t keep=ram[g.at]; ram[g.at]=g.bad; a->on_frame(); CHECK(said.back()==intro,g.m); ram[g.at]=keep; }
+      ram[GP+0x10a4]=0; a->on_frame(); CHECK(said.back()==intro,"guide: back to the introduction's page");
+      ram.erase(GH); for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=GP && it->first<GP+0x3100) it=ram.erase(it); else ++it; } a->on_frame(); }
     ram[F+0xc8]=0x40; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization: closing the introduction reads the list");
     ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame(); CHECK(said.back()=="Equipment. Equip weapons and armor.","customization: move reads the row and its help");
     ram[C+4]=4; ram[B+0x2e04]=107; a->on_frame(); CHECK(said.back()=="Assist, unavailable. No assist character selected.","customization: greyed row is unavailable");

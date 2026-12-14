@@ -19125,3 +19125,53 @@ live disc staying silent (2393 checks in all). 6 of 7 sabotaged
 versions of the change failed them; the one that passed drops a check
 that a neighbour is not the disc she stands on, which a step of four
 can never land on anyway.
+
+## Addendum 123: The guide's pages before the list
+
+WHAT WAS MISSING: after Crescent Lake, opening Customization put up
+the introduction and then a run of the guide's pages, one for each new
+thing: Equipping Items, Equipping Accessories, Battlegen and
+Accomplishments, each closed with Circle. The adapter read the
+introduction and then nothing: every later page still read as the
+introduction, on Where Am I too, because it took any page before the
+list (the introduction's flag 0x646 still clear) to be the
+introduction and read fixed lines 1 and 14 of the help file's table 2.
+
+WHAT THE GAME KEEPS: the page window is the word at 0x08B84B4C (P,
+0x09701640 on the disc). P+0xEDC is the help file's handle, P+0xEE0
+the table (2) and P+0x10A4 the page showing. Page i is a 28-byte
+record from P+0x1A: s16 +0x20 how many texts it has, +0x22 its
+title's line and +0x24 its first text's line. The routine around
+0x088FD0A0 draws them through the message routine at 0x0887B3EC (the
+title from 0x088FD1F8, the text from 0x088FD388). Table 2 holds titles
+1 to 13 (Introduction, Viewing Your Stats, the chocobo pages, then the
+◇ pages for abilities, items, accessories, summons, Battlegen,
+accomplishments and shops) and their texts from 14. On this save the
+pages came as records 0, 6, 7, 8 and 9 (Introduction, Items,
+Accessories, Battlegen, Accomplishments).
+
+THE CHANGE: while the introduction's flag is clear, the page read is
+the one at P+0x10A4, with its own title and text: "Customization
+Equipping Accessories. You got an accessory! Good! ... Circle to
+close." Each new page is read as it comes up, and Where Am I reads the
+page showing. A page with more than one text (Viewing Your Stats) gives
+its title alone, since which text shows was not measured. When the
+window can't be read the fixed introduction lines stand as before.
+
+ON THE DISC (driver built from this tree, from the introduction page
+after the banners, pressing Circle on each page): the introduction,
+then Equipping Items, Equipping Accessories, Battlegen and
+Accomplishments, each with Where Am I, then the list ("Customization.
+Abilities."). Not seen: a page with two texts, the chocobo, summons
+and shop pages.
+
+TESTS: the window on the introduction not read again, the next page
+read as it comes up, no repeat, Where Am I on it, a page of two texts
+by its title alone (and on Where Am I), a page whose title can't be
+read silent, either kind, a page with the same title and another text
+read as new, the guards (another file's window, another table, a page
+past the records with a good-looking record there, a page with no
+text or ten, an unaligned window leading to a good-looking one, no
+window), each leaving the introduction's fixed lines, and back to the
+introduction's page (2417 checks in all). All 17 sabotaged versions of
+the new code failed them.
