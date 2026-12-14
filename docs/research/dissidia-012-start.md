@@ -19087,3 +19087,41 @@ that check stops it); and a count past five (2389 checks in all). 15
 of 16 sabotaged versions of the new code failed it; the one that
 passed widens the line bound to line 4, whose number placeholder
 refuses the name the wider bound would hand it.
+## Addendum 122: Crescent Lake's chest disc
+
+WHAT WAS MISSING: on Chapter 1's Crescent Lake board the board reader
+said "Down: nothing" from disc 52, though pressing Down there raises a
+Treasure Chest's Engage prompt. The chest stands on disc 62, at
+(-10, 12) in the live disc objects, and the board's table (session 13)
+lists 19 discs without it. Stepping onto disc 62 was worse: the
+reader went silent, because a known board only accepted discs from its
+own table.
+
+WHY THE FINGERPRINT STILL MATCHED: IdentifyBoard checks that every
+existing disc from 0 to 59 is in the table; records past 59 were never
+checked against another board, so disc 62 did not stop the table from
+matching, and it should not.
+
+THE CHANGE: a known board still answers its neighbours from its table
+first. Where the table has nothing in a direction, a live disc the
+table leaves out answers instead, found by its coordinates as on an
+unknown board; a disc the table does list is never taken from its live
+object. Standing on a live disc the table leaves out is read like any
+other ("On disc 62."), with its neighbours found the same way. What a
+disc holds comes from the live pieces as before, so the chest is named
+until it is looted.
+
+ON THE DISC (driver built from this tree, from the state on disc 52
+next to the chest): Where Am I says "Down: Treasure Chest on disc 62.";
+after the chest is opened, "Down: disc 62, empty."; pressing Down then
+moves her onto it and the reader says "On disc 62. Left: nothing.
+Right: nothing. Up: disc 52, the entry disc. Down: nothing." (52 reads
+as the entry disc only because the driver attached on that state).
+
+TESTS: the untabled disc below 52, standing on it with the tabled
+Dragoon above, a tabled disc whose live object sits at the gap not
+taken for a neighbour, and a grid that is neither in the table nor a
+live disc staying silent (2393 checks in all). 6 of 7 sabotaged
+versions of the change failed them; the one that passed drops a check
+that a neighbour is not the disc she stands on, which a step of four
+can never land on anyway.
