@@ -3317,17 +3317,21 @@ int main(){
     // +0x10A4, 28-byte records from +0x1A (+0x20 how many texts, +0x22 title, +0x24 first text).
     { const uint32_t GH=0x08b84b4c, GP=0x09701640, GQ=0x09703002;
       put(P1,2,9,cat({0x25c7},txt("Equipping Accessories"))); put(P1,2,24,txt("You got an accessory! Good!"));
-      put(P1,2,2,cat({0x25c6},txt("Viewing Your Stats")));
-      auto rec=[&](uint32_t i,int n,int t,int x){ uint32_t r=GP+28*i; ram[r+0x20]=(uint32_t)n; ram[r+0x22]=(uint32_t)t; ram[r+0x24]=(uint32_t)x; };
+      put(P1,2,2,cat({0x25c6},txt("Viewing Your Stats"))); put(P1,2,15,txt("Below is a summary.")); put(P1,2,16,txt("ATK (attack power)"));
+      auto rec=[&](uint32_t i,int n,int t,int x){ uint32_t r=GP+28*i; ram[r+0x20]=(uint32_t)n; ram[r+0x22]=(uint32_t)t; ram[r+0x24]=(uint32_t)x; ram[r+0x26]=(uint32_t)x+1; };
       rec(0,1,1,14); rec(1,2,2,15); rec(2,2,99,15); rec(7,1,9,24); rec(8,1,99,24); rec(9,1,9,25);
-      ram[GH]=GP; ram[GP+0xedc]=H1; ram[GP+0xee0]=2; ram[GP+0x10a4]=0;
+      ram[GH]=GP; ram[GP+0xedc]=H1; ram[GP+0xee0]=2; ram[GP+0x10a4]=0; ram[GP+0x10ec]=0;
       k=said.size(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"guide: the window on the introduction, no repeat");
       const std::string acc="Customization Equipping Accessories. You got an accessory! Good! Circle to close.";
       ram[GP+0x10a4]=7; a->on_frame(); CHECK(said.size()==k+1 && said.back()==acc,"guide: the next page is read as it comes up");
       a->on_frame(); CHECK(said.size()==k+1,"guide: no repeat");
       a->command(oga::Command::WhereAmI); CHECK(said.back()==acc,"guide: query reads the page showing");
-      ram[GP+0x10a4]=1; a->on_frame(); CHECK(said.back()=="Customization Viewing Your Stats. Circle to close.","guide: a page of two texts gives its title alone");
-      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization Viewing Your Stats. Circle to close.","guide: query on a page of two texts");
+      // A page of two texts turns with Left and Right: P+0x10EC is the text showing (addendum 125).
+      ram[GP+0x10a4]=1; a->on_frame(); CHECK(said.back()=="Customization Viewing Your Stats, page 1 of 2. Below is a summary. Circle to close.","guide: a page of two texts reads its first");
+      ram[GP+0x10ec]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Customization Viewing Your Stats, page 2 of 2. ATK (attack power) Circle to close.","guide: turning the page reads the second text");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization Viewing Your Stats, page 2 of 2. ATK (attack power) Circle to close.","guide: query on a page of two texts");
+      ram[GP+0x10ec]=2; a->on_frame(); CHECK(said.back()==intro,"guide: a text past the page's leaves the introduction's lines");
+      ram[GP+0x10ec]=0;
       ram[GP+0x10a4]=8; k=said.size(); a->on_frame(); CHECK(said.size()==k,"guide: a page whose title can't be read, silent");
       ram[GP+0x10a4]=2; a->on_frame(); CHECK(said.size()==k,"guide: a page of two texts whose title can't be read, silent");
       ram[GP+0x10a4]=7; a->on_frame(); put(P1,2,25,txt("Another accessory!")); ram[GP+0x10a4]=9; a->on_frame();
@@ -3343,6 +3347,49 @@ int main(){
       ram[GP+0x10a4]=0; a->on_frame(); CHECK(said.back()==intro,"guide: back to the introduction's page");
       ram.erase(GH); for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=GP && it->first<GP+0x3100) it=ram.erase(it); else ++it; } a->on_frame(); }
     ram[F+0xc8]=0x40; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization: closing the introduction reads the list");
+    // Start's manual (addendum 125): the guide's window with P+8 2 (the list of topics) or 5 (a
+    // page), P+0x14 the heading's line, P+0x18 the topics, the list's cursor at P+0x10A0.
+    { const uint32_t GH=0x08b84b4c, MP=0x09701640, MC=MP+0x10a0;
+      put(P1,2,0,txt("Customization Menu")); put(P1,2,1,cat({0x25c6},txt("Introduction"))); put(P1,2,2,cat({0x25c6},txt("Viewing Your Stats")));
+      put(P1,2,9,cat({0x25c7},txt("Equipping Accessories"))); put(P1,2,24,txt("You got an accessory! Good!"));
+      put(P1,2,15,txt("Below is a summary.")); put(P1,2,16,txt("ATK (attack power)"));
+      auto rec=[&](uint32_t i,int n,int t,int x){ uint32_t r=MP+28*i; ram[r+0x20]=(uint32_t)n; ram[r+0x22]=(uint32_t)t; ram[r+0x24]=(uint32_t)x; ram[r+0x26]=(uint32_t)x+1; };
+      rec(0,1,1,14); rec(1,2,2,15); rec(2,1,9,24);
+      ram[MP+0xedc]=H1; ram[MP+0xee0]=2; ram[MP+8]=2; ram[MP+0x14]=0; ram[MP+0x18]=3; ram[MP+0x10ec]=0xfbfbfbfb;
+      ram[MC]=0xc; ram[MC+4]=0; ram[MC+0xc]=2; ram[MC+0x20]=0; ram[MC+0x24]=2; ram[GH]=MP;
+      k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Manual, Customization Menu. Introduction","manual: opening names the heading and the topic");
+      a->on_frame(); CHECK(said.size()==k+1,"manual: no repeat");
+      ram[MC+4]=1; a->on_frame(); CHECK(said.back()=="Viewing Your Stats","manual: a move on the list");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual, Customization Menu: Viewing Your Stats, 2 of 3","manual: query on the list");
+      ram[MP+8]=5; ram[MP+0x10ec]=0; a->on_frame(); CHECK(said.back()=="Viewing Your Stats, page 1 of 2. Below is a summary.","manual: a topic's page of two texts");
+      ram[MP+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Page 2 of 2. ATK (attack power)","manual: turning the page");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual, Customization Menu, Viewing Your Stats, page 2 of 2. ATK (attack power)","manual: query on a page");
+      ram[MP+8]=2; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Viewing Your Stats","manual: back on the list, the topic alone");
+      ram[MC+4]=2; a->on_frame(); ram[MP+8]=5; ram[MP+0x10ec]=0; a->on_frame(); CHECK(said.back()=="Equipping Accessories. You got an accessory! Good!","manual: a page of one text");
+      ram[MP+8]=2; a->on_frame(); ram[MC+4]=1; a->on_frame(); ram[MP+8]=5; ram[MP+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Viewing Your Stats, page 2 of 2. ATK (attack power)","manual: a page opened on its second text names the topic");
+      ram[MC+4]=2; ram[MP+0x10ec]=0; a->on_frame(); CHECK(said.back()=="Equipping Accessories. You got an accessory! Good!","manual: another topic's page with no list between names its topic");
+      ram[MC+4]=1; ram[MP+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Viewing Your Stats, page 2 of 2. ATK (attack power)","manual: and back");
+      ram[MP+8]=2; a->on_frame();
+      { uint32_t keep=ram[MP+0x14]; ram[MP+0x14]=200; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual: Viewing Your Stats, 2 of 3","manual: a heading that can't be read"); ram[MP+0x14]=keep; }
+      { ram[B+0xb3c]=9; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual, Customization Menu: Viewing Your Stats, 2 of 3","manual: over a part too"); ram[B+0xb3c]=5; }
+      { ram[F+0xc8]=0; a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Customization Viewing Your Stats",0)==0,"manual: not while the introduction's flag is clear"); ram[F+0xc8]=0x40; }
+      const std::string list="Customization. Abilities, 1 of 7. Customize attacks and passive abilities.";
+      struct MG { uint32_t at, bad; const char* m; } mg[]={ {MP+8,3,"manual: another state"}, {MP+0x18,0,"manual: no topics"}, {MP+0x18,31,"manual: too many topics"},
+        {MC,8,"manual: another cursor"}, {MC+0x20,1,"manual: another first row"}, {MC+0x24,3,"manual: the cursor's bounds disagree"}, {MC+4,3,"manual: a row past the last"},
+        {MP+0xedc,H2,"manual: another file's window"}, {MP+0xee0,3,"manual: another table"}, {GH,0,"manual: no window"} };
+      for(const MG& g: mg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; a->command(oga::Command::WhereAmI); CHECK(said.back()==list,g.m); ram[g.at]=keep; }
+      { ram[MP+0x18]=4; ram[MC+0xc]=3; ram[MC+0x24]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual, Customization Menu: Viewing Your Stats, 2 of 4","manual: the cursor's last row is the topics'");
+        ram[MP+0x18]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()==list,"manual: a last row that isn't the topics'"); ram[MC+0xc]=2; ram[MC+0x24]=2; }
+      { ram[MP+8]=5; ram[MP+0x10ec]=2; a->command(oga::Command::WhereAmI); CHECK(said.back()==list,"manual: a text past the page's"); ram[MP+0x10ec]=0; ram[MP+8]=2; }
+      // Topic counts out of range, each with a cursor that agrees with it.
+      { ram[MP+0x18]=0; ram[MC+0xc]=0xffffffff; ram[MC+0x24]=0xffffffff; a->command(oga::Command::WhereAmI); CHECK(said.back()==list,"manual: no topics, with a cursor to match");
+        ram[MP+0x18]=31; ram[MC+0xc]=30; ram[MC+0x24]=30; a->command(oga::Command::WhereAmI); CHECK(said.back()==list,"manual: 31 topics, with a cursor to match");
+        ram[MP+0x18]=3; ram[MC+0xc]=2; ram[MC+0x24]=2; }
+      { rec(3,1,1,14); ram[MP+8]=5; ram[MC+4]=3; ram[MP+0x10ec]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()==list,"manual: a page past the topics");
+        ram[MC+4]=1; ram[MP+8]=2; }
+      ram[MP+8]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Customization. Abilities. Customize attacks and passive abilities.","manual: closing reads the list");
+      ram[MP+8]=2; a->on_frame(); CHECK(said.back()=="Manual, Customization Menu. Viewing Your Stats","manual: opening again on the same topic names the heading");
+      ram.erase(GH); for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=MP && it->first<MP+0x3100) it=ram.erase(it); else ++it; } a->on_frame(); }
     ram[C+4]=1; ram[B+0x2e04]=1; a->on_frame(); CHECK(said.back()=="Equipment. Equip weapons and armor.","customization: move reads the row and its help");
     ram[C+4]=4; ram[B+0x2e04]=107; a->on_frame(); CHECK(said.back()=="Assist, unavailable. No assist character selected.","customization: greyed row is unavailable");
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization. Assist, unavailable, 5 of 7. No assist character selected.","customization: query gives the place in the list");

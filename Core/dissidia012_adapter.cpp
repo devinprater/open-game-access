@@ -6973,16 +6973,17 @@ static uint32_t CustBlock(void)
 }
 // 0 none, 1 the introduction page, 2 the top list, 3 inside the part the cursor chose (*row),
 // 4 the Adjust Level screen's state (addendum 78), 5 the banners before the list (addendum 120).
+static bool CmUp(uint32_t b);
 static int CustNow(uint32_t* block, int* row)
 {
     uint32_t b = CustBlock();
     *block = b;
     if (!b) return 0;
     *row = (int) u32(b + CUST_CURSOR + 4u);
-    if (u32(b + CUST_STATE) == CUST_PART) return 3;
     if (u32(b + CUST_STATE) == CUST_LEVEL) return 4;
     if (u32(b + CUST_BANNERS) == CUST_BANNERS_ON) return 5;   // the page or the list comes after them
-    return EventFlag(FLAG_CUST_INTRO) == 0 ? 1 : 2;   // no flag words: no page to claim
+    int k = u32(b + CUST_STATE) == CUST_PART ? 3 : EventFlag(FLAG_CUST_INTRO) == 0 ? 1 : 2;   // no flag words: no page to claim
+    return k != 1 && CmUp(b) ? 6 : k;   // Start's manual over the list or a part
 }
 // ---- The guide's pages (addendum 123) ----
 // Before the list, the guide can put up a run of pages: the introduction, then one for each
@@ -6992,21 +6993,25 @@ static int CustNow(uint32_t* block, int* row)
 // many texts it has, +0x22 its title's line and +0x24 its first text's line in that table.
 static const uint32_t GUIDE_HOLDER = 0x08B84B4Cu, GUIDE_FILE = 0xEDCu, GUIDE_TABLE = 0xEE0u, GUIDE_PAGE = 0x10A4u;
 static const uint32_t GUIDE_REC = 28u, GUIDE_COUNT = 0x20u, GUIDE_TITLE = 0x22u, GUIDE_TEXT = 0x24u, GUIDE_PAGES = 0x96u;
+// A page of more than one text turns with Left and Right: P+0x10EC is the text showing, and the
+// texts' lines are s16 from the record's +0x24 on (addendum 125).
+static const uint32_t GUIDE_AT = 0x10ECu;
 // The page showing and its lines; -1, with the lines untouched, when the window can't be read
-// (the fixed introduction lines then stand), -2 for a page with more than one text (which one shows is not measured,
-// so only its title is read).
-static int GuidePage(uint32_t b, int* title, int* text)
+// (the fixed introduction lines then stand). *at and *count say which of the page's texts shows.
+static int GuidePage(uint32_t b, int* title, int* text, int* at = nullptr, int* count = nullptr)
 {
     uint32_t P = u32(GUIDE_HOLDER);
     if (!PdmHeap(P) || u32(P + GUIDE_FILE) != u32(b + CUST_HELP_FILE) || u32(P + GUIDE_TABLE) != 2u) return -1;
     uint32_t i = u32(P + GUIDE_PAGE);
     if (i >= GUIDE_PAGES) return -1;
-    uint32_t r = P + GUIDE_REC * i;
-    int count = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_COUNT);
-    if (count < 1 || count > 9) return -1;
+    uint32_t r = P + GUIDE_REC * i, j = u32(P + GUIDE_AT);
+    int n = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_COUNT);
+    if (n < 1 || n > 9 || j >= (uint32_t) n) return -1;
     *title = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_TITLE);
-    *text = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_TEXT);
-    return count == 1 ? (int) i : -2;
+    *text = (int16_t) g_host->read16(g_host->ctx, r + GUIDE_TEXT + 2u * j);
+    if (at) *at = (int) j;
+    if (count) *count = n;
+    return (int) i;
 }
 // The page's lines as one number, so a new page reads as an arrival and the same page doesn't.
 static int GuideKey(uint32_t b)
@@ -7018,21 +7023,88 @@ static int GuideKey(uint32_t b)
 static bool CustIntroLine(uint32_t b, char* out, size_t cap)
 {
     uint32_t t = PakTable(u32(b + CUST_HELP_FILE), 2u);
-    char title[96], text[1024];
+    char title[96], text[1024], of[32] = "";
     size_t shown;
-    int tl = 1, xl = 14, page = GuidePage(b, &tl, &xl);   // -1 leaves the introduction's lines
-    if (page == -2) {
-        if (!MsgLine(t, tl, title, sizeof title, &shown)) return false;
-        snprintf(out, cap, "Customization %s. Circle to close.", title);
-        return true;
-    }
+    int tl = 1, xl = 14, at = 0, n = 1;
+    GuidePage(b, &tl, &xl, &at, &n);   // -1 leaves the introduction's lines
     if (!MsgLine(t, xl, text, sizeof text, &shown)) return false;
     if (!MsgLine(t, tl, title, sizeof title, &shown)) {
         if (tl != 1) return false;
         snprintf(title, sizeof title, "Introduction");
     }
-    snprintf(out, cap, "Customization %s. %s Circle to close.", title, text);
+    if (n > 1) snprintf(of, sizeof of, ", page %d of %d", at + 1, n);
+    snprintf(out, cap, "Customization %s%s. %s Circle to close.", title, of, text);
     return true;
+}
+// ---- Start's manual (addendum 125) ----
+// Start over Customization's list, or inside a part, opens the help manual in the guide's
+// window: P+8 is 2 while its list of topics shows and 5 while a topic's page does, P+0x14 the
+// heading's line ("Customization Menu", or the part's name), s16 P+0x18 how many topics (one
+// record each, as the guide's pages), and the list's cursor P+0x10A0 (flags 0xC, +4 the row,
+// which is the record and so the guide's page index, +0xC and +0x24 the last row). Cross
+// opens a topic's page, Left and Right turn its texts, Circle goes back and closes.
+static const uint32_t CM_STATE = 8u, CM_HEAD = 0x14u, CM_COUNT = 0x18u, CM_CURSOR = 0x10A0u;
+static const int CM_LIST = 2, CM_PAGE = 5, CM_TOPICS = 30;
+static void AddSentence(char* out, size_t cap, const char* text);
+struct CmView { int state, head, topics, row, title, text, at, texts; };
+static bool CmNow(uint32_t b, CmView& m)
+{
+    uint32_t P = u32(GUIDE_HOLDER), c = P + CM_CURSOR;
+    if (!PdmHeap(P) || u32(P + GUIDE_FILE) != u32(b + CUST_HELP_FILE) || u32(P + GUIDE_TABLE) != 2u) return false;
+    m.state = (int) u32(P + CM_STATE);
+    if (m.state != CM_LIST && m.state != CM_PAGE) return false;
+    m.head = (int16_t) g_host->read16(g_host->ctx, P + CM_HEAD);
+    m.topics = (int16_t) g_host->read16(g_host->ctx, P + CM_COUNT);
+    if (m.topics < 1 || m.topics > CM_TOPICS) return false;
+    uint32_t last = u32(c + 0xCu);
+    if (u32(c) != 0xCu || u32(c + 0x20u) != 0 || u32(c + 0x24u) != last || last != (uint32_t) (m.topics - 1)) return false;
+    m.at = 0; m.texts = 1;
+    if (m.state == CM_PAGE) {
+        m.row = GuidePage(b, &m.title, &m.text, &m.at, &m.texts);   // the cursor's row is the page index
+        return m.row >= 0 && m.row < m.topics;
+    }
+    // On the list the text showing is whatever the last page left (or nothing yet): only the title.
+    m.row = (int) u32(c + 4u);
+    m.text = -1;
+    m.title = (int16_t) g_host->read16(g_host->ctx, P + GUIDE_REC * (uint32_t) m.row + GUIDE_TITLE);
+    return (uint32_t) m.row <= last;
+}
+static bool CmUp(uint32_t b) { CmView m; return CmNow(b, m); }
+// mode 0 a move or a turn, 1 arriving, 2 Where Am I.
+static bool CmLine(uint32_t b, const CmView& m, int mode, char* out, size_t cap)
+{
+    uint32_t t = PakTable(u32(b + CUST_HELP_FILE), 2u);
+    char head[96], title[96], text[1024], of[32] = "";
+    size_t shown;
+    if (!MsgLine(t, m.title, title, sizeof title, &shown)) return false;
+    if (MsgLine(t, m.head, text, sizeof text, &shown)) snprintf(head, sizeof head, "Manual, %s", text);
+    else snprintf(head, sizeof head, "Manual");
+    if (m.state == CM_LIST) {
+        if (mode == 2) snprintf(out, cap, "%s: %s, %d of %d", head, title, m.row + 1, m.topics);
+        else snprintf(out, cap, "%s%s%s", mode == 1 ? head : "", mode == 1 ? ". " : "", title);
+        return true;
+    }
+    if (!MsgLine(t, m.text, text, sizeof text, &shown)) return false;
+    if (m.texts > 1) snprintf(of, sizeof of, "%s %d of %d", mode == 0 ? "Page" : ", page", m.at + 1, m.texts);
+    if (mode == 0) snprintf(out, cap, "%s", of);
+    else snprintf(out, cap, "%s%s%s%s", mode == 2 ? head : "", mode == 2 ? ", " : "", title, of);
+    AddSentence(out, cap, text);
+    return true;
+}
+static int g_cmKey = -1;
+static void CmFrame(uint32_t b)
+{
+    CmView m;
+    char line[1200];
+    if (!CmNow(b, m)) return;
+    int key = m.state * 4096 + m.row * 16 + m.at;
+    if (key == g_cmKey) return;
+    // Opening the manual names its heading and opening a page its topic; a move on the list, a
+    // turn of the page or going back to the list reads only what changed.
+    bool opened = m.state == CM_PAGE && (g_cmKey / 4096 != CM_PAGE || (g_cmKey / 16) % 256 != m.row);
+    int mode = g_cmKey < 0 || opened ? 1 : 0;
+    g_cmKey = key;
+    if (CmLine(b, m, mode, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
 static bool CustRowLine(uint32_t b, int row, bool arrival, bool where, char* out, size_t cap)
 {
@@ -7847,6 +7919,8 @@ static bool SayCust(bool where, oga::Priority pri)
     int row = -1, k = CustNow(&b, &row);
     char line[1200];
     if (k == 1 && CustIntroLine(b, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    CmView m;
+    if (k == 6 && CmNow(b, m) && CmLine(b, m, where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     if (k == 5) {
         int entry, step;
         char banner[320];
@@ -7906,6 +7980,13 @@ static void CustFrame(void)
         g_custSaid = 5; g_custKey = 5;
         return;
     }
+    if (k == 6) {
+        // The manual keeps its own place; closing it reads the screen under it as an arrival.
+        CmFrame(b);
+        g_custSaid = 6; g_custKey = 6; g_custKind = 0;
+        return;
+    }
+    g_cmKey = -1;
     g_bnKey = -1;
     g_lvlState = -1;
     CustView v = { 0, -1, -1, -1, 0, b, 0 };
@@ -8012,7 +8093,7 @@ static void CustFrame(void)
     if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; g_bnKey = -1; memset(g_custNames, 0, sizeof g_custNames); }
+static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; g_bnKey = -1; g_cmKey = -1; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {
