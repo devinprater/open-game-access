@@ -19282,3 +19282,49 @@ topics, another file's window, another table, no window), the last row
 having to be the topics', a text past the page's, closing back to the
 list and opening again on the same topic (2479 checks in all). All 27
 sabotaged versions of the new code failed them.
+
+## Addendum 126: Accessory ranks
+
+WHAT WAS MISSING: each accessory carries a rank, drawn as a star at
+the end of its row: a plain star, or a star with A, B or C. The rank
+says how many accessories of that rank can be worn at once (one, up to
+two, up to three, any number), so it decides what can go in the slots.
+The adapter never said it. The Accessories manual's page on it read
+"Only one of button can be equipped at a time", its list of booster
+kinds read "button Level-related boosts, button HP-related boosts",
+and a fight's "<rank> accessory created!" line dropped the star.
+
+WHAT THE GAME KEEPS: byte +0x14 of the item's definition (0x44 bytes
+each, from *(0x089D72BC)) is the rank: 0 the plain star, 1 A, 2 B, 3
+C. Set on the disc by writing 1 and 3 into Level 1-9's definition and
+watching its row's star turn red with an A and blue with a C. Of the
+591 definitions 394 are 0, 83 are 1, 82 are 2, 31 are 3 and one is 86.
+In message text the stars are icons 0x0D01 to 0x1001 (0x0D to 0x10 in
+the fight's glyph table), and the booster kinds are 0x0101 and 0x0301
+to 0x0B01, each followed by its own words. The fight's lines 143 to 151
+are "<icon> accessory created!" with icons 0x0D to 0x11; what picks
+among them was not traced, and 0x11 has no word.
+
+THE CHANGE: the accessory list and its slots read the rank after the
+category: "Level 1-9 x1, new. Booster, star rank, one at a time.",
+"Reaper's Desire x1, new. Trade, B rank, up to three. LUK+1". The
+manual reads "Only one of star rank can be equipped at a time" and
+"You can equip up to two of A rank", and its booster kinds as a list:
+"Booster Accessory types 1, Level-related boosts, HP-related boosts,
+...". A fight reads "Star rank accessory created!", "A rank accessory
+created!" and so on, and plain "accessory created!" for icon 0x11.
+
+ON THE DISC (driver built from this tree): the Accessories list from
+Level 1-9 (star) down to the two Desires (B), with Where Am I; the
+Accessories manual's Equipment Restrictions and Conditions, all four
+pages; in a fight, a message slot pointed at lines 143 to 147 in turn,
+reading the game's own table. Not seen: the line the game puts up when
+it really creates an accessory mid-fight.
+
+TESTS: the four ranks and one past C on the list, a rank with no
+category opening the sentence, the ranks and Trade on the slots,
+Unequip and the item list; the manual's four stars and ten booster
+kinds, a booster icon after a blank line staying a new sentence, and a
+silent picture opening a line staying no item; the fight's five
+"accessory created!" lines (2490 checks in all). All 29 sabotaged
+versions of the new code failed them.
