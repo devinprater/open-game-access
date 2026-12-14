@@ -19175,3 +19175,56 @@ text or ten, an unaligned window leading to a good-looking one, no
 window), each leaving the introduction's fixed lines, and back to the
 introduction's page (2417 checks in all). All 17 sabotaged versions of
 the new code failed them.
+
+## Addendum 124: The lists' sorts
+
+WHAT WAS MISSING: Triangle on Abilities' List, or on an item list of
+Equipment or Accessories, opens a short menu of sorts over the list
+(Default, then AP, Equip Level and Stats, or Rank and the four
+accessory categories). The adapter read it as "This screen isn't read
+yet", so a blind player couldn't tell which sort was picked or which
+one the list was in.
+
+WHAT THE GAME KEEPS: the part's mode word gains 0x200 while the sorts
+are up (0x204 over Abilities' List, 0x206 over an item list), and the
+sorts have a cursor of their own (flags 8, +4 the row, +0x20 and +0x24
+the first and last rows): 0x60 past the item list's cursor (P+0x2620
+for Equipment, P+0x1C50 for Accessories) and at P+0x11F0 for
+Abilities. Their rows are fixed lines of the help file's table 0:
+Abilities 0x22, 0x1F, 0x20, 0x21 (Default, AP descending, AP
+ascending, Equipped); Equipment 0x22, 0x29 to 0x2C (Default, Equip
+Level and Stats, each descending and ascending); Accessories 0x22 to
+0x28 (Default, Rank descending and ascending, Basic, Booster,
+Special, Trade). The help line along the bottom is the block's, as on
+the lists. Cross on a row sorts the list by it and leaves the sorts
+up; the sort in use, drawn in brackets, is the word 0x48 past the item
+list's cursor (Abilities' P+0x121C), and the sorts open on it. Found
+by sorting Accessories by Rank and diffing against Default with the
+cursor on the same row.
+
+THE CHANGE: the sorts read as their own screen: "Sort. Default,
+current. Sort accessories by type." on opening, each row with its
+help line as the cursor moves, "current" on the sort in use, Cross
+reading the row again as current, and Where Am I giving "Customization,
+Accessories, Sort: Rank (descending), current, 2 of 7. ...". Closing
+them reads the sorted list from its row as before.
+
+ON THE DISC (driver built from this tree): Accessories' sorts opened
+from the item list, moved to Rank (ascending), sorted by it, back to
+Default and sorted again, then closed back to the list; Equipment's
+sorts on the Weapon list through all five rows with a sort by Equip
+Level (descending); Abilities' List sorts down to AP (ascending),
+sorted by it, then closed to the List read from its new first row.
+Not seen: the sorts under Summons, if there are any.
+
+TESTS: Accessories' sorts read on arrival with the sort in use, a
+move, Cross reading the row as current, no repeat, Where Am I, the
+last row, a sort in use past the rows or on the last row, the guards
+(six rows, another cursor's flags, another first row, a row past the
+last, the mode over Abilities' List, opened from Equip's slots, slots
+not Accessories'), the item list's own row not mattering, closing back
+to the list; Equipment's five rows and their labels and a seven-row
+cursor refused; Abilities' four rows, the sort in use, a five-row
+cursor refused, only from List, and a sort in use out of range
+(2444 checks in all). All 17 sabotaged versions of the new code failed
+them.
