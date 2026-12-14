@@ -18972,3 +18972,72 @@ handle, 13 tables, 62 names, misaligned), the screen's guards (work
 area, row 5, the fighter not the block's either way, another part
 object, fighter 0 and 35), and back on the list (2336 checks in all).
 17 of 17 sabotaged versions of the new code failed it.
+
+## Addendum 120: The banners over Customization
+
+WHAT WAS MISSING: opening Customization for the first time after the
+Prologue's events (Chapter 1's first gateway on this save) plays four
+banners across the list before the guide's introduction page comes
+up: "New prizes creatable through Battlegen!", "New accomplishments
+added!", "Successfully accomplished 012 - Prologue!" and "Obtained
+Level 1-9" with a star. None was spoken, and the adapter read the
+introduction page on the first frame, and again on every Where Am I,
+while the banners were still playing over an empty screen.
+
+WHAT THE GAME KEEPS (the customization block b, 0x0973F200 on the
+disc): b+0xB40 is 4 while the banners play and 0 once they end (the
+block's state at b+0xB3C stays 5, the top list's). The queue is at
+b+0x2D34, 4 bytes an entry: a 16-bit kind and a 16-bit value, -1 for
+none. b+0x2D28 is the next entry and b+0x2D24 how many are left; both
+go back to 0 when the banners end. The routine at 0x08AFBEB4 starts
+each banner: it draws the text into a new text object, keeps it at
+b+0x988 and moves on, so the banner showing is the entry before the
+next one. Each kind is 8 bytes from 0x08B015B8: +4 its line in the
+labels file's table 3 and +6 its flags. Kinds 0 to 10 are lines 11
+("New inventory in the shop!"), 12, 19, accomplishments (flag 2), 22
+("Gained new battle tip!"), 14 and 15 ("Obtained" a piece or an item,
+by the value), 16 and 17 (LP and gil, flag 1: the value as a number,
+"%d" at 0x08B0149C), 13 ("Play plan reset!") and 18 ("The chocobo
+found a treasure chest!").
+
+An accomplishments entry uses its value as a step count instead, and
+stays the next entry until its steps are done: two steps an
+accomplishment, with their list at the word at b+0xB64 (4 bytes each:
+the accomplishment's number, the reward's kind and its 16-bit number
+at +2) and their count at b+0xB60. The even step is line 20,
+"Successfully accomplished <13>!", filled with the line of the labels
+file's table 1 at +0x20 of the accomplishment's 40-byte record (from
+the word at 0x089D76B4; 012 - Prologue is number 0, its name line 5).
+The odd step is the reward: kind 1 a piece (line 14), 5 an item (line
+15), 8 a player icon (line 21, whose name the game draws from another
+file into b+0xA1C). On this save the reward is item 111, "Level 1-9"
+in the items' name file, with the Lv icon in front; the star after it
+is part of the picture, not the text.
+
+THE CHANGE: while b+0xB40 is 4 on the top list, the customization
+reader is in a banners state of its own: each banner is spoken as it
+starts ("New prizes creatable through Battlegen!", "Successfully
+accomplished 012 - Prologue!", "Obtained Level 1-9."), and Where Am I
+says "Customization." with the banner up, if any. The introduction
+page or the list is read as an arrival only once the banners end. A
+player icon's banner is not read (its name is not in the labels file).
+
+ON THE DISC (driver built from this tree, from the state where
+Customization has just opened after the events): the four banners at
+frames 1, 202, 511 and 818, Where Am I during the first three ("Customization.
+New prizes creatable through Battlegen!" and so on), then the
+introduction page at frame 1132, once it shows, and Where Am I on it.
+Not seen: the other kinds (shop, battle tip, play plan, gil and LP,
+the chocobo's chest, a piece as a reward, a player icon) and banners
+over the list itself.
+
+TESTS: nothing up yet with the introduction under the banners not
+claimed, the query before the first banner, each banner (plain, an
+accomplishment's two steps, an item by number, gil as a number), no
+repeat, the query on a banner and between two, a player icon left
+silent, the guards (a kind past the table, the next entry past the
+queue, no accomplishments counted, no accomplishments' table), the
+introduction and then the list after them, and the same banner read
+again over the list (2361 checks in all). 18 of 19 sabotaged versions
+of the new code failed it; the one that passed drops a bound that
+the line reader checks again.

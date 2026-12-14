@@ -3646,6 +3646,54 @@ int main(){
       for(uint32_t x: {LT,T+0x138,T+0x13c,W+0x920,W+0x91c,O}) ram.erase(x);
       for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=D && it->first<D+0x200) it=ram.erase(it); else ++it; } }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
+    // The banners over Customization (addendum 120): block+0xB40 is 4 while they play, the queue
+    // at block+0x2D34 (16-bit kind and value), the next entry at +0x2D28, the kinds' 8-byte table
+    // at 0x08B015B8 (+4 the labels file's table 3 line, +6 flags), accomplishments by steps.
+    { const uint32_t KT=0x08b015b8, Q=B+0x2d34, NX=B+0x2d28, LF=B+0x2d24, TX=B+0x988, AW=0x089d76b4, AT=0x0972f000, LS=0x0972f400;
+      const uint32_t IH=0x09b49118, IT=0x09b62000, IDW=0x089d72bc, ICW=0x089d72b8, ID=0x0972f800, IC=0x0972fc00;
+      put(P2,3,12,cat(txt("New prizes"),cat({0x1b},txt(" creatable through Battlegen!")))); put(P2,3,15,cat(txt("Obtained "),cat({0x1a,0x1b},txt("."))));
+      put(P2,3,17,cat(txt("Obtained "),cat({0x13},cat(txt(" gil"),cat({0x1b},txt(".")))))); put(P2,3,19,cat(txt("New accomplishments"),cat({0x1b},txt(" added!"))));
+      put(P2,3,20,cat(txt("Successfully accomplished "),cat({0x13,0x1b},txt("!")))); put(P2,1,5,txt("012 - Prologue"));
+      auto putT=[&](uint32_t tb,int m,std::vector<uint32_t> u){ uint32_t& o=offs[tb]; if(!o) o=0x100;
+        ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+        for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+      ram[IH]=20; ram[IH+4]=IT; ram[IT]=20; putT(IT,7,cat({0x1e,0x101},txt("Level 1-9"))); putT(IT,8,txt("Hi-Potion"));
+      ram[IDW]=ID; ram[ICW]=IC; ram[IC+8]=2; ram[ID]=111; ram[ID+2]=7; ram[ID+0x44]=112; ram[ID+0x46]=8;
+      const uint32_t kinds[][3]={ {1,12,0}, {2,19,0}, {3,0xffff,2}, {6,15,0}, {8,17,1} };
+      for(const auto& kd: kinds){ ram[KT+8*kd[0]+4]=kd[1]; ram[KT+8*kd[0]+6]=kd[2]; }
+      ram[AW]=AT; ram[AT+40*2+0x20]=5; ram[B+0xb64]=LS; ram[B+0xb60]=1; ram[LS]=2; ram[LS+1]=5; ram[LS+2]=111;
+      const int32_t q[][2]={ {1,-1}, {2,-1}, {3,0}, {6,112}, {8,300} };
+      for(uint32_t i=0;i<5;i++){ ram[Q+4*i]=(uint32_t)q[i][0]&0xffff; ram[Q+4*i+2]=(uint32_t)q[i][1]&0xffff; }
+      ram[F+0xc8]=0; ram[B+0xb40]=4; ram[NX]=0; ram[LF]=5; ram[TX]=0; k=said.size(); a->on_frame();
+      CHECK(said.size()==k,"customization banners: nothing up yet, the introduction under them not claimed");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization.","customization banners: query before the first banner");
+      ram[TX]=0x08bf1324; ram[NX]=1; ram[LF]=4; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="New prizes creatable through Battlegen!","customization banners: the first banner");
+      frames(3); CHECK(said.size()==k+1,"customization banners: no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization. New prizes creatable through Battlegen!","customization banners: query reads the banner up");
+      ram[NX]=2; ram[LF]=3; a->on_frame(); CHECK(said.back()=="New accomplishments added!","customization banners: the next one");
+      k=said.size(); ram[TX]=0; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()=="Customization.","customization banners: between two, none up");
+      ram[TX]=0x08bf087c; ram[Q+4*2+2]=1; a->on_frame(); CHECK(said.back()=="Successfully accomplished 012 - Prologue!","customization banners: an accomplishment's name step");
+      ram[Q+4*2+2]=2; ram[NX]=3; ram[LF]=2; a->on_frame(); CHECK(said.back()=="Obtained Level 1-9.","customization banners: its reward, the item's icon left out");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization. Obtained Level 1-9.","customization banners: query on the reward");
+      ram[NX]=4; ram[LF]=1; a->on_frame(); CHECK(said.back()=="Obtained Hi-Potion.","customization banners: an item by its number");
+      ram[NX]=5; ram[LF]=0; a->on_frame(); CHECK(said.back()=="Obtained 300 gil.","customization banners: a number");
+      // What can't be read stays quiet: a player icon, a kind past the table, a queue past its end.
+      ram[LS+1]=8; ram[Q+4*2+2]=2; ram[NX]=2; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
+      CHECK(said.size()==k+1 && said.back()=="Customization.","customization banners: a player icon is not read"); ram[LS+1]=5;
+      struct BG { uint32_t at, bad; const char* name; };
+      const BG bg[]={ {Q+4*1,11,"customization banners: kind past the table"}, {NX,41,"customization banners: next past the queue"},
+        {B+0xb60,0,"customization banners: no accomplishments counted"}, {AW,0,"customization banners: no accomplishments' table"} };
+      ram[NX]=3; ram[Q+4*2+2]=1; ram[Q+4*1]=2; a->on_frame();
+      for(const BG& g: bg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; ram[Q+4*2+2]=g.at==Q+4*1?0:1; if(g.at!=NX) ram[NX]=2;
+        k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+1 && said.back()=="Customization.",g.name);
+        ram[g.at]=keep; ram[NX]=5; ram[Q+4*2+2]=2; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization. Obtained 300 gil.",g.name); }
+      // When they end, what was under them is read as an arrival.
+      ram[B+0xb40]=0; a->on_frame(); CHECK(said.back()==intro,"customization banners: the introduction after them");
+      ram[F+0xc8]=0x40; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization banners: then the list");
+      ram[B+0xb40]=4; a->on_frame(); CHECK(said.back()=="Obtained 300 gil.","customization banners: over the list too, the same banner read again");
+      ram[B+0xb40]=0; a->on_frame(); CHECK(said.back()=="Customization. Abilities. Customize attacks and passive abilities.","customization banners: the list after them");
+      for(uint32_t x: {AW,IH,IH+4,IDW,ICW,NX,LF,TX,B+0xb40,B+0xb60,B+0xb64}) ram.erase(x);
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if((f>=KT && f<KT+0x60) || (f>=Q && f<Q+0xa0) || (f>=AT && f<0x09730000) || (f>=IT && f<IT+0x1000)) it=ram.erase(it); else ++it; } }
     // Each guard turns the menu off; putting it back reads it again as an arrival.
     auto custom=[&](){ return said.size() && said.back().rfind("Customization",0)==0; };
     struct G { uint32_t at, bad; const char* name; };
