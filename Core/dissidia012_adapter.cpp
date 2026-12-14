@@ -4684,12 +4684,34 @@ static int PauseRow(int* which, char* out, size_t cap)
     }
     return -1;
 }
+// After a defeat the fight's pause widget comes back as the Retry or Flee menu (addendum 130):
+// the same rows without "Return to Game" (the pause's label 0), so it is no pause. Its arrival
+// names its choices ("Retry or Flee. ") in place of "Paused. ".
+static bool PauseChoices(int w, char* out, size_t cap)
+{
+    out[0] = 0;
+    PauseDef pd;
+    if (w != 1 || !PauseAt(w, &pd)) return false;
+    uint32_t co = pd.cursor, count = u32(co + 0x1Cu), holder = u32(PAUSE_TABLES) + 0x10u;
+    if (count > 7u || u32(co + PAUSE_ROWS + 0x18u) == 0) return false;
+    size_t len = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        char label[160];
+        size_t shown;
+        if (!TableLine(holder, (int32_t) u32(co + PAUSE_ROWS + PAUSE_ROW * i + 0x18u), label, sizeof label, &shown)) return false;
+        int n = snprintf(out + len, cap - len, "%s%s", i == 0 ? "" : i + 1 == count ? " or " : ", ", label);
+        if (n < 0 || (size_t) n >= cap - len) return false;
+        len += (size_t) n;
+    }
+    return len > 0;
+}
 static bool SayPause(bool arrival, oga::Priority pri)
 {
-    char row[512], line[540];
+    char row[512], line[540], choices[200];
     int w;
     if (PauseRow(&w, row, sizeof row) < 0) return false;
-    snprintf(line, sizeof line, "%s%s", arrival ? "Paused. " : "", row);
+    if (arrival && PauseChoices(w, choices, sizeof choices)) snprintf(line, sizeof line, "%s. %s", choices, row);
+    else snprintf(line, sizeof line, "%s%s", arrival ? "Paused. " : "", row);
     SayGrouped(line, kGroupPause, pri);
     return true;
 }

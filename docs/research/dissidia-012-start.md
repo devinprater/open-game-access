@@ -19458,3 +19458,37 @@ TESTS: a detach and attach on disc C of the prologue table, then a hop
 to B, both without "the entry disc"; the board entered again after the
 Stigma exit still names its entry (2531 checks in all). All 4
 sabotaged versions of the change failed them.
+
+## Addendum 130: The Retry or Flee menu after a defeat is not a pause
+
+WHAT WAS WRONG: losing a fight (Sage's Path's Idle Sky Pirate) brings
+up a two-row menu, Retry and Flee, with no title. The adapter read it
+as "Paused. Retry. Start over from status at beginning of battle.
+Resets Summonstone status and EXP.", so a player heard a pause where
+the game was asking what to do after the loss.
+
+WHAT THE GAME KEEPS: the menu is the fight pause's own cursor widget at
+0x08B878BC. Each row's +0x18 is its label's line in the pause table and
++0x1C its help line. The fight pause has 3 rows, labels 0 "Return to
+Game", 1 "Retry" and 2; after a defeat it has 2 rows, labels 1 "Retry"
+and 4 "Flee" (help lines 0x50 and 0x55). Only the pause's first row is
+label 0, Return to Game.
+
+THE CHANGE: in a fight, when the widget's first row is not label 0, its
+arrival (and the Where am I query) names the choices from the rows'
+labels, "Retry or Flee. ", in place of "Paused. ". Moving the cursor
+still reads the row alone. A row whose label doesn't read leaves it
+read as before.
+
+ON THE DISC (driver built from this tree): the defeat state reads
+"Retry or Flee. Retry. Start over from status at beginning of battle.
+Resets Summonstone status and EXP."; Down reads "Flee. Quit battle and
+return to gateway. Start over from status at beginning of battle except
+KO." The real fight pause still reads "Paused. Return to Game. Close
+the pause menu." Not seen: other fights' defeat menus, which may have
+other rows.
+
+TESTS: the defeat menu's arrival, a move, the query, three choices, and
+a choice whose label is out of the table (2536 checks in all). All 7
+remaining sabotaged versions of the change failed them; an eighth, a
+check for no rows that the pause already makes, was taken out.

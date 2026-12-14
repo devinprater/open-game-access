@@ -3093,7 +3093,7 @@ int main(){
       for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
     auto txt=[](const char* t){ std::vector<uint32_t> u; for(;*t;t++) u.push_back((uint8_t)*t); return u; };
     ram[PH]=P; ram[P+0x10]=66; ram[P+0x14]=PT; ram[PT]=40;
-    put(PT,poff,32,txt("Skip Cutscene")); put(PT,poff,33,txt("Resume")); put(PT,poff,36,txt("Return to Game")); put(PT,poff,1,txt("Retry"));
+    put(PT,poff,32,txt("Skip Cutscene")); put(PT,poff,33,txt("Resume")); put(PT,poff,0,txt("Return to Game")); put(PT,poff,1,txt("Retry")); put(PT,poff,4,txt("Flee"));
     ram[HH]=8; ram[HH+4]=HT; ram[HT]=8;
     put(HT,hoff,0,txt("Close the pause menu."));
     { std::vector<uint32_t> u{0x10,0x41,0x42}; for(uint32_t c: txt("Start over from status at beginning of battle")) u.push_back(c); put(HT,hoff,1,u); }
@@ -3119,11 +3119,22 @@ int main(){
     // A fight's pause: each row's help line follows it; a colour code in it is skipped and a
     // missing full stop is added; a row with no help reads its label alone.
     ram[SC+0xc]=0; a->on_frame();
-    row(BC,0,36,0,0x09a03080,14); row(BC,1,1,1,0x09a030c0,5); ram[BC+0x1c]=2; ram[BC+0x14]=0; ram[BC+0xc]=1;
+    row(BC,0,0,0,0x09a03080,14); row(BC,1,1,1,0x09a030c0,5); ram[BC+0x1c]=2; ram[BC+0x14]=0; ram[BC+0xc]=1;
     k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Return to Game. Close the pause menu.","pause: fight menu arrival with help");
     ram[BC+0x14]=1; a->on_frame(); CHECK(said.back()=="Retry. Start over from status at beginning of battle.","pause: fight move, colour code skipped, full stop added");
     ram[BC+0x3c+0x44+0x1c]=0xffffffffu; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Paused. Retry","pause: row with no help reads its label");
     a->detach(); setfp(); a->attach(&h); k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Retry","pause: open menu read after attaching");
+    // After a defeat the same widget holds Retry and Flee with no Return to Game (addendum 130):
+    // no pause, so its arrival names the choices.
+    ram[BC+0xc]=0; a->on_frame();
+    row(BC,0,1,1,0x09a030c0,5); row(BC,1,4,-1,0x09a03100,4); ram[BC+0x14]=0; ram[BC+0xc]=1;
+    k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Retry or Flee. Retry. Start over from status at beginning of battle.","defeat menu: arrival names its choices, no pause");
+    ram[BC+0x14]=1; a->on_frame(); CHECK(said.back()=="Flee","defeat menu: move reads the row alone");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Retry or Flee. Flee","defeat menu: query names the choices");
+    row(BC,2,0,0,0x09a03080,14); ram[BC+0x1c]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Retry, Flee or Return to Game. Flee","defeat menu: three choices");
+    ram[BC+0x1c]=2; ram[BC+0x14]=0; ram[BC+0x3c+0x44+0x18]=50; a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="Paused. Retry. Start over from status at beginning of battle.","defeat menu: a choice that does not read leaves it a pause");
+    ram[BC+0x3c+0x44+0x18]=4; ram[BC+0xc]=0; a->on_frame();
     // The field pause (addendum 79): its own cursor and help table, and Save and Quit's Yes or No
     // box, which asks the pause table's line 0x3E and points back to itself from its three parts.
     { const uint32_t FC=0x08b837d8, FH=0x08b83b00, FT=0x09a02800, FB=0x08b83a44, QT=0x09a03200; uint32_t foff=0x80;
@@ -3166,7 +3177,7 @@ int main(){
         u=cat(u,"*KP gained in gateway will be lost."); u.push_back(0x1b); put(PT,poff,42,u); }
       ram[BH]=0x50; put(BH,boff,0x46,txt("Close the pause menu.")); put(BH,boff,0x48,txt("Leave the gateway."));
       ram[BAR+0x2c]=0x50; ram[BAR+0x30]=BH; ram[BAR+0x18]=0x089c9d30;
-      row(WC,0,36,0x46,0x09a03800,14); row(WC,1,37,0x47,0x09a03840,9); row(WC,2,38,0x48,0x09a03880,12); row(WC,3,40,-1,0x09a038c0,11);
+      row(WC,0,0,0x46,0x09a03800,14); row(WC,1,37,0x47,0x09a03840,9); row(WC,2,38,0x48,0x09a03880,12); row(WC,3,40,-1,0x09a038c0,11);
       ram[WC+0x1c]=4; ram[WC+0x14]=0; ram[WC+0xc]=1;
       k=said.size(); a->on_frame(); CHECK(said.size()==k,"board pause: no help bar pointer, silent");
       ram[HB]=BAR; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Paused. Return to Game. Close the pause menu.","board pause: arrival with its help line");
