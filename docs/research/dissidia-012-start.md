@@ -19328,3 +19328,40 @@ kinds, a booster icon after a blank line staying a new sentence, and a
 silent picture opening a line staying no item; the fight's five
 "accessory created!" lines (2490 checks in all). All 29 sabotaged
 versions of the new code failed them.
+
+## Addendum 127: The manuals' last unnamed icons
+
+WHAT WAS MISSING: a scan of every message file loaded in Customization
+and in a fight found four kinds of icon the adapter still read as
+"button", all in the Customization help file. The Equipment manual's
+Item Basics read "button (weapon): Mainly raises attack, button (hand):
+...", its Special Effects page "button Glorious Gold (1/3)", and the
+Summons manual "equip a button Summonstone". The help line "Press
+Cross and button to change ability button settings" (table 1, line 111)
+had the same gap.
+
+WHAT THE GAME DRAWS: 0x1601 to 0x1901 are the item kinds' pictures
+(sword, glove, helmet, armour), each followed by "(weapon)", "(hand)",
+"(head)" or "(body)". 0x1F01 is a Summonstone, before the word. 0x2201
+is the combination mark, before the combination's name. 0x0201, drawn
+on the disc by writing it over the sword in Item Basics, is the four
+face buttons in a diamond with no mark on any of them.
+
+THE CHANGE: the item kinds, the Summonstone and the combination mark
+say nothing, since their own words follow; a silent icon opening a line
+still makes it an item, so Item Basics reads "We went over this in the
+last title! (weapon): Mainly raises attack, (hand): Mainly raises
+defense, ...". 0x0201 reads "face buttons".
+
+ON THE DISC (driver built from this tree): Item Basics, Special
+Effects page 2 and Summonstone Basics, opened with Start from
+Equipment and Summons; "face buttons" with 0x0201 written into Item
+Basics. Not seen: which screen shows help line 111. The Summons
+manual's activation pictures (0x15 codes 0x2265, 0x2266 and 0x2268,
+each before "... Press buttons", "... Automatic" and so on) stay
+silent, since each line says what its picture means.
+
+TESTS: a manual page with the four item kinds as a list after a blank
+line, a Summonstone mid-sentence, the combination mark after a blank
+line and "Press Cross and face buttons" (2491 checks in all). All 8
+sabotaged versions of the new cases failed them.

@@ -3378,6 +3378,17 @@ int main(){
         put(P1,2,30,u); ram[MP+28*2+0x24]=30; a->command(oga::Command::WhereAmI);
         CHECK(said.back()=="Manual, Customization Menu, Equipping Accessories. One: star rank, two: A rank, three: B rank, any: C rank. Types, a, b, c, d, e, f, g, h, i, j. k Basic","manual: the ranks' stars named, the booster kinds' icons silent and their lines a list");
         ram[MP+28*2+0x24]=24; }
+      // Addendum 127: the item kinds' pictures, the Summonstone and the combination mark say
+      // nothing beside their own words, and the face buttons' diamond is named.
+      { std::vector<uint32_t> u=txt("Items\n");
+        const uint32_t kinds[]={0x1601,0x1701,0x1801,0x1901}; const char* w[]={"(weapon): attack","(hand): defense","(head): bravery","(body): HP"};
+        for(int i=0;i<4;i++) u=cat(cat(u,{'\n',0x3000,0x1e,kinds[i]}),txt(w[i]));
+        u=cat(cat(u,txt("\n\nEquip a ")),cat({0x1e,0x1f01},txt("Summonstone.")));
+        u=cat(cat(u,{'\n','\n',0x3000,0x1e,0x2201}),txt("Glorious Gold (1/3)"));
+        u=cat(cat(cat(u,txt("\n\nPress ")),cat({0x1e,0x8001},txt(" and "))),cat({0x1e,0x201},txt(" to change.")));
+        put(P1,2,30,u); ram[MP+28*2+0x24]=30; a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="Manual, Customization Menu, Equipping Accessories. Items. (weapon): attack, (hand): defense, (head): bravery, (body): HP. Equip a Summonstone. Glorious Gold (1/3). Press Cross and face buttons to change.","manual: item kinds, the Summonstone and the combination mark silent, the face buttons named");
+        ram[MP+28*2+0x24]=24; }
       ram[MP+8]=2; a->on_frame(); ram[MC+4]=1; a->on_frame(); ram[MP+8]=5; ram[MP+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Viewing Your Stats, page 2 of 2. ATK (attack power)","manual: a page opened on its second text names the topic");
       ram[MC+4]=2; ram[MP+0x10ec]=0; a->on_frame(); CHECK(said.back()=="Equipping Accessories. You got an accessory! Good!","manual: another topic's page with no list between names its topic");
       ram[MC+4]=1; ram[MP+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Viewing Your Stats, page 2 of 2. ATK (attack power)","manual: and back");

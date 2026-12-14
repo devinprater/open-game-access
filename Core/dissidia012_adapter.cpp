@@ -546,6 +546,12 @@ static const char* TalkIcon(uint32_t code)
     case 0x0101u: case 0x0301u: case 0x0401u:     // the booster accessories' kinds (LV, HP, BRV,
     case 0x0501u: case 0x0601u: case 0x0701u:     // EX, ...), each drawn beside its own words
     case 0x0801u: case 0x0901u: case 0x0A01u: case 0x0B01u: return "";
+    case 0x0201u: return "face buttons";          // addendum 127: the four face buttons drawn as
+                                                  // one diamond, unmarked ("Press Cross and ...")
+    case 0x1601u: case 0x1701u: case 0x1801u:     // the item kinds' pictures (sword, hand, helmet,
+    case 0x1901u:                                 // armour), each before "(weapon)" and the rest
+    case 0x1F01u:                                 // a Summonstone, before the word "Summonstone"
+    case 0x2201u: return "";                      // the combination mark before "Glorious Gold (1/3)"
     default: return "button";
     }
 }
