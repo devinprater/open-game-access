@@ -539,6 +539,13 @@ static const char* TalkIcon(uint32_t code)
     case 0x2901u: return "Down";                  // directional pad with one arm lit (Camera:
     case 0x2A01u: return "Left";                  // Vertical Control's Normal shows Up then Down,
     case 0x2B01u: return "Right";                 // Inverse Down then Up)
+    case 0x0D01u: return "star rank";             // addendum 126, the accessories' ranks: a plain
+    case 0x0E01u: return "A rank";                // star (one at a time), then A, B and C (up to
+    case 0x0F01u: return "B rank";                // two, three, any number)
+    case 0x1001u: return "C rank";
+    case 0x0101u: case 0x0301u: case 0x0401u:     // the booster accessories' kinds (LV, HP, BRV,
+    case 0x0501u: case 0x0601u: case 0x0701u:     // EX, ...), each drawn beside its own words
+    case 0x0801u: case 0x0901u: case 0x0A01u: case 0x0B01u: return "";
     default: return "button";
     }
 }
@@ -3109,6 +3116,10 @@ static const char* MsgIcon(uint32_t id)
 {
     switch (id) {
     case 0x21: return "EXP";
+    case 0x0D: return "Star rank";   // addendum 126, "<rank> accessory created!", always first
+    case 0x0E: return "A rank";
+    case 0x0F: return "B rank";
+    case 0x10: return "C rank";
     case 0x2C: return "L";
     case 0x2D: return "R";
     case 0x2E: return "Triangle";
@@ -4378,7 +4389,9 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
             k++;
             if (ch == 0x1E && code == 0x2601u) name = "Start";   // START, drawn in two halves
             if (ch == 0x1E && code == 0x2701u) name = "";
-            if (!*name) continue;
+            // A silent icon opening a line still starts an item there (the booster kinds' list,
+            // addendum 126: "Booster Accessory types 1, Level-related boosts, HP-related ...").
+            if (!*name) { if (ch == 0x1E && breaks == 1) bullet = true; continue; }
             if (lineStart && breaks == 1) bullet = true;   // a button on the next line starts an item ("Cross: One slot random, Square: All Random", addendum 104)
             if (!sep()) break;
             if (len && out[len - 1] != ' ' && !PutUtf8(out, &len, cap, ' ')) break;
@@ -7357,6 +7370,10 @@ static const GearPart kGearParts[2] = {
     { 0x1BC4u, 0x1BF0u, 0x1CB8u, 0u, 0x3638u, 0x365Cu, 0xC7Au, 0xC80u + 0xA2u, 3, 590u, &kResItem },
 };
 static const uint32_t ACC_TEXT = 0x09B48C88u, ACC_TEXT_UNITS = 0x100u, ACC_CATEGORY = 0x12u;
+// +0x14 is its rank (addendum 126), the star drawn at the row's end: 0 a plain star, one worn
+// at a time; 1 A, up to two; 2 B, up to three; 3 C, any number.
+static const uint32_t ACC_RANK = 0x14u;
+static const char* const kAccRanks[4] = { "star rank, one at a time", "A rank, up to two", "B rank, up to three", "C rank, no limit" };
 static const GearPart& GP(const CustView& v) { return kGearParts[v.part == 2 ? 1 : 0]; }
 static uint32_t EqList(const CustView& v, int slot) { const GearPart& g = GP(v); return v.p + g.list + g.listSize * (uint32_t) slot; }
 static int EqListLen(const CustView& v, int slot)
@@ -7562,6 +7579,12 @@ static bool EqPiece(const CustView& v, int id, char* name, size_t ncap, char* in
         uint32_t d = ResDef(kResItem, id);
         int cat = d ? (int) g_host->read8(g_host->ctx, d + ACC_CATEGORY) : 4;
         if (cat < 4) CustFixed(v.b, 0x25 + cat, info, icap);
+        int rank = (int) g_host->read8(g_host->ctx, d + ACC_RANK);   // d is found: the name was read through it
+        if (rank < 4) {
+            size_t m = strlen(info);
+            snprintf(info + m, m < icap ? icap - m : 0, "%s%s", m ? ", " : "", kAccRanks[rank]);
+            if (info[0] >= 'a' && info[0] <= 'z') info[0] = (char) (info[0] - 'a' + 'A');   // with no category it opens the sentence
+        }
         if ((int) g_host->read16(g_host->ctx, v.p + g.shown) == id && g_host->read16(g_host->ctx, v.p + g.redraw) == 0) {
             char fx[320];
             AccText(fx, sizeof fx);
