@@ -3343,11 +3343,18 @@ static void GrowthReset(void)
 }
 static int16_t s16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
 // Line idx of a handle's table: the address of its first unit and how many units it has.
+static bool TblLineAt(uint32_t tbl, int idx, uint32_t* at, uint32_t* units);
 static bool ResLineAt(uint32_t handle, int idx, uint32_t* at, uint32_t* units)
 {
     if (!RamPtr(handle) || idx < 0) return false;
     uint32_t tbl = u32(handle + 4u);
     if (!RamPtr(tbl) || (uint32_t) idx >= u32(handle)) return false;
+    return TblLineAt(tbl, idx, at, units);
+}
+// Line idx of a message table itself (no handle in front of it).
+static bool TblLineAt(uint32_t tbl, int idx, uint32_t* at, uint32_t* units)
+{
+    if (!RamPtr(tbl) || idx < 0) return false;
     uint32_t n = g_host->read16(g_host->ctx, tbl);
     if ((uint32_t) idx >= n) return false;
     uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) idx);
@@ -3369,10 +3376,14 @@ static bool ResPut(char* out, size_t* n, size_t cap, uint32_t ch)
     return PutUtf8(out, n, cap, ch);
 }
 // A plain name line (no arguments) appended to out.
+static bool ResPlainAt(uint32_t a, uint32_t units, char* out, size_t* n, size_t cap);
 static bool ResPlain(uint32_t handle, int idx, char* out, size_t* n, size_t cap)
 {
     uint32_t a, units;
-    if (!ResLineAt(handle, idx, &a, &units)) return false;
+    return ResLineAt(handle, idx, &a, &units) && ResPlainAt(a, units, out, n, cap);
+}
+static bool ResPlainAt(uint32_t a, uint32_t units, char* out, size_t* n, size_t cap)
+{
     size_t before = *n;
     for (uint32_t k = 0; k < units; k++) {
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u * k);
@@ -3446,10 +3457,14 @@ static bool ResSummon(int32_t id, char* out, size_t* n, size_t cap)
     return false;
 }
 // One argument: text (a line of the results table, a name table or a number) or a name number.
-struct ResArg { int kind; int32_t v; uint32_t handle; };   // kind 0 number as text, 1 name number, 2 line of handle, 3 empty
+struct ResArg { int kind; int32_t v; uint32_t handle; };   // kind 0 number as text, 1 name number, 2 line of handle, 3 empty, 4 line of a table (handle is the table)
 static bool ResArgText(const ResArg& g, char* out, size_t* n, size_t cap)
 {
     if (g.kind == 3) return true;
+    if (g.kind == 4) {
+        uint32_t at, units;
+        return TblLineAt(g.handle, g.v, &at, &units) && ResPlainAt(at, units, out, n, cap);
+    }
     if (g.kind == 2) {   // "Bonus:" runs straight into the number on screen
         if (!ResPlain(g.handle, g.v, out, n, cap)) return false;
         return out[*n - 1] != ':' || PutUtf8(out, n, cap, ' ');
@@ -3490,11 +3505,23 @@ static bool ResText(uint32_t r, char* out, size_t cap)
     return ResRender(lines, k.line, a, na, out, cap);
 }
 // The game's line `line` of the results table with its arguments filled in.
+static bool ResRenderAt(uint32_t at, uint32_t units, const ResArg* a, int na, char* out, size_t cap);
 static bool ResRender(uint32_t lines, int line, const ResArg* a, int na, char* out, size_t cap)
 {
     out[0] = 0;
     uint32_t at, units;
-    if (!ResLineAt(lines, line, &at, &units)) return false;
+    return ResLineAt(lines, line, &at, &units) && ResRenderAt(at, units, a, na, out, cap);
+}
+// The same for line `line` of a message table (no handle in front of it).
+static bool TblRender(uint32_t tbl, int line, const ResArg* a, int na, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t at, units;
+    return TblLineAt(tbl, line, &at, &units) && ResRenderAt(at, units, a, na, out, cap);
+}
+static bool ResRenderAt(uint32_t at, uint32_t units, const ResArg* a, int na, char* out, size_t cap)
+{
+    out[0] = 0;
     size_t n = 0;
     int next = 0;
     for (uint32_t i = 0; i < units; i++) {
@@ -6832,6 +6859,99 @@ static bool SayOpt(oga::Priority pri)
     SayLine(line, pri);
     return true;
 }
+// ---- The banners over Customization (addendum 120) ----
+// Opening Customization after a chapter's events plays banners over the list before anything
+// else ("New prizes creatable through Battlegen!", "Successfully accomplished 012 - Prologue!").
+// While they play the block's word at +0xB40 is 4 (0 otherwise). Their queue is at block+0x2D34:
+// 4 bytes an entry, a 16-bit kind and a 16-bit value (-1 none); +0x2D28 is the next entry and
+// +0x2D24 how many are left. The routine that starts a banner (0x08AFBEB4) draws it into the
+// text object at block+0x988 and moves on, so the one showing is the entry before the next.
+// Each kind is 8 bytes from 0x08B015B8: +4 its line in the labels file's table 3, +6 its flags.
+// With no value the line stands alone; flag 1 puts the value in as a number, no flags as an
+// equipment piece's or an item's name. Flag 2 (accomplishments) walks a step count in the
+// value instead: two steps an accomplishment, the list of them at the word at block+0xB64 (4
+// bytes each: the accomplishment's number, the reward's kind and its 16-bit number at +2) and
+// their count at block+0xB60. The even step is "Successfully accomplished X!" (line 20, X the
+// line of the labels file's table 1 at +0x20 of the accomplishment's 40-byte record, from the
+// word at 0x089D76B4); the odd one the reward (kind 1 a piece, line 14; 5 an item, line 15).
+static const uint32_t CUST_BANNERS = 0xB40u, CUST_BANNERS_ON = 4u, BN_TEXT = 0x988u, BN_LEFT = 0x2D24u;
+static const uint32_t BN_NEXT = 0x2D28u, BN_QUEUE = 0x2D34u, BN_QUEUE_MAX = 40u, BN_KINDS = 0x08B015B8u;
+static const uint32_t BN_KIND_COUNT = 11u, BN_ACC_COUNT = 0xB60u, BN_ACC_LIST = 0xB64u, BN_ACC_TABLE = 0x089D76B4u;
+static const uint32_t BN_ACC_SIZE = 40u, BN_ACC_NAME = 0x20u, BN_ACC_MAX = 64u;
+static const int BN_LINE_ACC = 20, BN_LINE_PIECE = 14, BN_LINE_ITEM = 15;
+static bool BnKind(int kind, int* line, int* flags)
+{
+    if (kind < 0 || kind >= (int) BN_KIND_COUNT) return false;
+    uint32_t e = BN_KINDS + 8u * (uint32_t) kind;
+    *line = (int) g_host->read16(g_host->ctx, e + 4u);
+    *flags = (int) g_host->read16(g_host->ctx, e + 6u);
+    return true;
+}
+// The banner up now: its queue entry and, for an accomplishment, its step (-1 otherwise).
+static bool BnShowing(uint32_t b, int* entry, int* step)
+{
+    if (u32(b + CUST_BANNERS) != CUST_BANNERS_ON || !u32(b + BN_TEXT)) return false;
+    uint32_t next = u32(b + BN_NEXT);
+    int line, flags;
+    if (next < BN_QUEUE_MAX) {   // an accomplishment still on its steps stays the next entry
+        uint32_t e = b + BN_QUEUE + 4u * next;
+        if (BnKind(s16(e), &line, &flags) && (flags & 2) && s16(e + 2u) > 0) {
+            *entry = (int) next; *step = s16(e + 2u) - 1;
+            return true;
+        }
+    }
+    if (next < 1u || next > BN_QUEUE_MAX) return false;
+    uint32_t e = b + BN_QUEUE + 4u * (next - 1u);
+    if (!BnKind(s16(e), &line, &flags)) return false;
+    *entry = (int) next - 1;
+    *step = -1;
+    if (flags & 2) {
+        if (s16(e + 2u) < 1) return false;
+        *step = s16(e + 2u) - 1;
+    }
+    return true;
+}
+static bool BnLine(uint32_t b, int entry, int step, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (entry < 0 || (uint32_t) entry >= BN_QUEUE_MAX) return false;
+    uint32_t e = b + BN_QUEUE + 4u * (uint32_t) entry, labels = u32(b + CUST_LABEL_FILE);
+    uint32_t tbl = PakTable(labels, 3u);
+    int line, flags, v = s16(e + 2u);
+    if (!tbl || !BnKind(s16(e), &line, &flags)) return false;
+    ResArg a[1];
+    if (flags & 2) {
+        uint32_t k = (uint32_t) step >> 1, list = u32(b + BN_ACC_LIST);
+        if (step < 0 || k >= u32(b + BN_ACC_COUNT) || k >= BN_ACC_MAX || !RamPtr(list)) return false;
+        uint32_t r = list + 4u * k;
+        if (!(step & 1)) {
+            uint32_t recs = u32(BN_ACC_TABLE), names = PakTable(labels, 1u);
+            if (!RamPtr(recs) || !names) return false;
+            uint32_t rec = recs + BN_ACC_SIZE * g_host->read8(g_host->ctx, r);
+            a[0] = { 4, s16(rec + BN_ACC_NAME), names };
+            return TblRender(tbl, BN_LINE_ACC, a, 1, out, cap);
+        }
+        int kind = g_host->read8(g_host->ctx, r + 1u);
+        a[0] = { 1, s16(r + 2u), 0 };
+        if (kind == 1) return TblRender(tbl, BN_LINE_PIECE, a, 1, out, cap);
+        if (kind == 5) return TblRender(tbl, BN_LINE_ITEM, a, 1, out, cap);
+        return false;   // kind 8 (a player icon) draws its name from elsewhere: not read
+    }
+    if (v == -1) return TblRender(tbl, line, a, 0, out, cap);
+    a[0] = (flags & 1) ? ResArg{ 0, v, 0 } : ResArg{ 1, v, 0 };
+    return TblRender(tbl, line, a, 1, out, cap);
+}
+static int g_bnKey = -1;   // the banner last spoken: entry * 256 + step + 1, -1 none
+static void CustBannerFrame(uint32_t b)
+{
+    int entry, step;
+    char line[320];
+    if (!BnShowing(b, &entry, &step)) return;
+    int key = entry * 256 + step + 1;
+    if (key == g_bnKey) return;
+    g_bnKey = key;
+    if (BnLine(b, entry, step, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+}
 // The menu's working block while the top list or one of its parts is up, else 0.
 static uint32_t CustBlock(void)
 {
@@ -6848,7 +6968,7 @@ static uint32_t CustBlock(void)
     return b;
 }
 // 0 none, 1 the introduction page, 2 the top list, 3 inside the part the cursor chose (*row),
-// 4 the Adjust Level screen's state (addendum 78).
+// 4 the Adjust Level screen's state (addendum 78), 5 the banners before the list (addendum 120).
 static int CustNow(uint32_t* block, int* row)
 {
     uint32_t b = CustBlock();
@@ -6857,6 +6977,7 @@ static int CustNow(uint32_t* block, int* row)
     *row = (int) u32(b + CUST_CURSOR + 4u);
     if (u32(b + CUST_STATE) == CUST_PART) return 3;
     if (u32(b + CUST_STATE) == CUST_LEVEL) return 4;
+    if (u32(b + CUST_BANNERS) == CUST_BANNERS_ON) return 5;   // the page or the list comes after them
     return EventFlag(FLAG_CUST_INTRO) == 0 ? 1 : 2;   // no flag words: no page to claim
 }
 static bool CustIntroLine(uint32_t b, char* out, size_t cap)
@@ -7647,6 +7768,14 @@ static bool SayCust(bool where, oga::Priority pri)
     int row = -1, k = CustNow(&b, &row);
     char line[1200];
     if (k == 1 && CustIntroLine(b, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+    if (k == 5) {
+        int entry, step;
+        char banner[320];
+        if (BnShowing(b, &entry, &step) && BnLine(b, entry, step, banner, sizeof banner)) snprintf(line, sizeof line, "Customization. %s", banner);
+        else snprintf(line, sizeof line, "Customization.");
+        SayGrouped(line, kGroupCust, pri);
+        return true;
+    }
     if (k == 2 && CustRowLine(b, row, where, where, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     if (k == 3 && CustViewLine(CustPart(b, row), where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     if (k == 4) {
@@ -7692,6 +7821,13 @@ static void CustFrame(void)
         g_custSaid = 4; g_custKey = 4;
         return;
     }
+    if (k == 5) {
+        // The banners come first; whatever is under them is read as an arrival afterwards.
+        CustBannerFrame(b);
+        g_custSaid = 5; g_custKey = 5;
+        return;
+    }
+    g_bnKey = -1;
     g_lvlState = -1;
     CustView v = { 0, -1, -1, -1, 0, b, 0 };
     if (k == 3) v = CustPart(b, row);
@@ -7797,7 +7933,7 @@ static void CustFrame(void)
     if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
+static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; g_bnKey = -1; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {
