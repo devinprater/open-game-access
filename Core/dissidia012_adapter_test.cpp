@@ -1808,6 +1808,44 @@ int main(){
     piece(1,-1,-1,-1,-1,1,1); piece(0,6,23,1,1,1,1); a->command(oga::Command::WhereAmI);
     CHECK(said.back().find("chest on D")!=std::string::npos,"an empty-state record does not hide the piece");
     piece(0,-1,-1,-1,-1,1,1);
+    // The board's banner (addendum 121): an object at +0x20 of the UI block (class word 0x089CEEE0
+    // at +0x24) with a queue of 0x1C-byte entries from +0x48 (+4 handle, +8 table, +0xC line,
+    // +0x10 value, +0x14 values) and the count at +0xD4, spoken as the object takes one off.
+    { const uint32_t BO=0x0972c090u, Q=BO+0x48, GD=0x0972e000u, GC=0x0972e400u, GT=0x0972e800u, ID=0x0972f000u, IC=0x0972f400u, IT=0x0972f800u;
+      tab(12,{"Obtained \x13 PP\x1b from chest!","Obtained \x13 gil\x1b from chest!","Obtained \x18\x1b from chest!","Obtained \x1a\x1b from chest!","Obtained \x13\x1b from chest!"});
+      auto raw=[&](uint32_t T,std::vector<const char*> lines){ ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+        for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+          ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+      raw(GT,{"x","x","x","Buckler"}); ram[0x09b4e828]=4; ram[0x09b4e82c]=GT; ram[0x089d740c]=GD; ram[0x089d7408]=GC; ram[GC+8]=1; ram[GD]=57; ram[GD+2]=3;
+      raw(IT,{"x","Hi-Potion"}); ram[0x09b49118]=2; ram[0x09b4911c]=IT; ram[0x089d72bc]=ID; ram[0x089d72b8]=IC; ram[IC+8]=1; ram[ID]=112; ram[ID+2]=1;
+      auto ent=[&](uint32_t i,uint32_t t,uint32_t line,int32_t v,uint32_t n){ uint32_t e=Q+0x1c*i; ram[e]=0x08c15c50u; ram[e+4]=HB; ram[e+8]=t; ram[e+0xc]=line; ram[e+0x10]=(uint32_t)v; ram[e+0x14]=n; };
+      ram[BK+0x20]=BO; ram[BO+0x24]=0x089ceee0u; ram[BO+0xd4]=0; a->on_frame();
+      ent(0,12,2,57,1); ram[BO+0xd4]=1; size_t k=said.size(); a->on_frame(); a->on_frame(); CHECK(said.size()==k,"board banner: filed, not yet drawn, silent");
+      ram[BO+0xd4]=0; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Obtained Buckler from chest!","board banner: a piece from a chest as it is drawn");
+      a->on_frame(); a->on_frame(); CHECK(said.size()==k+1,"board banner: no repeat");
+      ent(0,12,1,300,1); ent(1,12,3,112,1); ram[BO+0xd4]=2; a->on_frame();
+      ent(0,12,3,112,1); ram[BO+0xd4]=1; a->on_frame(); CHECK(said.back()=="Obtained 300 gil from chest!","board banner: gil, the first of two");
+      ram[BO+0xd4]=0; a->on_frame(); CHECK(said.back()=="Obtained Hi-Potion from chest!","board banner: an item, the second");
+      ent(0,12,0,5,1); ent(1,12,2,57,1); ram[BO+0xd4]=2; a->on_frame(); ram[BO+0xd4]=0; a->on_frame();
+      CHECK(said.back()=="Obtained 5 PP from chest! Obtained Buckler from chest!","board banner: two taken off at once, in order");
+      ent(0,5,1,0,0); ram[BO+0xd4]=1; a->on_frame(); ram[BO+0xd4]=0; a->on_frame(); CHECK(said.back()=="Treasure Chest","board banner: a line with no values from another table");
+      // What can't be built stays quiet.
+      struct BQ { uint32_t t, line; int32_t v; uint32_t n; const char* m; } bq[]={ {12,4,3,1,"board banner: a name from another file, silent"}, {12,4,112,1,"board banner: a name from another file, silent (an item number)"},
+        {5,1,3,1,"board banner: a value on another table, silent"}, {12,2,58,1,"board banner: a piece not in the table, silent"},
+        {12,2,57,2,"board banner: two values, silent"}, {14,0,0,0,"board banner: a table past the pak, silent"} };
+      for(const BQ& b: bq){ ent(0,b.t,b.line,b.v,b.n); ram[BO+0xd4]=1; a->on_frame(); k=said.size(); ram[BO+0xd4]=0; a->on_frame(); CHECK(said.size()==k,b.m); }
+      // The object's guards: each makes the queue unread, so its next take is not spoken.
+      struct BG { uint32_t at, bad; const char* m; } bg[]={ {BO+0x24,0x089ceee4u,"board banner: another class, silent"}, {BK+0x20,BO+2,"board banner: unaligned object, silent"},
+        {BK+0x20,0,"board banner: no object, silent"}, {UI+0xc8,0,"board banner: no UI block, silent"}, {0x08b41cc0,0,"board banner: no board UI, silent"},
+        {UI+0xc8,BK+2,"board banner: unaligned UI block, silent"}, {0x08b41cc0,UI+2,"board banner: unaligned board UI, silent"} };
+      // Each bad address leads on to a good-looking object, so only the alignment check stops it.
+      ram[BO+2+0x24]=0x089ceee0u; ram[BK+2+0x20]=BO; ram[UI+2+0xc8]=BK;
+      for(const BG& g: bg){ ent(0,12,2,57,1); ram[BO+0xd4]=1; a->on_frame(); uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); ram[g.at]=keep;
+        ram[BO+0xd4]=0; a->on_frame(); CHECK(said.size()==k,g.m);
+        ram[BO+0xd4]=1; a->on_frame(); ram[BO+0xd4]=0; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Obtained Buckler from chest!",g.m); }
+      ent(0,12,2,57,1); ram[BO+0xd4]=6; a->on_frame(); k=said.size(); ram[BO+0xd4]=0; a->on_frame(); CHECK(said.size()==k,"board banner: a count past five is not a queue");
+      for(uint32_t x: {0x09b4e828u,0x09b4e82cu,0x089d740cu,0x089d7408u,0x09b49118u,0x09b4911cu,0x089d72bcu,0x089d72b8u,BK+0x20,BK+0x22,UI+0xca}) ram.erase(x);
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if((f>=BO && f<BO+0x100) || (f>=GD && f<0x09730000u)) it=ram.erase(it); else ++it; } }
     ram[0x08b83714+0x68]=2; a->on_frame();
     for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
     ram[0x08b41cc0]=0; }

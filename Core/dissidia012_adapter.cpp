@@ -8763,11 +8763,76 @@ static bool SayDlg(oga::Priority pri)
 }
 static void DlgReset(void) { g_sdUp = g_sdLoading = g_sdNoData = g_sdPrev = g_mdUp = false; g_mdYes = true; g_mdYesNo = g_mdOk = false; g_sdFrames = g_mdFrames = 0; g_titleMute = false; g_dmKind = DM_OFF; g_dmSub = DMS_LIST; g_dmCount = 0; g_dmKnown = false; }
 
+// ---- The board's banner (addendum 121) ----
+// Opening a chest on a gateway board shows "Obtained Buckler from chest!" across the board. The
+// banner is an object kept at +0x20 of the board UI object's block (the one at +0xC8 whose first
+// word is the board pak's handle); its class word at +0x24 is 0x089CEEE0. 0x0892E2C4 files a
+// banner into a queue in it: up to 5 entries of 0x1C bytes from +0x48 (+4 the message handle,
+// +8 the table, +0xC the line, +0x10 the value, +0x14 how many values), the count at +0xD4. The
+// object takes the first entry off a frame or two later and draws it (0x0892E3CC, 0x0892E11C);
+// the contents are rolled when the chest opens (0x088C1CD4), so the entry is all there is to
+// read. The board pak's table 12 holds the chest's lines: 0 "Obtained <13> PP from chest!", 1
+// gil, 2 a piece (<18>), 3 an item (<1A>) and 4 a name drawn from another file (not read).
+static const uint32_t BB_SLOT = 0x20u, BB_CLASS_AT = 0x24u, BB_CLASS = 0x089CEEE0u, BB_QUEUE = 0x48u;
+static const uint32_t BB_ENTRY = 0x1Cu, BB_COUNT = 0xD4u, BB_MAX = 5u, BB_CHEST = 12u;
+struct BbEntry { uint32_t handle, table, line, argc; int32_t value; };
+static BbEntry g_bbLast[BB_MAX];
+static uint32_t g_bbLastN = 0;
+static void BbReset(void) { g_bbLastN = 0; }
+static uint32_t BbObject(void)
+{
+    uint32_t ui = u32(BOARD_UI_HOLDER);
+    if (!Aligned(ui)) return 0;
+    uint32_t blk = u32(ui + BOARD_UI_TEXT);
+    if (!Aligned(blk)) return 0;
+    uint32_t o = u32(blk + BB_SLOT);
+    return Aligned(o) && u32(o + BB_CLASS_AT) == BB_CLASS ? o : 0;
+}
+// The words of a filed banner; false for one that can't be built.
+static bool BbText(const BbEntry& e, char* out, size_t cap)
+{
+    out[0] = 0;
+    uint32_t tbl = PakTable(e.handle, e.table);
+    if (!tbl) return false;
+    ResArg a[1];
+    if (e.argc == 0) return TblRender(tbl, (int) e.line, a, 0, out, cap);
+    if (e.argc != 1 || e.table != BB_CHEST || e.line > 3u) return false;
+    a[0] = e.line <= 1u ? ResArg{ 0, e.value, 0 } : ResArg{ 1, e.value, 0 };
+    return TblRender(tbl, (int) e.line, a, 1, out, cap);
+}
+// A banner is spoken as the object takes it off the queue to draw it.
+static void BbFrame(void)
+{
+    uint32_t o = BbObject();
+    if (!o) { BbReset(); return; }
+    uint32_t n = u32(o + BB_COUNT);
+    if (n > BB_MAX) { BbReset(); return; }
+    BbEntry now[BB_MAX];
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t e = o + BB_QUEUE + BB_ENTRY * i;
+        now[i] = { u32(e + 4u), u32(e + 8u), u32(e + 0xCu), u32(e + 0x14u), (int32_t) u32(e + 0x10u) };
+    }
+    if (n < g_bbLastN) {
+        char line[640], one[320];
+        size_t len = 0;
+        line[0] = 0;
+        for (uint32_t k = 0; k < g_bbLastN - n; k++) {
+            if (!BbText(g_bbLast[k], one, sizeof one)) continue;
+            int w = snprintf(line + len, sizeof line - len, "%s%s", len ? " " : "", one);
+            if (w > 0 && (size_t) w < sizeof line - len) len += (size_t) w;
+        }
+        if (len) SayBoard(line, oga::Priority::Normal);
+    }
+    for (uint32_t i = 0; i < n; i++) g_bbLast[i] = now[i];
+    g_bbLastN = n;
+}
+
 static void OnFrame(void)
 {
     TalkFrame();
     MsgFrame();                       // battle lines speak whatever else owns the frame
     BannerFrame();
+    BbFrame();
     ResultFrame();
     GrowthFrame();
     TutFrame();
@@ -9015,7 +9080,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
 
 } // namespace dissidia012
 

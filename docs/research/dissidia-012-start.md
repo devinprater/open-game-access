@@ -19041,3 +19041,49 @@ introduction and then the list after them, and the same banner read
 again over the list (2361 checks in all). 18 of 19 sabotaged versions
 of the new code failed it; the one that passed drops a bound that
 the line reader checks again.
+
+## Addendum 121: The board's banner
+
+WHAT WAS MISSING: opening a treasure chest on a board puts a banner
+across the screen, "Obtained Buckler from chest!" on Chapter 1's
+second board, and nothing was spoken. The player heard the chest's
+prompt and then silence, with no way to tell what was inside.
+
+WHAT THE GAME KEEPS: the board's UI object (the word at 0x08B41CC0)
+points at +0xC8 to a block whose +0 is the board's pak handle and whose
++0x20 is the banner object (0x0972C090 on the disc), class word
+0x089CEEE0 at +0x24. The object queues up to five banners, 0x1C bytes
+each from +0x48: +4 the pak handle, +8 the table, +0xC the line, +0x10
+the value and +0x14 how many values, with the count at +0xD4. The
+routine at 0x0892E2C4 files one (called from 0x08B38660 when the chest
+opens) and 0x0892E3CC / 0x0892E454 take the front one off to draw it
+(0x0892E488 on to the message routine at 0x0887B3EC). The entry is on
+the queue for about two frames before it is drawn. The board pak's
+table 12 holds the chest's lines: 0 "Obtained <13> PP from chest!", 1
+gil, 2 a piece (<18>), 3 an item (<1A>) and 4 a name the game draws
+from another file. What a chest holds is rolled when it opens (an LCG
+at 0x088C1CD4), so the piece table can't say it beforehand.
+
+THE CHANGE: the board reader watches the banner object's count, and
+when it drops, speaks the entries it took off, in order, through the
+board group: "Obtained Buckler from chest!". A line with no values is
+read from any table; a line with one value only from table 12's first
+four lines (PP and gil as numbers, a piece or an item by its number).
+Line 4 and anything else that can't be built stays quiet.
+
+ON THE DISC (driver built from this tree, from a state on the disc
+next to Chapter 1's first chest, pressing Cross): "Obtained Buckler
+from chest!" at frame 116, as the banner is drawn. Not seen: PP, gil
+or an item from a chest, two banners queued at once, and line 4.
+
+TESTS: a banner filed but not drawn is silent; a piece, gil and an
+item, each as it is taken off; no repeat; two taken off on one frame
+in order; a line with no values from another table; the silent cases
+(line 4 with a number or an item number, a value on another table, a
+piece not in the table, two values, a table past the pak); the
+object's guards (another class, an unaligned or missing object, UI
+block or board UI, each leading on to a good-looking object so only
+that check stops it); and a count past five (2389 checks in all). 15
+of 16 sabotaged versions of the new code failed it; the one that
+passed widens the line bound to line 4, whose number placeholder
+refuses the name the wider bound would hand it.
