@@ -3525,6 +3525,30 @@ int main(){
         ram[AM]=6; ram[AI+4]=1; ram[SH]=0x125; ram[B+0x2e04]=0x36; frames(6);
         CHECK(said.back()=="Slot 2. Select an accessory to equip. Reaper's Desire x1, new, in slot 1. Trade. LUK+1","customization accessories: worn in another slot");
         ram[AI+4]=0; ram[SH]=0x6f; box(txt("When your level is 9 or under")); frames(8); CHECK(said.back()=="Level 1-9 x1, new. Booster. When your level is 9 or under","customization accessories: a move in the second slot's list");
+        // Triangle's sorts (addendum 124): mode 0x206, a cursor 0x60 past the list's, the sort in
+        // use 0x48 past it; Cross sorts and leaves the sorts up.
+        { const uint32_t SO=AI+0x60, NW=AI+0x48;
+          put(P1,0,0x22,txt("Default")); put(P1,0,0x23,txt("Rank (descending)")); put(P1,0,0x24,txt("Rank (ascending)"));
+          put(P1,1,0x37,txt("Sort accessories by type.")); put(P1,1,0x38,txt("Sort accessories by rank (descending).")); put(P1,1,0x3d,txt("Sort trade accessories at the top."));
+          ram[SO]=8; ram[SO+4]=0; ram[SO+0x20]=0; ram[SO+0x24]=6; ram[NW]=0; ram[AM]=0x206; ram[B+0x2e04]=0x37; k=said.size(); frames(8);
+          CHECK(said.size()==k+1 && said.back()=="Sort. Default, current. Sort accessories by type.","customization sorts: arrival names the sort in use");
+          ram[SO+4]=1; ram[B+0x2e04]=0x38; frames(4); CHECK(said.back()=="Rank (descending). Sort accessories by rank (descending).","customization sorts: a move");
+          k=said.size(); ram[NW]=1; frames(4); CHECK(said.size()==k+1 && said.back()=="Rank (descending), current. Sort accessories by rank (descending).","customization sorts: Cross reads the row as the sort in use");
+          k=said.size(); frames(8); CHECK(said.size()==k,"customization sorts: no repeat");
+          a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Sort: Rank (descending), current, 2 of 7. Sort accessories by rank (descending).","customization sorts: query");
+          ram[SO+4]=6; ram[B+0x2e04]=0x3d; frames(4); CHECK(said.back()=="Trade. Sort trade accessories at the top.","customization sorts: the last row, a category");
+          ram[NW]=7; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Sort: Trade, 7 of 7. Sort trade accessories at the top.","customization sorts: a sort in use past the rows is none");
+          ram[NW]=6; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Sort: Trade, current, 7 of 7. Sort trade accessories at the top.","customization sorts: the last row in use");
+          { ram[SO+0x24]=5; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: six rows are not Accessories' sorts"); ram[SO+0x24]=6; }
+          { ram[SO]=9; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: another cursor's flags"); ram[SO]=8; }
+          { ram[SO+0x20]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: another first row"); ram[SO+0x20]=0; }
+          { ram[SO+4]=7; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: a row past the last"); ram[SO+4]=6; }
+          { ram[AM]=0x204; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: not over the item list"); ram[AM]=0x206; }
+          { ram[AC+4]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: not from Equip"); ram[AC+4]=0; }
+          { ram[AS+0x24]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: the slots must be Accessories'"); ram[AS+0x24]=2; }
+          { ram[AI+4]=6; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Sort: Trade, current, 7 of 7. Sort trade accessories at the top.","customization sorts: the item list's own row does not matter"); ram[AI+4]=0; }
+          // Closed: the sorted list is read again from its row.
+          ram[AM]=6; ram[B+0x2e04]=0x36; frames(8); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization sorts: closing reads the list"); }
         { ram[AL-4]=4; frames(20); CHECK(said.back()=="Accessories. This screen isn't read yet.","customization accessories: a list not its count long is not read");
           ram[AL-4]=3; frames(14); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization accessories: read again"); }
         { ram[AS+0x24]=3; frames(20); CHECK(said.back()=="Accessories. This screen isn't read yet.","customization accessories: four slots is not Accessories");
@@ -3540,6 +3564,15 @@ int main(){
         ram[WN]=0xffff; ram[SH]=0xffff; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Slot 1: empty. Select an accessory to remove.","customization accessories: a removed accessory is read");
         // Equipment's slots after Accessories' at the same row: another screen.
         ram[EM]=2; ram[EC+4]=1; ram[C+4]=1; ram[B+0x2e04]=0x31; frames(8); CHECK(said.back().rfind("Unequip. Weapon:",0)==0,"customization accessories: Equipment's slots are an arrival");
+        // Equipment's sorts have five rows, Equip Level and Stats after Default.
+        { const uint32_t EI=PE+0x25c0, SO=EI+0x60, NW=EI+0x48;
+          put(P1,0,0x2a,txt("Equip Level (ascending)")); put(P1,0,0x2b,txt("Stats (descending)")); put(P1,0,0x2c,txt("Stats (ascending)")); put(P1,1,0x2e,txt("Sort by equipment stats (descending)."));
+          ram[EC+4]=0; ram[SO]=8; ram[SO+4]=3; ram[SO+0x20]=0; ram[SO+0x24]=4; ram[NW]=3; ram[EM]=0x206; ram[B+0x2e04]=0x2e; frames(8);
+          CHECK(said.back()=="Sort. Stats (descending), current. Sort by equipment stats (descending).","customization sorts: Equipment's");
+          ram[SO+4]=1; frames(8); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment, Sort: Equip Level (descending), 2 of 5. Sort by equipment stats (descending).","customization sorts: Equipment's labels");
+          ram[SO+4]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment, Sort: Stats (ascending), 5 of 5. Sort by equipment stats (descending).","customization sorts: Equipment's last row");
+          { ram[SO+0x24]=6; ram[SO+4]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Equipment. This screen isn't read yet.","customization sorts: seven rows are not Equipment's sorts"); ram[SO+0x24]=4; }
+          ram[EM]=2; ram[EC+4]=1; ram[B+0x2e04]=0x31; frames(8); }
         ram[EM]=0; ram[EC+4]=0; ram[C+4]=2;
         ram[AM]=0; ram[AC+4]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     }
@@ -3638,6 +3671,17 @@ int main(){
       ram[LC+4]=8; frames(7); CHECK(said.back()=="Cure (ground), 20 CP","customization list: a style switch is skipped, an attack in no slot");
       a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, List: Cure (ground), 20 CP, 9 of 10","customization list: query in the List");
       ram[LC+0x10]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization list: a row not shown is not read");
+      // List's sorts: mode 0x204, the cursor at P+0x11F0, the sort in use at P+0x121C.
+      { const uint32_t SO=PA+0x11f0, NW=PA+0x121c;
+        put(P1,0,0x1f,txt("AP (descending)")); put(P1,0,0x20,txt("AP (ascending)")); put(P1,0,0x21,txt("Equipped")); put(P1,1,0x4a,txt("Sort the enabled abilities at the top."));
+        ram[SO]=8; ram[SO+4]=3; ram[SO+0x20]=0; ram[SO+0x24]=3; ram[NW]=2; ram[AM]=0x204; ram[B+0x2e04]=0x4a; frames(8);
+        CHECK(said.back()=="Sort. Equipped. Sort the enabled abilities at the top.","customization sorts: Abilities' List");
+        ram[SO+4]=2; frames(8); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Sort: AP (ascending), current, 3 of 4. Sort the enabled abilities at the top.","customization sorts: Abilities' labels and the sort in use");
+        ram[SO+4]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Sort: AP (descending), 2 of 4. Sort the enabled abilities at the top.","customization sorts: Abilities' second row");
+        { ram[SO+0x24]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization sorts: five rows are not Abilities' sorts"); ram[SO+0x24]=3; }
+        { ram[AC+4]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities. This screen isn't read yet.","customization sorts: only from List"); ram[AC+4]=4; }
+        { ram[NW]=0x04000000; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Abilities, Sort: AP (descending), 2 of 4. Sort the enabled abilities at the top.","customization sorts: Abilities' sort in use out of range"); ram[NW]=2; }
+        ram[AM]=0x04; frames(8); }
       ram[AM]=0; ram[B+0xb3c]=5; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
     // Assist's screen (addendum 119): the row at P+0x5C4, the assist's fighter number at P+0x5B4

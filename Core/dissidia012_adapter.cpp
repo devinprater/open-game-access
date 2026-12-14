@@ -7081,6 +7081,7 @@ static const int kCustSubRows[2] = { 2, 3 };
 // 3 a Yes/No box, 4 a screen not read yet, 9 Assist's screen.
 // 5 Abilities' slot list (sub 0 Bravery Attacks, 1 HP Attacks), 6 the list of abilities to
 // enable (sub is the list, 0 to 6; slot the slot row it was opened from, -1 for Basic Abilities).
+// 7 and 8 Equipment's or Accessories' slots and item list, 10 an item list's sorts (sub the sort in use).
 struct CustView { int kind, part, sub, row, rows; uint32_t b, p; int slot; };
 static bool CustCursorOk(uint32_t c, uint32_t flags, int rows)
 {
@@ -7127,6 +7128,26 @@ static int AbilListLen(uint32_t x, int k)
         if (g_host->read16(g_host->ctx, l + 8u * i) == 0x7FFFu) return (int) i;
     return -1;
 }
+// ---- The lists' sorts (addendum 124) ----
+// Triangle on Abilities' List, or on an item list of Equipment or Accessories, opens its sorts
+// over the list: the mode word gains 0x200 (0x204 and 0x206), and the sorts have a cursor of
+// their own (flags 8, +4 the row, bounds 0 and rows-1): 0x60 past the item list's cursor, and
+// for Abilities at P+0x11F0. Their rows are the help file's fixed lines below and their help
+// line the block's as ever. Cross on a row sorts the list by it and leaves the sorts up; the
+// sort in use, drawn in brackets, is the word 0x48 past the item list's cursor (Abilities'
+// P+0x121C), and the sorts open on it.
+static const uint32_t SORT_MODE = 0x200u, SORT_CURSOR = 0x60u, SORT_NOW = 0x48u, SORT_ABIL_CURSOR = 0x11F0u, SORT_ABIL_NOW = 0x121Cu;
+static const int kSortRows[3] = { 4, 5, 7 };   // Abilities, Equipment, Accessories
+static const uint16_t kSortLabels[3][7] = { { 0x22, 0x1F, 0x20, 0x21 }, { 0x22, 0x29, 0x2A, 0x2B, 0x2C }, { 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28 } };
+// The sorts are up when their cursor is: kind 10, sub the sort in use.
+static bool SortView(CustView& v, uint32_t cursor, uint32_t now)
+{
+    int rows = kSortRows[v.part];
+    if (!CustCursorOk(cursor, 8u, rows)) return false;
+    uint32_t n = u32(now);
+    v.kind = 10; v.sub = (int) n; v.row = (int) u32(cursor + 4u); v.rows = rows;
+    return true;
+}
 static void CustAbilityView(CustView& v, uint32_t mode, int r)
 {
     uint32_t p = v.p, x = AbilX(p);
@@ -7141,6 +7162,7 @@ static void CustAbilityView(CustView& v, uint32_t mode, int r)
         v.kind = 6; v.sub = 2 * sub + (s > 4 ? 1 : 0); v.slot = s; v.row = (int) u32(list + 4u); v.rows = (int) u32(list + 0xCu) + 1;
         return;
     }
+    if (r == 4 && mode == (CUST_MODE_ALL | SORT_MODE) && SortView(v, p + SORT_ABIL_CURSOR, p + SORT_ABIL_NOW)) return;
     if (r == 4 && mode == CUST_MODE_ALL && CustListCursorOk(list, 0u)) {   // List: every ability known
         v.kind = 6; v.sub = ABIL_ALL; v.slot = -1; v.row = (int) u32(list + 4u); v.rows = (int) u32(list + 0xCu) + 1;
         return;
@@ -7280,6 +7302,7 @@ static void CustGearView(CustView& v, uint32_t mode, int r)
     if (r > 1 || !CustCursorOk(slots, 8u, g.slots)) return;
     int s = (int) u32(slots + 4u);
     if (mode == EQ_MODE_SLOTS) { v.kind = 7; v.sub = r; v.row = s; v.rows = g.slots; return; }
+    if (mode == (EQ_MODE_ITEMS | SORT_MODE) && r == 0 && SortView(v, items + SORT_CURSOR, items + SORT_NOW)) return;
     if (mode != EQ_MODE_ITEMS || r != 0) return;
     uint32_t last = u32(items + 0xCu), row = u32(items + 4u);
     int n = EqListLen(v, s);
@@ -7503,6 +7526,7 @@ static int EqRowPiece(const CustView& v)
 {
     if (v.kind == 7) return EqWorn(v, v.row);
     if (v.kind == 8 && v.rows > 0) return (int) g_host->read16(g_host->ctx, EqItemAt(v));
+    if (v.kind == 10) return v.sub;   // the sort in use: Cross on the row reads it again
     return -1;
 }
 // Whether the info box has caught up with the row: on the disc P+0x95CC changes with the
@@ -7676,6 +7700,17 @@ static bool CustViewLine(const CustView& v, int mode, char* out, size_t cap)
         return true;
     }
     const CustPartDef& d = kCustParts[v.part];
+    if (v.kind == 10) {
+        if (!CustFixed(v.b, kSortLabels[v.part][v.row], row, sizeof row)) return false;
+        CustHelpText(v.b, help, sizeof help);
+        if (mode == 2) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+        char head[192] = "";
+        if (mode == 2) snprintf(head, sizeof head, "Customization, %s, Sort: ", part);
+        else if (mode != 0) snprintf(head, sizeof head, "Sort. ");
+        snprintf(out, cap, "%s%s%s%s", head, row, v.row == v.sub ? ", current" : "", pos);
+        AddSentence(out, cap, help);
+        return true;
+    }
     if (v.kind >= 5 && v.kind <= 8) {
         if (v.kind <= 6 ? CustAbilityLine(v, mode, part, out, cap) : CustGearLine(v, mode, part, out, cap)) return true;
         if (mode != 2) return false;   // a row not read stays silent; Where Am I says so
@@ -7840,7 +7875,7 @@ static bool SayCust(bool where, oga::Priority pri)
 // a part waits for a new help line (up to CUST_SETTLE frames), and a screen not read yet has
 // to hold for CUST_SETTLE_DEEP frames before it is named.
 static const int CUST_SETTLE = 8, CUST_SETTLE_DEEP = 20;
-static bool CustHelped(int kind) { return kind == 1 || kind == 2 || (kind >= 5 && kind <= 8); }
+static bool CustHelped(int kind) { return kind == 1 || kind == 2 || (kind >= 5 && kind <= 8) || kind == 10; }
 static const int CUST_HOLD = 4;
 static int g_custPara = -1, g_custParaWait = 0;   // the paradigm on Abilities' slots, -1 elsewhere
 static int CustParadigm(const CustView& v)
