@@ -724,6 +724,33 @@ void TestBattleAndCues() {
     oga::kChronoCross.command(oga::Command::Status);
     check(HasSpeechContaining(fh, "Serge 243 of 243, Sta 7.0, Hit 99"));
 
+    // Ailment bits share the same +0xB0 mask's low 32 bits (measured):
+    // Poison byte0 0x01, Burns 0x08, Sprain 0x10, Flu 0x20, Afraid byte1
+    // 0x01, Fatigued byte1 0x20, Confused byte2 0x10, Dizzy byte3 0x02,
+    // Frozen byte3 0x20.
+    fh.ClearOut();
+    fh.W8(m.battle_entities + 0xB0u, 0x01u);  // Poison
+    fh.W8(m.battle_entities + 0xB3u, 0x20u);  // Frozen
+    StepFrames(2);
+    check(HasSpeechContaining(fh, "Serge: Poison, Frozen"));
+
+    fh.ClearOut();
+    oga::kChronoCross.command(oga::Command::Status);
+    check(HasSpeechContaining(fh, "Poison, Frozen"));
+
+    fh.ClearOut();
+    fh.W8(m.battle_entities + 0xB0u, 0x00u);
+    fh.W8(m.battle_entities + 0xB3u, 0x00u);
+    fh.W8(m.battle_entities + 0xB1u, 0x01u);  // Afraid
+    fh.W8(m.battle_entities + 0xB2u, 0x10u);  // Confused
+    StepFrames(2);
+    check(HasSpeechContaining(fh, "Serge: Afraid, Confused"));
+
+    fh.ClearOut();
+    fh.W8(m.battle_entities + 0xB1u, 0x00u);
+    fh.W8(m.battle_entities + 0xB2u, 0x00u);
+    StepFrames(2);
+
     // Move Top Command cursor: Element, Defend, Run Away
     fh.ClearOut();
     fh.W8(m.battle_cursor, 1u);

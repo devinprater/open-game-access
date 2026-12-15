@@ -298,6 +298,17 @@ constexpr StatusBitName kStatusNames[] = {
     {1ull << 40, "Defense down"},      // LoRes
     {1ull << 42, "Magic down"},        // Imbecile
     {1ull << 43, "M. Defense down"},   // WeakMinded
+    // Ailment bits share the same +0xB0 mask's low 32 bits. Each was measured
+    // by casting an Element that lands it (element and target in the notes).
+    {1ull << 0, "Poison"},
+    {1ull << 3, "Burns"},
+    {1ull << 4, "Sprain"},
+    {1ull << 5, "Flu"},
+    {1ull << 8, "Afraid"},
+    {1ull << 13, "Fatigued"},
+    {1ull << 20, "Confused"},
+    {1ull << 25, "Dizzy"},
+    {1ull << 29, "Frozen"},
 };
 
 std::string StatusNameList(uint64_t mask) {
@@ -2618,8 +2629,9 @@ void HandleBattleFrame() {
         }
     }
 
-    // Announce a status the moment it lands. The buff elements each set one
-    // measured bit; ailment bits that have no sample stay silent.
+    // Announce a status the moment it lands. The buff and ailment elements
+    // each set one measured bit; bits with no confirmed sample (Asleep,
+    // Darkness, Cursed, and the black bit at 0x40000) stay silent.
     for (int i = 0; i < 6; ++i) {
         if (!ents[i].valid || !g_st.last_entities[i].valid) continue;
         uint64_t added = ents[i].status & ~g_st.last_entities[i].status;

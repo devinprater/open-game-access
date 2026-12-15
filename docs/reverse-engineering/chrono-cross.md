@@ -369,7 +369,28 @@ The battle entity's `+0x16C` (`s16`) is the action points remaining before that 
 
 - Every cast set one bit and nothing else in the mask; the mirror at `+0x1B0` carried the identical bit.
 - The adapter announces a newly set bit (`Serge: Hit 99`) and lists active statuses in the battle `Status` line.
-- Poison, Flu, Burns, Sprain, Afraid, Asleep, Confused, Cursed, Darkness, Dizzy, Fatigued and Frozen have no sample yet; their bits are not guessed.
+
+### Ailment bits (Phase 18)
+
+Ailments occupy the low 32 bits of the same `+0xB0` mask (byte 0 is bits 0-7). They are not rolled on the first cast after a state load, so the probing flow was: Zappa casts Ninety-Nine on Serge, then Serge (whose Element charge is poked to 5) casts one patched attack Element. Measured against the Fort Dragonia battle (`e10_buff`):
+
+| Bit | Byte/bit | Ailment | Element cast on target | Sample |
+| --- | --- | --- | --- | --- |
+| 0 | byte0 `0x01` | Poison | Carnivore (15), all enemies | `Alphabat C` `0x00000001` |
+| 3 | byte0 `0x08` | Burns | Inferno (9), all enemies | `Alphabat C` `0x00000008` |
+| 4 | byte0 `0x10` | Sprain | Earthquake (21), all enemies | `Alphabat C` `0x00000010` |
+| 5 | byte0 `0x20` | Flu | Deluge (3), all enemies | `Alphabat C` `0x00000020` |
+| 8 | byte1 `0x01` | Afraid | AeroBlaster (17), single | `Alphabat B` `0x00000180` (with death bit) |
+| 13 | byte1 `0x20` | Fatigued | MeteorShower (29), HolyLight (27) | `Alphabat C` `0x00002000` |
+| 20 | byte2 `0x10` | Confused | MagmaBurst (11) element data | value `0x00100000` |
+| 25 | byte3 `0x02` | Dizzy | ElectroBolt (23), single | `Alphabat B` `0x02000080` (with death bit) |
+| 29 | byte3 `0x20` | Frozen | IceBlast (5), single | `Alphabat B` `0x20000000` (4 HP left) |
+
+- The element battle-data table in RAM (AquaBeam record at physical `0x1575A0`, id 0 stride `0x2c`) stores each Element's status field at `+0x18..0x1B` in the same byte order as the actor mask. Deluge `20 00 00 00`, Inferno `08 00 00 00`, Carnivore `01 00 00 00`, Earthquake `10 00 00 00`, AeroBlaster `00 01 00 00`, MeteorShower/HolyLight `00 20 00 00`, ElectroBolt `00 00 00 02`, IceBlast `00 00 00 20`, MagmaBurst `00 00 10 00`, HellSoul/HellBound/BlackHole `80 00 00 00` (death). Every bit measured above matches that table, which is why MagmaBurst's Confused bit is listed from the table alone.
+- The community list on Chrono Compendium gives Frozen as `00 00 20 00`; the game's own IceBlast record and the measured actor mask both read `00 00 00 20` (bit 29), so the measured value wins.
+- `0x80` (byte0 bit7) is the defeated/death bit (dead enemies read it).
+- `0x40000` (byte2 `0x04`) appeared on `Alphabat B` (`105/105`, alive) after HellSoul and HellBound landed; it is a black status whose name is not confirmed, so the adapter keeps it silent.
+- Ailments still without a confirmed bit: Asleep (white), Darkness and Cursed (black). No player-usable attack Element sets them; they come from enemy skills. They stay unspoken.
 
 ---
 
@@ -385,4 +406,4 @@ The battle entity's `+0x16C` (`s16`) is the action points remaining before that 
 ## Still Unmeasured
 
 - **Vibration Function menu.** Not reachable under PCSX ReARMed HLE. Up/Down only wrap New Game and Continue, and holding L3+R3 (the core's analog toggle, now exposed by the harness) did not add the option. The Camp Configuration row reads the same setting and is spoken.
-- **Status ailments.** The mask at `+0xB0` is found and twelve buff/debuff bits are mapped to Elements, but the permanent ailments (Poison, Flu, Burns, Sprain) and the temporary ones (Afraid, Asleep, Confused, Cursed, Darkness, Dizzy, Fatigued, Frozen) have no sample. The Alphabats' `Imbecile-2` never fired across twenty-one defended rounds, and no save in the two scanned cards sits in Hydra Marshes poison water, so those bits stay unspoken.
+- **Three status ailments.** Poison, Burns, Sprain, Flu, Afraid, Fatigued, Confused, Dizzy and Frozen are measured and spoken (Phase 18). Asleep (white), Darkness and Cursed (black) have no source among the player's attack Elements — they come from enemy skills such as StarBurst, VoodooDance and SexyWink — so their bits stay unspoken. The black bit `0x40000` that HellSoul/HellBound set is also unnamed.
