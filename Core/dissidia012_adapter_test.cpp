@@ -1998,6 +1998,25 @@ int main(){
     piece(1,-1,-1,-1,-1,1,1); piece(0,6,23,1,1,1,1); a->command(oga::Command::WhereAmI);
     CHECK(said.back().find("chest on D")!=std::string::npos,"an empty-state record does not hide the piece");
     piece(0,-1,-1,-1,-1,1,1);
+    // Addendum 135: a hidden event trigger (type 12) left live on the disc of a used piece
+    // does not bring the piece back; on its own it doesn't hide the table's piece either.
+    { const std::string onCe="On C, the entry disc. Left: B, empty. Right: D, empty. Up: nothing. Down: nothing.";
+      piece(0,6,23,1,1,3,0); piece(1,0xc,23,-1,-1,1,2); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()==onCe,"switch: a used piece with a live trigger reads empty");
+      ram[0x095cd410]=0x08b82ae8u; k=said.size(); a->on_frame(); CHECK(said.size()==k,"switch: no prompt for the used piece");
+      ram[0x095cd410]=0x08b82ae0u; ram[0x095cd41c]=0x08b82ae8u; a->on_frame(); CHECK(said.back()=="Scan: D.","switch: scan reads the disc alone");
+      ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
+      piece(2,0xb,23,-1,-1,1,2); a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find("chest on D")!=std::string::npos,"switch: another live type still keeps the piece");
+      piece(2,0xd,23,-1,-1,1,2); a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find("chest on D")!=std::string::npos,"switch: a live type past it still keeps the piece");
+      piece(2,-1,-1,-1,-1,1,1); piece(0,6,23,1,1,1,2); a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find("chest on D")!=std::string::npos,"switch: a live piece beside the trigger is named");
+      piece(0,-1,-1,-1,-1,1,1); a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find("chest on D")!=std::string::npos,"switch: a trigger alone leaves the table's piece");
+      piece(0,6,23,1,1,3,0); piece(1,0xc,24,-1,-1,1,2); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()==onCe,"switch: a trigger on another disc changes nothing");
+      piece(0,-1,-1,-1,-1,1,1); piece(1,-1,-1,-1,-1,1,1); }
     // The board's banner (addendum 121): an object at +0x20 of the UI block (class word 0x089CEEE0
     // at +0x24) with a queue of 0x1C-byte entries from +0x48 (+4 handle, +8 table, +0xC line,
     // +0x10 value, +0x14 values) and the count at +0xD4, spoken as the object takes one off.

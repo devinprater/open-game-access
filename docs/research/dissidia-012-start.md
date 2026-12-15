@@ -19658,3 +19658,39 @@ open), the mode word unreadable, Customization at attach and after it
 closes, a new target at rest after the first look, and the stale focus
 on a board entered from the field (2599 checks in all). All 8 sabotaged
 versions failed them.
+
+## Addendum 135: a hidden event trigger left where a beaten piece stood
+
+On Sage's Path, beating the Fleeting Flash on disc 26 used up its piece
+record (slot 7, definition "enemy06", type 3: u16 +2 went to 3), but the
+reader still said "Right: Fleeting Flash on disc 26" from disc 25 and
+"On disc 26. Fleeting Flash here." on landing. The piece list held a
+second record on disc 26 (slot 8, definition "switch00", type 12, no name
+or description line) that was live, and a live record on the disc is what
+kept the table's piece named.
+
+Nothing is drawn on the disc for it. Landing there plays one line from
+Lightning ("So that's the Chaos insignia... I feel an unrivaled evil from
+it."), which the talk reader already speaks, and the record then reads
+used (+2 = 3, +4 = 0).
+
+A live type-12 record now doesn't keep a disc's used piece. Every other
+live type still does, and a trigger alone leaves the table's piece as it
+was.
+
+Measured on the disc with the driver, from a save taken after the win:
+"On disc 25. Left: disc 24, empty. Right: disc 26, empty. Up: nothing.
+Down: Tifa on disc 35.", then on landing "On disc 26. Left: disc 25,
+empty. Right: nothing. Up: chest on disc 16. Down: nothing." followed by
+Lightning's line. Before the fight, the Flash and its Lv 2 prompt read as
+before.
+
+Host tests cover a used piece with a live trigger (arrival, no prompt,
+scan), live types 11 and 13 beside a used piece, a live piece beside a
+trigger, a trigger alone, and a trigger on another disc (2607 checks in
+all). All 6 sabotaged versions failed them.
+
+Also seen in that fight and left as it is: after a fight entered from the
+board (not a loaded save), the board says nothing on return when
+Lightning is on the same disc, by design (addendum 133's tests); only the
+KP and gil changes are spoken.

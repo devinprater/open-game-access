@@ -2322,6 +2322,10 @@ static const uint32_t BOARD_PIECES = 0x08B82C60u, PIECE_REC = 0x24u, PIECE_SLOTS
 static const uint32_t BOARD_UI_HOLDER = 0x08B41CC0u, BOARD_UI_TEXT = 0xC8u;
 static const int BOARD_PAK_TABLES = 14, PAK_PIECE_DESC = 4, PAK_PIECE_NAME = 5, PAK_ASSIST_NAME = 2;
 static const int PIECE_ASSIST = 9, PIECE_FIRST_NAMED = 6, PIECE_FINISH = 7;
+// Type 12 is a hidden event trigger (definition named "switch00" on Sage's Path, addendum 135):
+// beating the Fleeting Flash on disc 26 leaves one live on that disc, nothing is drawn there,
+// and landing on it plays a line from Lightning and uses it up.
+static const int PIECE_SWITCH = 12;
 static bool Aligned(uint32_t a) { return RamPtr(a) && !(a & 3u); }
 static int16_t S16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
 static uint32_t BoardPak(void)
@@ -2353,7 +2357,10 @@ static bool BoardPieceUsed(int grid)
     for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
         uint32_t rec, def = PieceDef(i, grid, &rec);
         if (!def) continue;
-        if (PieceLive(rec)) return false;
+        if (PieceLive(rec)) {
+            if (S16(def + 0x12u) == PIECE_SWITCH) continue;   // not drawn: doesn't keep the disc's piece
+            return false;
+        }
         if (g_host->read16(g_host->ctx, rec + 2u) == 3u) used = true;
     }
     return used;
