@@ -1397,9 +1397,9 @@ static void SayField(bool high)
 // coordinate-adjacent neighbours by grid id, no piece names, no prompts -- because
 // piece presence is not in a cell and an unverified name would be an invention.
 // Piece presence is not in a cell on known boards either: a consumed piece (chest
-// looted, Kain recruited, a manikin defeated) is still named in arrival/scan lines
-// until a presence cell is found. Prompts never suffer from this -- a consumed piece
-// raises no prompt, so the focus pointer never targets it.
+// looted, Kain recruited, a manikin defeated) is read from its piece record instead
+// (BoardPieceUsed), so arrival and scan lines call its disc empty. Prompts never
+// target it -- a consumed piece raises no prompt.
 // KP and Gil ARE readable (sessions 13-14) and are announced on CHANGE only:
 //   Gil: u32 at 0x08BBFA00, mirrored at 0x08BBFA28 (the pair must agree; verified
 //     50 -> 64 -> 78 across Chapter 1 battles, and 50 on the prologue board).
@@ -3318,6 +3318,14 @@ static const size_t MSG_TEXT_MAX = 256;
 static const char* const kGroupMsg = "battle-msg";
 static uint32_t g_msgMgr = 0, g_msgScan = HUD_SCAN_START;
 static int g_msgSeen[MSG_SLOT_COUNT];   // line number + 1 shown in each slot, 0 = none
+// A line the game only moves to another slot (addendum 132): when a line comes or goes, the
+// lines still up are freed and put up again, the Paradigm hint 2 frames later in another slot.
+// A line back within MSG_MOVE_FRAMES of leaving a slot, or still up in another, with the same
+// filled-in value, is not new; two "Received EXP" lines 12 frames apart differ in value.
+static const uint32_t MSG_MOVE_FRAMES = 8u;
+static uint32_t g_msgVal[MSG_SLOT_COUNT];   // the value shown in each slot
+static int g_msgLeft[MSG_SLOT_COUNT];       // line number + 1 that last left each slot, 0 = none
+static uint32_t g_msgLeftVal[MSG_SLOT_COUNT], g_msgLeftAt[MSG_SLOT_COUNT];
 
 static bool MsgValid(uint32_t m)
 {
@@ -3426,7 +3434,15 @@ static bool MsgText(uint32_t m, int idx, char* out, size_t cap, const int32_t* v
 static void MsgReset(void)
 {
     g_msgMgr = 0;
-    for (int i = 0; i < MSG_SLOT_COUNT; i++) g_msgSeen[i] = 0;
+    for (int i = 0; i < MSG_SLOT_COUNT; i++) { g_msgSeen[i] = 0; g_msgLeft[i] = 0; }
+}
+static bool MsgMoved(int idx, uint32_t v, const int* was, const uint32_t* wasVal)
+{
+    for (int j = 0; j < MSG_SLOT_COUNT; j++) {
+        if (was[j] == idx + 1 && wasVal[j] == v) return true;
+        if (g_msgLeft[j] == idx + 1 && g_msgLeftVal[j] == v && g_frameNo - g_msgLeftAt[j] <= MSG_MOVE_FRAMES) return true;
+    }
+    return false;
 }
 // Speaks each line the frame its slot first shows it (several at once go as one line, so
 // none replaces another in the queue). A line already up when the fight is first seen is read
@@ -3438,17 +3454,26 @@ static void MsgFrame(void)
     char line[MSG_TEXT_MAX * 2];
     size_t n = 0;
     line[0] = 0;
+    int was[MSG_SLOT_COUNT];
+    uint32_t wasVal[MSG_SLOT_COUNT];
+    for (int i = 0; i < MSG_SLOT_COUNT; i++) {
+        was[i] = g_msgSeen[i]; wasVal[i] = g_msgVal[i];
+        int idx = MsgSlotLine(m, i);
+        if (was[i] && was[i] != idx + 1) { g_msgLeft[i] = was[i]; g_msgLeftVal[i] = wasVal[i]; g_msgLeftAt[i] = g_frameNo; }
+    }
     for (int i = 0; i < MSG_SLOT_COUNT; i++) {
         int idx = MsgSlotLine(m, i);
-        if (idx >= 0 && idx + 1 != g_msgSeen[i]) {
+        uint32_t val = u32(MsgSlot(m, i) + MSG_SLOT_VALUE);
+        if (idx >= 0 && idx + 1 != was[i] && !MsgMoved(idx, val, was, wasVal)) {
             char t[MSG_TEXT_MAX];
-            int32_t v = (int32_t) u32(MsgSlot(m, i) + MSG_SLOT_VALUE);
+            int32_t v = (int32_t) val;
             if (MsgText(m, idx, t, sizeof t, &v)) {
                 int w = snprintf(line + n, sizeof line - n, "%s%s", n ? " " : "", t);
                 if (w > 0 && (size_t) w < sizeof line - n) n += (size_t) w;
             }
         }
         g_msgSeen[i] = idx + 1;
+        g_msgVal[i] = val;
     }
     if (n) SayGrouped(line, kGroupMsg, oga::Priority::Normal);
 }

@@ -19537,3 +19537,42 @@ straight to 0x19), the query with a prompt up, after Cancel, in Scan
 Mode, with a misaligned board pointer and with the focus on her own
 disc (2550 checks in all). All 12 sabotaged versions of the change
 failed them; two redundant checks were taken out.
+
+## Addendum 132: battle lines that only move to another slot
+
+THE GAP: in one Lv 2 Delusory Dragoon fight on Sage's Path (disc 25),
+"Press R while holding L to Change Paradigms!" was said 11 times. The
+line was never taken down and put up again by the player's doing.
+
+WHAT THE GAME KEEPS: the battle message manager (found by its code word
+0x089E2210 at M-0x0C) has 16 slots at M+0x9C, 0x78 each; +0x08 is set
+while a line is shown and +0x48 is its line number. Traced each frame:
+whenever another line comes or goes, the lines still up are freed and
+put up again. The Paradigm hint (line 193) left its slot for 2 frames
+and came back in another slot. The Assist lines (162, 163, 156, 157,
+"L + Circle: Use Assist" and "... Change Assist") really change, 50 to
+120 frames apart, and two "Received EXP" lines came 12 frames apart with
+different values (553 then 16).
+
+THE CHANGE: a line is new only if it isn't already up in another slot
+with the same filled-in value, and didn't leave a slot with that value
+in the last 8 frames. Each slot remembers the line and value that last
+left it, and when.
+
+ON THE DISC (driver built from this tree, attached from a state early in
+the fight): the Paradigm hint is said once, at the start. Still said:
+Foe broken (three times), each Assist Use/Change change, "Received EXP
+491!", "553!", "16!" and "1!", "EX Core in play", "Assist gauge full",
+"B rank accessory created!", the foe health steps, and "A Square attack
+can win it!". Not checked: other fights' lines; a line genuinely shown
+twice within 8 frames with the same value would be said once.
+
+TESTS: a line back in another slot within the window, back after exactly
+8 frames and after 9, in a second slot while still up, pushed out of its
+slot by another line and back elsewhere, a different line soon after,
+the same line with a new value, the same value in a second and third
+slot, and a new value in the slot it left (2563 checks in all). All 12
+sabotaged versions of the change failed them.
+
+Also corrected the comment on used-up pieces: they are read as empty
+from the piece record (BoardPieceUsed), not still named.
