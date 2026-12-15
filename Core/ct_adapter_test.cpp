@@ -1138,6 +1138,31 @@ int main(void)
     check(saidExact("Ok."), "an auto page (0x09) is a page of its own");
     close();
 
+    // ---- a treasure chest's box: $DE:FF00 strings, result in $012A, flag $0154 bit5 ----
+    put(0xDE1000, { 0xA6, 0xC8, 0xCD, 0xEF, 0xD5, 0xEF, 0x1F, 0xDE, 0x00 });   // "Got 1 {item}!"
+    put(0xDE1100, { 0xA5, 0xC8, 0xCE, 0xC7, 0xBD, 0xEF, 0x0E, 0xA6, 0xDE, 0x00 });   // "Found {num}G!"
+    put(0xDE1200, { 0xA4, 0xC6, 0xC9, 0xCD, 0xD2, 0xDE, 0x00 });   // "Empty!"
+    put(0xDEFF00, { 0x00, 0x10, 0x00, 0x11, 0x00, 0x12, 0x00, 0x12, 0x00, 0x12 });
+    auto chestOpen = [&](uint8_t res) {
+        w8(R + 0x154, 0x20); w8(R + 0x12A, res);
+        w8(R + 0x129, 1); frames(1); w8(R + 0x129, 6); frames(1); w8(R + 0x129, 7); frames(1);
+    };
+    w8(R + 0x10200, 0xBD);   // the item id for {item}
+    clear();
+    chestOpen(0);
+    check(saidExact("Got 1 Tonic!"), "a treasure box reads its item message from $DE:FF00");
+    close();
+    clear();
+    w8(R + 0x200, 100); w8(R + 0x201, 0);
+    chestOpen(1);
+    check(saidExact("Found 100G!"), "a gold chest reads {num} from $0200");
+    close();
+    clear();
+    chestOpen(2);
+    check(saidExact("Empty!"), "an already-open chest says Empty!");
+    close();
+    w8(R + 0x154, 0); w8(R + 0x10200, 0); w8(R + 0x200, 0); w8(R + 0x201, 0);
+
     // ---- a choice: "Go?" then two option lines, indented the way the game lays them out ----
     // (0x06 = line break + indent). The decision machine: $0162 1 requested, 2 live, 3 confirmed;
     // $0163 the highlighted LINE, $0164/$0165 the first/last option lines.

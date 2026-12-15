@@ -60,8 +60,8 @@
  *     ($1BB7, through the gauge's own map list at C2:6C97). LIVE: boarded by Guide's routes,
  *     and warped from 2300 A.D. to 1000 A.D. by the gauge.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): shops, chests, the winged Epoch's
- * flight, a battle's tech list entries and results, and the menu screens past Items.
+ * WHAT IT DOES NOT READ YET (and stays silent about): shops, save points, and the winged
+ * Epoch's flight.
  */
 #include "adapter.h"
 
@@ -117,6 +117,8 @@ struct Exit { int x, y, len; bool vertical; unsigned dest; };
 constexpr uint32_t kBoxState   = kRam + 0x0129;   // 0 none, 1-5 opening, 6 typing, 7 waiting, 8-C page turn, D+ closing
 constexpr uint32_t kBoxString  = kRam + 0x012A;   // the string's index in the scene's table
 constexpr uint32_t kBoxTable   = kRam + 0x012B;   // 24-bit CPU pointer to the scene's string table (op B8)
+constexpr uint32_t kBoxFlags   = kRam + 0x0154;   // bit5 set: the treasure box, whose string comes from $DE:FF00
+constexpr uint32_t kChestStrings = 0xDEFF00u;     // 5 u16 pointers; index = $012A = result (0 item, 1 gold, 2 empty)
 constexpr uint32_t kNames      = kRam + 0x2C23;   // character names, 6 bytes each, NUL-padded, game codes
 constexpr uint32_t kNumber     = kRam + 0x0200;   // the {num} value a string prints (C2/5815 points it here)
 constexpr uint32_t kRom        = 0xC00000;        // the SNES core's ROM window: CPU address = 0xC00000 + file offset
@@ -325,11 +327,9 @@ bool ItemDesc(unsigned id, char* out, size_t cap)
 }
 
 /// Decode the string the box is showing into pages. Returns false when it does not read as text.
-bool DecodeBox(void)
+bool DecodeBoxFrom(uint32_t table, unsigned idx)
 {
-    uint32_t table = Ct16(kBoxTable) | ((uint32_t) Ct8(kBoxTable + 2) << 16);
     if (table < kRom) return false;                     // no table (bank 0): nothing the reader can trust
-    uint8_t idx = Ct8(kBoxString);
     uint16_t ptr = Ct16(table + (uint32_t) idx * 2);
     uint32_t at = (table & 0xFF0000u) | ptr;
     LoadDictionary();
@@ -358,6 +358,20 @@ bool DecodeBox(void)
     for (size_t i = 0; i < o.n; i++)
         if ((whole[i] >= 'A' && whole[i] <= 'Z') || (whole[i] >= 'a' && whole[i] <= 'z') || (whole[i] >= '0' && whole[i] <= '9')) letters++;
     return letters >= 2;
+}
+
+bool DecodeBox(void)
+{
+    uint32_t table = Ct16(kBoxTable) | ((uint32_t) Ct8(kBoxTable + 2) << 16);
+    return DecodeBoxFrom(table, Ct8(kBoxString));
+}
+
+/// A treasure chest's box ("Got 1 Lapis!", "Found 100G!", "Empty!") uses the same box
+/// machine but its string comes from the 5-entry table at $DE:FF00, indexed by the result
+/// code in $012A, with $0154 bit5 set (C0/1F0E, C0/20F2).
+bool DecodeChestBox(void)
+{
+    return DecodeBoxFrom(kChestStrings, Ct8(kBoxString));
 }
 
 // ---- state ----
@@ -1145,7 +1159,8 @@ void TrackTextBox(void)
     if (Attract()) { s_page = -1; return; }
     if (st == 0) { s_page = -1; return; }
     if (was == 0 && st != 0) {
-        if (!DecodeBox()) {
+        bool treasure = (Ct8(kBoxFlags) & 0x20) != 0;
+        if (!(treasure ? DecodeChestBox() : DecodeBox())) {
             char what[96];
             snprintf(what, sizeof what, "a text box (string %02X, table %02X%04X) does not read as text",
                      Ct8(kBoxString), Ct8(kBoxTable + 2), Ct16(kBoxTable));
@@ -2531,11 +2546,12 @@ const Adapter kChronoTrigger = {
     "Down say Attack, Tech or Item; the item list says each item and how many; choosing a target "
     "says it and its HP; every hit says the new HP; defeats and the end are said. Where Am I lists "
     "the enemies' HP.\n"
-    "Menu: opening it, each option, the screen you open, and on Items each item and how many.\n"
+    "Menu: opening it, each option, and each screen with its contents: items with counts and "
+    "descriptions, techs with MP, equipment, settings values, party formation and save slots.\n"
+    "A treasure chest's box says what you got (\"Got 1 Tonic!\", \"Found 100G!\", \"Empty!\").\n"
     "In battle the tech list says each tech, and winning says the experience, tech points, gold "
-    "and items found. On the menu's Tech screen each tech is said with its MP.\n"
-    "Not yet read: shops, chests, the time machine, and the Equip, Settings, Formation and Save "
-    "screens.\n"
+    "and items found.\n"
+    "Not yet read: shops, save points, and the time machine's flight.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 

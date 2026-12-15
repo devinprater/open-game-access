@@ -618,9 +618,22 @@ Not read yet: the warp scene's own line names the location "Flying Epoch." rathe
 warp is under way; and after the first landing in 1000 A.D. the walker moved one step and bumped,
 with no walking route found to any of the map's 33 places. Neither is understood.
 
+## Treasure chests (added 2026-12-15)
+
+A chest's box rides the field text box: `$0129` is the box state, `$0154` bit 5 marks a treasure
+box (`C0/1F0E`), and the result code (`0` item, `1` gold, `2` empty) sits in `$012A`, where the
+scene string index normally lives. The text comes from the 5-entry table at `$DE:FF00`
+(`C0/20F2`), decoded with the existing `DecodeTokens`: `0x1F` is `{item}` from `$7F:0200`
+(`kItemLocal`), `0x0E` is `{num}` from `$0200`. `DecodeChestBox()` reads it when the box opens
+and `$0154` bit 5 is set; otherwise the scene string table is used as before. **Live** in
+Millennial Fair with the box variables set to result 0 and `$7F:0200 = 0xBD`: "Got 1 Tonic!",
+decoded from the ROM tables through the emulator. Host tests cover "Got 1 Tonic!", "Found 100G!"
+and "Empty!"; the chest-opening side (probing the facing tile, awards, `$7F:0001` flags) is
+described in `field_treasure_chests.md` and has no reader yet.
+
 ## Not yet read (the reader stays silent)
 
-- Shops, chests, save points; in battle the results.
+- Shops, save points, and the chest-opening probe in field.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
@@ -630,4 +643,5 @@ with no walking route found to any of the map's 33 places. Neither is understood
    (`$0294` bit `0x20`).
 2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
    Item descriptions, the Settings screen and the Formation screen are read too (2026-12-15).
+   Treasure chest messages are read (2026-12-15).
 3. The routes still unreached (Mt. Woe's summit).
