@@ -1856,6 +1856,86 @@ static void TrackSave(void)
     // Unexpected cursor value: stay silent rather than guess.
 }
 
+// ---- the Settings screen (menu screen 4; menu2_config_toggles.md) ----
+// $0054 is a 21-cell cursor (cells 0-11 the settings grid, 12-14 the Battle Gauge row,
+// 15-20 the Control Pad button rows); $0068 the sub-state (0 build, 1 grid, 2 button
+// editor, 3 gauge row). The twelve setting bytes sit at $0D86-$0D91 in the per-cell
+// order C2/C4F9: { 00 03 02 07 08 0B 06 04 01 09 05 0A }.
+constexpr uint32_t kConfigBlock = kRam + 0x0D86;
+constexpr uint32_t kConfigButtons = kRam + 0x0F00;   // $0F00[0..5]: the editor's working button masks
+
+/// One Config cell as the bottom bar prints it: "Stereo, On", "Window Color, 3", "Confirm, A".
+static bool ConfigLine(int cell, char* out, size_t cap)
+{
+    static const char* const kNames[12] = {
+        "Stereo", "Battle Mode", "Save Menu Cursor", "Save Battle Cursor", "Save Skill or Item Cursor",
+        "Battle Speed", "Window Color", "Battle Gauge", "Control Pad", "Skill or Item Info",
+        "Battle Gauge Speed", "Battle Message Speed" };
+    static const uint8_t kOffset[12] = { 0x00, 0x03, 0x02, 0x07, 0x08, 0x0B, 0x06, 0x04, 0x01, 0x09, 0x05, 0x0A };
+    out[0] = 0;
+    if (cell >= 12 && cell <= 14) {
+        int v = cell - 12;
+        static const char* const kGauge[3] = { "Off", "1", "2" };
+        snprintf(out, cap, "Battle Gauge, %s", kGauge[v]);
+        return true;
+    }
+    if (cell >= 15 && cell <= 20) {
+        int row = cell - 15;
+        static const char* const kRows[6] = { "Confirm", "Cancel", "Menu", "Dash", "Map", "Warp" };
+        unsigned mask = Ct8(kConfigButtons + (uint32_t) row);
+        const char* btn = "unassigned";
+        switch (mask) {
+            case 0x80: btn = "A"; break;
+            case 0x08: btn = "B"; break;
+            case 0x40: btn = "X"; break;
+            case 0x04: btn = "Y"; break;
+            case 0x20: btn = "L"; break;
+            case 0x10: btn = "R"; break;
+            case 0x02: btn = "Select"; break;
+            case 0x01: btn = "Start"; break;
+            default: break;
+        }
+        snprintf(out, cap, "%s, %s", kRows[row], btn);
+        return true;
+    }
+    if (cell < 0 || cell > 11) return false;
+    unsigned v = Ct8(kConfigBlock + kOffset[cell]);
+    const char* value = nullptr;
+    char num[8];
+    switch (cell) {
+        case 0: value = v ? "Off" : "On"; break;
+        case 1: value = v ? "Active" : "Wait"; break;
+        case 2: case 3: case 4: value = v ? "Yes" : "No"; break;
+        case 5: snprintf(out, cap, "%s", kNames[cell]); return true;
+        case 6: snprintf(num, sizeof num, "%u", (v & 7) + 1); value = num; break;
+        case 7: value = v == 0 ? "Off" : (v == 1 ? "1" : "2"); break;
+        case 8: value = v ? "Custom" : "Standard"; break;
+        case 9: value = v ? "On" : "Off"; break;
+        case 10: snprintf(num, sizeof num, "%u", (v & 7) + 1); value = num; break;
+        case 11: snprintf(num, sizeof num, "%u", (v & 7) + 1); value = num; break;
+        default: return false;
+    }
+    snprintf(out, cap, "%s, %s", kNames[cell], value);
+    return true;
+}
+
+static char s_configLast[160];
+
+static void TrackConfig(void)
+{
+    if (!s_menu || s_menuScreen != 4) { s_configLast[0] = 0; return; }
+    // The cell alone names the state: 0-11 the grid, 12-14 the Battle Gauge row, 15-20 the
+    // button rows. (The notes' $0068 sub-state read 0 throughout a live visit; the cell
+    // ranges are what the cursor actually walks.)
+    int cell = Ct8(kMenuCursor);
+    char line[160];
+    if (!ConfigLine(cell, line, sizeof line)) return;
+    if (!strcmp(line, s_configLast)) return;
+    bool first = !s_configLast[0];
+    snprintf(s_configLast, sizeof s_configLast, "%s", line);
+    SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
+}
+
 void TrackMenu(void)
 {
     bool open = Ct16(kMenuMode) == kMenuOpen && !Attract() && Ct8(kMenuScreen) <= 6;
@@ -1894,6 +1974,7 @@ void TrackMenu(void)
         return;
     }
     if (screen == 1) { TrackEquip(); return; }
+    if (screen == 4) { TrackConfig(); return; }
     if (screen == 6) { TrackSave(); return; }
     if (screen == 3) {   // Techs: the character panel, then the list
         int c = Ct8(kMenuCursor), id = Ct8(kTechHover);

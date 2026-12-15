@@ -482,7 +482,28 @@ prompt is screen 6 sub-state 2, built by the generic display-list interpreter C2
 node graph. After a save the ROM stays on screen 6 sub-state 1. C2/EF65 is a fixed 8x8 tilemap writer
 (NOT the VWF); the real VWF is C2/5DC4 with the advance table at `$C2:60E6`.
 
-⚠ **Not read in the menu yet:** the Config and Form screens' contents (their names only).
+**The Settings screen** (added 2026-12-15; `menu2_config_toggles.md`): `$0054` is a 21-cell cursor --
+cells 0-11 the settings grid, 12-14 the Battle Gauge row (Off/1/2), 15-20 the Control Pad button rows
+(Confirm, Cancel, Menu, Dash, Map, Warp). The twelve setting bytes are `$0D86`-`$0D91` in the per-cell
+order `C2/C4F9` = `{ 00 03 02 07 08 0B 06 04 01 09 05 0A }`; the reader prints "Stereo, On" (cell 0,
+`$0D86`: 0 On / 1 Off), "Battle Mode, Wait" (`$0D89`: 0 Wait / 1 Active), "Save Menu Cursor, No" and
+"Save Battle Cursor, No" and "Save Skill or Item Cursor, Yes" (`$0D88`/`$0D8D`/`$0D8E`: 0 No / 1 Yes),
+"Battle Speed" (cell 5: the group header, no value), "Window Color, 3" (`$0D8C`, 0-7 -> 1-8),
+"Battle Gauge, 1" (`$0D8A`, 0 Off / 1 / 2), "Control Pad, Standard" (`$0D87`: 0 Standard / 1 Custom),
+"Skill or Item Info, On" (`$0D8F`: 0 Off / 1 On), "Battle Gauge Speed, 2" (`$0D8B`, 1-8) and
+"Battle Message Speed, 8" (`$0D90`, 1-8). The button rows read the editor working copy `$0F00[0..5]`
+(single-bit masks: 0x80 A, 0x08 B, 0x40 X, 0x04 Y, 0x20 L, 0x10 R, 0x02 Select, 0x01 Start) and say
+"Confirm, A", "Cancel, B", and so on. The reader keys on the cell ranges alone: the notes' `$0068`
+sub-state read 0 throughout a live visit even while the cursor walked and A toggled, so it is not used.
+
+**Live** (Millennial Fair, X, Right x3, A): "Settings." then "Stereo, On."; A "Stereo, Off.", A
+"Stereo, On."; Down "Battle Mode, Active.", "Save Menu Cursor, No.", "Save Battle Cursor, No.",
+"Save Skill or Item Cursor, Yes."; Right "Skill or Item Info, On.", A "Skill or Item Info, Off.";
+Down "Battle Speed.", Right "Stereo, On."; Down x3, Right "Control Pad, Standard.", A "Confirm, A.",
+Down "Cancel, B.", Right "Cancel, X.", B "Control Pad, Custom.", Down "Skill or Item Info, On.",
+B "Menu. Settings."
+
+⚠ **Not read in the menu yet:** the Form screen's contents (its name only).
 
 ## Boarding the Epoch (added 2026-11-30)
 
@@ -585,7 +606,7 @@ with no walking route found to any of the map's 33 places. Neither is understood
 ## Not yet read (the reader stays silent)
 
 - Shops, chests, save points; in battle the results.
-- In the menu the Config and Form screens' contents.
+- In the menu the Form screen's contents.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
@@ -594,5 +615,5 @@ with no walking route found to any of the map's 33 places. Neither is understood
    after the first landing in 1000 A.D.; and, with a save that far, the winged Epoch's flight
    (`$0294` bit `0x20`).
 2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
-   Item descriptions are read too (2026-12-15); the Config and Form screens are next.
+   Item descriptions and the Settings screen are read too (2026-12-15); the Form screen is next.
 3. The routes still unreached (Mt. Woe's summit).

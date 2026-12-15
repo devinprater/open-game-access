@@ -861,6 +861,78 @@ int main(void)
         w8(R + 0x2400, 0); w8(R + 0x2500, 0); w8(R + 0x2402, 0); w8(R + 0x2502, 0);
     }
 
+    // ---- the Settings screen (4): the 21-cell cursor, the $0D86 block, the button rows ----
+    {
+        w8(R + 0x0D86, 0); w8(R + 0x0D87, 0); w8(R + 0x0D88, 0); w8(R + 0x0D89, 0);
+        w8(R + 0x0D8A, 1); w8(R + 0x0D8B, 1); w8(R + 0x0D8C, 2); w8(R + 0x0D8D, 0);
+        w8(R + 0x0D8E, 1); w8(R + 0x0D8F, 1); w8(R + 0x0D90, 7);
+        auto button = [](int i, uint8_t v) { w8(R + 0x0F00 + (uint32_t) i, v); };
+        button(0, 0x80); button(1, 0x08); button(2, 0x40); button(3, 0x08);
+        button(4, 0x02); button(5, 0x04);
+        w8(R + 0x0067, 4); w8(R + 0x0054, 0); w8(R + 0x0411, 3);
+        clear();
+        w16(R + 0x0A00, 0x0601); frames(1);
+        check(saidExact("Settings."), "the Settings screen says its name");
+        frames(1);
+        check(saidExact("Stereo, On."), "then the highlighted setting and its value");
+        w8(R + 0x0D86, 1); frames(1);
+        check(saidExact("Stereo, Off."), "toggling a setting says the new value without a move");
+        w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Battle Mode, Wait."), "cell 1: Battle Mode, Wait");
+        w8(R + 0x0D89, 1); frames(1);
+        check(saidExact("Battle Mode, Active."), "...and Active");
+        w8(R + 0x0054, 2); frames(1);
+        check(saidExact("Save Menu Cursor, No."), "cell 2: Save Menu Cursor, No");
+        w8(R + 0x0054, 3); frames(1);
+        check(saidExact("Save Battle Cursor, No."), "cell 3: Save Battle Cursor, No");
+        w8(R + 0x0054, 4); frames(1);
+        check(saidExact("Save Skill or Item Cursor, Yes."), "cell 4: Save Skill or Item Cursor, Yes");
+        w8(R + 0x0054, 5); frames(1);
+        check(saidExact("Battle Speed."), "cell 5 is the group header, with no value");
+        w8(R + 0x0054, 6); frames(1);
+        check(saidExact("Window Color, 3."), "cell 6: Window Color, 1-8 ($0D8C + 1)");
+        w8(R + 0x0054, 7); frames(1);
+        check(saidExact("Battle Gauge, 1."), "cell 7: Battle Gauge, Off/1/2");
+        w8(R + 0x0054, 8); frames(1);
+        check(saidExact("Control Pad, Standard."), "cell 8: Control Pad, Standard");
+        w8(R + 0x0054, 9); frames(1);
+        check(saidExact("Skill or Item Info, On."), "cell 9: Skill or Item Info, On");
+        w8(R + 0x0054, 10); frames(1);
+        check(saidExact("Battle Gauge Speed, 2."), "cell 10: Battle Gauge Speed, 1-8");
+        w8(R + 0x0054, 11); frames(1);
+        check(saidExact("Battle Message Speed, 8."), "cell 11: Battle Message Speed, 1-8");
+        w8(R + 0x0054, 12); frames(1);
+        check(saidExact("Battle Gauge, Off."), "cell 12: the gauge row's Off");
+        w8(R + 0x0054, 13); frames(1);
+        check(saidExact("Battle Gauge, 1."), "...and its 1");
+        w8(R + 0x0054, 14); frames(1);
+        check(saidExact("Battle Gauge, 2."), "...and its 2");
+        w8(R + 0x0054, 15); frames(1);
+        check(saidExact("Confirm, A."), "cell 15: the button rows, from the working map $0F00");
+        w8(R + 0x0054, 16); frames(1);
+        check(saidExact("Cancel, B."), "cell 16: Cancel, B");
+        button(1, 0x40); frames(1);
+        check(saidExact("Cancel, X."), "re-assigning a row says its new button ($0F00 changed)");
+        w8(R + 0x0054, 17); frames(1);
+        check(saidExact("Menu, X."), "cell 17: Menu, X");
+        w8(R + 0x0054, 18); frames(1);
+        check(saidExact("Dash, B."), "cell 18: Dash, B");
+        w8(R + 0x0054, 19); frames(1);
+        check(saidExact("Map, Select."), "cell 19: Map, Select");
+        w8(R + 0x0054, 20); frames(1);
+        check(saidExact("Warp, Y."), "cell 20: Warp, Y");
+        w8(R + 0x0054, 15); button(0, 0x00); frames(1);
+        check(saidExact("Confirm, unassigned."), "a zero mask says unassigned");
+        int before = NSPOKEN;
+        w8(R + 0x0054, 30); frames(1);
+        check(NSPOKEN == before, "a cell outside the 21 says nothing");
+        w8(R + 0x0067, 0); w8(R + 0x0054, 3); frames(1);
+        check(saidExact("Menu. Settings."), "back on the ribbon");
+        clear();
+        w16(R + 0x0A00, 0x0000); frames(1);
+        check(saidExact("Menu closed."), "closing from the Settings screen says so");
+    }
+
     // ---- the walker's probes (C0/8A6D): a room of our own in location 003, cols 43-47 rows 42-50 ----
     {
         w16(0xE50000 + 3 * 2, 0x0415); w16(0xE50000 + 4 * 2, 0x041C);
