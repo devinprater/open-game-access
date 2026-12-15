@@ -60,8 +60,8 @@
  *     ($1BB7, through the gauge's own map list at C2:6C97). LIVE: boarded by Guide's routes,
  *     and warped from 2300 A.D. to 1000 A.D. by the gauge.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): save points, the shop's equip
- * sub-modes, and the winged Epoch's flight.
+ * WHAT IT DOES NOT READ YET (and stays silent about): save points and the winged Epoch's
+ * flight.
  */
 #include "adapter.h"
 
@@ -2022,14 +2022,49 @@ static void TrackShop(void)
         snprintf(line, sizeof line, "%s, quantity %u, total %u gold", nm, qty, total);
     }
     else if (sub == 6) {
-        int cell = Ct8(kMenuCursor);
-        int idx = cell - 0x0C;
-        if (idx >= 0 && idx < 3) {
-            unsigned id = Ct8(kRam + 0x2980 + (uint32_t) idx);
+        // Party member select: cells $0C.. over the roster in $104D[] (C2/DBE8), FF-terminated.
+        int idx = Ct8(kMenuCursor) - 0x0C;
+        if (idx >= 0 && idx < 7) {
+            unsigned id = Ct8(kRam + 0x104D + (uint32_t) idx);
             if (id < 8) {
                 char nm[16];
                 NameOf(id, nm, sizeof nm);
                 snprintf(line, sizeof line, "%s", nm);
+            }
+        }
+    }
+    else if (sub == 7) {
+        // Gear rows for member $71: $0077 the row, $0D26 its sheet offset, the equipped id
+        // in the member's own sheet at $2600 + charId*0x50 + sheet (shop_screen.md 7.1, 8).
+        int k = Ct8(kRam + 0x0071);
+        unsigned charId = (k >= 0 && k < 7) ? Ct8(kRam + 0x104D + (uint32_t) k) : 0xFF;
+        if (charId < 8) {
+            static const char* const kSlots[4] = { "Weapon", "Helmet", "Armor", "Accessory" };
+            unsigned row = Ct8(kGearRow);
+            const char* slot = row < 4 ? kSlots[row] : "gear";
+            unsigned off = Ct8(kGearSheet);
+            unsigned eq = off ? Ct8(kStats + charId * 0x50 + off) : 0;
+            char who[16], iname[24] = "";
+            NameOf(charId, who, sizeof who);
+            if (eq) ShopItemName(eq, iname, sizeof iname);
+            snprintf(line, sizeof line, "%s, %s: %s", who, slot, eq ? iname : "none");
+        }
+    }
+    else if (sub == 8) {
+        // Candidate list: the hovered id is $0F00[$0FC8 + $0054 - 4] (shop_screen.md 8).
+        int cur = Ct8(kMenuCursor);
+        int idx = Ct8(kRam + 0x0FC8) + (cur - 4);
+        int count = (int) Ct16(kRam + 0x0FC6);
+        if (idx >= 0 && idx < count) {
+            unsigned id = Ct8(kRam + 0x0F00 + (uint32_t) idx);
+            if (id) {
+                char nm[24], desc[128];
+                ShopItemName(id, nm, sizeof nm);
+                snprintf(line, sizeof line, "%s", nm);
+                if (ItemDesc(id, desc, sizeof desc)) {
+                    size_t u = strlen(line);
+                    snprintf(line + u, sizeof line - u, ". %s", desc);
+                }
             }
         }
     }
@@ -2640,11 +2675,11 @@ const Adapter kChronoTrigger = {
     "A treasure chest's box says what you got (\"Got 1 Tonic!\", \"Found 100G!\", \"Empty!\").\n"
     "Shop: the Buy and Sell lists say each item, its price, how many you own, and the item's "
     "description; the quantity picker says the quantity and total; choosing a party member for "
-    "equipment says the member's name.\n"
+    "equipment says the member's name, the gear rows say the member, slot and equipped item, and "
+    "the candidate list says each item and its description.\n"
     "In battle the tech list says each tech, and winning says the experience, tech points, gold "
     "and items found.\n"
-    "Not yet read: save points, the shop's equipment slot and candidate list, and the time "
-    "machine's flight.\n"
+    "Not yet read: save points and the time machine's flight.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 

@@ -642,16 +642,19 @@ owned counts `$1020[]`, built prices `$6E00[id*2]`. Sell list: cursor `$0054`/`$
 price `$7800[id*2]` halved with a carry (C2/DF51). Each row speaks "Tonic, 100 gold, owned 2.
 Restores 50 HP." or "Tonic, 50 gold, have 5. ..." (description through `ItemDesc`). The quantity
 picker reads `$04C9` (id), `$04CB` (qty), `$1047` (unit) and the 24-bit total at `$1044..$1046`
-and says "Tonic, quantity 3, total 65744 gold." The member select (substate 6) says the active
-member on cells `$0C..` from `$2980`. The gear slot and candidate list (substates 7-8) stay
-silent for now.
+and says "Tonic, quantity 3, total 65744 gold." The member select (substate 6) says the roster
+member on cells `$0C..` from `$104D[]` (C2/DBE8, FF-terminated). Gear rows (substate 7) say
+"Marle, Armor: Karate Gi." from `$0071` (member index), `$0077` (row), `$0D26` (sheet offset)
+and the equipped id in the member's own sheet (`$2600 + charId*0x50 + sheet`); the candidate
+list (substate 8) reads `$0F00[$0FC8 + $0054 - 4]` against the count `$0FC6` and says the item
+and its description. All of it is covered by the host test; still no live shop visit.
 
 **Host tests only so far** -- no saved state in the probe set is inside a shop, so a live visit
 is still owed; the addresses and formulas come from `shop_screen.md`.
 
 ## Not yet read (the reader stays silent)
 
-- Save points, the chest-opening probe in field, and the shop's gear slot and candidate list.
+- Save points and the chest-opening probe in field.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
@@ -662,5 +665,5 @@ is still owed; the addresses and formulas come from `shop_screen.md`.
 2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
    Item descriptions, the Settings screen and the Formation screen are read too (2026-12-15).
    Treasure chest messages are read (2026-12-15).
-   Shop Buy/Sell lists, quantity picker and member select are read too (host-tested; a live shop visit is still owed).
+   Shop Buy/Sell lists, quantity picker, member select and the equip sub-mode (gear rows and candidate list) are read too (host-tested; a live shop visit is still owed).
 3. The routes still unreached (Mt. Woe's summit).

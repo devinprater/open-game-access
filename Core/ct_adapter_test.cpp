@@ -1010,12 +1010,33 @@ int main(void)
         check(saidExact("Tonic, quantity 2, total 200 gold."), "...and the new total after a change");
         w16(R + 0x1044, 0xD0); w8(R + 0x1046, 0x01); w8(R + 0x04CB, 3); w8(R + 0x00BE, 4); frames(1);
         check(saidExact("Tonic, quantity 3, total 65744 gold."), "a sell quantity's 24-bit total");
-        // Member select: cells $0C.., the active party from $2980.
-        w8(R + 0x2980, 0); w8(R + 0x2981, 1); w8(R + 0x2982, 2);
+        // Member select: cells $0C.. over the roster $104D[] (FF-terminated).
+        w8(R + 0x104D, 0); w8(R + 0x104E, 1); w8(R + 0x104F, 2); w8(R + 0x1050, 0xFF); w8(R + 0x1055, 3);
         w8(R + 0x00BE, 6); w8(R + 0x0054, 0x0C); frames(1);
         check(saidExact("Crono."), "member select cell $0C says the first member");
         w8(R + 0x0054, 0x0D); frames(1);
         check(saidExact("Marle."), "...and cell $0D the second");
+        // Gear rows: member $71 in $104D, row $0077, sheet offset $0D26, the equipped id in
+        // the member's own sheet.
+        {
+            const uint8_t kg[11] = { 0x2A, 0xAA, 0xBA, 0xCB, 0xBA, 0xCD, 0xBE, 0xFF, 0xA6, 0xC2, 0xEF };   // icon + "Karate Gi"
+            memcpy(&ROM[0x0C0B5E + 0x5C * 11], kg, sizeof kg);
+        }
+        w8(R + 0x0071, 1); w8(R + 0x0077, 2); w8(R + 0x0D26, 0x28);
+        w8(R + 0x2600 + 1 * 0x50 + 0x28, 0x5C);
+        w8(R + 0x00BE, 7); frames(1);
+        check(saidExact("Marle, Armor: Karate Gi."), "a gear row says the member, the slot and the equipped item");
+        w8(R + 0x0077, 0); w8(R + 0x0D26, 0x29); frames(1);
+        check(saidExact("Marle, Weapon: none."), "an empty slot says none");
+        // Candidate list: $0F00[$0FC8 + $0054 - 4], count $0FC6.
+        w8(R + 0x0F00, 0x5C); w8(R + 0x0F01, 0xBD); w16(R + 0x0FC6, 2); w8(R + 0x0FC8, 0);
+        w8(R + 0x00BE, 8); w8(R + 0x0054, 4); frames(1);
+        check(saidExact("Karate Gi."), "the candidate list says the hovered item");
+        w8(R + 0x0054, 5); frames(1);
+        check(saidExact("Tonic. Restores 50 HP."), "...and the next candidate, with its description");
+        w8(R + 0x0FC8, 1); w8(R + 0x0054, 4); frames(1);
+        check(NSPOKEN > 0 && saidExact("Tonic. Restores 50 HP."), "the index is scroll ($0FC8) + row ($0054 - 4)");
+        w8(R + 0x2600 + 1 * 0x50 + 0x28, 0);
         w8(R + 0x2980, 0); w8(R + 0x2981, 0x80); w8(R + 0x2982, 0x80);
         w16(R + 0x0A00, 0); w8(R + 0x0067, 0); w8(R + 0x0054, 0); frames(1);
     }
