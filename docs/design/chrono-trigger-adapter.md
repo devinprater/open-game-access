@@ -503,7 +503,22 @@ Down "Battle Speed.", Right "Stereo, On."; Down x3, Right "Control Pad, Standard
 Down "Cancel, B.", Right "Cancel, X.", B "Control Pad, Custom.", Down "Skill or Item Info, On.",
 B "Menu. Settings."
 
-⚠ **Not read in the menu yet:** the Form screen's contents (its name only).
+**The Formation screen** (added 2026-12-15; `menu2_form_screen.md`): `$2980..$2982` the active party
+charIds; `$0F02..$0F0A` the 9 panel entries (`0x80` empty, `0x40|slot` locked, else the slot index);
+`$0F0B`/`$0F0C` the selectable active and reserve counts; `$0F00`/`$0F01` the two picks (roster
+indices, `FF` none; a second A swaps two bytes of `$2980`, C2/C70C). In the X-menu `$0D36` is `$FF`,
+so the reserve column never appears and the cursor walks cells 0..2. The reader says the highlighted
+member's HP and MP ("Marle, HP 430 of 430, MP 66 of 66."), appends ", locked" for a `0x40` entry,
+announces "Marle picked. Choose who to exchange with.", and on the swap says "Marle and Lucca
+exchanged." (the two names that traded places); B on a pending pick says "Pick cancelled."
+
+**Live** (Keeper's Dome Hanger, X, Right x4, A, with the three-member party): "Formation." then
+"Marle, HP 430 of 430, MP 66 of 66.", A "Marle picked. Choose who to exchange with.", Down "Lucca,
+HP 401 of 401, MP 60 of 60.", A "Marle and Lucca exchanged.", party `00 02 01`, cursor cell 2; A
+again "Lucca picked...", B "Pick cancelled.", `$0F00` back to `FF`.
+
+The menu now covers every screen: the ribbon, Equip, Items (with descriptions), Techs, Settings
+and Formation; the Save screen's slot list and overwrite prompt are read as well.
 
 ## Boarding the Epoch (added 2026-11-30)
 
@@ -606,7 +621,6 @@ with no walking route found to any of the map's 33 places. Neither is understood
 ## Not yet read (the reader stays silent)
 
 - Shops, chests, save points; in battle the results.
-- In the menu the Form screen's contents.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
@@ -615,5 +629,5 @@ with no walking route found to any of the map's 33 places. Neither is understood
    after the first landing in 1000 A.D.; and, with a save that far, the winged Epoch's flight
    (`$0294` bit `0x20`).
 2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
-   Item descriptions and the Settings screen are read too (2026-12-15); the Form screen is next.
+   Item descriptions, the Settings screen and the Formation screen are read too (2026-12-15).
 3. The routes still unreached (Mt. Woe's summit).

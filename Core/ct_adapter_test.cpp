@@ -933,6 +933,50 @@ int main(void)
         check(saidExact("Menu closed."), "closing from the Settings screen says so");
     }
 
+    // ---- the Formation screen (5): panels $0F02, picks $0F00/$0F01, the $2980 swap ----
+    {
+        for (unsigned id = 0; id < 3; id++) {
+            w16(R + 0x2600 + id * 0x50 + 3, (uint16_t) (70 - id * 5));
+            w16(R + 0x2600 + id * 0x50 + 5, (uint16_t) (70 - id * 5));
+            w16(R + 0x2600 + id * 0x50 + 7, (uint16_t) (8 + id * 4));
+            w16(R + 0x2600 + id * 0x50 + 9, (uint16_t) (8 + id * 4));
+        }
+        w8(R + 0x2980, 0); w8(R + 0x2981, 1); w8(R + 0x2982, 2); w8(R + 0x2983, 0x80);
+        w8(R + 0x0F02, 0x40); w8(R + 0x0F03, 1); w8(R + 0x0F04, 2);   // Crono locked
+        w8(R + 0x0F0B, 2); w8(R + 0x0F0C, 0);
+        w8(R + 0x0F00, 0xFF); w8(R + 0x0F01, 0xFF);
+        w8(R + 0x0067, 5); w8(R + 0x0054, 1); w8(R + 0x0411, 4);
+        clear();
+        w16(R + 0x0A00, 0x0601); frames(1);
+        check(saidExact("Formation."), "the Formation screen says its name");
+        frames(1);
+        check(saidExact("Marle, HP 65 of 65, MP 12 of 12."), "then the highlighted member's HP and MP");
+        w8(R + 0x0054, 2); frames(1);
+        check(saidExact("Lucca, HP 60 of 60, MP 16 of 16."), "...and the next member's");
+        w8(R + 0x0F00, 2); frames(1);
+        check(saidExact("Lucca picked. Choose who to exchange with."), "A announces the first pick");
+        w8(R + 0x2981, 2); w8(R + 0x2982, 1);   // the swap C2/C70C
+        w8(R + 0x0F03, 2); w8(R + 0x0F04, 1);   // C2/CD2B rebuilds the panels
+        w8(R + 0x0F00, 0xFF); w8(R + 0x0F01, 0xFF); w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Marle and Lucca exchanged."), "the swap says the two names");
+        w8(R + 0x0054, 2); frames(1);
+        check(saidExact("Marle, HP 65 of 65, MP 12 of 12."), "the panel now in that slot shows its new member");
+        w8(R + 0x0054, 0); frames(1);
+        check(saidExact("Crono, HP 70 of 70, MP 8 of 8, locked."), "a locked panel says locked");
+        w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Lucca, HP 60 of 60, MP 16 of 16."), "moving back says the member there");
+        w8(R + 0x0F00, 1); frames(1);
+        check(saidExact("Lucca picked. Choose who to exchange with."), "picking again");
+        w8(R + 0x0F00, 0xFF); frames(1);
+        check(saidExact("Pick cancelled."), "B on the second pick cancels it");
+        w8(R + 0x0067, 0); w8(R + 0x0054, 4); frames(1);
+        check(saidExact("Menu. Formation."), "back on the ribbon");
+        clear();
+        w16(R + 0x0A00, 0x0000); frames(1);
+        check(saidExact("Menu closed."), "closing from Formation says so");
+        w8(R + 0x2980, 0x00); w8(R + 0x2981, 0x80); w8(R + 0x2982, 0x80);   // restore for the tests after
+    }
+
     // ---- the walker's probes (C0/8A6D): a room of our own in location 003, cols 43-47 rows 42-50 ----
     {
         w16(0xE50000 + 3 * 2, 0x0415); w16(0xE50000 + 4 * 2, 0x041C);

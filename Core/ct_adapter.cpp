@@ -1936,6 +1936,82 @@ static void TrackConfig(void)
     SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
 }
 
+// ---- the Formation screen (menu screen 5; menu2_form_screen.md) ----
+// $2980..$2982 are the active party charIds; $0F02..$0F0A the 9 panel entries (0x80
+// empty, 0x40|slot locked, else the slot index); $0F0B/$0F0C the selectable active and
+// reserve counts; $0F00/$0F01 the two picks (roster indices, FF none). A on a second
+// pick swaps two bytes of $2980 (C2/C70C). In the X-menu $0D36 is FF, so there are no
+// reserves and the cursor walks only cells 0..2.
+struct FormState { int cursor = -1; unsigned pick = 0xFF; uint8_t active[3] = { 0, 0, 0 }; bool valid = false; };
+static FormState s_form;
+
+static void TrackForm(void)
+{
+    if (!s_menu || s_menuScreen != 5) { s_form = {}; return; }
+    int cur = Ct8(kMenuCursor);
+    unsigned pick = Ct8(kRam + 0x0F00);
+    uint8_t active[3];
+    for (int i = 0; i < 3; i++) active[i] = Ct8(kRam + 0x2980 + (uint32_t) i);
+    char line[160];
+    if (s_form.valid) {
+        bool changed = active[0] != s_form.active[0] || active[1] != s_form.active[1] || active[2] != s_form.active[2];
+        if (changed) {
+            int a = -1, b = -1;
+            for (int i = 0; i < 3; i++)
+                if (active[i] != s_form.active[i]) { if (a < 0) a = i; else b = i; }
+            char na[16] = "", nb[16] = "";
+            if (a >= 0 && b >= 0) {
+                NameOf(s_form.active[a], na, sizeof na);   // the pair that traded places
+                NameOf(s_form.active[b], nb, sizeof nb);
+                snprintf(line, sizeof line, "%s and %s exchanged", na, nb);
+            }
+            else if (a >= 0) {
+                NameOf(active[a], na, sizeof na);
+                snprintf(line, sizeof line, "%s is now in slot %d", na, a + 1);
+            }
+            else snprintf(line, sizeof line, "Party order changed");
+            if (a < 0 && b < 0) return;
+            s_form.active[0] = active[0]; s_form.active[1] = active[1]; s_form.active[2] = active[2];
+            s_form.pick = pick; s_form.cursor = cur;
+            SayLine(line, "ct-menu", Priority::High);
+            return;
+        }
+        if (pick != s_form.pick) {
+            if (pick != 0xFF && pick < 9) {
+                unsigned charId = active[0];
+                unsigned idx = pick;
+                // $0F00 is a ROSTER index into $2980..$2988; in the X-menu that is a slot 0..2.
+                if (idx < 3) charId = active[idx];
+                char name[16];
+                NameOf(charId, name, sizeof name);
+                snprintf(line, sizeof line, "%s picked. Choose who to exchange with", name);
+            }
+            else snprintf(line, sizeof line, "Pick cancelled");
+            s_form.pick = pick;
+            SayLine(line, "ct-menu", Priority::High);
+            return;
+        }
+        if (cur == s_form.cursor) return;
+    }
+    bool first = !s_form.valid;
+    s_form.valid = true;
+    s_form.cursor = cur;
+    s_form.pick = pick;
+    s_form.active[0] = active[0]; s_form.active[1] = active[1]; s_form.active[2] = active[2];
+    if (cur < 0 || cur > 2) return;
+    unsigned e = Ct8(kRam + 0x0F02 + (uint32_t) cur);
+    Priority pr = first ? Priority::Normal : Priority::High;
+    if (e & 0x80) { SayLine("Empty", "ct-menu", pr); return; }
+    unsigned charId = active[e & 7];
+    char name[16];
+    NameOf(charId, name, sizeof name);
+    uint32_t b = kStats + charId * 0x50;
+    size_t u = (size_t) snprintf(line, sizeof line, "%s, HP %u of %u, MP %u of %u", name,
+                                 Ct16(b + 3), Ct16(b + 5), Ct16(b + 7), Ct16(b + 9));
+    if ((e & 0x40) && u < sizeof line) snprintf(line + u, sizeof line - u, ", locked");
+    SayLine(line, "ct-menu", pr);
+}
+
 void TrackMenu(void)
 {
     bool open = Ct16(kMenuMode) == kMenuOpen && !Attract() && Ct8(kMenuScreen) <= 6;
@@ -1975,6 +2051,7 @@ void TrackMenu(void)
     }
     if (screen == 1) { TrackEquip(); return; }
     if (screen == 4) { TrackConfig(); return; }
+    if (screen == 5) { TrackForm(); return; }
     if (screen == 6) { TrackSave(); return; }
     if (screen == 3) {   // Techs: the character panel, then the list
         int c = Ct8(kMenuCursor), id = Ct8(kTechHover);
