@@ -1785,6 +1785,33 @@ int main(){
     a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("On D.",0)==0,"board mode: focus on the chest disc she stands on, query reads her disc");
     ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd0c0]=6; a->on_frame();
     ram[0x095cd410]=0x08b82ae0u; ram[0x08b83714+0x84]=0; ram[0x095cd0c0]=0; a->on_frame(); }
+  // Addendum 134: a board met fresh with the focus still on a piece (Cancel keeps it) and no
+  // prompt open says her disc only; a prompt then opened, or really open at attach, is said.
+  { auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
+    const std::string chest="Treasure Chest — Contains helpful items. Engage / Cancel", onC="On C. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.";
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x095cd410]=0x08b82ae8u;
+    a->detach(); setfp(); CHECK(a->attach(&h),"stale focus: attach"); k=said.size(); frames(41);
+    CHECK(said.size()==k+1 && said.back()==onC,"stale focus: her disc only, no prompt");
+    k=said.size(); frames(5); CHECK(said.size()==k,"stale focus: then silent");
+    ram[0x095cd0c0]=0x18; a->on_frame(); CHECK(said.size()==k+1 && said.back()==chest,"stale focus: the prompt opened there is said");
+    ram[0x095cd0c0]=0x19; a->detach(); setfp(); a->attach(&h); k=said.size(); frames(41);
+    CHECK(said.size()==k+2 && said[k]==onC && said.back()==chest,"open prompt at attach: said after her disc");
+    ram[0x095cd0c0]=6; a->on_frame();
+    k=said.size(); ram[0x095cd410]=0x08b82b08u; a->on_frame(); CHECK(said.size()==k+1 && said.back().rfind("Stigma of Chaos",0)==0,"after the first look: a new target at rest is said as before");
+    ram[0x095cd410]=0x08b82ae8u; a->on_frame();
+    ram[0x095cd0c0]=6; a->on_frame();
+    ram[0x08b83714+0x84]=0; a->detach(); setfp(); a->attach(&h); k=said.size(); frames(41);
+    CHECK(said.size()==k+2 && said.back()==chest,"mode unreadable at attach: the target is said as before");
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=0x1C; a->detach(); setfp(); a->attach(&h); k=said.size(); frames(60);
+    CHECK(said.size()==k,"customization at attach: silent over the menu");
+    ram[0x095cd0c0]=6; a->on_frame(); CHECK(said.size()==k+1 && said.back()==onC,"customization closed: her disc, no prompt");
+    k=said.size(); frames(3); CHECK(said.size()==k,"customization closed: then silent");
+    ram[0x095cd0c0]=0x18; a->on_frame(); CHECK(said.size()==k+1 && said.back()==chest,"customization closed: a prompt opened is said");
+    ram[0x095cd0c0]=6; a->on_frame();
+    ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; a->on_frame(); ram[0x08b83714+0x68]=20; a->on_frame();
+    k=said.size(); ram[0x095d123c]=0x08b82ae0u; a->on_frame();
+    CHECK(said.size()==k+1 && said.back().rfind("On C, the entry disc.",0)==0,"from the field with a stale focus: the entry, no prompt");
+    ram[0x095cd410]=0x08b82ae0u; ram[0x08b83714+0x84]=0; ram[0x095cd0c0]=0; a->on_frame(); }
   ram[0x095cd41c]=0x08b82ae0u; a->on_frame(); CHECK(said.back()=="Scan: C.","scan on C");
   ram[0x095cd41c]=0x08b82ae8u; a->on_frame(); CHECK(said.back()=="Scan: D. Treasure Chest — Contains helpful items.","scan chest");
   ram[0x095cd41c]=0x08b82af0u; a->on_frame(); CHECK(said.back()=="Scan: E. Enemy manikin.","scan manikin");

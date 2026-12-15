@@ -19618,3 +19618,43 @@ board states between, another board after a fight on the board, the 20
 to 21 exit after a fight, and attaching after a fight (2587 checks in
 all). 17 of 18 sabotaged versions failed them; the one that passed lets
 the other screens' watches run while the board settles.
+
+## Addendum 134: a prompt left over in the focus pointer, and Customization at attach
+
+Loading a save state on a gateway board after an engagement (here, after
+recruiting Tifa on Sage's Path, disc 35) found the board's focus pointer
+still on Tifa's piece, with the board's mode word at 6 (at rest, no
+prompt). A board met fresh starts with no prompt remembered, so 40
+frames later the reader said "Tifa — Assist Character. Engage / Cancel"
+after the arrival, though nothing was open. Loading a state taken in
+Customization (mode word 0x1C) did the same, and also spoke the arrival
+over the menu.
+
+The reader now takes its first look at a fresh board's focus quietly
+when the mode word can be read and shows no prompt: it notes the target
+as already told, so only a prompt that then opens (mode 0x18 or 0x19)
+is said. A prompt really open at attach is still said after the
+arrival, and a board whose mode word can't be read speaks as before.
+While the mode word reads 0x1C the arrival waits; it is said when
+Customization closes.
+
+Measured on the disc with the driver:
+
+- After Tifa (state k2): only "On disc 25. Left: disc 24, empty. Right:
+  Fleeting Flash on disc 26. Up: nothing. Down: Tifa on disc 35." at
+  frame 41. Down then opens Tifa's prompt, and it is said; cancelling and
+  pressing Down again says it again.
+- The Fleeting Flash Lv 2 prompt open at load (state k1): the arrival and
+  then the prompt at frame 41, as before.
+- Customization at load (states c2 and c4): no board line over the menu;
+  backing out to the board says the arrival only.
+- From the field into the Sage's Path gateway: "On disc 20, the entry
+  disc." at frame 479, unchanged. Loaded mid-fight to the board: "On
+  disc 24." at frame 5843, unchanged.
+
+Host tests cover the stale focus at attach, a prompt then opened there,
+a prompt open at attach (also when the last prompt was still marked
+open), the mode word unreadable, Customization at attach and after it
+closes, a new target at rest after the first look, and the stale focus
+on a board entered from the field (2599 checks in all). All 8 sabotaged
+versions failed them.
