@@ -206,7 +206,22 @@ jobs:
           # (it is checked in via git but arrives mode 644 through some checkouts),
           # so invoking it directly fails with "Permission denied" / exit 126.
           chmod +x ./gradlew
-          ./gradlew :app:assembleGitHubProdDebug --no-daemon
+          # ⛔ ONE RETRY, AND ONLY FOR A RATE LIMIT. Maven Central sometimes answers
+          # this runner with HTTP 429 "Too Many Requests" while Gradle resolves the
+          # Kotlin plugins (Dec 15: the build died in 20 s with nothing wrong in the
+          # code). Wait and try once more in that case only; any other failure, or a
+          # second 429, still fails the job, and the retry is shown as a warning.
+          set +e
+          ./gradlew :app:assembleGitHubProdDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ] && grep -qE "status code 429|Too Many Requests" "$RUNNER_TEMP/gradle-build.log"; then
+            echo "::warning title=Android build::A download server rate-limited the build (HTTP 429); retrying once in 60 s."
+            sleep 60
+            ./gradlew :app:assembleGitHubProdDebug --no-daemon
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          fi
 
       - name: Verify the APK carries the accessibility scripts
         run: |

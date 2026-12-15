@@ -60,25 +60,89 @@ if ! xcrun simctl listapps "$UDID" 2>/dev/null | grep -q "$BUNDLE_ID"; then
 fi
 echo "  installed and registered: $BUNDLE_ID"
 
-# Warm the runtime the first time, then do the launch we actually assert on.
+# ⛔ WHY THE FIRST LAUNCH IS PROBED SEVERAL TIMES AND MAY BE RETRIED ONCE.
+# This check used to fail about 1 run in 25 with nothing wrong: the launch printed a
+# pid, the relaunch worked, the screenshot showed the app's screen and there was no
+# crash report, yet "running" read 0. A single look 10 s after launch, through
+# `launchctl list` and the simulator's `ps`, cannot always see a UIKit app (see the
+# relaunch note below), and one negative from a probe that is often blind proves
+# nothing. So:
+#   1. Simulator apps are ordinary processes on the macOS host, and `simctl launch`
+#      prints the HOST pid. Asking the host's `ps` about that pid is the primary probe;
+#      the in-simulator probes stay as fallbacks.
+#   2. Give the app time to come up, then probe several times before calling it dead.
+#   3. If the first launch still is not confirmed and no crash report names the app,
+#      terminate and launch ONE more time. A real crash is never retried, a second
+#      miss still fails the job, and a retry is reported as a warning annotation so
+#      it shows on the run summary instead of passing silently.
+
+# Prints which probe saw the app and returns 0, or returns 1 when none did.
+app_alive() {
+  local pid="$1"
+  if [ -n "$pid" ] && ps -p "$pid" -o command= 2>/dev/null | grep -q "OpenGameAccess"; then
+    echo "host ps"; return 0
+  fi
+  if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BUNDLE_ID"; then
+    echo "simulator launchctl"; return 0
+  fi
+  if [ -n "$pid" ] && xcrun simctl spawn "$UDID" ps -A 2>/dev/null | grep -q " $pid "; then
+    echo "simulator ps"; return 0
+  fi
+  return 1
+}
+
+# Prints any crash report that names the app, on the host or in the simulator.
+# Match on the APP, not on "is this directory non-empty": every simulator has
+# Library/Logs/CrashReporter/{Assistant,DiagnosticLogs} from the moment it boots.
+crash_hits() {
+  ls "$HOME/Library/Logs/DiagnosticReports"/OpenGameAccess* 2>/dev/null
+  local simcrash="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Logs/CrashReporter"
+  [ -d "$simcrash" ] && find "$simcrash" -type f -iname 'OpenGameAccess*' 2>/dev/null
+  return 0
+}
+
+# Launch once, wait for the app to settle, then probe up to 6 times, 2 s apart.
+# Sets LPID, LALIVE (0/1) and LPROBE (which probe saw it).
+launch_and_probe() {
+  local log="$1"
+  xcrun simctl launch "$UDID" "$BUNDLE_ID" >"$log" 2>&1 || true
+  cat "$log"
+  LPID=$(sed -nE 's/.*: ([0-9]+)$/\1/p' "$log" | head -1)
+  LALIVE=0; LPROBE="none"
+  [ -n "$LPID" ] || return 0
+  sleep 8
+  local i
+  for i in 1 2 3 4 5 6; do
+    if LPROBE=$(app_alive "$LPID"); then LALIVE=1; return 0; fi
+    LPROBE="none"
+    sleep 2
+  done
+}
+
 echo
 echo "== launching =="
-xcrun simctl launch "$UDID" "$BUNDLE_ID" >/tmp/oga-launch.txt 2>&1 || true
-cat /tmp/oga-launch.txt
-sleep 10
+RETRIED=0
+launch_and_probe /tmp/oga-launch.txt
+PID="$LPID"; ALIVE="$LALIVE"
+echo "  pid: ${PID:-<none>}   alive: $ALIVE   (seen by: $LPROBE)"
 
-# Liveness. simctl launch prints "<bundle id>: <pid>"; use that pid directly rather
-# than trusting a grep over launchctl output, which varies between iOS versions.
-PID=$(sed -nE 's/.*: ([0-9]+)$/\1/p' /tmp/oga-launch.txt | head -1)
-ALIVE=0
-if [ -n "$PID" ]; then
-  if xcrun simctl spawn "$UDID" launchctl list 2>/dev/null | grep -q "$BUNDLE_ID"; then
-    ALIVE=1
-  elif xcrun simctl spawn "$UDID" ps -A 2>/dev/null | grep -q " $PID "; then
-    ALIVE=1
+if [ "$ALIVE" != "1" ]; then
+  EARLY_CRASH="$(crash_hits)"
+  if [ -n "$EARLY_CRASH" ]; then
+    echo "!! the first launch left a crash report, so it is not retried:"
+    echo "$EARLY_CRASH" | sed 's/^/     /'
+  else
+    echo
+    echo "== first launch not confirmed and no crash report: retrying the launch once =="
+    echo "::warning title=iOS simulator::First launch was not confirmed (pid=${PID:-none}); retried once."
+    RETRIED=1
+    xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+    sleep 3
+    launch_and_probe /tmp/oga-launch-retry.txt
+    PID="$LPID"; ALIVE="$LALIVE"
+    echo "  pid: ${PID:-<none>}   alive: $ALIVE   (seen by: $LPROBE)"
   fi
 fi
-echo "  pid: ${PID:-<none>}   alive: $ALIVE"
 
 echo
 echo "== second launch (a first-run crash would show here rather than being masked) =="
@@ -161,6 +225,7 @@ echo "launched  : ${PID:+yes}"
 echo "running   : $ALIVE"
 echo "relaunch  : $ALIVE2"
 echo "crashed   : $CRASHED"
+echo "retried   : $RETRIED  (1 = the first launch was not confirmed and was launched once more)"
 if [ "${ALIVE:-0}" = "1" ] && [ "${ALIVE2:-0}" = "1" ] && [ "$CRASHED" = "0" ]; then
   echo "PASS — installs, launches, survives a relaunch, no crash on a simulated iPhone."
   exit 0
