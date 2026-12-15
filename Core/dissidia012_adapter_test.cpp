@@ -2252,7 +2252,25 @@ int main(){
     run(40); CHECK(said.size()==k+1 && said.back()=="Press R while holding L to Change Paradigms!","battle line: paradigm hint read (found by scan)");
     run(20); CHECK(said.size()==k+1,"battle line: a line staying up is not repeated");
     slot(1,2); run(1); CHECK(said.back()=="Cross: Aerial Recovery","battle line: button prompt");
-    slot(1,-1); run(3); slot(1,2); run(1); CHECK(said.size()==k+3 && said.back()=="Cross: Aerial Recovery","battle line: shown again after its slot freed");
+    slot(1,-1); run(12); slot(1,2); run(1); CHECK(said.size()==k+3 && said.back()=="Cross: Aerial Recovery","battle line: shown again after its slot freed");
+    // Addendum 132: the game drops a line for a couple of frames and puts it back, often in
+    // another slot, whenever another line comes or goes. That is the same line still up.
+    slot(1,-1); run(2); slot(4,2); run(1); CHECK(said.size()==k+3,"battle line: back in another slot within a few frames, not repeated");
+    slot(4,-1); run(8); slot(1,2); run(1); CHECK(said.size()==k+3,"battle line: back after exactly the window, not repeated");
+    slot(1,-1); run(9); slot(1,2); run(1); CHECK(said.size()==k+4 && said.back()=="Cross: Aerial Recovery","battle line: back after the window, read again");
+    slot(4,2); run(1); CHECK(said.size()==k+4,"battle line: the same line in a second slot while still up, not repeated");
+    slot(4,-1); slot(1,-1); run(2); slot(3,0); run(1); CHECK(said.size()==k+5 && said.back()=="Near death!","battle line: a different line soon after is read");
+    slot(3,5); run(1); CHECK(said.size()==k+6 && said.back()=="Foe can't see bravery!","battle line: a line taking another's slot is read");
+    slot(5,0); run(1); CHECK(said.size()==k+6,"battle line: the line it pushed out, back in another slot, is not repeated");
+    slot(3,-1); slot(5,-1); run(12);
+    { uint32_t v7=M+0x9C+0x78u*7u+0x54, v9=M+0x9C+0x78u*9u+0x54;
+      ram[v7]=50; slot(7,6); run(1); CHECK(said.back()=="Received EXP 50!","battle line: EXP read");
+      slot(7,-1); run(2); ram[v9]=60; slot(9,6); run(1); CHECK(said.size()==k+8 && said.back()=="Received EXP 60!","battle line: the same line with a new value soon after is read");
+      ram[v7]=60; slot(7,6); run(1); CHECK(said.size()==k+8,"battle line: the same line and value in a second slot, not repeated");
+      slot(9,-1); slot(7,-1); run(2); slot(5,6); ram[M+0x9C+0x78u*5u+0x54]=60; run(1); CHECK(said.size()==k+8,"battle line: the same line and value back in a third slot, not repeated");
+      slot(5,-1); ram[M+0x9C+0x78u*5u+0x54]=0; slot(9,6); run(1); CHECK(said.size()==k+8,"battle line: and back again in the first, not repeated");
+      ram[v7]=70; slot(7,-1); run(1); slot(7,6); run(1); CHECK(said.size()==k+9 && said.back()=="Received EXP 70!","battle line: a new value in the slot it left is read");
+      slot(7,-1); slot(9,-1); ram[v7]=0; ram[v9]=0; run(12); }
     slot(2,3); slot(5,4); run(1); CHECK(said.back()=="R + Square: Enter EX Mode Bravery reduced by 1000!","battle line: two at once go as one line; colour and status picture skipped");
     slot(6,5); run(1); CHECK(said.back()=="Foe can't see bravery!","battle line: apostrophe");
     // Addendum 91: the value the game fills in is the slot's +0x54, and picture 0x21 is the EXP badge.
