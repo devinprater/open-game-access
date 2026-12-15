@@ -977,6 +977,49 @@ int main(void)
         w8(R + 0x2980, 0x00); w8(R + 0x2981, 0x80); w8(R + 0x2982, 0x80);   // restore for the tests after
     }
 
+    // ---- the Shop screen (mode 2, screen $0C): Buy/Sell lists, prices, quantity, member ----
+    {
+        w16(R + 0x0A00, 0x0002); w8(R + 0x0067, 0x0C);
+        w8(R + 0x00BE, 1); w8(R + 0x0054, 8);
+        clear();
+        frames(1);
+        check(saidExact("Buy."), "the Shop's top select says Buy on cell 8");
+        w8(R + 0x0054, 9); frames(1);
+        check(saidExact("Sell."), "...and Sell on cell 9");
+        // Buy list: ids at $1000, owned at $1020, prices at $6E00, count $104A.
+        w8(R + 0x1000, 0xBD); w8(R + 0x1001, 0xC6); w8(R + 0x1002, 0); w8(R + 0x104A, 2);
+        w16(R + 0x6E00 + 0xBD * 2, 100); w16(R + 0x6E00 + 0xC6 * 2, 400);
+        w8(R + 0x1020, 2); w8(R + 0x1021, 0);
+        w16(R + 0x7800 + 0xBD * 2, 100); w16(R + 0x7800 + 0xC6 * 2, 400);
+        w8(R + 0x00BE, 2); w8(R + 0x0054, 0); w8(R + 0x1040, 0); w8(R + 0x1041, 0); frames(1);
+        check(saidExact("Tonic, 100 gold, owned 2. Restores 50 HP."), "a Buy row says the item, price, owned and description");
+        w8(R + 0x0054, 1); frames(1);
+        check(saidExact("Heal, 400 gold, owned 0."), "the row below: Heal, with no description when the table has none");
+        w8(R + 0x1041, 1); w8(R + 0x0054, 0); frames(1);
+        check(saidExact("Heal, 400 gold, owned 0."), "the slot is row + scroll");
+        // Sell list: ids at $5600, counts at $5700, sell price ceil(base/2).
+        w8(R + 0x5600, 0xBD); w8(R + 0x5601, 0); w8(R + 0x5700, 5); w8(R + 0x1049, 1);
+        w8(R + 0x00BE, 3); w8(R + 0x0054, 0); w8(R + 0x1042, 0); w8(R + 0x1043, 0); frames(1);
+        check(saidExact("Tonic, 50 gold, have 5. Restores 50 HP."), "a Sell row says the item, half price, count and description");
+        // Quantity picker: $04C9 id, $04CB qty, $1047 unit, $1044..46 total.
+        w8(R + 0x04C9, 0xBD); w8(R + 0x04CB, 1); w16(R + 0x1047, 100);
+        w16(R + 0x1044, 100); w8(R + 0x1046, 0);
+        w8(R + 0x00BE, 5); frames(1);
+        check(saidExact("Tonic, quantity 1, total 100 gold."), "the quantity picker says the item, quantity and total");
+        w8(R + 0x04CB, 2); w16(R + 0x1044, 200); frames(1);
+        check(saidExact("Tonic, quantity 2, total 200 gold."), "...and the new total after a change");
+        w16(R + 0x1044, 0xD0); w8(R + 0x1046, 0x01); w8(R + 0x04CB, 3); w8(R + 0x00BE, 4); frames(1);
+        check(saidExact("Tonic, quantity 3, total 65744 gold."), "a sell quantity's 24-bit total");
+        // Member select: cells $0C.., the active party from $2980.
+        w8(R + 0x2980, 0); w8(R + 0x2981, 1); w8(R + 0x2982, 2);
+        w8(R + 0x00BE, 6); w8(R + 0x0054, 0x0C); frames(1);
+        check(saidExact("Crono."), "member select cell $0C says the first member");
+        w8(R + 0x0054, 0x0D); frames(1);
+        check(saidExact("Marle."), "...and cell $0D the second");
+        w8(R + 0x2980, 0); w8(R + 0x2981, 0x80); w8(R + 0x2982, 0x80);
+        w16(R + 0x0A00, 0); w8(R + 0x0067, 0); w8(R + 0x0054, 0); frames(1);
+    }
+
     // ---- the walker's probes (C0/8A6D): a room of our own in location 003, cols 43-47 rows 42-50 ----
     {
         w16(0xE50000 + 3 * 2, 0x0415); w16(0xE50000 + 4 * 2, 0x041C);

@@ -631,9 +631,27 @@ decoded from the ROM tables through the emulator. Host tests cover "Got 1 Tonic!
 and "Empty!"; the chest-opening side (probing the facing tile, awards, `$7F:0001` flags) is
 described in `field_treasure_chests.md` and has no reader yet.
 
+## Shops (added 2026-12-15)
+
+A shop is menu mode 2, screen `$0067 = $0C`; the task-local `$0068` is virtualised, so the reader
+uses the live substate at `$00BE` (1 Buy/Sell select, 2 Buy list, 3 Sell list, 4 sell quantity,
+5 buy quantity, 6 party-member select, 7 gear slot, 8 gear candidate list). Buy list: row from
+`$0054` (D7F1 copies it to `$1040` each frame), scroll `$1041`, count `$104A`, ids `$1000[]`,
+owned counts `$1020[]`, built prices `$6E00[id*2]`. Sell list: cursor `$0054`/`$1042`, scroll
+`$1043`, count `$1049`, ids `$5600[]`, stack counts `$5700[]`, and the row price is the ROM base
+price `$7800[id*2]` halved with a carry (C2/DF51). Each row speaks "Tonic, 100 gold, owned 2.
+Restores 50 HP." or "Tonic, 50 gold, have 5. ..." (description through `ItemDesc`). The quantity
+picker reads `$04C9` (id), `$04CB` (qty), `$1047` (unit) and the 24-bit total at `$1044..$1046`
+and says "Tonic, quantity 3, total 65744 gold." The member select (substate 6) says the active
+member on cells `$0C..` from `$2980`. The gear slot and candidate list (substates 7-8) stay
+silent for now.
+
+**Host tests only so far** -- no saved state in the probe set is inside a shop, so a live visit
+is still owed; the addresses and formulas come from `shop_screen.md`.
+
 ## Not yet read (the reader stays silent)
 
-- Shops, save points, and the chest-opening probe in field.
+- Save points, the chest-opening probe in field, and the shop's gear slot and candidate list.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
@@ -644,4 +662,5 @@ described in `field_treasure_chests.md` and has no reader yet.
 2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
    Item descriptions, the Settings screen and the Formation screen are read too (2026-12-15).
    Treasure chest messages are read (2026-12-15).
+   Shop Buy/Sell lists, quantity picker and member select are read too (host-tested; a live shop visit is still owed).
 3. The routes still unreached (Mt. Woe's summit).

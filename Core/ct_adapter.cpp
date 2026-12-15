@@ -60,8 +60,8 @@
  *     ($1BB7, through the gauge's own map list at C2:6C97). LIVE: boarded by Guide's routes,
  *     and warped from 2300 A.D. to 1000 A.D. by the gauge.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): shops, save points, and the winged
- * Epoch's flight.
+ * WHAT IT DOES NOT READ YET (and stays silent about): save points, the shop's equip
+ * sub-modes, and the winged Epoch's flight.
  */
 #include "adapter.h"
 
@@ -1951,6 +1951,94 @@ static void TrackConfig(void)
     SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
 }
 
+// ---- the SHOP screen (menu mode 2, screen $0067 = $0C; shop_screen.md) ----
+// The task-local $0068 is virtualised; the live substate is $00BE. 1 = the Buy/Sell
+// select (cells 8 and 9), 2 = the Buy list ($1040 row, $1041 scroll, $104A count, ids
+// at $1000, owned at $1020, prices at $6E00), 3 = the Sell list ($1042/$1043/$1049,
+// ids at $5600, counts at $5700, base prices at $7800), 4 = sell quantity, 5 = buy
+// quantity ($04C9 id, $04CB qty, $1047 unit, $1044..46 total), 6 = member select.
+constexpr uint32_t kShopSub = kRam + 0x00BE;
+constexpr uint32_t kShopBuyIds = kRam + 0x1000, kShopBuyOwned = kRam + 0x1020;
+constexpr uint32_t kShopPrices = kRam + 0x6E00, kShopBasePrices = kRam + 0x7800;
+constexpr uint32_t kShopSellIds = kRam + 0x5600, kShopSellCounts = kRam + 0x5700;
+constexpr uint32_t kShopId = kRam + 0x04C9, kShopQty = kRam + 0x04CB, kShopBound = kRam + 0x04CA;
+constexpr uint32_t kShopUnit = kRam + 0x1047, kShopTotal = kRam + 0x1044;
+constexpr uint32_t kShopBuyRow = kRam + 0x1040, kShopBuyScroll = kRam + 0x1041, kShopBuyCount = kRam + 0x104A;
+constexpr uint32_t kShopSellRow = kRam + 0x1042, kShopSellScroll = kRam + 0x1043, kShopSellCount = kRam + 0x1049;
+
+static char s_shopLast[224];
+
+static void ShopItemName(unsigned id, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (id) RecordName(kItemNames + id * kNameRecord + 1, kNameRecord - 1, true, out, cap);
+    if (!out[0]) snprintf(out, cap, "an item");
+}
+
+static void TrackShop(void)
+{
+    bool open = Ct16(kMenuMode) == 2 && Ct8(kMenuScreen) == 0x0C && !Attract();
+    if (!open) { s_shopLast[0] = 0; return; }
+    int sub = Ct8(kShopSub);
+    char line[224];
+    line[0] = 0;
+    if (sub == 1) {
+        int cell = Ct8(kMenuCursor);
+        if (cell == 8) snprintf(line, sizeof line, "Buy");
+        else if (cell == 9) snprintf(line, sizeof line, "Sell");
+    }
+    else if (sub == 2 || sub == 3) {
+        bool buy = sub == 2;
+        int row = Ct8(kMenuCursor);   // D7F1 copies $54 into $1040/$1042 every frame
+        int scroll = Ct8(buy ? kShopBuyScroll : kShopSellScroll);
+        int count = Ct8(buy ? kShopBuyCount : kShopSellCount);
+        int slot = row + scroll;
+        if (slot < 0 || slot >= count) { s_shopLast[0] = 0; return; }
+        unsigned id = Ct8((buy ? kShopBuyIds : kShopSellIds) + (uint32_t) slot);
+        if (!id) return;
+        char nm[24], desc[128];
+        ShopItemName(id, nm, sizeof nm);
+        // Buy: the row's built price at $6E00; sell: ceil(base / 2) (C2/DF51).
+        unsigned price = buy ? Ct16(kShopPrices + id * 2)
+                             : (unsigned) ((Ct16(kShopBasePrices + id * 2) + 1) / 2);
+        if (buy) {
+            unsigned owned = Ct8(kShopBuyOwned + (uint32_t) slot);
+            snprintf(line, sizeof line, "%s, %u gold, owned %u", nm, price, owned);
+        } else {
+            unsigned have = Ct8(kShopSellCounts + (uint32_t) slot);
+            snprintf(line, sizeof line, "%s, %u gold, have %u", nm, price, have);
+        }
+        if (ItemDesc(id, desc, sizeof desc)) {
+            size_t u = strlen(line);
+            snprintf(line + u, sizeof line - u, ". %s", desc);
+        }
+    }
+    else if (sub == 4 || sub == 5) {
+        unsigned id = Ct8(kShopId);
+        unsigned qty = Ct8(kShopQty);
+        unsigned total = Ct16(kShopTotal) | ((unsigned) Ct8(kShopTotal + 2) << 16);
+        char nm[24];
+        ShopItemName(id, nm, sizeof nm);
+        snprintf(line, sizeof line, "%s, quantity %u, total %u gold", nm, qty, total);
+    }
+    else if (sub == 6) {
+        int cell = Ct8(kMenuCursor);
+        int idx = cell - 0x0C;
+        if (idx >= 0 && idx < 3) {
+            unsigned id = Ct8(kRam + 0x2980 + (uint32_t) idx);
+            if (id < 8) {
+                char nm[16];
+                NameOf(id, nm, sizeof nm);
+                snprintf(line, sizeof line, "%s", nm);
+            }
+        }
+    }
+    if (!line[0] || !strcmp(line, s_shopLast)) return;
+    bool first = !s_shopLast[0];
+    snprintf(s_shopLast, sizeof s_shopLast, "%s", line);
+    SayLine(line, "ct-shop", first ? Priority::Normal : Priority::High);
+}
+
 // ---- the Formation screen (menu screen 5; menu2_form_screen.md) ----
 // $2980..$2982 are the active party charIds; $0F02..$0F0A the 9 panel entries (0x80
 // empty, 0x40|slot locked, else the slot index); $0F0B/$0F0C the selectable active and
@@ -2141,6 +2229,7 @@ void OnFrame(void)
     TrackRoute();
     TrackBattle();
     TrackMenu();
+    TrackShop();
 }
 
 // ---- the world map's commands ----
@@ -2549,9 +2638,13 @@ const Adapter kChronoTrigger = {
     "Menu: opening it, each option, and each screen with its contents: items with counts and "
     "descriptions, techs with MP, equipment, settings values, party formation and save slots.\n"
     "A treasure chest's box says what you got (\"Got 1 Tonic!\", \"Found 100G!\", \"Empty!\").\n"
+    "Shop: the Buy and Sell lists say each item, its price, how many you own, and the item's "
+    "description; the quantity picker says the quantity and total; choosing a party member for "
+    "equipment says the member's name.\n"
     "In battle the tech list says each tech, and winning says the experience, tech points, gold "
     "and items found.\n"
-    "Not yet read: shops, save points, and the time machine's flight.\n"
+    "Not yet read: save points, the shop's equipment slot and candidate list, and the time "
+    "machine's flight.\n"
     "Supported version: Chrono Trigger, USA (SNES).",
 };
 
