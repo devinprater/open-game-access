@@ -1041,6 +1041,42 @@ int main(void)
         w16(R + 0x0A00, 0); w8(R + 0x0067, 0); w8(R + 0x0054, 0); frames(1);
     }
 
+    // ---- Where Am I: the unopened chests in the room, from the $F5 table and $7F:0001 ----
+    {
+        auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
+        put(0xF5F000 + 0x026 * 2, { 0x1A, 0xF4 }); put(0xF5F000 + 0x027 * 2, { 0x26, 0xF4 });   // loc 26: 3 records at $F41A
+        // loc 26 records: (30,37) idx 6, (26,39) idx 7, (27,39) idx 8, all item payloads.
+        put(0xF5F41A, { 0x1E, 0x25, 0xCA, 0x00, 0x1A, 0x27, 0xC4, 0x00, 0x1B, 0x27, 0xC3, 0x00 });
+        w8(R + 0x10001, 0xC0); w8(R + 0x10002, 0x00);   // idx 6 and 7 open, idx 8 unopened
+        w8(R + 0x0197, 0); w16(R + 0x1800, 24 << 8); w16(R + 0x1880, 37 << 8);
+        w8(R + 0x1D1E, 63); w8(R + 0x1D1F, 63);
+        loc(0x026); frames(2);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(said("1 unopened chest: 3 tiles right, 2 tiles down."), "Where Am I names the unopened chests with their tile offsets");
+        w8(R + 0x10002, 0x01); frames(1);   // idx 8 open
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(said("All chests here are open."), "...and says when every chest in the room is open");
+        // An alias record (tile 0) borrows another location's records: loc 109 -> 302.
+        put(0xF5F000 + 109 * 2, { 0x40, 0xF4 }); put(0xF5F000 + 110 * 2, { 0x44, 0xF4 });
+        put(0xF5F440, { 0x00, 0x00, 0x2E, 0x01 });   // tile 0, payload 302
+        put(0xF5F000 + 302 * 2, { 0x52, 0xF4 }); put(0xF5F000 + 303 * 2, { 0x56, 0xF4 });
+        put(0xF5F452, { 0x0A, 0x0B, 0x99, 0x00 });   // tile (10,11), idx 20
+        w8(R + 0x10003, 0x00);   // idx 20 unopened ($7F:0001 + 2, bit 4)
+        loc(109); frames(2);
+        w16(R + 0x1800, 12 << 8); w16(R + 0x1880, 11 << 8); frames(1);
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(said("1 unopened chest: 2 tiles left."), "an alias record borrows its target location's chests");
+        w8(R + 0x10003, 0x10);   // idx 20 open
+        clear();
+        A->command(oga::Command::WhereAmI);
+        check(said("All chests here are open."), "...with the target location's opened flag");
+        // Give the walker block its own location back.
+        loc(0x002); frames(1);
+    }
+
     // ---- the walker's probes (C0/8A6D): a room of our own in location 003, cols 43-47 rows 42-50 ----
     {
         w16(0xE50000 + 3 * 2, 0x0415); w16(0xE50000 + 4 * 2, 0x041C);

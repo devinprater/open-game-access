@@ -60,8 +60,8 @@
  *     ($1BB7, through the gauge's own map list at C2:6C97). LIVE: boarded by Guide's routes,
  *     and warped from 2300 A.D. to 1000 A.D. by the gauge.
  *
- * WHAT IT DOES NOT READ YET (and stays silent about): save points and the winged Epoch's
- * flight.
+ * WHAT IT DOES NOT READ YET (and stays silent about): save points, Guide routes to chests,
+ * and the winged Epoch's flight.
  */
 #include "adapter.h"
 
@@ -2348,6 +2348,58 @@ void CmdWorldGuide(void)
 
 // ---- commands ----
 
+// ---- treasure chests in the room (field_treasure_chests.md) ----
+// $F5:F000 is 513 u16 pointers into bank $F5 (local offsets; record base ptr[0] = $F402);
+// each location's records are 4 bytes: u16 tile = (y << 8) | x, u16 payload. A record whose
+// tile is 0 is an alias: its payload is another location whose records it borrows. The
+// opened bits are $7F:0001 + ((idx >> 3) & 0x3F), bit 1 << (idx & 7), idx the global record
+// index (recordPointer - $F402) / 4.
+constexpr uint32_t kChestTable = kRom + 0x35F000, kChestRecords = kRom + 0x350000;
+constexpr uint16_t kChestRecordBase = 0xF402;
+constexpr uint32_t kChestOpenFlags = kRam + 0x10001;
+
+static bool ChestOpened(uint16_t rec)
+{
+    if (rec < kChestRecordBase) return false;
+    unsigned idx = (unsigned) (rec - kChestRecordBase) / 4;
+    if (idx >= 249) return false;
+    return (Ct8(kChestOpenFlags + (idx >> 3)) & (1u << (idx & 7))) != 0;
+}
+
+/// The chest records of `loc` (aliases resolved once), up to `cap`. Returns the count seen;
+/// xs/ys/opened are filled for the first min(count, cap).
+static int ListChests(unsigned loc, int* xs, int* ys, bool* opened, int cap, int depth = 0)
+{
+    if (loc > 512 || depth > 3) return 0;
+    uint16_t a = Ct16(kChestTable + loc * 2), b = Ct16(kChestTable + (loc + 1) * 2);
+    if (b <= a) return 0;
+    if (b - a == 4 && Ct16(kChestRecords + a) == 0) {   // an alias record: borrow another location
+        unsigned target = Ct16(kChestRecords + a + 2);
+        return ListChests(target, xs, ys, opened, cap, depth + 1);
+    }
+    int n = 0;
+    for (uint16_t r = a; r + 4 <= b; r += 4) {
+        if (n < cap) {
+            uint16_t tile = Ct16(kChestRecords + r);
+            xs[n] = tile & 0xFF;
+            ys[n] = (tile >> 8) & 0xFF;
+            opened[n] = ChestOpened(r);
+        }
+        n++;
+    }
+    return n;
+}
+
+static void TileOffsetWords(int x, int y, int px, int py, char* out, size_t cap)
+{
+    int dx = x - px, dy = y - py;
+    char h[32] = "", v[32] = "";
+    if (dx) snprintf(h, sizeof h, "%d %s %s", dx < 0 ? -dx : dx, (dx < 0 ? -dx : dx) == 1 ? "tile" : "tiles", dx < 0 ? "left" : "right");
+    if (dy) snprintf(v, sizeof v, "%d %s %s", dy < 0 ? -dy : dy, (dy < 0 ? -dy : dy) == 1 ? "tile" : "tiles", dy < 0 ? "up" : "down");
+    if (dx && dy) snprintf(out, cap, "%s, %s", h, v);
+    else snprintf(out, cap, "%s", dx ? h : dy ? v : "right here");
+}
+
 void CmdWhereAmI(void)
 {
     unsigned loc = Location();
@@ -2374,7 +2426,31 @@ void CmdWhereAmI(void)
         if (count >= 0 && n < sizeof line)
             n += (size_t) snprintf(line + n, sizeof line - n, " %d %s.", count, count == 1 ? "exit" : "exits");
         if (!Ct8(kExplore) && n < sizeof line)
-            snprintf(line + n, sizeof line - n, " The game has control.");
+            n += (size_t) snprintf(line + n, sizeof line - n, " The game has control.");
+        int px, py;
+        if (n < sizeof line && LeadTile(&px, &py)) {
+            int xs[12], ys[12];
+            bool opened[12];
+            int total = ListChests(loc, xs, ys, opened, 12);
+            if (total > 0 && total <= 12) {
+                int un = 0;
+                for (int i = 0; i < total; i++) if (!opened[i]) un++;
+                if (un == 0) {
+                    n += (size_t) snprintf(line + n, sizeof line - n, " All chests here are open.");
+                } else {
+                    n += (size_t) snprintf(line + n, sizeof line - n, " %d unopened %s:", un, un == 1 ? "chest" : "chests");
+                    bool firstChest = true;
+                    for (int i = 0; i < total && n < sizeof line; i++) {
+                        if (opened[i]) continue;
+                        char off[64];
+                        TileOffsetWords(xs[i], ys[i], px, py, off, sizeof off);
+                        n += (size_t) snprintf(line + n, sizeof line - n, "%s %s", firstChest ? "" : ";", off);
+                        firstChest = false;
+                    }
+                    if (n < sizeof line) n += (size_t) snprintf(line + n, sizeof line - n, ".");
+                }
+            }
+        }
     }
     else if (IsWorld(loc) && FerryLine()) { /* the crossing: the line says it all */ }
     else if (IsWorld(loc) && n < sizeof line) {
@@ -2646,7 +2722,8 @@ const Adapter kChronoTrigger = {
     "Choices: the question is read with its answers, then the highlighted answer and its place "
     "(\"Yes. 1 of 2\"). Up and Down move the cursor and say the new answer at once; A picks it.\n"
     "Places: each room's name as you arrive, and the world map's era (Present, 1000 A.D.).\n"
-    "Where Am I: the place, how many exits it has, and when the game has taken control (a scene "
+    "Where Am I: the place, how many exits it has, the unopened chests in the room with their "
+    "direction and distance in tiles, and when the game has taken control (a scene "
     "or a text box). Guide: each exit in turn, where it leads and the walking route to it from "
     "your lead character, in tiles (\"To Crono's Kitchen: 4 tiles left, 3 down, then 3 "
     "down-right\"). Diagonal legs are stairs: hold the diagonal, or the one direction, and the "

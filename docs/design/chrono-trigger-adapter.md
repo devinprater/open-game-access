@@ -631,6 +631,15 @@ decoded from the ROM tables through the emulator. Host tests cover "Got 1 Tonic!
 and "Empty!"; the chest-opening side (probing the facing tile, awards, `$7F:0001` flags) is
 described in `field_treasure_chests.md` and has no reader yet.
 
+Where Am I now lists the room's chests: the `$F5:F000` pointer table and 4-byte records give
+each chest's tile ((y << 8) | x); a record whose tile is 0 is an alias borrowing another
+location's records (resolved once); a record is opened when the bit at `$7F:0001` +
+`((idx >> 3) & 0x3F)`, `1 << (idx & 7)`, with `idx = (recordPointer - $F402) / 4`, is set.
+The command adds " 1 unopened chest: 3 tiles right, 2 tiles down." from the lead tile, or
+" All chests here are open." Host tests cover three records with two opened, the all-open
+case, and an alias record with its target's flag. Guide does not route to chests yet, and no
+live room with a chest is in the probe set.
+
 ## Shops (added 2026-12-15)
 
 A shop is menu mode 2, screen `$0067 = $0C`; the task-local `$0068` is virtualised, so the reader
@@ -654,7 +663,7 @@ is still owed; the addresses and formulas come from `shop_screen.md`.
 
 ## Not yet read (the reader stays silent)
 
-- Save points and the chest-opening probe in field.
+- Save points, Guide routes to chests, and the chest-opening probe in field.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
