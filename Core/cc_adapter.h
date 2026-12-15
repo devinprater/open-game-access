@@ -132,6 +132,9 @@ struct CcMap {
     uint32_t shop_elem_confirm; // u32: 0=off, 1=Buy quantity, 2=Sell quantity (0x801DFEA4)
     uint32_t shop_elem_stock;   // u32: stockpiled count for the hovered Element (0x801DFFC8)
     uint32_t memcard_block;     // u32: card block cursor, 0..15 in an 8x2 grid (0x801F3C68)
+    uint32_t owned_equip_qty;   // 384 x u8 owned quantities parallel to owned_equip_ids (0x800715E0)
+    uint32_t shop_smith_recipe_ptr; // u32 ptr -> u8[256][32] forge needed counts (0x801E02B4)
+    uint32_t shop_smith_attr_ptr;   // u32 ptr -> item attr table stride 12, s16 base at +8 (0x801E02B8)
 };
 
 // Override or inspect the active Chrono Cross map (used by host tests).

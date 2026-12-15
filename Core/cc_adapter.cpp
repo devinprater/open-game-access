@@ -147,6 +147,9 @@ constexpr CcMap kShippedMap = {
     /*shop_elem_confirm=*/0x801DFEA4u,
     /*shop_elem_stock=*/0x801DFFC8u,
     /*memcard_block=*/0x801F3C68u,
+    /*owned_equip_qty=*/0x800715E0u,
+    /*shop_smith_recipe_ptr=*/0x801E02B4u,
+    /*shop_smith_attr_ptr=*/0x801E02B8u,
 };
 
 CcMap g_map = kShippedMap;
@@ -1770,6 +1773,64 @@ std::string DescribeCampState(bool include_desc = false) {
     return "Camp menu";
 }
 
+// Blacksmith forge row: the needed counts live in a u8[256][32] table
+// behind 0x801E02B4, indexed by equip id then material id. Stock comes from
+// the owned equip id/qty arrays, and the fee is computed the way the shop
+// code at 0x801D9404 does: sum the counts, take the highest nonzero material
+// id below 7 as the tier, unit fee is that tier's s16 base at item attr +8
+// doubled (200 when tier 0), fee is unit fee times the summed counts.
+std::string DescribeSmithForge(uint16_t eid) {
+    if (g_map.shop_smith_recipe_ptr == 0 || g_map.owned_equip_ids == 0 || g_map.owned_equip_qty == 0) return {};
+    if (eid >= 256u) return {};
+    uint32_t rp = R32(g_map.shop_smith_recipe_ptr);
+    uint32_t row = rp + static_cast<uint32_t>(eid) * 32u;
+    if (rp == 0 || !IsRamAddr(row, 32u)) return {};
+    std::string out;
+    uint32_t total_need = 0;
+    uint32_t tier_mat = 0;
+    for (uint32_t m = 1; m < 32u; ++m) {
+        uint8_t need = R8(row + m);
+        if (need == 0) continue;
+        total_need += need;
+        if (m < 7u && m > tier_mat) tier_mat = m;
+        uint32_t stock = 0;
+        for (uint32_t i = 0; i < 384u; ++i) {
+            uint32_t slot = g_map.owned_equip_ids + i * 2u;
+            if (!IsRamAddr(slot, 2u)) break;
+            if (R16(slot) == m) {
+                if (IsRamAddr(g_map.owned_equip_qty + i, 1u)) stock = R8(g_map.owned_equip_qty + i);
+                break;
+            }
+        }
+        std::string mname = DecodeEquipName(static_cast<uint16_t>(m));
+        if (mname.compare(0, 9, "Material ") == 0) mname.erase(0, 9);
+        char part[96];
+        std::snprintf(part, sizeof(part), "%s %u needed, %u in stock",
+                      mname.c_str(),
+                      static_cast<unsigned>(need), static_cast<unsigned>(stock));
+        if (!out.empty()) out += ", ";
+        out += part;
+    }
+    if (total_need == 0) return out;
+    uint32_t unit_fee = 0;
+    if (tier_mat == 0) {
+        unit_fee = 200;
+    } else if (g_map.shop_smith_attr_ptr != 0) {
+        uint32_t ap = R32(g_map.shop_smith_attr_ptr);
+        uint32_t a = ap + tier_mat * 12u + 8u;
+        if (ap != 0 && IsRamAddr(a, 2u)) {
+            int16_t base = RS16(a);
+            if (base > 0) unit_fee = static_cast<uint32_t>(base) * 2u;
+        }
+    }
+    if (unit_fee > 0) {
+        char part[48];
+        std::snprintf(part, sizeof(part), ", Fee %u gold", static_cast<unsigned>(unit_fee * total_need));
+        out += part;
+    }
+    return out;
+}
+
 std::string DescribeShopState(bool include_desc = false) {
     char buf[320];
     bool is_elem = (g_map.shop_elem_active != 0 && R32(g_map.shop_elem_active) == 1u);
@@ -1872,8 +1933,14 @@ std::string DescribeShopState(bool include_desc = false) {
         if (IsRamAddr(lptr + idx * 2u, 2u)) {
             int16_t eid = RS16(lptr + idx * 2u);
             if (eid > 0) {
-                std::snprintf(buf, sizeof(buf), "Blacksmith, %s, %s",
-                              cat_lbl, DecodeEquipName(static_cast<uint16_t>(eid)).c_str());
+                std::string name = DecodeEquipName(static_cast<uint16_t>(eid));
+                if (top == 0u) {
+                    std::string forge = DescribeSmithForge(static_cast<uint16_t>(eid));
+                    if (!forge.empty()) {
+                        return std::string("Blacksmith, ") + cat_lbl + ", " + name + ", " + forge;
+                    }
+                }
+                std::snprintf(buf, sizeof(buf), "Blacksmith, %s, %s", cat_lbl, name.c_str());
                 return buf;
             }
             std::snprintf(buf, sizeof(buf), "Blacksmith, %s, list empty", cat_lbl);

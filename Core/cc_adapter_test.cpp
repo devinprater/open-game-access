@@ -250,6 +250,8 @@ void SeedArchiveAndParty(FakeHost& fh) {
     add_entry(tp0, 153, 0x2A0, str_vec("Mythril Mail"));
     add_entry(tp0, 156, 0x2C0, str_vec("Ivory Vest"));
     add_entry(tp0, 200, 0x2E0, str_vec("Power Glove"));
+    add_entry(tp0, 13, 0x320, str_vec("Fang", 0x83u));
+    add_entry(tp0, 12, 0x340, str_vec("Leather", 0x83u));
 
     // Table 1: fallback Char names + out-of-range combat label at id=45
     add_entry(tp1, 45, 0x220, str_vec("Enemy:"));
@@ -1612,6 +1614,23 @@ void TestPhase3ShopAndBlacksmith() {
     fh.W32(m.shop_smith_cursor, 1u);
     StepFrames(3);
     check(HasSpeechContaining(fh, "Blacksmith, Weapons, Bone Glove"));
+
+    // Forge needed/stock rows and fee: recipe table u8[256][32] behind
+    // 0x801E02B4, tier base value in item attr table (+8) behind 0x801E02B8,
+    // stock from owned_equip_ids/owned_equip_qty. Bone tier base 10 => unit
+    // fee 20, two materials => Fee 40, matching the screen for Ivory Dagger.
+    fh.W32(m.shop_smith_recipe_ptr, 0x801A2B8Cu);
+    fh.W32(m.shop_smith_attr_ptr, 0x801A4B94u);
+    fh.W8(0x801A2B8Cu + 39u * 32u + 1u, 1u);   // Ivory Dagger: Bone 1
+    fh.W8(0x801A2B8Cu + 39u * 32u + 13u, 1u);  // Fang 1
+    fh.W16(0x801A4B94u + 1u * 12u + 8u, 10u);  // Bone base value 10
+    fh.W16(m.owned_equip_ids + 0u, 1u);        // Bone owned, qty 1
+    fh.W8(m.owned_equip_qty + 0u, 1u);
+    fh.W16(m.owned_equip_ids + 2u, 13u);       // Fang owned, qty 0
+    fh.ClearOut();
+    fh.W32(m.shop_smith_cursor, 0u);
+    StepFrames(3);
+    check(HasSpeechContaining(fh, "Blacksmith, Weapons, Ivory Dagger, Bone 1 needed, 1 in stock, Fang 1 needed, 0 in stock, Fee 40 gold"));
 
     // Fail-closed shop_cursor == 0 disables CcScreen::Shop (falls back cleanly)
     oga::CcMap saved = oga::CcCurrentMap();
