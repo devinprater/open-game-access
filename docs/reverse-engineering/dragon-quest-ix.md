@@ -2,17 +2,19 @@
 
 Reader: [RetroSanity/Dragon-quest-9-access](https://github.com/RetroSanity/Dragon-quest-9-access)
 (renamed from `RetroSanity/DQ9-Access`; the old URL 404s, and the old pinned commit `b9a29ac`
-is not in the renamed repo's history, so the submodule was re-pinned to main, `3a4e202` =
-"Dragon Quest 9 Access 0.57", on 2026-12-05), tracked as a submodule at
-`third-party/DQ9-Access` so `git submodule update --remote` picks up new releases. Note the
-repo now ships the mod as a `mod/` directory, not `DQ9 Access Mod.zip` (`dq9-access.lua`,
-`dq9-access-maps.bin`, `dq9-access-doors.lua`, `dq9-access-objects.lua`, `manifest.txt`);
-the header comment still documents the memory map, so re-read it after updating — not a
-separate file.
+is not in the renamed repo's history. The submodule was first re-pinned to v0.57, `3a4e202`,
+on 2026-12-05, and to v0.61, `d72d370` = "Dragon Quest 9 Access 0.61", on 2026-12-14),
+tracked as a submodule at `third-party/DQ9-Access` so `git submodule update --remote` picks
+up new releases. Note the repo now ships the mod as a `mod/` directory, not
+`DQ9 Access Mod.zip` (`dq9-access.lua`, `dq9-access-maps.bin`, `dq9-access-doors.lua`,
+`dq9-access-objects.lua`, `manifest.txt`); the header comment still documents the memory map,
+so re-read it after updating — not a separate file. The memory-map addresses the adapter
+uses are unchanged from v0.57 to v0.61; v0.58 to v0.61 add PC-version support, the Krak Pot,
+shop and item detail readers, the shared navigation planner and more story walkthroughs.
 
 Target: Nintendo DS, US version (ROM game code `YDQE`). A BizHawk/EmuHawk
 (melonDS core) Lua script, `dq9-access.lua` (~4,200 lines when this doc was written;
-~10,900 by v0.57) plus a 2.5 MB
+~19,400 by v0.61) plus a 2.5 MB
 pre-baked collision map (`dq9-access-maps.bin`). Needs a speech-enabled
 EmuHawk build (stock BizHawk has no `speech.say`).
 

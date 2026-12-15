@@ -149,7 +149,7 @@ is other people's work, and their licences apply.
 - <https://github.com/RetroSanity/Dragon-quest-9-access> — the Dragon Quest IX accessibility
   mod whose documented addresses the DQ9 adapter is built on (git submodule at
   `third-party/DQ9-Access`). Renamed from `RetroSanity/DQ9-Access` (old URL 404s); the
-  submodule was re-pinned to main on 2026-12-05. Credited to its authors.
+  submodule is pinned to release v0.61 (2026-12-14). Credited to its authors.
 
 ### Apple SDK / Swift
 - The iOS build uses Apple's Darwin SDK, obtained via your own Apple Developer
