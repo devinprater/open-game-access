@@ -1709,10 +1709,53 @@ int main(){
   a->on_frame(); CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","hop to C");
   a->command(oga::Command::WhereAmI); CHECK(said.back()=="On C. Left: B, the entry disc. Right: chest on D. Up: nothing. Down: nothing.","board query");
   // Addendum 129: attached with the board already up (a save state loaded mid-board), no disc is the entry disc.
-  a->detach(); setfp(); CHECK(a->attach(&h),"board: attach mid-board"); a->on_frame();
+  // Addendum 133: a board first seen right after attaching speaks after it has been up 40 frames.
+  a->detach(); setfp(); CHECK(a->attach(&h),"board: attach mid-board"); k=said.size();
+  for(int i=0;i<20;i++) a->on_frame();
+  CHECK(said.size()==k,"attached mid-board: silent while the board settles");
+  ram[0x08bbfa00]=7; ram[0x08bbfa28]=7; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Gil: 7.","attached mid-board: money still watched while it settles");
+  k=said.size(); for(int i=0;i<19;i++) a->on_frame();
+  CHECK(said.size()==k,"attached mid-board: silent while the board settles");
+  a->on_frame(); CHECK(said.size()==k+1,"attached mid-board: then speaks");
+  { std::string arr=said.back(); ram[0x08bbfa00]=0; ram[0x08bbfa28]=0; a->on_frame(); CHECK(said.back()=="Gil: 0.","attached mid-board: gil back"); said.push_back(arr); }
   CHECK(said.back()=="On C. Left: B, empty. Right: chest on D. Up: nothing. Down: nothing.","attached mid-board: no entry disc");
   ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82ad8u; ram[0x095cd410]=0x08b82ad8u;
   a->on_frame(); CHECK(said.back()=="On B. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","attached mid-board: B not the entry either");
+  // Addendum 133: attached in a fight inside the gateway (board states, cells broken, the
+  // battle overlay up), then the board comes back: not the entry, and it settles first.
+  { auto ovl=[&](bool on){ ram[0x08ABE9F4]=on?0xAFB3002Cu:0; ram[0x08ABE9F8]=on?0x00809825u:0; };
+    auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
+    const std::string onB="On B. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.";
+    const std::string onBe="On B, the entry disc. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.";
+    a->detach(); setfp(); CHECK(a->attach(&h),"board: attach mid-fight");
+    ram[0x095d123c]=0; ovl(true); k=said.size(); frames(100); ovl(false); frames(35);
+    ram[0x095d123c]=0x08b82ad8u; frames(40); CHECK(said.size()==k,"after a fight: silent while the board settles");
+    frames(1); CHECK(said.size()==k+1 && said.back()==onB,"after a fight: then her disc, not the entry");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==onB,"after a fight: query, not the entry");
+    k=said.size(); ram[0x095d123c]=0; ovl(true); frames(100); ovl(false); frames(10); ram[0x095d123c]=0x08b82ad8u; frames(60);
+    CHECK(said.size()==k,"a fight while the board was live: the same disc, silent after");
+    // From the field (another controller state): the stale overlay for a few board-state frames
+    // is not a fight, so the landing disc is the entry and is said at once.
+    ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20; frames(1);
+    k=said.size(); ovl(true); frames(29); ovl(false); frames(20); ram[0x095d123c]=0x08b82ad8u; frames(1);
+    CHECK(said.size()==k+1 && said.back()==onBe,"from the field: stale overlay 29 frames, entry said at once");
+    ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20; frames(1);
+    k=said.size(); ovl(true); frames(30); ovl(false); frames(20); ram[0x095d123c]=0x08b82ad8u; frames(40);
+    CHECK(said.size()==k,"from the field: overlay 30 frames is a fight, the board settles");
+    frames(1); CHECK(said.size()==k+1 && said.back()==onB,"from the field: after a fight, not the entry");
+    // Leaving the board states forgets a fight seen in them.
+    ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20;
+    ovl(true); frames(30); ram[0x08b83714+0x68]=3; frames(1); ram[0x08b83714+0x68]=20; ovl(false); frames(5);
+    k=said.size(); ram[0x095d123c]=0x08b82ad8u; frames(1); CHECK(said.size()==k+1 && said.back()==onBe,"field between: the fight is forgotten");
+    ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20;
+    ovl(true); frames(30); ram[0x08b83714+0x68]=3; frames(1); ram[0x08b83714+0x68]=20; frames(1); ovl(false); frames(5);
+    k=said.size(); ram[0x095d123c]=0x08b82ad8u; frames(1); CHECK(said.size()==k+1 && said.back()==onBe,"field between: the count starts again too");
+    // An overlay gap restarts the count.
+    ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20;
+    ovl(true); frames(20); ovl(false); frames(1); ovl(true); frames(20); ovl(false);
+    k=said.size(); ram[0x095d123c]=0x08b82ad8u; frames(1); CHECK(said.size()==k+1 && said.back()==onBe,"overlay gap: two short runs are not a fight");
+    // Back to attached mid-board on B, as before.
+    a->detach(); setfp(); CHECK(a->attach(&h),"board: attach mid-board again"); frames(41); CHECK(said.back()==onB,"attached mid-board again"); }
   ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u; a->on_frame();
   ram[0x095cd410]=0x08b82ae8u;                            // chest prompt opens (target D)
   a->on_frame(); CHECK(said.back()=="Treasure Chest — Contains helpful items. Engage / Cancel","chest prompt");
@@ -1840,6 +1883,27 @@ int main(){
   CHECK(said.back()=="On B. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","the last visit's landing disc is forgotten on exit");
   a->on_frame();
   CHECK(said.back()=="On B, the entry disc. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","a new visit takes its own landing disc");
+  // Addendum 133: a fight while the board is live is forgotten once the board is back, and on
+  // the 20 -> 21 exit (a Stigma fight finishes the level), and when detaching.
+  { auto ovl=[&](bool on){ ram[0x08ABE9F4]=on?0xAFB3002Cu:0; ram[0x08ABE9F8]=on?0x00809825u:0; };
+    auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
+    ram[0x095d123c]=0; ovl(true); frames(30); ram[0x095d123c]=0x08b82ad8u; k=said.size(); frames(2);
+    CHECK(said.size()==k,"fight while live: back on the board, silent");
+    ram[0x095d123c]=0xFFFFFFFFu; frames(1); ovl(false); frames(5);
+    for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
+    ram[0x08b82a30+8*40]=1; ram[0x08b82a30+8*41]=1; ram[0x08b82a30+8*50]=1;
+    ram[0x08b82a24]=40; ram[0x095d123c]=0x08b82a30u+8u*40u; ram[0x095cd410]=0x08b82a30u+8u*40u; frames(1);
+    CHECK(said.size()==k+1 && said.back()=="On disc 40, the entry disc. Left: nothing. Right: disc 41, empty. Up: nothing. Down: disc 50, empty.","another board after a fight that ended on the board: the entry, at once");
+    ram[0x095d123c]=0; ovl(true); frames(30); k=said.size();
+    ram[0x08b83714+0x68]=21; frames(1); CHECK(said.size()==k+1 && said.back()=="Exited the gateway. Story Mode chapter select.","a fight then the 20 to 21 exit");
+    ovl(false); frames(3); ram[0x095d123c]=0x08b82a30u+8u*40u; frames(1);
+    CHECK(said.size()==k+2 && said.back()=="On disc 40, the entry disc. Left: nothing. Right: disc 41, empty. Up: nothing. Down: disc 50, empty.","the board after that exit: the entry, at once");
+    ram[0x095d123c]=0; ovl(true); frames(30); a->detach(); setfp(); CHECK(a->attach(&h),"board: attach after a fight");
+    ovl(false); frames(1); k=said.size(); ram[0x095d123c]=0x08b82a30u+8u*40u; frames(1);
+    CHECK(said.size()==k+1 && said.back().rfind("On disc 40, the entry disc.",0)==0,"attaching forgets the fight");
+    for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,11,20,21,22,23,24,25,26,27,33,34,43,53}) ram[0x08b82a30+8*g]=1;
+    ram[0x08b83714+0x68]=20; ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82ad8u; ram[0x095cd410]=0x08b82ad8u; }
   ram[0x08b83714+0x68]=2; a->on_frame();
   for (int g=0;g<60;g++) ram[0x08b82a30+8*g]=0;
   ram[0x08b82a30+8*40]=1; ram[0x08b82a30+8*41]=1; ram[0x08b82a30+8*50]=1;   // the generic board again
