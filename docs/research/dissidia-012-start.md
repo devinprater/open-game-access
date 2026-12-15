@@ -19576,3 +19576,45 @@ sabotaged versions of the change failed them.
 
 Also corrected the comment on used-up pieces: they are read as empty
 from the piece record (BoardPieceUsed), not still named.
+
+## Addendum 133: the board after a fight, when attached mid-fight
+
+THE GAP: attached during a fight inside Sage's Path Gateway (a save
+state loaded mid-fight), the board after the win was announced as "On
+disc 24, the entry disc. ... Right: Delusory Dragoon on disc 25", and
+Where am I kept calling disc 24 the entry. Disc 24 is only where she
+stood for the fight, and the Dragoon was beaten.
+
+WHAT THE GAME KEEPS: traced each frame from the win to the board. The
+controller state stays 20 through the fight and the results. The
+battle overlay's code words (0x08ABE9F4 = 0xAFB3002C, 0x00809825) stay
+until about 35 frames before the board comes back, when another
+overlay replaces them. The beaten foe's piece record (here the record
+at 0x08B82D38) still reads live (1, 2) for 25 frames after the board
+is back, then used (3, 4), on the same frame the KP total goes up.
+Walking into the gateway from the field, the controller state turns 20
+while the battle overlay's words are still loaded from an earlier
+fight, for 6 frames, before the board's overlay replaces them.
+
+THE CHANGE: in the board states, the battle overlay held for 30 frames
+in a row counts as a fight. A board first seen after such a fight is
+not the entry, and a board first seen after a fight or right after
+attaching waits 40 frames before its first lines, KP and gil still
+watched. Leaving the board states, the board coming back, the 20 to 21
+exit and detaching forget the fight.
+
+ON THE DISC (driver built from this tree): attached early in the Lv 2
+Delusory Dragoon fight on Sage's Path and played to the win, the board
+says "On disc 24. Left: disc 23, empty. Right: disc 25, empty. ...", and
+Where am I agrees. Attached on the board, the arrival comes 40 frames
+in. Walking into Sage's Path Gateway from the field still says "On disc
+20, the entry disc", at once. Not checked: a fight's return on other
+boards, and a board entered straight from the chapter select.
+
+TESTS: the board settling after attaching and after a fight, gil heard
+while it settles, a fight while the board was live, the stale overlay
+for 29 and 30 frames from the field, a gap in the overlay, leaving the
+board states between, another board after a fight on the board, the 20
+to 21 exit after a fight, and attaching after a fight (2587 checks in
+all). 17 of 18 sabotaged versions failed them; the one that passed lets
+the other screens' watches run while the board settles.
