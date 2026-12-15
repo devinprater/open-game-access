@@ -808,6 +808,8 @@ int main(void)
     {
         auto put = [](uint32_t cpu, std::initializer_list<uint8_t> b) { uint32_t o = cpu - 0xC00000; for (uint8_t v : b) ROM[o++] = v; };
         w8(R + 0x2400, 0xBD); w8(R + 0x2500, 3); w8(R + 0x2401, 0); w8(R + 0x2501, 0); w8(R + 0x2402, 0xC6); w8(R + 0x2502, 1);
+        put(0xCC2EB1 + 0xBD * 2, { 0x00, 0x40 });   // Tonic description pointer -> $CC:4000
+        put(0xCC4000, { 0xB1, 0xBE, 0xCC, 0xCD, 0xC8, 0xCB, 0xBE, 0xCC, 0xEF, 0xD9, 0xD4, 0xEF, 0xA7, 0xAF, 0x00 });   // "Restores 50 HP"
         w8(R + 0x0067, 0); w8(R + 0x0411, 0); w8(R + 0x0416, 0); w8(R + 0x0054, 0); w8(R + 0x0DBB, 0x0C);
         clear();
         w16(R + 0x0A00, 0x0601); frames(1);
@@ -818,13 +820,13 @@ int main(void)
         w8(R + 0x0054, 1); w8(R + 0x0067, 2); frames(1);   // the screen opens with the ribbon's option still in $0054...
         check(NSPOKEN == 1 && !strcmp(SPOKEN[0], "Items."), "the Items screen says its name first");
         w8(R + 0x0054, 0); frames(1);                       // ...and sets its cursor the frame after (LIVE)
-        check(NSPOKEN == 2 && !strcmp(SPOKEN[1], "Tonic, 3."), "...then the highlighted item, once the screen has set its cursor");
+        check(NSPOKEN == 2 && !strcmp(SPOKEN[1], "Tonic, 3. Restores 50 HP."), "...then the highlighted item and its description, once the screen has set its cursor");
         w8(R + 0x0054, 1); frames(1);
         check(saidExact("Empty."), "an empty slot");
         w8(R + 0x0416, 1); w8(R + 0x0054, 0); frames(1);
         check(NSPOKEN == 3, "the slot is the list's top + the row: the same slot is not said again");
         w8(R + 0x0054, 1); frames(1);
-        check(saidExact("Heal, 1."), "...and the row below it is slot top + 1");
+        check(saidExact("Heal, 1."), "...and the row below it is slot top + 1, with no description when the table has none");
         w8(R + 0x0054, 0x0A); frames(1);
         check(saidExact("Use or move."), "the label row");
         w8(R + 0x0054, 0x0B); frames(1);

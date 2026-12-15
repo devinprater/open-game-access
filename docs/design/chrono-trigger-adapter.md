@@ -443,6 +443,16 @@ The reader says "Menu. Equip." on opening, each ribbon option, the screen opened
 the Item screen the highlighted item and count ("Tonic, 2."), "Empty.", "Use or move.", "Organize.",
 and the member an item would go to; then "Menu closed."
 
+**Item descriptions** (added 2026-12-15): `$CC:2EB1` is a 242-entry u16 pointer table (bank-CC file
+offsets; the first string starts at `0x3095`, right after the table) into the same VWF text the
+boxes use, so `LoadDictionary`/`DecodeTokens` read them as-is. `ItemDesc(id)` rejects ids past 241
+and pointers below `0x3095`/outside bank CC, and the Item screen and the Equip candidate list append
+the description after the name and count: "Tonic, 3. Restores 50 HP.", "Silver Swallow, 1. ...".
+Measured on the ROM: id `0xBD` "Restores 50 HP", `0xC6` "Restores Status", `0xC7` "Revives an ally",
+`0xC8` "Recovers HP/MP at Save Pts.", `0x74` "Absorbs \"Fire\" hits", `0x96` "Strike +2",
+`0x98` "Vigor +2", `0xCD` "\"Power\" +1". An id whose pointer is zero reads nothing (no description
+is spoken).
+
 **Live:** X in Gato's exhibit: "Menu. Equip.", Right/Right/Left "Items." "Techs." "Items.", A
 "Items." and "Pendant, 1.", Down "Tonic, 2.", "Empty.", B "Use or move.", B "Menu. Items." The
 Items screen sets its cursor the frame after its screen id (LIVE: `$0054` still held the ribbon's
@@ -472,8 +482,7 @@ prompt is screen 6 sub-state 2, built by the generic display-list interpreter C2
 node graph. After a save the ROM stays on screen 6 sub-state 1. C2/EF65 is a fixed 8x8 tilemap writer
 (NOT the VWF); the real VWF is C2/5DC4 with the advance table at `$C2:60E6`.
 
-⚠ **Not read in the menu yet:** the Config and Form screens' contents (their names only),
-and item descriptions.
+⚠ **Not read in the menu yet:** the Config and Form screens' contents (their names only).
 
 ## Boarding the Epoch (added 2026-11-30)
 
@@ -575,8 +584,8 @@ with no walking route found to any of the map's 33 places. Neither is understood
 
 ## Not yet read (the reader stays silent)
 
-- Shops, chests, save points; in battle the tech list's entries and the results; in the menu
-  the screens past Items.
+- Shops, chests, save points; in battle the results.
+- In the menu the Config and Form screens' contents.
 - The winged Epoch's flight, and the other vehicles (`$7E8300`/`$7E8180`).
 ## Next
 
@@ -585,4 +594,5 @@ with no walking route found to any of the map's 33 places. Neither is understood
    after the first landing in 1000 A.D.; and, with a save that far, the winged Epoch's flight
    (`$0294` bit `0x20`).
 2. Menu: the Equip and Save screens. **Done 2026-12-08** (see the menu section above).
+   Item descriptions are read too (2026-12-15); the Config and Form screens are next.
 3. The routes still unreached (Mt. Woe's summit).

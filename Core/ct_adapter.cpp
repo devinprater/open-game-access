@@ -125,6 +125,8 @@ constexpr int      kDictWords  = 128;
 // Names the text codes print, read the way the ROM's text engine reads them (C2/5A4C, C2/5B9B):
 constexpr uint32_t kItemLocal  = kRam + 0x10200;  // $7F0200: script local 0, the id {item} (code 1F) names
 constexpr uint32_t kItemNames  = kRom + 0x0C0B5E; // $CC:0B5E: 11-byte records, an icon byte then the name
+constexpr uint32_t kItemDescTable = kRom + 0x0C2EB1; // $CC:2EB1: 242 u16 pointers (bank-CC file offsets)
+constexpr int      kItemDescCount = 242;
 constexpr uint32_t kTechNames  = kRom + 0x0C15C4; // $CC:15C4: 11-byte records, an optional icon (2F) first
 constexpr uint32_t kEnemyNames = kRom + 0x0C6500; // $CC:6500: 11-byte records, no icon
 constexpr int      kNameRecord = 11;
@@ -301,6 +303,25 @@ void Tidy(char* s)
     }
     while (w > s && w[-1] == ' ') w--;
     *w = 0;
+}
+
+/// An item's description, as the Item screen prints it ($CC:2EB1 -> bank CC; the same text engine
+/// and dictionary the boxes use). False when the id has none.
+bool ItemDesc(unsigned id, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (id >= (unsigned) kItemDescCount) return false;
+    uint16_t p = Ct16(kItemDescTable + (uint32_t) id * 2);
+    if (p < 0x3095 || p >= 0x8000) return false;   // before the table ends, or outside bank CC
+    LoadDictionary();
+    static char whole[256];
+    TextOut o{ whole, sizeof whole, 0 };
+    whole[0] = 0;
+    DecodeTokens(kRom + 0x0C0000 + (uint32_t) p, -1, o, nullptr, nullptr);
+    Tidy(whole);
+    if (!whole[0]) return false;
+    snprintf(out, cap, "%s", whole);
+    return true;
 }
 
 /// Decode the string the box is showing into pages. Returns false when it does not read as text.
@@ -1774,6 +1795,9 @@ static void TrackEquip(void)
         unsigned count = Ct8(kRam + 0x0F62 + rowIdx);
         size_t u = (size_t) snprintf(line, sizeof line, "%s", iname[0] ? iname : "item");
         if (count > 0 && u < sizeof line) u += (size_t) snprintf(line + u, sizeof line - u, ", %u", count);
+        char desc[128];
+        if (ItemDesc(id, desc, sizeof desc) && u + 1 < sizeof line)
+            snprintf(line + u, sizeof line - u, ". %s", desc);
         SayLine(line, "ct-menu", first ? Priority::Normal : Priority::High);
         return;
     }
@@ -1906,7 +1930,16 @@ void TrackMenu(void)
         if (key == s_menuCursorSpoken) return;
         bool first = s_menuCursorSpoken < 0;
         s_menuCursorSpoken = key;
-        if (c < 0x0A) InventoryLine(Ct8(kItemTop) + c, line, sizeof line);
+        if (c < 0x0A) {
+            int slot = Ct8(kItemTop) + c;
+            InventoryLine(slot, line, sizeof line);
+            unsigned id = Ct8(kInventoryIds + (uint32_t) slot), count = Ct8(kInventoryCounts + (uint32_t) slot);
+            char desc[128];
+            if (id && count && ItemDesc(id, desc, sizeof desc)) {
+                size_t u = strlen(line);
+                snprintf(line + u, sizeof line - u, ". %s", desc);
+            }
+        }
         else if (c == 0x0A) snprintf(line, sizeof line, "Use or move");
         else if (c == 0x0B) snprintf(line, sizeof line, "Organize");
         else {
