@@ -310,6 +310,7 @@ constexpr StatusBitName kStatusNames[] = {
     {1ull << 8, "Afraid"},
     {1ull << 13, "Fatigued"},
     {1ull << 14, "Asleep"},
+    {1ull << 17, "Darkness"},
     {1ull << 18, "Cursed"},
     {1ull << 20, "Confused"},
     {1ull << 25, "Dizzy"},
@@ -2699,8 +2700,7 @@ void HandleBattleFrame() {
     }
 
     // Announce a status the moment it lands. The buff and ailment elements
-    // each set one measured bit; Darkness has no confirmed sample yet and
-    // stays silent.
+    // each set one measured bit.
     for (int i = 0; i < 6; ++i) {
         if (!ents[i].valid || !g_st.last_entities[i].valid) continue;
         uint64_t added = ents[i].status & ~g_st.last_entities[i].status;

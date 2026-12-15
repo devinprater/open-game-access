@@ -387,6 +387,7 @@ Ailments occupy the low 32 bits of the same `+0xB0` mask (byte 0 is bits 0-7). T
 | 8 | byte1 `0x01` | Afraid | AeroBlaster (17), single | `Alphabat B` `0x00000180` (with death bit) |
 | 13 | byte1 `0x20` | Fatigued | MeteorShower (29), HolyLight (27) | `Alphabat C` `0x00002000` |
 | 14 | byte1 `0x40` | Asleep | StarBurst (236) tech, DireaShadow (272) tech | `0x00004000`; DireaShadow gave `0x00006000` |
+| 17 | byte2 `0x02` | Darkness | DarkBreath (494) or DarkMist (505), after clearing bit 17 of the target's immunity | `Alphabat B` `0x00020000` |
 | 18 | byte2 `0x04` | Cursed | VoodooDance (239) tech | `Alphabat B` `0x00040000` (13 HP left) |
 | 20 | byte2 `0x10` | Confused | MagmaBurst (11) element data | value `0x00100000` |
 | 25 | byte3 `0x02` | Dizzy | ElectroBolt (23), single | `Alphabat B` `0x02000080` (with death bit) |
@@ -396,7 +397,7 @@ Ailments occupy the low 32 bits of the same `+0xB0` mask (byte 0 is bits 0-7). T
 - The community list on Chrono Compendium gives Frozen as `00 00 20 00`; the game's own IceBlast record and the measured actor mask both read `00 00 00 20` (bit 29), so the measured value wins.
 - `0x80` (byte0 bit7) is the defeated/death bit (dead enemies read it).
 - Techs can be cast from the player's Element grid the same way as Elements: patch a Tech id (for example 236 `StarBurst`, 239 `VoodooDance`, 272 `DireaShadow`, 149 `MaxDefense`) into the highlighted grid slot and the menu and cast routine accept it. Patching the record's chance byte (`0x157574 + id*0x2c + 0x0A`) to 100 in a state copy makes the status roll land, which is how Asleep and Cursed were sampled; the name and effect also agree with the game's own text (StarBurst "can cause Asleep", DireaShadow "Fatigued and Asleep", MaxDefense "bosses're Asleep", VoodooDance "curses your foe").
-- Ailment still without a confirmed bit: Darkness (community list gives byte2 `0x02`, bit 17). No attack Element or Tech record in the battle table sets it; only the BlackOut/Purify cure masks mention it. It stays unspoken.
+- DarkBreath and DarkMist never landed Darkness on the Alphabats because the enemy is immune to it. Each actor carries a base status immunity mask at `+0x0C` and a computed low mask at `+0x418`: Alphabats A, B and C read `0x000A0000` at `+0x0C` and `0x001A0000` at `+0x418` (bit 17 included), while the party reads `0x00000000` at `+0x418`. The battle status copy at `0x800C6BA4` reads `+0x18` and `+0x1C` of the element record, masks the high word with `0xE007FFFF`, and calls `0x800C692C`, which rolls the `+0x0A` chance against the target immunity at battle context `0x800DDC58` (`+0x30`). On a pass, `0x800C6670` ORs the bit into the actor's `+0xB0` and starts the timer. Clearing bit 17 in Alphabat B's immunity in a state copy (`0x800DC164` `0x000A0000` to `0x00080000`, `0x800DC570` `0x001A0000` to `0x00180000`) made DarkBreath and DarkMist set `0x00020000` on B's `+0xB0`, with the timer slot 9 at `+0x3E0` set to 38, while untouched Alphabat C stayed at zero. The hit-accuracy effect checks `+0x1B0` against `0x00020000` at `0x800C4BD0` and halves the accuracy at `0x800DDC8C` (verified in `~/cc-dark-re/dark494.ram` and `dark505.ram`).
 
 ---
 
@@ -412,4 +413,4 @@ Ailments occupy the low 32 bits of the same `+0xB0` mask (byte 0 is bits 0-7). T
 ## Still Unmeasured
 
 - **Vibration Function menu.** Not reachable under PCSX ReARMed HLE. Up/Down only wrap New Game and Continue, and holding L3+R3 (the core's analog toggle, now exposed by the harness) did not add the option. The Camp Configuration row reads the same setting and is spoken.
-- **Darkness.** Poison, Burns, Sprain, Flu, Afraid, Fatigued, Asleep, Cursed, Confused, Dizzy and Frozen are measured and spoken (Phase 18). Darkness has no source in the battle element/Tech table except the cure items, so its bit stays unspoken.
+- **Status ailments.** All twelve ailment bits are measured and spoken (Phase 18); Darkness needed the target's immunity bit 17 cleared before DarkBreath or DarkMist could land it. Battle status immunity masks at actor `+0x0C` and `+0x418` are now documented but not spoken.
