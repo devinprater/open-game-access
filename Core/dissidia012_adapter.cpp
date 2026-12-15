@@ -2522,7 +2522,12 @@ static int g_boardKP = -1, g_boardGil = -1;   // KP/Gil baselines (-1 = not yet 
 // while it is up, 0x21 in Scan Mode, 0x1C in Customization. The focus pointer keeps the
 // target after Cancel, so a prompt reopened on the same disc is told only by this word.
 static const uint32_t BOARD_MODE = 0x40u, BOARD_MODE_OPENING = 0x18u, BOARD_MODE_PROMPT = 0x19u;
+static const uint32_t BOARD_MODE_CUSTOM = 0x1Cu;
 static bool g_boardPromptOpen = false;  // the prompt now up has been announced
+// A board met fresh (a loaded state, or one entered right after a fight) can find the focus
+// pointer still on the piece it last targeted, though no prompt is open (addendum 134). The
+// first look after that only notes the target; a prompt reopened there is told by the mode word.
+static bool g_boardPromptFresh = false;
 static int BoardMode(void)              // -1 when the board object can't be read
 {
     uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
@@ -2603,13 +2608,17 @@ static bool BoardFrame(void)
             g_boardEntry = (g_boardSeenOff && !g_boardFight) ? grid : -1;
             g_boardSettle = !g_boardSeenOff || g_boardFight;
             g_boardFreshAt = g_frameNo;
+            g_boardPromptFresh = true;
         }
         g_boardFight = false; g_boardFightFrames = 0;
         if (g_boardSettle && g_frameNo - g_boardFreshAt < BOARD_SETTLE_FRAMES) {
             BoardMoneyWatch(fresh);
             return true;
         }
-        if (grid != g_boardGrid) {
+        int mode = BoardMode();
+        bool up = BoardPromptUp(mode);
+        // Customization covers the board: a disc not yet told waits until it closes (addendum 134).
+        if (grid != g_boardGrid && mode != (int) BOARD_MODE_CUSTOM) {
             g_boardGrid = grid;
             g_boardStigmaSeen = false;   // she moved on; a stale Stigma prompt no longer counts
             char line[384];
@@ -2619,9 +2628,10 @@ static bool BoardFrame(void)
         int fg = GridForRecord(u32(BOARD_FOCUS));
         char pline[320];
         bool finish = false;
-        int mode = BoardMode();
-        bool up = BoardPromptUp(mode);
         if (mode >= 0 && !up) g_boardPromptOpen = false;
+        bool primed = g_boardPromptFresh;
+        g_boardPromptFresh = false;
+        if (primed && mode >= 0 && !up) g_boardPrompt = fg;   // a target left over, no prompt open
         if (fg >= 0 && fg != grid && BoardPromptLine(def, fg, pline, sizeof pline, &finish)) {
             if (g_boardPrompt != fg || (up && !g_boardPromptOpen)) {
                 g_boardPrompt = fg;
