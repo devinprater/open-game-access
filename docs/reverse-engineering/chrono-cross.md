@@ -382,15 +382,17 @@ Ailments occupy the low 32 bits of the same `+0xB0` mask (byte 0 is bits 0-7). T
 | 5 | byte0 `0x20` | Flu | Deluge (3), all enemies | `Alphabat C` `0x00000020` |
 | 8 | byte1 `0x01` | Afraid | AeroBlaster (17), single | `Alphabat B` `0x00000180` (with death bit) |
 | 13 | byte1 `0x20` | Fatigued | MeteorShower (29), HolyLight (27) | `Alphabat C` `0x00002000` |
+| 14 | byte1 `0x40` | Asleep | StarBurst (236) tech, DireaShadow (272) tech | `0x00004000`; DireaShadow gave `0x00006000` |
+| 18 | byte2 `0x04` | Cursed | VoodooDance (239) tech | `Alphabat B` `0x00040000` (13 HP left) |
 | 20 | byte2 `0x10` | Confused | MagmaBurst (11) element data | value `0x00100000` |
 | 25 | byte3 `0x02` | Dizzy | ElectroBolt (23), single | `Alphabat B` `0x02000080` (with death bit) |
 | 29 | byte3 `0x20` | Frozen | IceBlast (5), single | `Alphabat B` `0x20000000` (4 HP left) |
 
-- The element battle-data table in RAM (AquaBeam record at physical `0x1575A0`, id 0 stride `0x2c`) stores each Element's status field at `+0x18..0x1B` in the same byte order as the actor mask. Deluge `20 00 00 00`, Inferno `08 00 00 00`, Carnivore `01 00 00 00`, Earthquake `10 00 00 00`, AeroBlaster `00 01 00 00`, MeteorShower/HolyLight `00 20 00 00`, ElectroBolt `00 00 00 02`, IceBlast `00 00 00 20`, MagmaBurst `00 00 10 00`, HellSoul/HellBound/BlackHole `80 00 00 00` (death). Every bit measured above matches that table, which is why MagmaBurst's Confused bit is listed from the table alone.
+- The element battle-data table in RAM starts at physical `0x157574` (id 0, stride `0x2c`) and holds every element plus every Tech: ids 1-36 attack Elements, 37-48 summons, 49-84 buffs/debuffs, 85-96 cures, 97-107 items, 108-128 consumables, 136+ character and enemy Techs (names in archive table 4). Each record's status field at `+0x18..0x1B` is in the same byte order as the actor mask, and `+0x0A` is the status chance percent. Deluge `20 00 00 00`, Inferno `08 00 00 00`, Carnivore `01 00 00 00`, Earthquake `10 00 00 00`, AeroBlaster `00 01 00 00`, MeteorShower/HolyLight `00 20 00 00`, ElectroBolt `00 00 00 02`, IceBlast `00 00 00 20`, MagmaBurst `00 00 10 00`, StarBurst/MaxDefense `00 40 00 00`, DireaShadow `00 60 00 00`, VoodooDance `00 00 04 00`, HellSoul/HellBound/BlackHole `80 00 00 00` (death). Every bit measured above matches that table, which is why MagmaBurst's Confused bit is listed from the table alone.
 - The community list on Chrono Compendium gives Frozen as `00 00 20 00`; the game's own IceBlast record and the measured actor mask both read `00 00 00 20` (bit 29), so the measured value wins.
 - `0x80` (byte0 bit7) is the defeated/death bit (dead enemies read it).
-- `0x40000` (byte2 `0x04`) appeared on `Alphabat B` (`105/105`, alive) after HellSoul and HellBound landed; it is a black status whose name is not confirmed, so the adapter keeps it silent.
-- Ailments still without a confirmed bit: Asleep (white), Darkness and Cursed (black). No player-usable attack Element sets them; they come from enemy skills. They stay unspoken.
+- Techs can be cast from the player's Element grid the same way as Elements: patch a Tech id (for example 236 `StarBurst`, 239 `VoodooDance`, 272 `DireaShadow`, 149 `MaxDefense`) into the highlighted grid slot and the menu and cast routine accept it. Patching the record's chance byte (`0x157574 + id*0x2c + 0x0A`) to 100 in a state copy makes the status roll land, which is how Asleep and Cursed were sampled; the name and effect also agree with the game's own text (StarBurst "can cause Asleep", DireaShadow "Fatigued and Asleep", MaxDefense "bosses're Asleep", VoodooDance "curses your foe").
+- Ailment still without a confirmed bit: Darkness (community list gives byte2 `0x02`, bit 17). No attack Element or Tech record in the battle table sets it; only the BlackOut/Purify cure masks mention it. It stays unspoken.
 
 ---
 
@@ -406,4 +408,4 @@ Ailments occupy the low 32 bits of the same `+0xB0` mask (byte 0 is bits 0-7). T
 ## Still Unmeasured
 
 - **Vibration Function menu.** Not reachable under PCSX ReARMed HLE. Up/Down only wrap New Game and Continue, and holding L3+R3 (the core's analog toggle, now exposed by the harness) did not add the option. The Camp Configuration row reads the same setting and is spoken.
-- **Three status ailments.** Poison, Burns, Sprain, Flu, Afraid, Fatigued, Confused, Dizzy and Frozen are measured and spoken (Phase 18). Asleep (white), Darkness and Cursed (black) have no source among the player's attack Elements — they come from enemy skills such as StarBurst, VoodooDance and SexyWink — so their bits stay unspoken. The black bit `0x40000` that HellSoul/HellBound set is also unnamed.
+- **Darkness.** Poison, Burns, Sprain, Flu, Afraid, Fatigued, Asleep, Cursed, Confused, Dizzy and Frozen are measured and spoken (Phase 18). Darkness has no source in the battle element/Tech table except the cure items, so its bit stays unspoken.

@@ -751,6 +751,19 @@ void TestBattleAndCues() {
     fh.W8(m.battle_entities + 0xB2u, 0x00u);
     StepFrames(2);
 
+    // Asleep byte1 0x40 (bit 14) and Cursed byte2 0x04 (bit 18), measured
+    // from StarBurst/MaxDefense and VoodooDance.
+    fh.ClearOut();
+    fh.W8(m.battle_entities + 0xB1u, 0x40u);  // Asleep
+    fh.W8(m.battle_entities + 0xB2u, 0x04u);  // Cursed
+    StepFrames(2);
+    check(HasSpeechContaining(fh, "Serge: Asleep, Cursed"));
+
+    fh.ClearOut();
+    fh.W8(m.battle_entities + 0xB1u, 0x00u);
+    fh.W8(m.battle_entities + 0xB2u, 0x00u);
+    StepFrames(2);
+
     // Move Top Command cursor: Element, Defend, Run Away
     fh.ClearOut();
     fh.W8(m.battle_cursor, 1u);
