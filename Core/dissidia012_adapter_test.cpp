@@ -3570,6 +3570,80 @@ int main(){
       ram[g.at]=keep; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()==q3,g.name); }
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || (f>=SV && f<SV+0x100) || f==PH || (f>=P && f<P+0x4000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"story menu: cleared, silent"); }
+  // Story Mode's Report pages (addendum 140): the report showing and its page from the block, the
+  // page's line through the object's +0x1C rows (table 4, slot 23), aqua terms (0x1F, a letter,
+  // a colour up to 0x1B), the term pointed at, and the "Watch this story?" box from table 3.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, PH=0x099fb5c0, P=0x096b5080,
+      T3=P+0x4000, T4=P+0x5000, TO=0x08bf0000, RC=0x096c8b18, RW=0x096c98c0;
+    uint32_t o3=0x100, o4=0x100;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    // The drawn length as the game counts it: not line breaks, colour codes, their end or a term's letter.
+    auto drawn=[](const std::vector<uint32_t>& u){ uint32_t d=0; for(size_t i=0;i<u.size();i++){ uint32_t c=u[i];
+      if(c==0x10){ i+=2; continue; } if(c==0x1f){ i++; continue; } if(c=='\n'||c<0x20) continue; d++; } return d; };
+    auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
+    auto row=[&](int i,int id,int line){ ram[RW+8*i+2]=(uint32_t)id; ram[RW+8*i+4]=(uint32_t)line; };
+    auto col=[](std::vector<uint32_t> u){ u.push_back(0x10); u.push_back(0x8101); u.push_back(0xff81); return u; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13; ram[P+0x10+24]=0x4000; ram[P+0x10+32]=0x5000; ram[T3]=150; ram[T4]=110;
+    std::vector<uint32_t> title={0x3000,0x10,0x4141,0xff01}; title=txt(title,"World: A"); title.push_back(0x1b); title.push_back('\n');
+    title.push_back(0x3000); title.push_back(0x10); title.push_back(0x4141); title.push_back(0xff01); title=txt(title,"Place: Town"); title.push_back(0x1b);
+    title.push_back('\n'); title.push_back('\n'); title.push_back(0x3000); title=txt(title,"Memories -01-");
+    std::vector<uint32_t> p2={'"',0x1f,'e'}; p2=col(p2); p2=txt(p2,"Great meaning."); p2.push_back(0x1b); p2=txt(p2,"\nAnd more.\"");
+    std::vector<uint32_t> p3=txt({},"Lock "); p3.push_back(0x1f); p3.push_back('f'); p3=col(p3); p3=txt(p3,"these\npages"); p3.push_back(0x1b);
+    p3=txt(p3," and "); p3.push_back(0x1f); p3.push_back('g'); p3=col(p3); p3=txt(p3,"our duty"); p3.push_back(0x1b); p3=txt(p3," away.");
+    std::vector<uint32_t> p4=txt({},"The end."), q1=txt({},"Second report.");
+    put(T4,o4,39,title); put(T4,o4,40,p2); put(T4,o4,41,p3); put(T4,o4,42,p4); put(T4,o4,20,q1); put(T4,o4,22,q1);
+    put(T3,o3,89,txt({},"Unshared Memories")); put(T3,o3,119,txt({},"Kuja and Cloud.\nTwo warriors talk.")); put(T3,o3,48,txt({},"Watch this story?"));
+    // Report 0's pages, with report 1's first page between them: the rows are walked in order.
+    ram[OBJ+0x1c]=RC; ram[RC+4]=9; ram[RC+0x70]=RW; row(0,0,39); row(1,1,20); row(2,0,40); row(3,0,41); row(4,0,42); row(5,1,21); row(6,1,22);
+    row(7,18,20); row(8,0xffff,20); ram[BLK+0x32c+36]=1;   // rows the guards alone keep out
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[BLK+0x2d0]=0; ram[BLK+0x32c]=0; ram[BLK+0x32e]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=4; ram[BLK+0x2c4]=0;
+    ram[BLK+0x2e8]=89; ram[BLK+0x2ec]=119; ram[BLK+0x2f0]=48; slot(18,17); slot(19,33); slot(21,17);
+    slot(23,drawn(title)); ram[BLK+0x2ac]=0x1f9;
+    const std::string pg1="Report 1, page 1 of 4. World: A. Place: Town. Memories -01-";
+    size_t k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()==pg1,"reports: the title page, each colour line its own sentence");
+    a->on_frame(); CHECK(said.size()==k+1,"reports: no repeat");
+    const std::string t2="\"Great meaning. And more.\" Aqua term: Great meaning.";
+    ram[BLK+0x2d4]=1; slot(23,drawn(p2)); a->on_frame();
+    CHECK(said.size()==k+2 && said.back()=="Page 2 of 4. "+t2,"reports: a page turn reads the page, its term's letter left out");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Report 1, page 2 of 4. "+t2+" Square to highlight it.","reports: query reads the report and the way to its term");
+    ram[BLK+0x2d4]=2; slot(23,drawn(p3)); a->on_frame();
+    CHECK(said.back()=="Page 3 of 4. Lock these pages and our duty away. Aqua terms: these pages; our duty.","reports: two terms on a page");
+    ram[BLK+0x2ac]=0x1fc; a->on_frame(); CHECK(said.back()=="Aqua terms: these pages; our duty. Cross to open.","reports: Square on a page of two terms names both");
+    ram[BLK+0x2ac]=0x1f9; ram[BLK+0x2d4]=1; slot(23,drawn(p2)); a->on_frame();
+    ram[BLK+0x2ac]=0x1fc; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Great meaning. Cross to open.","reports: Square points at the term");
+    const std::string box="Unshared Memories. Kuja and Cloud. Two warriors talk. Watch this story? ";
+    ram[BLK+0x2ac]=0x1fe; a->on_frame(); CHECK(said.back()==box+"Yes","reports: Cross on the term offers its story");
+    ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","reports: the box's cursor");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==box+"No","reports: query reads the box");
+    ram[BLK+0x2c4]=0; ram[BLK+0x2ac]=0x1f9; a->on_frame(); CHECK(said.back()=="Page 2 of 4. "+t2,"reports: back from the box reads the page without the report");
+    ram[BLK+0x2d4]=3; slot(23,8); a->on_frame(); CHECK(said.back()=="Page 4 of 4. The end.","reports: a page with no term");
+    ram[BLK+0x2d0]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=2; slot(23,14); a->on_frame();
+    CHECK(said.back()=="Report 2, page 1 of 2. Second report.","reports: L or R switches to the next report, read whole");
+    // Each guard silences the page.
+    struct RG{uint32_t at,bad; const char* name;};
+    const RG rg[]={ {BLK+0x2d4,2,"reports: a page past the count though a row has it, silent"}, {BLK+0x2d8,0,"reports: no pages, silent"},
+      {BLK+0x2d8,17,"reports: too many pages, silent"}, {BLK+0x2d0,18,"reports: a report past the ids, silent"},
+      {BLK+0x32e,18,"reports: a report id past the reports, silent"}, {BLK+0x32e,0xffff,"reports: a negative report id, silent"},
+      {OBJ+0x1c,0x0a100000,"reports: rows record past the heap, silent"}, {RC+4,0,"reports: no rows, silent"}, {RC+0x70,0x0a200000,"reports: rows past the heap, silent"}, {RC+4,257,"reports: too many rows, silent"},
+      {RW+8+2,2,"reports: the report's page has no row, silent"}, {TO+0x20*23+4,13,"reports: drawn length mismatch, silent"},
+      {P+0x10+24,0x10000000,"reports: no table 3, silent"}, {OBJ+8,BLK+4,"reports: block not the object's, silent"} };
+    const std::string r2="Report 2, page 1 of 2. Second report.";
+    ram[0x0a100004]=9; ram[0x0a100070]=RW; ram[0x0a20000a]=1; ram[0x0a20000c]=20;   // what the guards alone keep out
+    for(const RG& g: rg){ uint32_t keep=ram[g.at]; ram[g.at]=g.bad; k=said.size(); a->on_frame(); bool quiet=said.size()==k;
+      a->command(oga::Command::WhereAmI); CHECK(quiet && said.back().find("Second report")==std::string::npos,g.name);
+      ram[g.at]=keep; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()==r2,g.name); }
+    // The box: its cursor past No, or a line not drawn, leaves it unread.
+    ram[BLK+0x2d0]=0; ram[BLK+0x2d4]=1; ram[BLK+0x2d8]=4; slot(23,drawn(p2)); ram[BLK+0x2ac]=0x1fe; a->on_frame(); CHECK(said.back()==box+"Yes","reports: the box again");
+    const uint32_t bad[][2]={ {BLK+0x2c4,2}, {TO+0x20*18+4,16}, {TO+0x20*19+4,32}, {TO+0x20*21+4,16} };
+    for(const auto& g: bad){ uint32_t keep=ram[g[0]]; ram[g[0]]=g[1]; a->command(oga::Command::WhereAmI); CHECK(said.back()!=box+"Yes" && said.back()!=box+"No","reports: a box guard leaves it unread"); ram[g[0]]=keep; }
+    // A term whose colour never ends is not one the page draws: the term state is silent.
+    { std::vector<uint32_t> u=txt({},"Open "); u.push_back(0x1f); u.push_back('h'); u=col(u); u=txt(u,"forever"); put(T4,o4,43,u); row(4,0,43); }
+    ram[BLK+0x2d4]=3; ram[BLK+0x2ac]=0x1fc; k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: an unended term, silent");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=RC && f<RC+0x100) || (f>=RW && f<RW+0x100) || f==0x0a100004 || f==0x0a100070 || f==0x0a20000a || f==0x0a20000c) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: cleared, silent"); }
   // Customization menu (addendum 75): the overlay's menu object, its working block in the menu
   // arena, the top list's cursor, the help and labels "mess pak" files and the introduction page.
   { const uint32_t MP=0x08b01cf8, AR=0x08b84b28, M=0x09ae6c40, A=0x0968ca40, B=A+0x80, C=B+0xb84, FW=0x089d726c, F=0x08bcccc0;
