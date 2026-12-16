@@ -887,12 +887,16 @@ static int FieldGates(float px, float pz, FieldGate* out, int cap)
     return got;
 }
 // The heading the stick's up walks on the field (radians, as atan2(z, x)); false when the
-// camera vector doesn't read as a level unit vector.
+// camera vector doesn't read as a unit vector or looks too steeply up or down for its level
+// part to give a heading. Walking, it stays within about 8 degrees of level, but backed
+// against the wall beside the Gateway of Fools and Hope it pitched to (0.31, 0.49, -0.82),
+// still a unit vector, and stick pushes still went along its level part (addendum 136).
+static const float CAM_LEVEL_MIN = 0.25f;   // level part squared: up to 60 degrees of pitch
 static bool FieldHeading(float* ang)
 {
     float x = f32at(FIELD_CAM), y = f32at(FIELD_CAM + 4u), z = f32at(FIELD_CAM + 8u);
-    float l = x * x + z * z;
-    if (!(l > 0.8f && l < 1.2f) || !(fabsf(y) < 0.5f)) return false;
+    float l = x * x + z * z, all = l + y * y;
+    if (!(all > 0.8f && all < 1.2f) || !(l > CAM_LEVEL_MIN)) return false;
     *ang = atan2f(x, z);
     return true;
 }
