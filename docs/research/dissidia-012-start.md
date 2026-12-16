@@ -19735,3 +19735,47 @@ dropping either half of the check, bringing back the old tilt limit,
 testing the level part's length in place of the whole vector's, dropping
 either length bound, moving the 60-degree limit either way, or leaving
 the tilt out of the length fails at least one check (9 of 9).
+
+## Addendum 137: the bridge on the Gateway of Fools and Hope
+
+On Chapter 1's Gateway of Fools and Hope, after the toll fight with the
+Fleeting Flash on disc 21, Scan Mode over disc 2 said only "Scan: disc
+2." while the screen showed the Idle Sky Pirate, Lv 6, Old Chaos Shrine.
+Standing on disc 12, Where Am I said "Up: disc 2, empty", and the Dragoon
+on 33 and the Pirate on 34 went unnamed the same way.
+
+Disc 22's record (0x08B82A30 + 8 x 22) is 0 on entry and turns 1 once the
+toll fight is won; the disc object's coordinates, (-10, -4), are set
+either way. Session 22 had noted 22 as a platform that wasn't a
+registered disc, which is true only before the fight. The board's
+fingerprint wants exactly its table's disc set, so with 22 on it no
+longer matched and the board fell back to the generic reading, which
+can't name battle pieces. Read on the disc, the records of every other
+disc on the board were the same before and after the fight.
+
+A table disc can now be marked late. The fingerprint matches with or
+without a late disc. Until its record is on, the table treats it as
+absent: it isn't anyone's neighbour, and its grid read alone isn't
+taken as a disc. Disc 22 on this board is the only late disc. No other
+table has this board's disc set, with or without 22.
+
+On the disc, with the fight won: Scan over disc 2 read "Scan: disc 2.
+Idle Sky Pirate — Lv 6. Battle stage: Old Chaos Shrine."; disc 12 read
+"Up: Idle Sky Pirate on disc 2. Down: disc 22, empty."; and stepping up
+from 12 opened "Idle Sky Pirate — Lv 6. Battle stage: Old Chaos Shrine.
+KP chance: Win battle. Engage / Cancel". Before the fight, disc 20 still
+read "Right: Fleeting Flash on disc 21" and Scan named the Pirate.
+
+Also seen and left: after loading a state taken mid-fight, the return to
+the board said "On disc 20." and then "On disc 20, the entry disc." about
+a second apart. Played straight through from the board, it said the
+line once.
+
+Tests: 2625 passed, 0 failed (+8 checks: the Pirate scanned before and
+after the bridge, 12's neighbours without and with it, standing on the
+bridge, the Dragoon scanned after it, the bridge's grid read before it
+is on, an unlisted disc still unknowing the board). Sabotage: making
+every disc count, no late disc count, or only late discs absent;
+dropping the late check from the grid lookup, the coordinate lookup or
+the fingerprint; unmarking 22, marking the wrong grid, or leaving it out
+of the count fails at least one check (9 of 9).

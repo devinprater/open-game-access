@@ -1649,7 +1649,10 @@ static const BoardPieceInfo kBoardPieces[101] = {
     { "Imitation Despot", "Imitation Despot", "Lv 1. Battle stage: Old Chaos Shrine",
       "Lv 1. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
 };
-struct BoardDisc { int grid; const char* name; int x, z; int piece; };
+struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
+// late: a disc whose record turns on only partway through the board (addendum 137). The
+// fingerprint matches the board with or without it, and until it exists the table treats
+// it as absent: no neighbour, no name, no piece.
 // x/z are the disc objects' board coordinates (session 10): 4.0 per step, +x east
 // (Right), +z south (Down). Neighbours are the discs one step away -- coordinate
 // adjacency reproduces the session-9 link list exactly, including I1-J and E-J.
@@ -1741,9 +1744,10 @@ static const BoardDef kSagesDef = { kSagesDiscs, 22, 20, -1 };
 // Chapter 1's Gateway of Fools and Hope (sessions 21-22). The session-21 Scan
 // pass showed nothing on discs 2, 33 and 34; the pieces there were named by
 // their engage prompts in session 22, and the table follows the prompts.
-// No Stigma on the board: the ??? piece on 15 is the finish. Disc 22 is a
-// platform but not a registered disc (session 22), so it is not in the set.
-static const BoardDisc kFoolsDiscs[13] = {
+// No Stigma on the board: the ??? piece on 15 is the finish. Disc 22 is the
+// bridge past the toll fight: its record is 0 on entry and turns 1 once the
+// Fleeting Flash on 21 is beaten (addendum 137), so it is a late disc.
+static const BoardDisc kFoolsDiscs[14] = {
     { 1, nullptr, -14, -12, kPieceChest },
     { 2, nullptr, -10, -12, kPiecePirate6Ocs },
     { 4, nullptr, -2, -12, kPieceNone },
@@ -1752,13 +1756,14 @@ static const BoardDisc kFoolsDiscs[13] = {
     { 15, nullptr, 2, -8, kPieceUnknown },
     { 20, nullptr, -18, -4, kPieceNone },
     { 21, nullptr, -14, -4, kPieceFlash2Wod },
+    { 22, nullptr, -10, -4, kPieceNone, true },
     { 24, nullptr, -2, -4, kPieceChest },
     { 32, nullptr, -10, 0, kPieceNone },
     { 33, nullptr, -6, 0, kPieceDragoon2Wod },
     { 34, nullptr, -2, 0, kPiecePirate6Ocs },
     { 43, nullptr, -6, 4, kPieceNone },
 };
-static const BoardDef kFoolsDef = { kFoolsDiscs, 13, 20, -1 };
+static const BoardDef kFoolsDef = { kFoolsDiscs, 14, 20, -1 };
 // Chapter 2's Encounters and Treason (session 25, full Scan census). No Stigma
 // and no assist piece: the ??? piece on 31 (Terra) is the finish. Discs 63
 // and 64 are registered discs past the old 60-record scan range.
@@ -2175,16 +2180,19 @@ static const BoardDef* const kKnownBoards[21] = { &kPrologueDef, &kLakeDef, &kSa
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
 
+static bool DiscExists(int grid);
+// A late disc counts only once its record is on.
+static bool DiscHere(const BoardDisc& d) { return !d.late || DiscExists(d.grid); }
 static const BoardDisc* DiscForGrid(const BoardDef* def, int grid)
 {
     if (!def) return nullptr;
-    for (int i = 0; i < def->nDiscs; i++) if (def->discs[i].grid == grid) return &def->discs[i];
+    for (int i = 0; i < def->nDiscs; i++) if (def->discs[i].grid == grid && DiscHere(def->discs[i])) return &def->discs[i];
     return nullptr;
 }
 static const BoardDisc* DiscAt(const BoardDef* def, int x, int z)
 {
     if (!def) return nullptr;
-    for (int i = 0; i < def->nDiscs; i++) if (def->discs[i].x == x && def->discs[i].z == z) return &def->discs[i];
+    for (int i = 0; i < def->nDiscs; i++) if (def->discs[i].x == x && def->discs[i].z == z && DiscHere(def->discs[i])) return &def->discs[i];
     return nullptr;
 }
 static int GridForRecord(uint32_t rec)
@@ -2224,7 +2232,7 @@ static const BoardDef* IdentifyBoard(void)
 {
     for (const BoardDef* def : kKnownBoards) {
         bool ok = true;
-        for (int i = 0; i < def->nDiscs && ok; i++) if (!DiscExists(def->discs[i].grid)) ok = false;
+        for (int i = 0; i < def->nDiscs && ok; i++) if (!def->discs[i].late && !DiscExists(def->discs[i].grid)) ok = false;
         if (!ok) continue;
         // No disc outside the definition's set may exist either. The scan covers
         // the characterised 0..59 range; a definition's own discs past 59 were

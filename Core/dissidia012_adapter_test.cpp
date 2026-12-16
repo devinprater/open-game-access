@@ -2109,6 +2109,26 @@ int main(){
   ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry disc 20 at (-18,-4)
   ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
   ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: Fleeting Flash on disc 21. Up: nothing. Down: nothing.","fools entry");
+  {
+    // Addendum 137: disc 22 is the bridge past the toll fight, its record off until the
+    // Flash on 21 is beaten. The board is still known without it and with it.
+    const uint32_t R=0x08b82a30u;
+    auto stand=[&](int g){ ram[0x08b82a24]=g; ram[0x095d123c]=R+8u*g; ram[0x095cd410]=R+8u*g; a->on_frame(); };
+    ram[0x095cd41c]=R+8u*2u; a->on_frame(); CHECK(said.back()=="Scan: disc 2. Idle Sky Pirate \u2014 Lv 6. Battle stage: Old Chaos Shrine.","fools: pirate scanned before the bridge");
+    ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
+    stand(12); CHECK(said.back()=="On disc 12. Left: nothing. Right: nothing. Up: Idle Sky Pirate on disc 2. Down: nothing.","fools: no bridge below 12 before the toll fight");
+    { size_t k0=said.size(); stand(22); CHECK(said.size()==k0,"fools: the bridge's grid read before it is on says nothing"); }
+    stand(12); ram[0x095cd410]=R+8u*12u; a->on_frame();
+    ram[R+8*22]=1;   // the toll fight won: the bridge's record turns on
+    stand(22); CHECK(said.back()=="On disc 22. Left: Fleeting Flash on disc 21. Right: nothing. Up: disc 12, empty. Down: disc 32, empty.","fools: the bridge is a known disc");
+    stand(12); CHECK(said.back()=="On disc 12. Left: nothing. Right: nothing. Up: Idle Sky Pirate on disc 2. Down: disc 22, empty.","fools: board still known with the bridge");
+    ram[0x095cd41c]=R+8u*2u; a->on_frame(); CHECK(said.back()=="Scan: disc 2. Idle Sky Pirate \u2014 Lv 6. Battle stage: Old Chaos Shrine.","fools: pirate scanned after the bridge");
+    ram[0x095cd41c]=R+8u*33u; a->on_frame(); CHECK(said.back()=="Scan: disc 33. Delusory Dragoon \u2014 Lv 2. Battle stage: World of Darkness.","fools: dragoon scanned after the bridge");
+    ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
+    ram[R+8*23]=1; ram[0x095cd41c]=R+8u*2u; a->on_frame(); CHECK(said.back()=="Scan: disc 2.","fools: an unlisted disc still makes the board unknown");
+    ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
+    ram[R+8*23]=0; ram[R+8*22]=0;
+  }
   // Session 25: Chapter 2's Encounters and Treason.
   ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
   for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
