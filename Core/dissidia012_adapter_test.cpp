@@ -1443,10 +1443,26 @@ int main(){
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units ahead left, 60 units ahead right.","eighths");
     ram[CAM]=F(-1); ram[CAM+8]=0;                 // toward -Z
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units right, 60 units behind.","behind");
-    ram[CAM+4]=F(0.9f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","tilted camera: distances only");
+    ram[CAM+4]=F(0.9f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","camera vector too long with its tilt: distances only");
     ram[CAM+4]=0; ram[CAM]=F(0.5f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","short camera vector: distances only");
     ram[CAM]=F(1.2f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","long camera vector: distances only");
     ram[CAM]=F(1); ram[CAM+4]=F(-0.6f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","tilted down: distances only");
+    // Addendum 136: a unit vector pitched up or down still gives the heading of its level part.
+    ram[CAM]=F(0.8f); ram[CAM+4]=F(0.6f); ram[CAM+8]=0;   // toward +Z, looking up
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","pitched-up unit camera: sides kept");
+    ram[CAM+4]=F(-0.6f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","pitched-down unit camera: sides kept");
+    ram[CAM]=0; ram[CAM+4]=F(0.6f); ram[CAM+8]=F(-0.8f);   // toward -X, looking up
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units ahead, 60 units right.","pitched camera: the level part turns the sides");
+    ram[CAM]=F(0.3141f); ram[CAM+4]=F(0.4863f); ram[CAM+8]=F(-0.8154f);   // as read at the wall on the disc
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units ahead, 60 units right.","pitch read on the disc: sides kept");
+    ram[CAM]=F(0.48f); ram[CAM+4]=F(0.8773f); ram[CAM+8]=0;   // level part 0.23: past 60 degrees
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","steep camera: distances only");
+    ram[CAM+4]=F(-0.8773f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","steep down camera: distances only");
+    ram[CAM]=F(0.52f); ram[CAM+4]=F(0.8542f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","just under 60 degrees: sides kept");
+    ram[CAM]=F(0.8f); ram[CAM+4]=F(0.9f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","pitched but too long: distances only");
+    ram[CAM]=F(0.6f); ram[CAM+4]=F(0.5f); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","pitched but too short: distances only");
+    ram[CAM+4]=F(std::nanf("")); ram[CAM]=F(1); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units, 60 units.","NaN tilt: distances only");
+    ram[CAM]=F(1); ram[CAM+8]=0;
     ram[CAM+4]=0;
     ram[0x09601024]=0xFFFF; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","one gateway");
     ram[0x09601024]=0;

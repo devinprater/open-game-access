@@ -19694,3 +19694,44 @@ Also seen in that fight and left as it is: after a fight entered from the
 board (not a loaded save), the board says nothing on return when
 Lightning is on the same disc, by design (addendum 133's tests); only the
 KP and gil changes are spoken.
+
+## Addendum 136: gateway sides with the camera pitched
+
+On Sage's Path, after Kuja and the moogle's talk, Lightning walked up to
+the Gateway of Fools and Hope and stopped against the rock beside it, at
+(312, 172). Where Am I there said "Gateway of Fools and Hope, 10 units on
+foot: 5 units, then bear right": the side word was gone, so there was no
+way to tell which way to push.
+
+The camera vector at 0x08BAEA90 read (0.314, 0.486, -0.815). That is
+still a unit vector, but the camera had pitched about 29 degrees to look
+past the rock, so its level part was only 0.76 squared. Addendum 81's
+check wanted the level part alone to be a unit vector and the tilt under
+0.5, so it dropped the sides. Sampled every 20 frames over thirty stick
+pushes in open ground, the tilt stayed between -0.13 and 0.13, which is
+why it hadn't shown before. Pushing the stick down there moved her by
+(+4, -2), along minus the vector's level part, as addendum 81's rule
+gives, so the level part still gives the heading.
+
+The check now asks for the whole vector to be a unit vector (length
+squared between 0.8 and 1.2) and for its level part squared to be over
+0.25, which allows up to 60 degrees of pitch. A camera looking more
+steeply up or down than that, or one that isn't a unit vector, still
+gets distances only.
+
+On the disc, at the same spot: "Gateway of Fools and Hope, 10 units on
+foot: left 5 units, then bear right". Pushing the stick left four times
+read 6 units left, then the gateway's panel ("Gateway of Fools and Hope.
+KP Chance: Win battle. Rules: Disabled. Skills: Enabled."), then 3 units
+left and 2 units behind left as she walked past it.
+
+Not checked: a camera pitched past 60 degrees on the disc (none was
+seen).
+
+Tests: 2617 passed, 0 failed (+10 checks: pitched up and down, the level
+part turning the sides, the value read on the disc, past and just under
+60 degrees, pitched but too long or too short, NaN tilt). Sabotage:
+dropping either half of the check, bringing back the old tilt limit,
+testing the level part's length in place of the whole vector's, dropping
+either length bound, moving the 60-degree limit either way, or leaving
+the tilt out of the length fails at least one check (9 of 9).
