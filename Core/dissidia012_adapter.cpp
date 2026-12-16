@@ -4356,8 +4356,11 @@ static void NextReset(void) { g_nextSaid = false; }
 // u16 +0 }, has byte +3 clear (0x08AF90A4). The stage is s16 at G+0x25AC; its record in the
 // table at *(*(0x089D6C10)) { ?, count, 0x5C-byte records from +8, sorted by u32 +0 } has its
 // name's line at s16 +0x4A, -1 for none (0x08AFA81C).
-// In O: +0xF3C the page (0 Equipment, 1 Accessories, 2 Battlegen; L and R turn it), +0x38,
-// +0x3C and +0x40 point to the pages' lists at O+0x50, O+0xB0 and O+0x144 (a list: +4 count,
+// In O: the pages on show are slots: +0x38, +0x3C and +0x40 point to their lists and +0x44,
+// +0x48 and +0x4C hold their kinds (0 Equipment, 1 Accessories, 2 Battlegen), and +0xF3C is the
+// slot showing (L and R turn it). A foe with nothing on a page has no slot for it: the Delusory
+// Dragoon (no gear) has two, Accessories at slot 0 and Battlegen at 1, and slot 2's pointer is 0
+// (addendum 138). Each kind's list sits at O+0x50, O+0xB0 or O+0x144 (a list: +4 count,
 // +8 cursor, Up and Down move it; 12-byte entries from +0x14 with the id at +4: gear numbers
 // on Equipment, item numbers on the other two), +0xF44 the foe's record, +0x3B0 six stat rows
 // of 0x14 bytes (total first: HP, CP, BRV, ATK, DEF, LUK), +0xAC4 the battle music's names
@@ -4368,7 +4371,7 @@ static const int PAK_VS_NAMES = 1, PAK_VS_STAGES = 3;
 static const uint32_t VS_NAME_LINES = 0x08AFB6E8u, VS_SETUP = 0x09AFB8A0u, VS_SIDE = 0x1060u;
 static const uint32_t VS_SIDE_ENEMY = 0xF3Cu, VS_STAGE = 0x25ACu;
 static const uint32_t VS_ENEMIES = 0x089D73A8u, VS_ENEMY_SIZE = 0x24u, VS_STAGES = 0x089D6C10u, VS_STAGE_SIZE = 0x5Cu;
-static const uint32_t OI_PAGE = 0xF3Cu, OI_LISTS = 0x38u, OI_FOE = 0xF44u, OI_STATS = 0x3B0u;
+static const uint32_t OI_PAGE = 0xF3Cu, OI_LISTS = 0x38u, OI_KINDS = 0x44u, OI_FOE = 0xF44u, OI_STATS = 0x3B0u;
 static const uint32_t OI_BGM = 0xAC4u, OI_BGM_COUNT = 0xEC4u, OI_BGM_PICK = 0xEC8u, OI_BGM_MAX = 256u;
 static const uint32_t OI_LIST_AT[3] = { 0x50u, 0xB0u, 0x144u };
 static const uint32_t OI_LIST_MAX = 64u;
@@ -4473,15 +4476,26 @@ static uint32_t OiObj(void)
 {
     uint32_t l = LoadScreen(LOAD_PHASE_NEXT);
     uint32_t o = l ? u32(l + LOAD_OI) : 0;
-    if (!PdmHeap(o) || u32(o + OI_PAGE) > 2u) return 0;
-    for (uint32_t p = 0; p < 3; p++) if (u32(o + OI_LISTS + 4u * p) != o + OI_LIST_AT[p]) return 0;
+    if (!PdmHeap(o)) return 0;
+    // The slots: each in use points at its own kind's list, kinds in order, unused slots last.
+    uint32_t pages = 0, last = 0;
+    for (uint32_t p = 0; p < 3; p++) {
+        uint32_t list = u32(o + OI_LISTS + 4u * p), kind = u32(o + OI_KINDS + 4u * p);
+        if (!list) continue;
+        if (pages != p || kind > 2u || (p && kind <= last) || list != o + OI_LIST_AT[kind]) return 0;
+        last = kind;
+        pages++;
+    }
+    if (u32(o + OI_PAGE) >= pages) return 0;           // also none in use
     return o;
 }
-static uint32_t OiList(uint32_t o) { return o + OI_LIST_AT[u32(o + OI_PAGE)]; }
+// The kind of the page showing (0 Equipment, 1 Accessories, 2 Battlegen) and its list.
+static uint32_t OiKind(uint32_t o) { return u32(o + OI_KINDS + 4u * u32(o + OI_PAGE)); }
+static uint32_t OiList(uint32_t o) { return u32(o + OI_LISTS + 4u * u32(o + OI_PAGE)); }
 // The page's highlighted entry: "Buckler, 1 of 2", or "none" on an empty page.
 static bool OiEntry(uint32_t o, char* out, size_t* n, size_t cap)
 {
-    uint32_t page = u32(o + OI_PAGE), list = OiList(o), cnt = u32(list + 4u), cur = u32(list + 8u);
+    uint32_t page = OiKind(o), list = OiList(o), cnt = u32(list + 4u), cur = u32(list + 8u);
     if (cnt == 0) return Cat(out, n, cap, "none");
     if (cnt > OI_LIST_MAX || cur >= cnt) return false;
     int32_t id = (int32_t) u32(list + 0x18u + 12u * cur);
@@ -4522,7 +4536,7 @@ static bool OiLine(uint32_t o, int part, char* out, size_t cap)
         }
         ok = ok && Cat(out, &n, cap, ". ");
     }
-    if (ok && part != OI_ITEM && part != OI_MUSIC) ok = Cat(out, &n, cap, kOiPages[u32(o + OI_PAGE)]) && Cat(out, &n, cap, ": ");
+    if (ok && part != OI_ITEM && part != OI_MUSIC) ok = Cat(out, &n, cap, kOiPages[OiKind(o)]) && Cat(out, &n, cap, ": ");
     if (ok && part != OI_MUSIC) ok = OiEntry(o, out, &n, cap) && Cat(out, &n, cap, ".");
     if (ok && (part == OI_ALL || part == OI_MUSIC)) {
         size_t keep = n;

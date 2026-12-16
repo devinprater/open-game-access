@@ -19779,3 +19779,56 @@ every disc count, no late disc count, or only late discs absent;
 dropping the late check from the grid lookup, the coordinate lookup or
 the fingerprint; unmarking 22, marking the wrong grid, or leaving it out
 of the count fails at least one check (9 of 9).
+
+## Addendum 138: Opponent Info for a foe with no gear
+
+The Delusory Dragoon (Lv 2, Gateway of Fools and Hope, disc 33) has no
+equipment. Before its fight the game put up Opponent Info on its
+Accessories page, but the adapter said only "Loaded. Cross to start."
+The Opponent Info check expected all three pages at fixed places, and
+this foe has two.
+
+Read on the disc: the object's words at +0x38, +0x3C and +0x40 are
+slots, not fixed pages. Each slot in use points at its page's list, and
+the words at +0x44, +0x48 and +0x4C hold each slot's kind (0 Equipment,
+1 Accessories, 2 Battlegen). +0xF3C is the slot showing, not the kind.
+For the Idle Sky Pirate the slots were Equipment, Accessories and
+Battlegen, which is why the fixed layout worked for it. For the
+Dragoon, slot 0 pointed at the Accessories list with kind 1, slot 1 at
+the Battlegen list with kind 2, and slot 2 was 0. Pressing R set +0xF3C
+to 1 and showed Battlegen; R again wrapped to 0.
+
+The check now takes the slots in use, each pointing at its own kind's
+list, with kinds in order and unused slots last. The page name and the
+list come from the slot showing.
+
+On the disc, the Dragoon's screen now reads "Opponent Info. Delusory
+Dragoon, level 2. HP 1061, CP 331, Bravery 101, Attack 12, Defense 13,
+Luck 11. Accessories: Cursed Ring, 1 of 2. Cross to start." R reads
+"Battlegen: Dragoon's Desire, 1 of 3.", Down reads "Dragoon's Dream, 2
+of 3." and then "Dragoon's Hopes, 3 of 3.", and R and L turn back to
+each page. The Pirate's screen still reads "Equipment: Cracked Shield,
+1 of 3."
+
+Not read yet, seen on the same screen: the Battlegen chance next to
+each item (17.1% for Dragoon's Desire) and the effect box under the
+stats ("Defense-50%" for the Cursed Ring, "LUK+1" for the Battlegen
+item). Also seen: the VS screen draws "?" for this foe's name, while
+the adapter's VS line names it. Opponent Info shows the name a moment
+later, so this was left.
+
+Also played on this board, all read: the Pirate fight on disc 2 (won,
+Lightning up to level 5, its abilities learned), the chest on disc 1
+("Obtained 500 gil from chest!"), and the Dragoon fight with its
+results and four lines of story after it.
+
+Tests: 2636 passed, 0 failed (+11 checks: a foe with no gear opening on
+Accessories, R to Battlegen in slot 1 and back, past the last slot,
+Battlegen alone, a slot kind not its list's, a kind past Battlegen, no
+slot in use, a slot after an empty one, one kind in two slots, kinds
+out of order). Sabotage: stopping at the first empty slot, dropping the
+slot-order check, the kind order or its strictness, the list match or the slot-count
+check, taking the slot number for the kind, or the old fixed lists,
+each fails at least one check (10 of 10). Dropping the kind's upper
+bound wasn't caught: a kind past Battlegen also fails the list match,
+and the bound only keeps the table index in range.

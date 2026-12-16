@@ -3168,7 +3168,7 @@ int main(){
     W(G+0xF3C,0xFFFF);
     k=said.size(); a->detach(); setfp(); a->attach(&h); on(); run(1); CHECK(said.size()==k+1 && said.back()==VS,"vs: read again after attaching");
     // Opponent Info: phase 3 and the object at L+0x24.
-    W(O+0x38,O+0x50); W(O+0x3C,O+0xB0); W(O+0x40,O+0x144); W(O+0xF3C,0); W(O+0xF44,R1);
+    W(O+0x38,O+0x50); W(O+0x3C,O+0xB0); W(O+0x40,O+0x144); W(O+0x44,0); W(O+0x48,1); W(O+0x4C,2); W(O+0xF3C,0); W(O+0xF44,R1);
     W(O+0x50+4,2); W(O+0x50+8,0); W(O+0x50+0x18,0x39); W(O+0x50+0x24,0x65);
     W(O+0xB0+4,1); W(O+0xB0+8,0); W(O+0xB0+0x18,0);
     W(O+0x144+4,1); W(O+0x144+8,0); W(O+0x144+0x18,0x143);
@@ -3205,6 +3205,30 @@ int main(){
     W(O+0x50+4,2); run(1); CHECK(said.back()=="Leather Armor, 2 of 2.","oi: the list back");
     W(O+0x50+0x24,0x66); W(O+0x50+8,0); run(1); k=said.size(); W(O+0x50+8,1); run(2); CHECK(said.size()==k,"oi: an item with no name, silent"); W(O+0x50+0x24,0x65); run(1);
     W(O+0xF3C,1); W(O+0xB0+0x18,0x39); run(1); CHECK(said.back()!="Accessories: Buckler, 1 of 1.","oi: Accessories name items, not gear"); W(O+0xB0+0x18,0); W(O+0xF3C,0); run(2);
+    // Addendum 138: a foe with no gear has no Equipment page. The slots shift: Accessories in
+    // slot 0, Battlegen in slot 1, slot 2 empty (the Delusory Dragoon on the disc).
+    { W(L+0x5C,4); run(1); W(O+0x38,O+0xB0); W(O+0x3C,O+0x144); W(O+0x40,0); W(O+0x44,1); W(O+0x48,2); W(O+0x4C,0); W(O+0xF3C,0);
+      k=said.size(); W(L+0x5C,3); run(1);
+      CHECK(said.size()==k+1 && said.back()=="Opponent Info. Vaan, level 1. HP 1428, CP 330, Bravery 95, Attack 10, Defense 16, Luck 10. Accessories: Power Ring, 1 of 1. Battle BGM: FFXII - Esper Battle. Cross to start.","oi: no gear, opens on Accessories");
+      W(O+0xF3C,1); run(1); CHECK(said.back()=="Battlegen: Sky Pirate's Desire, 1 of 1.","oi: no gear, R to Battlegen in slot 1");
+      W(O+0xF3C,0); run(1); CHECK(said.back()=="Accessories: Power Ring, 1 of 1.","oi: no gear, back to Accessories");
+      W(O+0xF3C,2); k=said.size(); run(1); CHECK(said.back()=="Loaded. Cross to start.","oi: no gear, past the last slot not a page");
+      W(O+0xF3C,0); run(1);
+      // One page only: Battlegen alone.
+      W(L+0x5C,4); run(1); W(O+0x38,O+0x144); W(O+0x3C,0); W(O+0x44,2); W(O+0x48,0); k=said.size(); W(L+0x5C,3); run(1);
+      CHECK(said.size()==k+1 && said.back().find("Luck 10. Battlegen: Sky Pirate's Desire, 1 of 1.")!=std::string::npos,"oi: Battlegen alone in slot 0");
+      // The slots' checks: each off falls back to the Next prompt.
+      struct { uint32_t ad, v; const char* m; } sbad[] = {
+        {O+0x44,1,"oi: slot kind not its list's, the Next prompt"}, {O+0x44,3,"oi: slot kind past Battlegen, the Next prompt"},
+        {O+0x38,0,"oi: no slot in use, the Next prompt"}, {O+0x40,O+0x144,"oi: a slot in use after an empty one, the Next prompt"} };
+      for(auto& b: sbad){ uint32_t keep=ram[b.ad]; W(L+0x5C,4); run(1); k=said.size(); ram[b.ad]=b.v; W(L+0x5C,3); run(1); CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.",b.m); ram[b.ad]=keep; }
+      // The same kind twice.
+      W(L+0x5C,4); run(1); W(O+0x38,O+0xB0); W(O+0x3C,O+0xB0); W(O+0x44,1); W(O+0x48,1); k=said.size(); W(L+0x5C,3); run(1);
+      CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","oi: one kind in two slots, the Next prompt");
+      // Kinds out of order: Battlegen then Accessories.
+      W(L+0x5C,4); run(1); W(O+0x38,O+0x144); W(O+0x3C,O+0xB0); W(O+0x44,2); W(O+0x48,1); k=said.size(); W(L+0x5C,3); run(1);
+      CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","oi: slot kinds out of order, the Next prompt");
+      W(L+0x5C,4); run(1); W(O+0x38,O+0x50); W(O+0x3C,O+0xB0); W(O+0x40,O+0x144); W(O+0x44,0); W(O+0x48,1); W(O+0x4C,2); W(O+0xF3C,0); run(1); }
     // The object's checks: each one off falls back to the Next prompt.
     struct { uint32_t ad, v; const char* m; } obad[] = {
       {O+0x38,O+0x54,"oi: first list pointer off, the Next prompt"}, {O+0x3C,0,"oi: second list pointer off, the Next prompt"},
