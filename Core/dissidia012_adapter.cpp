@@ -9568,6 +9568,9 @@ static void Command(oga::Command cmd)
         if (SayManual(true, true, oga::Priority::High)) return;
         if (SayCust(true, oga::Priority::High)) return;
         if (SayResult(oga::Priority::High)) return;
+        // A conversation box over the board (a line after a chest, addendum 84's runner) is
+        // what waits for Cross, so it comes before the disc she stands on (addendum 139).
+        if (TalkLive() && (SayNarration(oga::Priority::High) || SayTalkMenuRow(oga::Priority::High) || SayTalkBox(oga::Priority::High))) return;
         int bg = -1;
         const BoardDef* bdef = nullptr;
         int bst = BoardCtrlState();

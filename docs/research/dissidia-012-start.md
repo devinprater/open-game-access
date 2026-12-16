@@ -19832,3 +19832,34 @@ check, taking the slot number for the kind, or the old fixed lists,
 each fails at least one check (10 of 10). Dropping the kind's upper
 bound wasn't caught: a kind past Battlegen also fails the list match,
 and the bound only keeps the table index in range.
+
+## Addendum 139: Where Am I with a line up on the board
+
+On the Gateway of Fools and Hope, opening the chest on disc 24 brought
+up three lines in the board's conversation box, each waiting for Cross:
+"Looks like this accessory won't break...", "Is everyone alright? Hm?
+What's this insignia?" and "I don't sense Chaos's goons. It's
+foreign... Better take a look." Each was spoken once when it came up,
+and the board takes no moves until the last one is closed. But Where
+Am I read the disc ("On disc 34. Left: disc 33, empty. ...") over the
+box, because the board reading came before the conversation in the
+order Where Am I tries things.
+
+Where Am I now tries the conversation (narration, an answer row or a
+box, through the same runner as addendum 84) before the board. With no
+box up, it still reads the disc.
+
+On the disc (save state on disc 34 with "Is everyone alright?" up):
+Where Am I read "Is everyone alright? Hm? What's this insignia?"; after
+Cross it read the next line; after the last Cross it read "On disc 34.
+Left: disc 33, empty. Right: nothing. Up: disc 24, empty. Down:
+nothing."
+
+Also seen and left: after loading a save state with a box up, the board
+reader still spoke the disc once, 40 frames in, under the box. Played
+straight through it doesn't.
+
+Tests: 2638 passed, 0 failed (+2 checks: Where Am I on a live board
+with a box up reads the box, and with the box gone reads the disc).
+Sabotage: dropping the new check, dropping its runner check, or leaving
+boxes out each fails at least one check (3 of 3).

@@ -4297,6 +4297,18 @@ int main(){
       ram[FH]=FC; ram[FC+0x84]=BD; ram[BD+0x70]=V3; k=said.size(); a->on_frame(); CHECK(said.size()==k,"board talk: runner not pointing back, silent");
       ram[C3]=V3; a->on_frame(); CHECK(said.size()==k+1 && said.back()=="If we make it through here, we'll be in Sanctuary.","board talk: box read");
       a->on_frame(); CHECK(said.size()==k+1,"board talk: no repeat");
+      // Addendum 139: Where Am I on a live board reads the box waiting for Cross before her disc.
+      { const uint32_t keep68=ram[FC+0x68]; ram[FC+0x68]=20;
+        for (int g : {1,11,20,21,22,23,24,25,26,27,33,34,43,53}) ram[0x08b82a30+8*g]=1;
+        ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;
+        ram[0x095cd570+0x40*27]=0x41200000u; ram[0x095cd570+0x40*27+8]=0xC0800000u;
+        ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd410]=0x08b82ae0u; ram[0x095cd41c]=0xFFFFFFFFu;
+        for(int i=0;i<45;i++) a->on_frame();
+        k=said.size(); a->command(oga::Command::WhereAmI);
+        CHECK(said.size()==k+1 && said.back()=="If we make it through here, we'll be in Sanctuary.","board talk: Where Am I reads the box over the board");
+        ram[C3]=0; a->command(oga::Command::WhereAmI);
+        CHECK(said.size()==k+2 && said.back().rfind("On disc 22",0)==0,"board talk: box gone, Where Am I reads her disc");
+        ram[C3]=V3; ram[FC+0x68]=keep68; k=said.size(); }
       ram[C3+0x684]=1; ram[C3+0x600]=0x08bf6058; ram[FC+0x84]=BD+2; ram[BD+2+0x70]=V3; a->on_frame(); CHECK(said.size()==k+1,"board talk: unaligned board, silent"); ram[BD+2+0x70]=0;
       ram[FC+0x84]=BD; ram[BD+0x70]=V3+4; a->on_frame(); CHECK(said.size()==k+1,"board talk: board not pointing at a runner, silent");
       ram[BD+0x70]=V3; ram[FH]=0x10; ram[0x10+0x84]=BD; a->on_frame(); CHECK(said.size()==k+1,"board talk: controller outside RAM, silent"); ram.erase(0x10+0x84);
