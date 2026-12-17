@@ -499,6 +499,139 @@ void TrackSideSwitch(void)
     Say(side > 0 ? "Foe on your right." : "Foe on your left.", "side", Priority::Normal);
 }
 
+// ---- the game's own voices in the stereo field ------------------------------------------
+//
+// The game's sound engine keys its voices with equal left and right volume (measured:
+// 0x1F6A on every fight voice). The SPU lets a voice's left and right volume be set
+// independently, so the reader can place each voice after the game has started it. The
+// speaker is the fighter object pointer the sound request was made from: the core captures
+// the CPU stack at every voice key-on, and the object pointer is still on that stack
+// (measured on Noob Saibot versus Reptile: 0x800293E8 for player 1's sounds, 0x8002939C
+// for the foe's, and neither for the announcer and stage sounds). Announcer and stage
+// sounds keep the centre the game gave them.
+constexpr float kOppPanMin = 0.55f;       // even toe to toe, the foe stays off centre
+constexpr float kSelfPan = 0.12f;          // your own voice: near centre, a little toward the foe
+constexpr float kOppVolumeFar = 0.72f;    // far foe voices keep 72% of the game's volume
+constexpr int   kVoiceLifeFrames = 240;   // longest track after a key-on (4 s)
+constexpr int   kVoiceUpdateEvery = 2;    // recompute a moving voice every other frame
+
+struct VoicePan {
+    bool active = false;
+    bool own = false;                    // true = player 1's object, false = the foe's
+    int voice = 0;
+    int age = 0;
+    uint16_t baseL = 0, baseR = 0;       // the volumes the game gave the voice
+    uint16_t lastL = 0, lastR = 0;       // the volumes we last wrote
+    float pan = 0.0f;
+};
+VoicePan g_voicePan[24];
+int g_voicePanFrame = 0;
+
+/// The two fighter object pointers, when both are in main RAM.
+bool FighterObjects(uint32_t* p1, uint32_t* p2)
+{
+    if (!HasPos()) return false;
+    uint32_t a = u32(g_map->p1_obj_ptr_addr), b = u32(g_map->p2_obj_ptr_addr);
+    if (a < kRamBase || a + 2 > kRamEnd || b < kRamBase || b + 2 > kRamEnd) return false;
+    *p1 = a; *p2 = b;
+    return true;
+}
+
+/// Which fighter's object pointer is on the key-on's stack. First match from the top wins.
+/// 0 = no fighter (announcer, stage, music) — leave the voice centred.
+int KeyOnOwner(const OgaSpuKeyOn& ev, uint32_t p1, uint32_t p2, bool* own)
+{
+    for (int i = 0; i < OGA_SPU_KEYON_STACK; i++) {
+        if (ev.stack[i] == p1) { *own = true; return 1; }
+        if (ev.stack[i] == p2) { *own = false; return 2; }
+    }
+    return 0;
+}
+
+/// The pan and gain for a speaker from the current fighter gap. False when the fighters'
+/// positions are not readable (between rounds, a transition): leave the voice alone.
+bool VoicePlacement(bool own, float* pan, float* gain)
+{
+    int32_t gap; int side;
+    if (!FightGap(&gap, &side)) return false;
+    if (side == 0) side = 1;              // exactly on top: keep a definite side
+    float t = (float) (gap - g_map->gap_near) / (float) (g_map->gap_far - g_map->gap_near);
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    if (own) {
+        *pan = (float) side * kSelfPan;
+        *gain = 1.0f;
+    } else {
+        *pan = (float) side * (kOppPanMin + (1.0f - kOppPanMin) * t);
+        *gain = 1.0f - (1.0f - kOppVolumeFar) * t;
+    }
+    return true;
+}
+
+void WriteVoicePan(VoicePan& v, float pan, float gain)
+{
+    float gl = gain * (pan > 0.0f ? 1.0f - pan : 1.0f);
+    float gr = gain * (pan < 0.0f ? 1.0f + pan : 1.0f);
+    long l = (long) (v.baseL * gl + 0.5f);
+    long r = (long) (v.baseR * gr + 0.5f);
+    if (l > 0x7FFF) l = 0x7FFF;
+    if (r > 0x7FFF) r = 0x7FFF;
+    if (l < 0) l = 0;
+    if (r < 0) r = 0;
+    uint32_t reg = 0x1F801C00u + (uint32_t) v.voice * 16u;
+    if (!g_host || !g_host->spu_write) return;
+    if (!g_host->spu_write(g_host->ctx, reg + 0u, (uint16_t) l)) return;
+    if (!g_host->spu_write(g_host->ctx, reg + 2u, (uint16_t) r)) return;
+    v.lastL = (uint16_t) l;
+    v.lastR = (uint16_t) r;
+    v.pan = pan;
+}
+
+void TrackVoicePan(void)
+{
+    if (!g_host || !g_host->spu_key_ons || !g_host->spu_read || !g_host->spu_write) return;
+    uint32_t p1 = 0, p2 = 0;
+    bool haveObjects = FighterObjects(&p1, &p2);
+
+    OgaSpuKeyOn events[32];
+    int n = g_host->spu_key_ons(g_host->ctx, events, 32);
+    for (int i = 0; i < n; i++) {
+        const OgaSpuKeyOn& ev = events[i];
+        if (ev.voice >= 24 || !haveObjects) continue;
+        bool own = false;
+        if (!KeyOnOwner(ev, p1, p2, &own)) continue;      // announcer, stage, music: leave centred
+        if (ev.left == 0 || ev.right == 0) continue;      // no level at key-on: the game owns it
+        if ((ev.left & 0x8000u) || (ev.right & 0x8000u)) continue;   // volume sweep, not a plain level
+        VoicePan& v = g_voicePan[ev.voice];
+        float pan, gain;
+        if (!VoicePlacement(own, &pan, &gain)) continue;
+        v = VoicePan{};
+        v.active = true;
+        v.own = own;
+        v.voice = ev.voice;
+        v.baseL = ev.left;
+        v.baseR = ev.right;
+        v.lastL = ev.left;
+        v.lastR = ev.right;
+        WriteVoicePan(v, pan, gain);
+    }
+
+    g_voicePanFrame++;
+    for (int i = 0; i < 24; i++) {
+        VoicePan& v = g_voicePan[i];
+        if (!v.active) continue;
+        if (++v.age > kVoiceLifeFrames) { v.active = false; continue; }
+        if (g_voicePanFrame % kVoiceUpdateEvery != 0) continue;
+        uint32_t reg = 0x1F801C00u + (uint32_t) v.voice * 16u;
+        uint16_t curL = 0, curR = 0;
+        if (!g_host->spu_read(g_host->ctx, reg + 0u, &curL) ||
+            !g_host->spu_read(g_host->ctx, reg + 2u, &curR)) { v.active = false; continue; }
+        if (curL != v.lastL || curR != v.lastR) { v.active = false; continue; }   // game rewrote the voice
+        float pan, gain;
+        if (!VoicePlacement(v.own, &pan, &gain)) continue;
+        if (fabsf(pan - v.pan) >= 0.02f) WriteVoicePan(v, pan, gain);
+    }
+}
+
 // ---- the round: who, which round, who won ------------------------------------------------
 
 constexpr int kRoundsToWin = 2;            // best of three
@@ -871,6 +1004,7 @@ void ResetFight(void)
     g_winsPrimed = false; g_p1Wins = g_p2Wins = 0; g_koSeen = false;
     g_lastTime = -1; g_t30 = g_t10 = g_t5 = false;
     g_finishKind = -1;
+    for (int i = 0; i < 24; i++) g_voicePan[i] = VoicePan{};
 }
 
 void ResetAll(void)
@@ -911,6 +1045,7 @@ void OnFrame(void)
         if (haveFoe) TrackSide(g_foe, foe, true);
     }
     TrackSideSwitch();
+    TrackVoicePan();
 }
 
 // ---- the closeness beacon --------------------------------------------------------------
@@ -1214,7 +1349,9 @@ const Adapter kMortalKombatTrilogy = {
     "countdown as it drops.\n"
     "Fights: the round and who is fighting; a beep on every hit with its pitch showing the "
     "health left (the foe on the right, you on the left) and the percent spoken at 75, 50, 25 "
-    "and nearly gone; a closeness sound whose pace shows how far apart the fighters are; a "
+    "and nearly gone; the game's own fight voices placed in the stereo field (the foe's on "
+    "the foe's side, yours near the centre, announcer and stage sounds left centred); a "
+    "closeness sound whose pace shows how far apart the fighters are; a "
     "short line when the foe crosses to your other side; the round timer at 30, 10 and 5 seconds; who won each round and the match; "
     "Paused and Resumed, and the pause menu's Continue and Quit rows and its Yes or No.\n"
     "Not yet read: the other "

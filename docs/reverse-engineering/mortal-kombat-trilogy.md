@@ -160,6 +160,37 @@ between them is needed.
 - **Where Am I / Status / Menu state.** The screen and cursor, or in a fight the round, both
   health bars, where the foe is, and the time left. Dump writes the map state and a text scan to the reading log.
 
+## Character voices in the stereo field
+
+The game's sound engine (the Psy-Q SPU library, with `SPU:T/O [%s]` and a 24-voice allocator)
+keys its fight voices with equal left and right volume: every fight key-on read 0x1F6A on both
+sides. The SPU lets the two volume registers be set separately, so the reader sets them after
+each key-on.
+
+The speaker comes from the stack at the key-on. The core wraps PCSX ReARMed's SPU write
+function, so it sees each key-on write (0x1F801D88 / 0x1F801D8A) with the game's CPU still
+inside the sound request. The fighter object pointer is on that stack: measured across a fight
+(Noob Saibot versus Reptile), player 1's sounds had 0x800293E8 on the stack and the foe's had
+0x8002939C, matching the object pointers at 0x8003218C and 0x80032304. Announcer and stage
+voices (sample starts 0x95DE and 0x75E8) had neither. The captured window is 32 words from
+SP; the pointer sat at word 27 in every fighter voice measured, but the reader searches the
+whole window for either current object pointer rather than relying on the index.
+
+The reader leaves a voice alone unless one of the two fighter pointers is on its stack, so the
+announcer and stage sounds keep the game's centre. A fighter voice is placed by the live
+`x` gap: the foe's voice goes to the foe's side, at least 0.55 away from centre and growing to
+1.0 across the arena, with its gain falling to 0.72 far away; player 1's own voice stays near
+centre, 0.12 toward the foe. The pan is applied by attenuating the far side (`left = base *
+(1 - pan)` for a pan to the right, `right = base * (1 + pan)` for a pan to the left). A tracked
+voice is recomputed every other frame while it lasts (up to 4 seconds) so its side follows the
+fighter across the screen; if the game rewrites the voice's volumes, tracking stops and the
+game owns the voice again.
+
+On the real disc the key-on observer, the stack pointers and the panned volumes were seen in
+the harness's SPU dump (`adapter on` plus `spulog on`): foe voices changed from 0x1F6A/0x1F6A
+to e.g. 0x02ED/0x18EA and followed the fighter, own voices to 0x1BA5/0x1F6A, and the announcer
+and stage starts stayed at 0x1F6A/0x1F6A.
+
 ## Not confirmed
 
 - **Ids 24, 25, 27, 30, 32** (names inferred).

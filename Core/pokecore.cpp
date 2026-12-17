@@ -1052,6 +1052,30 @@ static uint32_t HostListSaves(void* ctx, char* buf, uint32_t cap)
     return core->backend.ops->list_saves(core->backend.state, buf, cap);
 }
 
+/* The adapter's sound-chip verbs (Host::spu_read / spu_write / spu_key_ons):
+ * the PlayStation backend's SPU voice registers. Other consoles leave them
+ * null, and a reader that needs them sees the refusal. */
+static bool HostSpuRead(void* ctx, uint32_t reg, uint16_t* out)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->ps1) return false;
+    return ps1_spu_read(core->ps1, reg, out);
+}
+
+static bool HostSpuWrite(void* ctx, uint32_t reg, uint16_t value)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->ps1) return false;
+    return ps1_spu_write(core->ps1, reg, value);
+}
+
+static int HostSpuKeyOns(void* ctx, OgaSpuKeyOn* out, int max)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->ps1) return 0;
+    return ps1_spu_key_ons(core->ps1, out, max);
+}
+
 // One Host per core, held in the core so its lifetime matches.
 static void BuildHost(PokeCore* core)
 {
@@ -1069,6 +1093,9 @@ static void BuildHost(PokeCore* core)
     core->host.player_pad = HostPlayerPad;
     core->host.read_save_card = HostReadSaveCard;
     core->host.list_saves     = HostListSaves;
+    core->host.spu_read       = HostSpuRead;
+    core->host.spu_write      = HostSpuWrite;
+    core->host.spu_key_ons    = HostSpuKeyOns;
     core->host.ctx        = core;
 }
 

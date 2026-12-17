@@ -48,6 +48,42 @@ static void w8 (uint32_t a, uint8_t v)  { RAM[OFF(a)] = v; }
 static void w16(uint32_t a, uint16_t v) { memcpy(&RAM[OFF(a)], &v, 2); }
 static void w32(uint32_t a, uint32_t v) { memcpy(&RAM[OFF(a)], &v, 4); }
 
+// A fake SPU voice block: 24 voices, 8 halfwords each, starting at 0x1F801C00.
+// Key-ons queued here are handed to the adapter on its next frame, the way the
+// real core's SPU observer does.
+static uint16_t SPU[24 * 8];
+static OgaSpuKeyOn KEYONS[8];
+static int NKEYONS = 0;
+static bool  spuRead(void*, uint32_t reg, uint16_t* out)
+{
+    if (reg < 0x1F801C00u || reg >= 0x1F801C00u + sizeof(SPU) || (reg & 1u)) return false;
+    *out = SPU[(reg - 0x1F801C00u) / 2u];
+    return true;
+}
+static bool spuWrite(void*, uint32_t reg, uint16_t value)
+{
+    if (reg < 0x1F801C00u || reg >= 0x1F801C00u + sizeof(SPU) || (reg & 1u)) return false;
+    SPU[(reg - 0x1F801C00u) / 2u] = value;
+    return true;
+}
+static int spuKeyOns(void*, OgaSpuKeyOn* out, int max)
+{
+    int n = NKEYONS < max ? NKEYONS : max;
+    for (int i = 0; i < n; i++) out[i] = KEYONS[i];
+    NKEYONS = 0;
+    return n;
+}
+static void keyOn(int voice, uint16_t start, uint32_t owner)
+{
+    if (NKEYONS >= 8) return;
+    OgaSpuKeyOn& e = KEYONS[NKEYONS++];
+    memset(&e, 0, sizeof(e));
+    e.voice = (uint16_t) voice; e.start = start;
+    e.left = e.right = 0x1F6A;                 // the game's own centred level
+    e.stack[27] = owner;                       // the measured stack slot
+    SPU[voice * 8 + 0] = e.left; SPU[voice * 8 + 1] = e.right;
+}
+
 static bool said(const char* needle)
 {
     for (int i = 0; i < NSPOKEN; i++) if (strstr(SPOKEN[i], needle)) return true;
@@ -108,6 +144,7 @@ int main()
 {
     oga::Host H = {};
     H.read8 = r8; H.read16 = r16; H.read32 = r32; H.speak = spk; H.log = lg;
+    H.spu_read = spuRead; H.spu_write = spuWrite; H.spu_key_ons = spuKeyOns;
     M = oga::MktCurrentMap();
 
     int pass = 0, fail = 0;
@@ -369,6 +406,27 @@ int main()
     clear();
     A->command(oga::Command::WhereAmI);
     CHECK(said("Round 1.") && said("Your health") && said("on your left"), "Where Am I in a fight: round, health, side");
+
+    // ---- the game's own voices in the stereo field -------------------------------------------
+    // A foe voice keyed on from the foe's object goes to the foe's side; your own voice
+    // stays near the centre, slightly toward the foe; the announcer stays centred.
+    clear();
+    memset(SPU, 0, sizeof(SPU)); NKEYONS = 0;
+    setX(kObjA, 300); setX(kObjB, 500);         // P1 left, P2 right, 200 apart of a 250 arena
+    keyOn(5, 0x6466, kObjB);                    // foe voice
+    keyOn(6, 0x392E, kObjA);                    // your voice
+    keyOn(7, 0x95DE, 0);                        // announcer: no fighter on the stack
+    frames(1);
+    uint16_t foeL = SPU[5 * 8], foeR = SPU[5 * 8 + 1];
+    uint16_t ownL = SPU[6 * 8], ownR = SPU[6 * 8 + 1];
+    uint16_t annL = SPU[7 * 8], annR = SPU[7 * 8 + 1];
+    CHECK(foeL < foeR && foeR >= 0x1800, "a foe voice is panned to the foe's side and keeps its level");
+    CHECK(ownL < ownR && (ownR - ownL) < (ownR / 5), "your own voice stays near centre, a little toward the foe");
+    CHECK(annL == 0x1F6A && annR == 0x1F6A, "a voice with no fighter on its stack stays centred");
+    setX(kObjA, 300); setX(kObjB, 100);         // the foe jumps over to your left
+    frames(3);
+    CHECK(SPU[5 * 8] > SPU[5 * 8 + 1], "a tracked foe voice follows the foe across to the other side");
+    NKEYONS = 0;
 
     // ---- round results ----------------------------------------------------------------------------
     clear();

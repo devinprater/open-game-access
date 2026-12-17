@@ -24,6 +24,7 @@
 #include <stdbool.h>
 
 #include "announce.h"
+#include "spu_key_on.h"
 
 namespace oga {
 
@@ -88,6 +89,15 @@ struct Host {
     /// there are none. Optional: nullptr means the adapter must not say
     /// whether a save exists.
     uint32_t (*list_saves)(void* ctx, char* buf, uint32_t cap);
+    /// The console's sound-chip voice registers (PlayStation SPU), for a
+    /// reader that places the game's own voices in the stereo field. read
+    /// and write take a hardware register address in 0x1F801C00..0x1F801DFF;
+    /// key_ons drains the voice key-ons seen since the last call (see
+    /// spu_key_on.h). All three are optional: nullptr means this console has
+    /// no such path, and a reader must leave the game's audio untouched.
+    bool (*spu_read)(void* ctx, uint32_t reg, uint16_t* out);
+    bool (*spu_write)(void* ctx, uint32_t reg, uint16_t value);
+    int  (*spu_key_ons)(void* ctx, OgaSpuKeyOn* out, int max);
 };
 
 /// One accessibility query, mapped to whatever the player's input device sends.

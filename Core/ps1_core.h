@@ -42,6 +42,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "spu_key_on.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -134,6 +136,20 @@ double ps1_frame_rate(Ps1Core *core);
 
 /* Interleaved stereo s16 at PS1_APP_AUDIO_RATE. Returns frames written. */
 int ps1_read_audio(Ps1Core *core, int16_t *out, int max_frames);
+
+/* SPU registers, for a reader that places the console's own voices and for
+ * harnesses that inspect them. `reg` is an address in 0x1F801C00..0x1F801DFF
+ * (the voice block and the control/status registers), 16-bit aligned. Reads
+ * and writes go straight to the SPU through the same entry points the emulated
+ * CPU uses: a write here is exactly a CPU write to that register. Outside the
+ * range, or before the console is running, both return false. */
+bool ps1_spu_read(Ps1Core *core, uint32_t reg, uint16_t *out);
+bool ps1_spu_write(Ps1Core *core, uint32_t reg, uint16_t value);
+
+/* Voice key-ons since the last call, in order. Drains the core's small ring
+ * (up to 32 per call; the ring holds 64, so a reader polling every frame
+ * loses nothing). Returns the number written, or 0 when none happened. */
+int ps1_spu_key_ons(Ps1Core *core, OgaSpuKeyOn *out, int max);
 
 /* Whole-machine states (retro_serialize). Saving flushes the memory card
  * first, so a state and its card never disagree about which is newer. */

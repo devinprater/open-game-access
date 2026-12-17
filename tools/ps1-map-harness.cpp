@@ -60,6 +60,9 @@ static uint8_t hr8 (void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core,
 static uint16_t hr16(void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 2, &v) ? (uint16_t) v : 0; }
 static uint32_t hr32(void*, uint32_t a) { uint32_t v = 0; return ps1_read(g_core, a, 4, &v) ? v : 0; }
 static uint32_t hcard(void*, uint8_t *buf, uint32_t cap) { return g_core ? ps1_memory_card(g_core, buf, cap) : 0; }
+static bool hspuread(void*, uint32_t reg, uint16_t *out) { return g_core && ps1_spu_read(g_core, reg, out); }
+static bool hspuwrite(void*, uint32_t reg, uint16_t val) { return g_core && ps1_spu_write(g_core, reg, val); }
+static int hspuons(void*, OgaSpuKeyOn *out, int max) { return g_core ? ps1_spu_key_ons(g_core, out, max) : 0; }
 static void hspeak(void*, const char *t, bool) { printf("[%llu] SAY: %s\n", g_frame, t); fflush(stdout); }
 static void hlog(void*, const char *t) { printf("[%llu] LOG: %s\n", g_frame, t); fflush(stdout); }
 
@@ -93,6 +96,41 @@ static std::vector<int> parseButtons(const std::string &s)
     return out;
 }
 
+// SPU voice block: 24 voices, 16 bytes each at 0x1F801C00. The register names
+// are the hardware's: left/right volume, pitch, start address (in 8-byte
+// units), the two ADSR words, the current ADSR volume and the loop address.
+struct SpuVoice {
+    uint16_t l, r, pitch, start, adsr1, adsr2, adsrvol, loop;
+};
+static bool spuVoice(int v, SpuVoice *o)
+{
+    uint32_t base = 0x1F801C00u + (uint32_t) v * 0x10u;
+    uint16_t r[8];
+    for (int i = 0; i < 8; i++) if (!ps1_spu_read(g_core, base + (uint32_t) i * 2u, &r[i])) return false;
+    o->l = r[0]; o->r = r[1]; o->pitch = r[2]; o->start = r[3];
+    o->adsr1 = r[4]; o->adsr2 = r[5]; o->adsrvol = r[6]; o->loop = r[7];
+    return true;
+}
+
+static bool g_spuLog = false;
+static SpuVoice g_spuPrev[24];
+static void spuLogInit(Ps1Core *c)
+{
+    for (int v = 0; v < 24; v++) spuVoice(v, &g_spuPrev[v]);
+}
+static void spuLogFrame(void)
+{
+    for (int v = 0; v < 24; v++) {
+        SpuVoice now;
+        if (!spuVoice(v, &now)) continue;
+        if (now.start != g_spuPrev[v].start || now.l != g_spuPrev[v].l || now.r != g_spuPrev[v].r) {
+            printf("[%llu] SPU v%02d L=%04X R=%04X pitch=%04X start=%04X adsr=%04X/%04X vol=%04X\n",
+                   g_frame, v, now.l, now.r, now.pitch, now.start, now.adsr1, now.adsr2, now.adsrvol);
+            fflush(stdout);
+        }
+        g_spuPrev[v] = now;
+    }
+}
 static void frames(Ps1Core *c, int n)
 {
     static int16_t audio[8192];
@@ -101,6 +139,32 @@ static void frames(Ps1Core *c, int n)
         ps1_read_audio(c, audio, 8192);
         g_frame++;
         if (g_adapterOn && g_adapter && g_adapter->on_frame) g_adapter->on_frame();
+        if (g_spuLog) spuLogFrame();
+    }
+}
+// Print a voice line whenever a voice's start address or either volume changes
+// from the previous frame. This is the raw material for telling which voice a
+// sound uses and whether the game moves it in the stereo field.
+static void spuLog(Ps1Core *c, int n)
+{
+    SpuVoice prev[24];
+    for (int v = 0; v < 24; v++) spuVoice(v, &prev[v]);
+    for (int f = 0; f < n; f++) {
+        if (!ps1_frame(c)) { fprintf(stderr, "frame failed: %s\n", ps1_last_error(c)); exit(3); }
+        static int16_t audio[8192];
+        ps1_read_audio(c, audio, 8192);
+        g_frame++;
+        if (g_adapterOn && g_adapter && g_adapter->on_frame) g_adapter->on_frame();
+        for (int v = 0; v < 24; v++) {
+            SpuVoice now;
+            if (!spuVoice(v, &now)) continue;
+            if (now.start != prev[v].start || now.l != prev[v].l || now.r != prev[v].r) {
+                printf("[%llu] SPU v%02d L=%04X R=%04X pitch=%04X start=%04X adsr=%04X/%04X vol=%04X\n",
+                       g_frame, v, now.l, now.r, now.pitch, now.start, now.adsr1, now.adsr2, now.adsrvol);
+                fflush(stdout);
+            }
+            prev[v] = now;
+        }
     }
 }
 
@@ -177,6 +241,7 @@ int main(int argc, char **argv)
             static oga::Host H = {};
             H.read8 = hr8; H.read16 = hr16; H.read32 = hr32; H.speak = hspeak; H.log = hlog;
             H.read_save_card = hcard;
+            H.spu_read = hspuread; H.spu_write = hspuwrite; H.spu_key_ons = hspuons;
             g_adapter->attach(&H);
             printf("[%llu] ADAPTER: %s (%s) serial=%s\n", g_frame,
                    g_adapter->id ? g_adapter->id : "?",
@@ -217,6 +282,18 @@ int main(int argc, char **argv)
             uint32_t v = 0;
             if (!ps1_read(c, (uint32_t) strtoul(a, nullptr, 0), atoi(b), &v)) { fprintf(stderr, "bad peek: %s\n", l.c_str()); return 2; }
             printf("[%llu] PEEK %s = %u (0x%X)\n", g_frame, a, v, v);
+        } else if (C == "spu") {
+            for (int v = 0; v < 24; v++) {
+                SpuVoice o;
+                if (!spuVoice(v, &o)) continue;
+                printf("[%llu] SPU v%02d L=%04X R=%04X pitch=%04X start=%04X adsr=%04X/%04X vol=%04X\n",
+                       g_frame, v, o.l, o.r, o.pitch, o.start, o.adsr1, o.adsr2, o.adsrvol);
+            }
+            fflush(stdout);
+        } else if (C == "spulog" && n >= 2) {
+            if (!strcmp(a, "on")) { g_spuLog = true; spuLogInit(c); }
+            else if (!strcmp(a, "off")) { g_spuLog = false; }
+            else spuLog(c, atoi(a));
         } else if (C == "say") {
             printf("%s\n", l.c_str() + 4);
             fflush(stdout);

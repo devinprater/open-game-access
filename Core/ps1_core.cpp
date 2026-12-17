@@ -59,6 +59,11 @@ void *oga_ps1_retro_get_memory_data(unsigned id);
 size_t oga_ps1_retro_get_memory_size(unsigned id);
 /* libpcsxcore/misc.c: the boot serial CheckCdrom read from SYSTEM.CNF. */
 extern char oga_ps1_CdromId[10];
+/* libpcsxcore/plugins.c: the SPU entry points the CPU's register writes end in. */
+extern void (*oga_ps1_SPU_writeRegister)(unsigned long, unsigned short, unsigned int);
+extern unsigned short (*oga_ps1_SPU_readRegister)(unsigned long, unsigned int);
+/* r3000a.c: the CPU register block. GPR.sp is word 29 at the start of it. */
+extern unsigned char oga_ps1_psxRegs[];
 }
 
 /* ------------------------------------------------------------------ wrapper */
@@ -95,6 +100,12 @@ struct Ps1Core {
     std::vector<int16_t> audio;         /* interleaved stereo at kCoreRate */
     size_t audioRead = 0;               /* frames consumed */
     double audioFrac = 0.0;             /* resampler phase carried across reads */
+
+    /* Voice key-ons captured by the SPU write observer. A ring, drained by
+     * ps1_spu_key_ons(); see spu_key_on.h. */
+    OgaSpuKeyOn keyOns[64];
+    int keyOnHead = 0;
+    int keyOnCount = 0;
 };
 
 namespace {
@@ -105,6 +116,68 @@ constexpr size_t kAudioCapFrames = 16384;   /* ~371 ms at 44100 Hz */
 Ps1Core *gLive = nullptr;                   /* the singleton guard */
 
 void SetError(Ps1Core *c, const char *msg) { if (c) c->error = msg ? msg : "unknown error"; }
+
+/* ---- the SPU write observer ----
+ *
+ * PCSX ReARMed calls the SPU through a function pointer (SPU_writeRegister).
+ * Wrapping that pointer is enough to see every CPU write without touching
+ * the pinned emulator source. A key-on write (0x1F801D88 / 0x1F801D8A) tells
+ * us which voices start; the voice's own registers say from where and at
+ * what volume, and the CPU stack shows the game call that asked for it. */
+void (*gRealSpuWrite)(unsigned long, unsigned short, unsigned int) = nullptr;
+unsigned short (*gRealSpuRead)(unsigned long, unsigned int) = nullptr;
+
+void SpuWriteObserved(unsigned long reg, unsigned short val, unsigned int cycles)
+{
+    unsigned long r = reg & 0xffeu;
+    Ps1Core *c = gLive;
+    if (c && (r == 0xd88u || r == 0xd8au)) {
+        uint32_t mask = (r == 0xd88u) ? (uint32_t) val : ((uint32_t) (val & 0xffu) << 16);
+        uint32_t sp = 0;
+        memcpy(&sp, oga_ps1_psxRegs + 29u * 4u, 4);
+        const uint8_t *ram = (const uint8_t *) oga_ps1_retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+        while (mask) {
+            int v = 0;
+            while (v < 24 && !(mask & (1u << v))) v++;
+            if (v >= 24) break;
+            mask &= ~(1u << v);
+            OgaSpuKeyOn ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.frame = c->frames + 1;
+            ev.voice = (uint16_t) v;
+            ev.sp = sp;
+            uint32_t base = 0x1F801C00u + (uint32_t) v * 16u;
+            uint16_t q = 0;
+            if (gRealSpuRead) {
+                q = gRealSpuRead(base + 0u, 0); ev.left = q;
+                q = gRealSpuRead(base + 2u, 0); ev.right = q;
+                q = gRealSpuRead(base + 4u, 0); ev.pitch = q;
+                q = gRealSpuRead(base + 6u, 0); ev.start = q;
+            }
+            if (ram && sp >= 0x80000000u && sp < 0x80200000u) {
+                for (int i = 0; i < OGA_SPU_KEYON_STACK; i++) {
+                    uint32_t a = sp + (uint32_t) i * 4u;
+                    if (a + 4u > 0x80200000u) break;
+                    memcpy(&ev.stack[i], ram + (a & 0x1fffffu), 4);
+                }
+            }
+            c->keyOns[c->keyOnHead] = ev;
+            c->keyOnHead = (c->keyOnHead + 1) % 64;
+            if (c->keyOnCount < 64) c->keyOnCount++;
+        }
+    }
+    if (gRealSpuWrite) gRealSpuWrite(reg, val, cycles);
+}
+
+void InstallSpuObserver(void)
+{
+    if (!oga_ps1_SPU_writeRegister || !oga_ps1_SPU_readRegister) return;
+    if (oga_ps1_SPU_writeRegister != SpuWriteObserved) {
+        gRealSpuWrite = oga_ps1_SPU_writeRegister;
+        oga_ps1_SPU_writeRegister = SpuWriteObserved;
+    }
+    if (!gRealSpuRead) gRealSpuRead = oga_ps1_SPU_readRegister;
+}
 
 /* ---- the core's options, answered the same every time ----
  *
@@ -372,6 +445,7 @@ Ps1Core *ps1_create(void)
     oga_ps1_retro_set_input_poll(InputPollCb);
     oga_ps1_retro_set_input_state(InputStateCb);
     oga_ps1_retro_init();
+    InstallSpuObserver();
     return c;
 }
 
@@ -380,6 +454,7 @@ void ps1_destroy(Ps1Core *core)
     if (!core) return;
     Unload(core);
     if (gLive == core) {
+        if (gRealSpuWrite) oga_ps1_SPU_writeRegister = gRealSpuWrite;
         oga_ps1_retro_deinit();
         gLive = nullptr;
     }
@@ -409,6 +484,8 @@ bool ps1_load_disc(Ps1Core *core, const char *disc_path, const char *save_path,
     core->fps = 0.0;
     core->scratch = nullptr;
     core->biosRomMapped = false;
+    core->keyOnHead = 0;
+    core->keyOnCount = 0;
     core->frameRGBA.clear();
     core->fbW = core->fbH = 0;
     core->cardShadow.clear();
@@ -487,6 +564,9 @@ bool ps1_load_disc(Ps1Core *core, const char *disc_path, const char *save_path,
 bool ps1_start(Ps1Core *core)
 {
     if (!core || !core->loaded) { SetError(core, "No PlayStation disc is loaded."); return false; }
+    InstallSpuObserver();
+    core->keyOnHead = 0;
+    core->keyOnCount = 0;
     core->running = true;
     return true;
 }
@@ -580,6 +660,37 @@ int ps1_read_audio(Ps1Core *core, int16_t *out, int max_frames)
     core->audioRead += used;
     core->audioFrac = pos - (double) used;
     return written;
+}
+
+bool ps1_spu_read(Ps1Core *core, uint32_t reg, uint16_t *out)
+{
+    if (!core || !core->running || !out) return false;
+    if (reg < 0x1F801C00u || reg >= 0x1F801E00u || (reg & 1u)) return false;
+    if (!oga_ps1_SPU_readRegister) return false;
+    *out = oga_ps1_SPU_readRegister(reg, 0);
+    return true;
+}
+
+bool ps1_spu_write(Ps1Core *core, uint32_t reg, uint16_t value)
+{
+    if (!core || !core->running) return false;
+    if (reg < 0x1F801C00u || reg >= 0x1F801E00u || (reg & 1u)) return false;
+    if (!gRealSpuWrite) return false;
+    gRealSpuWrite(reg, value, 0);
+    return true;
+}
+
+int ps1_spu_key_ons(Ps1Core *core, OgaSpuKeyOn *out, int max)
+{
+    if (!core || !out || max <= 0) return 0;
+    int n = 0;
+    int oldest = (core->keyOnHead - core->keyOnCount + 64) % 64;
+    while (n < max && core->keyOnCount > 0) {
+        out[n++] = core->keyOns[oldest];
+        oldest = (oldest + 1) % 64;
+        core->keyOnCount--;
+    }
+    return n;
 }
 
 bool ps1_save_state(Ps1Core *core, const char *path)

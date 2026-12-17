@@ -831,7 +831,7 @@ PYEOF
   # copied like psp_core.cpp; Core/story/ is Dissidia's scene include).
   cp "$OVERLAY/app/src/main/cpp/PspAdapterHost.cpp" \
      "$OVERLAY/app/src/main/cpp/PspAdapterHost.h" "$FRONTEND/app/ppsspp/glue/"
-  cp "$ROOT/Core/adapter.h" "$ROOT/Core/announce.h" "$ROOT/Core/announce.cpp" \
+  cp "$ROOT/Core/adapter.h" "$ROOT/Core/spu_key_on.h" "$ROOT/Core/announce.h" "$ROOT/Core/announce.cpp" \
      "$ROOT/Core/osk_echo.h" "$ROOT/Core/osk_echo.cpp" \
      "$ROOT/Core/dissidia_adapter.cpp" "$ROOT/Core/dissidia012_adapter.cpp" \
      "$ROOT/Core/dbzar_adapter.cpp" \
