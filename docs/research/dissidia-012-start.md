@@ -19918,3 +19918,39 @@ Tests: 2686 passed, 0 failed (+48 checks). Sabotage: each of 34
 mutants fails at least one check (the 0x1F letter in either reader,
 each guard, the row walk, the term reader's parts, the page and box
 lines and slots, the key and the return to a page).
+
+## Addendum 141: Where Am I in a story scene
+
+Where Am I said "Not on the field." all through a story scene, though
+each subtitle was read as it came up (addendum 71). Nothing on its
+list matched a scene.
+
+The subtitle object S = 0x08B8575C holds the scene's subtitle count
+at S+0x680 from the scene's fade-in until it ends. On the disc, in
+Unshared Memories (Kuja and Cloud, opened with Yes from a report's
+story box), it rose to 26 and then 43 while the scene loaded, stayed
+43 with the sprite at S+0x5EC set and the index at S+0x67C stepping
+from 0 to 42, and the whole object was cleared when the scene ended
+and the report page came back. The count is 0 on the loading screen
+before it.
+
+Where Am I now asks the scene last, just before "Not on the field.":
+a count from 1 to 98 is a scene, and it says "Story scene." with the
+subtitle shown or last shown when one is up (the same reader as
+addendum 71).
+
+What it says, on the disc:
+
+- 400 frames after Yes, before the first subtitle: "Story scene."
+- Later: "Story scene. You're decided? You're not going to fight
+  anyone?" and "Story scene. For these irretrievably, pathetically
+  wretched excuses for intelligent beings, I shall extend a personal
+  fave. Or."
+- Once the scene ends, the report page is read again, as before.
+- On the loading screen right after Yes, still "Not on the field."
+
+Not checked: the opening movie and other scenes, and pausing a scene.
+
+Tests: 2692 passed, 0 failed (+6 checks). Sabotage: each of 7
+mutants fails at least one check (both ends of the count, the subtitle,
+the bare line, the call and the subtitle read).

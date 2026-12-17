@@ -4636,6 +4636,21 @@ static void SubtitleFrame(void)
     SayGrouped(line, kGroupStory, oga::Priority::Normal);
 }
 static void SubtitleReset(void) { g_subPrimed = false; g_subSaidText = 0; g_subSaidIndex = 0xFFFFFFFFu; }
+// Where Am I in a story scene (addendum 141). While a scene plays, S+0x680 holds how many
+// subtitles it has (43 in Unshared Memories, Kuja and Cloud) from its fade-in until it ends,
+// when the object is cleared; nothing else on Where Am I's list matched, so it said "Not on
+// the field." It now says the scene, and the subtitle shown or last shown once the first is up.
+static bool SaySceneWhere(oga::Priority p)
+{
+    uint32_t count = u32(SUB_ROOT + SUB_COUNT);
+    if (!count || count > SUB_MAX) return false;
+    char line[1024], out[1040];
+    uint32_t t;
+    if (SubtitleText(&t, line, sizeof line)) snprintf(out, sizeof out, "Story scene. %s", line);
+    else snprintf(out, sizeof out, "Story scene.");
+    SayLine(out, p);
+    return true;
+}
 
 // ---- Pause menus (addendum 73) ----
 // Start opens a PAUSED menu: in a story scene "Resume, Skip Cutscene", in a fight "Return to
@@ -9749,6 +9764,7 @@ static void Command(oga::Command cmd)
         if (c >= 0) { SayLine(kCfgEntries[c], oga::Priority::High); return; }
         int dc = DcfgIndex();
         if (dc >= 0) { SayDcfg(dc, true, true, oga::Priority::High); return; }
+        if (SaySceneWhere(oga::Priority::High)) return;
         SayLine("Not on the field.", oga::Priority::High);
     }
     if (cmd == oga::Command::NextAlly || cmd == oga::Command::NextEnemy) {
@@ -9809,7 +9825,8 @@ const Adapter kDissidia012 = {
     "Basic stats up!), and Where Am I repeats what is on show. The voiced line before a "
     "fight (Some things in life you just do.) is read as its subtitle appears. Story "
     "scenes read their subtitles and the narration over the scenery as each line "
-    "appears, and Where Am I repeats the narration on show. Start's pause menu says "
+    "appears, and Where Am I repeats the narration on show, or in a scene says Story "
+    "scene and its subtitle. Start's pause menu says "
     "Paused and the highlighted row, then each row as you move, with the row's help "
     "line in a fight (Retry. Start over from status at beginning of battle.); Where "
     "Am I repeats it. On the story's walking areas, the characters' dialogue boxes "
