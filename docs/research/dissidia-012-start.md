@@ -19863,3 +19863,58 @@ Tests: 2638 passed, 0 failed (+2 checks: Where Am I on a live board
 with a box up reads the box, and with the box gone reads the disc).
 Sabotage: dropping the new check, dropping its runner check, or leaving
 boxes out each fails at least one check (3 of 3).
+
+## Addendum 140: the Report pages after a chapter
+
+Winning Kain's fight on the Gateway of Fools and Hope ends the chapter
+and opens a Report: "Inherited Memories -01-", four pages turned with
+Left and Right, L and R for another report, Square to point at a word
+drawn in aqua, and Cross on it to offer a story. All of it was silent.
+
+The Story Mode block (addendum 94) holds the screen: state 0x1F9 on a
+page, 0x1FC with Square's pointer on the term, 0x1FE for the "Watch
+this story?" box. +0x2D0 is the report showing, an index into s16
+report ids from +0x32C; +0x2D4 is the page and +0x2D8 the page count.
+The game sets slot 23 to the page's line of the pak's table 4 at
+0x08A904E4, after 0x08A96D90 finds the line: the object's +0x1C
+record has a count at +4 and 8-byte rows from +0x70 (+2 the report id,
++4 the line), and the page-th row with the report's id is the page.
+On the disc report 0's rows are lines 39 to 42, and 86 rows cover 18
+reports. Slot 23 drew 64, 215 and 173 for the first three pages, which
+is what the lines count to once one more code is understood: 0x1F
+takes one unit (a letter, 'e' to 0x83 on table 4), and marks the
+next colour (0x10, up to 0x1B) as an aqua term. MsgLine and PakDrawn
+now skip that letter; all 31 uses in the paks loaded there are on
+table 4 and each has its letter.
+
+Cross on the term (state 0x1FE) puts table 3's lines from +0x2E8 (the
+subtitle, slot 18), +0x2EC (what the story is, slot 19) and +0x2F0
+(the question, slot 21) in a box, its cursor at +0x2C4 (0 Yes, 1 No).
+Its title, "012 : Treachery of the Gods", isn't text in RAM (no UTF-16
+copy anywhere), so it isn't read. Circle goes back to the page.
+
+What it says, on the disc from a save after Kain's fight:
+
+- "Report 1, page 1 of 4. World: A. Place: Town on the Hawk's Wing.
+  Inherited Memories -01-" (the title page's lines each open on a
+  colour, so each is its own sentence).
+- Right: "Page 2 of 4. "Your memories have great meaning. And as you
+  yourself have noticed, ..." ... Aqua term: Your memories have great
+  meaning."
+- Square: "Your memories have great meaning. Cross to open."
+- Cross: "Unshared Memories. Kuja and Cloud. Two warriors allied with
+  Chaos talk about what they remember. Watch this story? Yes", Right
+  "No".
+- Where Am I on a page adds "Square to highlight it." after the term.
+
+Not checked: a page with two terms (none of report 0's pages has
+two; the adapter names both, since which one Square points at isn't
+known), and a second report, so the report number is the id plus one
+as the screen's "01" suggests. Circle from the box passes through
+another state, so the page is read with its report number again.
+Yes in the box wasn't pressed.
+
+Tests: 2686 passed, 0 failed (+48 checks). Sabotage: each of 34
+mutants fails at least one check (the 0x1F letter in either reader,
+each guard, the row walk, the term reader's parts, the page and box
+lines and slots, the key and the return to a page).

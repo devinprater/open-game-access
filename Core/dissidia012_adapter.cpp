@@ -4725,6 +4725,7 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
         if (ch == 0) break;
         if (ch == 0x10) { if (g_msgColourItems && lineStart && breaks == 1) breaks = 2; k += 2; continue; }
         if (ch == 0x11) { k += 1; continue; }   // a style switch and its letter ("Cure (ground)", addendum 77)
+        if (ch == 0x1F) { k += 1; continue; }   // a report's aqua term and its letter (addendum 140)
         if ((ch == 0x1E || ch == 0x15) && k + 1 < units) {
             uint32_t code = g_host->read16(g_host->ctx, a + 4u + 2u * k);
             const char* name = ch == 0x1E ? TalkIcon(code) : MsgPicture(code);
@@ -5052,6 +5053,7 @@ static int PakDrawn(uint32_t tbl, int line)
         uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
         if (ch == 0) break;
         if (ch == 0x10) { k += 2; continue; }
+        if (ch == 0x1F) { k++; continue; }   // a report's aqua term, not drawn (addendum 140)
         if (ch == 0x1E) { drawn++; k++; continue; }
         if (ch == '\n' || ch < 0x20) continue;
         drawn++;
@@ -6800,6 +6802,20 @@ static const uint32_t SM_LIST = 0x628u, SM_LIST_SIZE = 0x2CCu, SM_LIST_COUNT = 0
 static const uint32_t SM_ROWS0 = 0x08A93A32u, SM_ROWS1 = 0x08A93A7Au, SM_ORDER1 = 0x08A93ADAu;
 static const uint32_t SM_SCENARIO = 0x69u, SM_PROGRESS = 0x6Eu, SM_CONTINUE = 0x73u, SM_CHAPTERS = 0xCDu;
 static const uint32_t SM_PLAY = 0xD2u, SM_ABANDON = 0xD7u, SM_DEPART = 0x19Au;
+// The Report pages after a chapter (addendum 140). In the block: +0x2D0 the report showing (an
+// index into the s16 report ids from +0x32C), +0x2D4 its page and +0x2D8 how many pages. The
+// page's text is a line of the pak's table 4 in slot 23. The game finds that line through the
+// object's +0x1C record (0x08A96D90): +4 a count and +0x70 rows of 8 bytes, +2 a report id, +4
+// the line, the report's pages in order. A word on a page in aqua (0x1F, a letter, then a
+// colour up to 0x1B) is a term: Square points at it (state 0x1FC) and Cross on it offers a
+// story in a Yes/No box (state 0x1FE), table 3's lines at +0x2E8 (its subtitle, slot 18), +0x2EC
+// (what it is about, slot 19) and +0x2F0 (the question, slot 21), the cursor at +0x2C4.
+static const uint32_t SM_REPORT = 0x1F9u, SM_REPORT_TERM = 0x1FCu, SM_REPORT_WATCH = 0x1FEu;
+static const uint32_t SM_REP_SHOWING = 0x2D0u, SM_REP_PAGE = 0x2D4u, SM_REP_PAGES = 0x2D8u, SM_REP_IDS = 0x32Cu;
+static const uint32_t SM_REP_RECORD = 0x1Cu, SM_REP_COUNT = 4u, SM_REP_ROWS = 0x70u, SM_REP_ROW = 8u;
+static const uint32_t SM_REP_IDS_MAX = 18u, SM_REP_ROWS_MAX = 256u, SM_REP_PAGES_MAX = 16u;
+static const uint32_t SM_WATCH_SUB = 0x2E8u, SM_WATCH_ABOUT = 0x2ECu, SM_WATCH_ASK = 0x2F0u;
+static const int SM_REP_TEXT = 4, SM_SUBS = 3, SM_REP_SLOT = 23, SM_WATCH_SUB_SLOT = 18, SM_WATCH_ABOUT_SLOT = 19, SM_WATCH_ASK_SLOT = 21;
 static const int SM_TEXT = 2, SM_STAGES = 11;
 static const int SM_LINE_HEAD = 57, SM_LINE_CONTINUE = 58, SM_LINE_RETURN = 59, SM_LINE_ASK_CONTINUE = 60;
 static const int SM_LINE_ABANDON = 62, SM_LINE_DEPART = 56;
@@ -6841,8 +6857,75 @@ static void SmStars(char* s, size_t cap)
     snprintf(tail, sizeof tail, "%s", e);
     snprintf(p, cap - (size_t) (p - s), "%d of %d%s", on, all, tail);
 }
-struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row; };
+struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row, report, page, pages, line; };
 static uint32_t SmRowAddr(int scen, int id) { return (scen == 0 ? SM_ROWS0 : SM_ROWS1) + 8u * (uint32_t) id; }
+// The Report screens: the report, its page and the page's line, as the game looks it up.
+static bool SmReportNow(uint32_t obj, SmView* v)
+{
+    v->scen = v->pick = v->picks = 0;
+    v->chapter = v->chapters = v->id = -1;
+    uint32_t h = u32(v->blk + SM_PAK);
+    v->text = PakTable(h, SM_REP_TEXT);
+    v->stages = PakTable(h, SM_SUBS);
+    if (!v->text || !v->stages) return false;
+    uint32_t showing = u32(v->blk + SM_REP_SHOWING), page = u32(v->blk + SM_REP_PAGE), pages = u32(v->blk + SM_REP_PAGES);
+    if (showing >= SM_REP_IDS_MAX || pages > SM_REP_PAGES_MAX || page >= pages) return false;
+    int id = SmH(v->blk + SM_REP_IDS + 2u * showing);
+    uint32_t rec = u32(obj + SM_REP_RECORD);
+    if (id < 0 || id >= (int) SM_REP_IDS_MAX || !PdmHeap(rec)) return false;
+    uint32_t n = u32(rec + SM_REP_COUNT), rows = u32(rec + SM_REP_ROWS);
+    if (n > SM_REP_ROWS_MAX || !PdmHeap(rows)) return false;
+    int line = -1;
+    uint32_t seen = 0;
+    for (uint32_t i = 0; i < n && line < 0; i++) {
+        uint32_t r = rows + SM_REP_ROW * i;
+        if (SmH(r + 2u) != id) continue;
+        if (seen++ == page) line = SmH(r + 4u);
+    }
+    if (line < 0) return false;
+    v->report = id; v->page = (int) page; v->pages = (int) pages; v->line = line;
+    v->row = (int) u32(v->blk + SM_ROW);
+    if (v->state == SM_REPORT_WATCH && v->row != 0 && v->row != 1) return false;
+    return true;
+}
+// The aqua terms of a report's page, joined by "; " into out; how many.
+static int SmReportTerms(uint32_t tbl, int line, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (!RamPtr(tbl) || line < 0) return 0;
+    uint32_t n = g_host->read16(g_host->ctx, tbl);
+    if ((uint32_t) line >= n) return 0;
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 2u + 2u * (uint32_t) line);
+    if (off <= n) return 0;
+    uint32_t a = tbl + 2u * off, units = g_host->read16(g_host->ctx, a) / 2u;
+    if (units > 1024u) return 0;
+    size_t len = 0;
+    int terms = 0;
+    bool marked = false, in = false;
+    for (uint32_t k = 0; k < units; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, a + 2u + 2u * k);
+        if (ch == 0) break;
+        if (ch == 0x1F) { k++; marked = true; continue; }
+        if (ch == 0x10) {
+            k += 2;
+            if (marked && !in) {
+                if (terms && !(PutUtf8(out, &len, cap, ';') && PutUtf8(out, &len, cap, ' '))) break;
+                terms++; in = true;
+            }
+            marked = false;
+            continue;
+        }
+        if (ch == 0x1B) { while (in && len && (out[len - 1] == ' ' || out[len - 1] == '.')) len--; in = false; continue; }   // "great meaning." reads with one stop
+        if (!in) continue;
+        if (ch == '\n' || ch == 0x3000) ch = ' ';
+        else if (ch < 0x20) continue;
+        if (ch == ' ' && (len == 0 || out[len - 1] == ' ')) continue;
+        if (!PutUtf8(out, &len, cap, ch)) break;
+    }
+    while (len && out[len - 1] == ' ') len--;
+    out[len] = 0;
+    return in ? 0 : terms;   // a term left open is not one the page draws
+}
 // The open Story Mode screen; false when none (or it fails a check).
 static bool SmNow(SmView* v)
 {
@@ -6853,6 +6936,7 @@ static bool SmNow(SmView* v)
     v->blk = obj + SM_BLOCK;
     v->state = u32(v->blk + SM_STATE);
     uint32_t s = v->state;
+    if (s == SM_REPORT || s == SM_REPORT_TERM || s == SM_REPORT_WATCH) return SmReportNow(obj, v);
     if (s != SM_SCENARIO && s != SM_PROGRESS && s != SM_CONTINUE && s != SM_CHAPTERS && s != SM_PLAY && s != SM_ABANDON && s != SM_DEPART) return false;
     uint32_t h = u32(v->blk + SM_PAK);
     v->text = PakTable(h, SM_TEXT);
@@ -6917,7 +7001,7 @@ static bool SmChapter(const SmView& v, bool strict, char* out, size_t cap)
 // few frames after its screen: strict waits for all of it (false until then).
 static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
 {
-    char line[640], a[256], b[256];
+    char line[1400], a[256], b[256];
     const char* yn = v.row == 0 ? "Yes" : "No";
     switch (v.state) {
     case SM_SCENARIO:
@@ -6952,6 +7036,32 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
         else if (strict && v.state != SM_DEPART) return false;
         else snprintf(line, sizeof line, "%s %s", a, yn);
         break; }
+    case SM_REPORT: case SM_REPORT_TERM: {
+        char text[1024], terms[256];
+        int count = SmReportTerms(v.text, v.line, terms, sizeof terms);
+        if (v.state == SM_REPORT_TERM) {
+            if (!count) return false;
+            snprintf(line, sizeof line, "%s%s. Cross to open.", count > 1 ? "Aqua terms: " : "", terms);
+            break;
+        }
+        g_msgColourItems = v.page == 0;   // the title page's lines each open on a colour
+        bool ok = SmLine(v.text, v.line, v.blk, SM_REP_SLOT, text, sizeof text);
+        g_msgColourItems = false;
+        if (!ok) return false;
+        int at = whole ? snprintf(line, sizeof line, "Report %d, page %d of %d. %s", v.report + 1, v.page + 1, v.pages, text)
+                       : snprintf(line, sizeof line, "Page %d of %d. %s", v.page + 1, v.pages, text);
+        if (count && at > 0 && (size_t) at < sizeof line)
+            snprintf(line + at, sizeof line - (size_t) at, " Aqua term%s: %s.%s", count > 1 ? "s" : "", terms,
+                     !whole ? "" : count > 1 ? " Square to highlight them." : " Square to highlight it.");
+        break; }
+    case SM_REPORT_WATCH: {
+        if (!whole) { snprintf(line, sizeof line, "%s", yn); break; }
+        char sub[128], about[256], ask[128];
+        if (!SmLine(v.stages, SmH(v.blk + SM_WATCH_SUB), v.blk, SM_WATCH_SUB_SLOT, sub, sizeof sub)) return false;
+        if (!SmLine(v.stages, SmH(v.blk + SM_WATCH_ABOUT), v.blk, SM_WATCH_ABOUT_SLOT, about, sizeof about)) return false;
+        if (!SmLine(v.stages, SmH(v.blk + SM_WATCH_ASK), v.blk, SM_WATCH_ASK_SLOT, ask, sizeof ask)) return false;
+        snprintf(line, sizeof line, "%s. %s %s %s", sub, about, ask, yn);
+        break; }
     default: return false;
     }
     SayLine(line, pri);
@@ -6963,14 +7073,20 @@ static void StoryFrame(void)
 {
     SmView v;
     if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; return; }
-    uint32_t key = v.state | ((uint32_t) v.scen << 16) | ((uint32_t) v.pick << 20);
+    bool report = v.state == SM_REPORT || v.state == SM_REPORT_TERM || v.state == SM_REPORT_WATCH;
+    uint32_t key = report ? v.state | ((uint32_t) v.report << 16) : v.state | ((uint32_t) v.scen << 16) | ((uint32_t) v.pick << 20);
+    // A report's page turns within the report; its box's cursor moves.
+    int at = v.state == SM_REPORT || v.state == SM_REPORT_TERM ? v.page : v.row;
     bool arrive = key != g_smKey;
-    bool moved = !arrive && (v.state == SM_CHAPTERS ? v.chapter != g_smChapter : v.state != SM_SCENARIO && v.row != g_smRow);
+    bool moved = !arrive && (v.state == SM_CHAPTERS ? v.chapter != g_smChapter : v.state != SM_SCENARIO && at != g_smRow);
     if (!arrive && !moved) { g_smWait = 0; return; }
+    // Back on a report's page from its term or box: the page again, without the report's number.
+    bool back = v.state == SM_REPORT && arrive && ((g_smKey & 0xFFFFu) == SM_REPORT_TERM || (g_smKey & 0xFFFFu) == SM_REPORT_WATCH) && (g_smKey >> 16) == (uint32_t) v.report;
+    bool whole = (arrive && !back) || v.state == SM_CHAPTERS || v.state == SM_REPORT_TERM;
     bool strict = g_smWait < SM_WAIT;
     g_smWait++;
-    if (SmSay(v, arrive || v.state == SM_CHAPTERS, strict, oga::Priority::Normal)) {
-        g_smKey = key; g_smRow = v.row; g_smChapter = v.chapter; g_smWait = 0;
+    if (SmSay(v, whole, strict, oga::Priority::Normal)) {
+        g_smKey = key; g_smRow = at; g_smChapter = v.chapter; g_smWait = 0;
     }
 }
 static bool SayStory(oga::Priority pri)
