@@ -4504,6 +4504,84 @@ static bool OiEntry(uint32_t o, char* out, size_t* n, size_t cap)
     snprintf(pos, sizeof pos, ", %u of %u", cur + 1u, cnt);
     return Cat(out, n, cap, pos);
 }
+// ---- Opponent Info's effect box (addendum 142) ----
+// Under the stats, Accessories and Battlegen show the highlighted item's effect. The box is a
+// widget at O+0x678: +4 the effect table's handle (also kept at 0x089D72D4), +12 the item it
+// shows. The game's 0x088CC77C takes the line from the item's definition (s16 at +4) and draws
+// that line of the table. The table is the "UTF8" kind: the magic, a u32 count at +4 (the
+// handle's own count too), u16 offsets from +8 in halfwords from the table, and each line a u16
+// byte length (its terminator counted) then UTF-8 bytes with the message codes as bytes: 0x10 0
+// and 4 bytes start a color, 0x1B 0 ends it, 0x1E 0 and 2 bytes an icon. A line break parts the
+// box's lines: "Basic Accessory" then "Damage+3%".
+static const uint32_t OI_EFFECT = 0x678u, UTF8_MAGIC = 0x38465455u, UTF8_LINE_MAX = 0x200u;
+static bool Utf8LineAt(uint32_t handle, int idx, uint32_t* at, uint32_t* bytes)
+{
+    if (!RamPtr(handle)) return false;
+    uint32_t tbl = u32(handle + 4u);
+    if (!RamPtr(tbl) || u32(tbl) != UTF8_MAGIC) return false;
+    uint32_t cnt = u32(tbl + 4u);
+    if ((uint32_t) idx >= cnt || cnt != u32(handle)) return false;   // a negative one too
+    uint32_t off = g_host->read16(g_host->ctx, tbl + 8u + 2u * (uint32_t) idx);
+    if (off < 4u + cnt) return false;                  // inside the header
+    uint32_t a = tbl + 2u * off, b = g_host->read16(g_host->ctx, a);
+    if (b > UTF8_LINE_MAX) return false;
+    *at = a + 2u; *bytes = b;
+    return true;
+}
+// One such line appended to out, its lines parted by full stops: "Basic Accessory. Damage +3%".
+static bool Utf8Plain(uint32_t a, uint32_t bytes, char* out, size_t* n, size_t cap)
+{
+    size_t before = *n;
+    auto rd = [a](uint32_t k) { return (uint32_t) g_host->read8(g_host->ctx, a + k); };
+    for (uint32_t k = 0; k < bytes; ) {
+        uint32_t c = rd(k), ch;
+        if (!c) break;
+        if (c == 0x10u) { k += 6; continue; }
+        if (c == 0x1Eu) { k += 4; continue; }
+        if (c == 0x1Bu) {                                // a colored word ends: "Damage +3%"
+            k += 2;
+            uint32_t next = k < bytes ? rd(k) : 0;
+            if ((next == '+' || next == '-') && !ResPut(out, n, cap, ' ')) return false;
+            continue;
+        }
+        if (c == '\n') {
+            while (*n > before && out[*n - 1] == ' ') (*n)--;
+            if (*n > before && !strchr(".!?:", out[*n - 1]) && !PutUtf8(out, n, cap, '.')) return false;
+            ch = ' ';
+            k++;
+        } else if (c < 0x80u) { ch = c; k++; }
+        else if ((c & 0xE0u) == 0xC0u && k + 1 < bytes) { ch = ((c & 0x1Fu) << 6) | (rd(k + 1) & 0x3Fu); k += 2; }
+        else if ((c & 0xF0u) == 0xE0u && k + 2 < bytes) {
+            ch = ((c & 0x0Fu) << 12) | ((rd(k + 1) & 0x3Fu) << 6) | (rd(k + 2) & 0x3Fu);
+            k += 3;
+        } else return false;                             // not UTF-8 this reader knows
+        if (!ResPut(out, n, cap, ch)) return false;
+    }
+    while (*n > before && out[*n - 1] == ' ') (*n)--;
+    if (*n < cap) out[*n] = 0;
+    return *n > before;
+}
+// Whether the effect box shows the highlighted entry. Nothing to wait for on Equipment, which
+// has none, or with no effect table behind the box.
+static const int OI_EFFECT_WAIT = 30;               // frames to wait for it before speaking without
+static int g_oiWait = 0;
+static bool OiEffectReady(uint32_t o)
+{
+    uint32_t list = OiList(o), cnt = u32(list + 4u), cur = u32(list + 8u), handle = u32(o + OI_EFFECT + 4u);
+    if (OiKind(o) == 0 || !cnt || cnt > OI_LIST_MAX || cur >= cnt) return true;
+    if (!RamPtr(handle) || !RamPtr(u32(handle + 4u)) || u32(u32(handle + 4u)) != UTF8_MAGIC) return true;
+    return u32(o + OI_EFFECT + 12u) == u32(list + 0x18u + 12u * cur);
+}
+// The effect box's text for the highlighted entry, once the box shows it.
+static bool OiEffect(uint32_t o, char* out, size_t* n, size_t cap)
+{
+    uint32_t list = OiList(o), cnt = u32(list + 4u), cur = u32(list + 8u);
+    if (OiKind(o) == 0 || !cnt || cnt > OI_LIST_MAX || cur >= cnt) return false;
+    uint32_t e = o + OI_EFFECT, id = u32(list + 0x18u + 12u * cur);
+    if (u32(e + 12u) != id) return false;               // the box still shows the last one
+    uint32_t d = ResDef(kResItem, (int32_t) id), a, bytes;
+    return d && Utf8LineAt(u32(e + 4u), s16(d + 4u), &a, &bytes) && Utf8Plain(a, bytes, out, n, cap);
+}
 // "Battle BGM: FFXII - Esper Battle"
 static bool OiBgm(uint32_t o, char* out, size_t* n, size_t cap)
 {
@@ -4538,6 +4616,10 @@ static bool OiLine(uint32_t o, int part, char* out, size_t cap)
     }
     if (ok && part != OI_ITEM && part != OI_MUSIC) ok = Cat(out, &n, cap, kOiPages[OiKind(o)]) && Cat(out, &n, cap, ": ");
     if (ok && part != OI_MUSIC) ok = OiEntry(o, out, &n, cap) && Cat(out, &n, cap, ".");
+    if (ok && part != OI_MUSIC) {                        // the effect box, when it has caught up
+        size_t keep = n;
+        if (!Cat(out, &n, cap, " Effect: ") || !OiEffect(o, out, &n, cap) || !Cat(out, &n, cap, ".")) n = keep;
+    }
     if (ok && (part == OI_ALL || part == OI_MUSIC)) {
         size_t keep = n;
         if (part == OI_ALL && !Cat(out, &n, cap, " ")) ok = false;
@@ -4551,7 +4633,7 @@ static bool OiLine(uint32_t o, int part, char* out, size_t cap)
 static void OiFrame(void)
 {
     uint32_t o = OiObj();
-    if (!o) { g_oiSaid = 0; g_oiPage = g_oiCursor = g_oiBgm = -1; return; }
+    if (!o) { g_oiSaid = 0; g_oiPage = g_oiCursor = g_oiBgm = -1; g_oiWait = 0; return; }
     int page = (int) u32(o + OI_PAGE), cur = (int) u32(OiList(o) + 8u), bgm = (int) u32(o + OI_BGM_PICK);
     int part = -1;
     if (o != g_oiSaid) part = OI_ALL;
@@ -4559,20 +4641,21 @@ static void OiFrame(void)
     else if (cur != g_oiCursor) part = OI_ITEM;
     else if (bgm != g_oiBgm) part = OI_MUSIC;
     if (part < 0) return;
-    char line[512];
+    if (part != OI_MUSIC && !OiEffectReady(o) && g_oiWait++ < OI_EFFECT_WAIT) return;
+    char line[768];
     if (!OiLine(o, part, line, sizeof line)) return;   // tried again next frame
-    g_oiSaid = o; g_oiPage = page; g_oiCursor = cur; g_oiBgm = bgm;
+    g_oiSaid = o; g_oiPage = page; g_oiCursor = cur; g_oiBgm = bgm; g_oiWait = 0;
     SayGrouped(line, kGroupVs, part == OI_ALL ? oga::Priority::Normal : oga::Priority::High);
 }
 static bool SayOi(oga::Priority pri)
 {
     uint32_t o = OiObj();
-    char line[512];
+    char line[768];
     if (!o || !OiLine(o, OI_ALL, line, sizeof line)) return false;
     SayGrouped(line, kGroupVs, pri);
     return true;
 }
-static void VsReset(void) { g_vsSaid = false; g_oiSaid = 0; g_oiPage = g_oiCursor = g_oiBgm = -1; }
+static void VsReset(void) { g_vsSaid = false; g_oiSaid = 0; g_oiPage = g_oiCursor = g_oiBgm = -1; g_oiWait = 0; }
 
 // ---- Story subtitles (addendum 71) ----
 // Story scenes, the opening movie among them, show their subtitles through one static object

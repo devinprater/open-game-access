@@ -19954,3 +19954,60 @@ Not checked: the opening movie and other scenes, and pausing a scene.
 Tests: 2692 passed, 0 failed (+6 checks). Sabotage: each of 7
 mutants fails at least one check (both ends of the count, the subtitle,
 the bare line, the call and the subtitle read).
+
+## Addendum 142: Opponent Info's effect box
+
+Opponent Info (addenda 98 and 138) read each item's name and place in
+its list, but not the box under the stats that says what the item does.
+Cursed Ring's box says "Defense-50%", and Dragoon's Desire's "LUK+1".
+
+The box is a widget at O+0x678 (O the Opponent Info object): +4 a
+handle {count, table}, +12 the item the box shows. On the disc the
+handle is 0x09B4D478, also kept at 0x089D72D4, with a count of 590,
+one line for each item. The game's 0x088CC77C looks the item up with
+0x088B29D8 (the same item table as kResItem), takes the line number
+from the definition's s16 at +4, and draws that line.
+
+The table is a kind not seen before: "UTF8" at +0, a u32 count at +4
+(590, the handle's count too), then u16 offsets from +8 counted in
+halfwords from the table. Each line is a u16 byte length (its
+terminator counted) followed by UTF-8 bytes. The message codes are
+bytes too: 0x10 0 and 4 bytes start a color, 0x1B 0 ends it, 0x1E 0
+and 2 bytes are an icon. Line 0 is "Basic Accessory", a line break,
+then "Damage+3%". Cursed Ring (0x240) has line 576, "Defense-50%";
+Dragoon's Desire (0x131) line 305, "LUK+1".
+
+The box can lag the cursor, so a moved cursor waits up to 30 frames
+for +12 to name the highlighted item before it is read, and the item
+is read without its effect if it never does. Equipment has no box,
+and nothing waits when the box has no UTF8 table behind it.
+
+What it says, on the disc (Delusory Dragoon, level 2):
+
+- Arriving: "... Accessories: Cursed Ring, 1 of 2. Effect: Defense
+  -50%. Cross to start."
+- Down: "Cursed Ring, 2 of 2. Effect: Defense -50%."
+- R: "Battlegen: Dragoon's Desire, 1 of 3. Effect: LUK +1.", then
+  Down "Dragoon's Dream, 2 of 3. Effect: LUK +2." and "Dragoon's
+  Hopes, 3 of 3. Effect: LUK +3."
+- Where Am I reads the effect after the item.
+
+A space goes before a + or - that follows a colored word, and a line
+break becomes a full stop.
+
+The chance shown with a Battlegen item isn't read. The game works it
+out at 0x088B24B8 from the item's level and rate, the player's Luck
+and the foe's level, then raises it by a bonus from an effect the
+game looks up with 0x088BF4CC(stats, 0x9E). On the disc the bonus
+was 0 and the formula gave the screen's 17.1%, 9.2% and 10.6%, but
+what sets the bonus isn't known, so a number read this way could be
+wrong.
+
+Not checked: a box with more than one line ("Basic Accessory" and
+the like) and an icon in a box; the Delusory Dragoon has neither.
+
+Tests: 2717 passed, 0 failed (+25 checks). Sabotage: each of 23
+mutants fails at least one check (each of the table's checks, the
+color and icon skips, the space before + and -, the line break, the
+box's item check, Equipment, the wait and its limit, the trimming and
+the empty line).
