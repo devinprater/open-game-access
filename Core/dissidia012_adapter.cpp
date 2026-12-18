@@ -7589,10 +7589,11 @@ static const uint32_t GUIDE_REC = 28u, GUIDE_COUNT = 0x20u, GUIDE_TITLE = 0x22u,
 static const uint32_t GUIDE_AT = 0x10ECu;
 // The page showing and its lines; -1, with the lines untouched, when the window can't be read
 // (the fixed introduction lines then stand). *at and *count say which of the page's texts shows.
-static int GuidePage(uint32_t b, int* title, int* text, int* at = nullptr, int* count = nullptr)
+// The window takes other help files too: the start menu's own (addendum 143), table 1.
+static int GuidePageIn(uint32_t file, uint32_t table, int* title, int* text, int* at = nullptr, int* count = nullptr)
 {
     uint32_t P = u32(GUIDE_HOLDER);
-    if (!PdmHeap(P) || u32(P + GUIDE_FILE) != u32(b + CUST_HELP_FILE) || u32(P + GUIDE_TABLE) != 2u) return -1;
+    if (!PdmHeap(P) || u32(P + GUIDE_FILE) != file || u32(P + GUIDE_TABLE) != table) return -1;
     uint32_t i = u32(P + GUIDE_PAGE);
     if (i >= GUIDE_PAGES) return -1;
     uint32_t r = P + GUIDE_REC * i, j = u32(P + GUIDE_AT);
@@ -7603,6 +7604,10 @@ static int GuidePage(uint32_t b, int* title, int* text, int* at = nullptr, int* 
     if (at) *at = (int) j;
     if (count) *count = n;
     return (int) i;
+}
+static int GuidePage(uint32_t b, int* title, int* text, int* at = nullptr, int* count = nullptr)
+{
+    return GuidePageIn(u32(b + CUST_HELP_FILE), 2u, title, text, at, count);
 }
 // The page's lines as one number, so a new page reads as an arrival and the same page doesn't.
 static int GuideKey(uint32_t b)
@@ -7638,10 +7643,10 @@ static const uint32_t CM_STATE = 8u, CM_HEAD = 0x14u, CM_COUNT = 0x18u, CM_CURSO
 static const int CM_LIST = 2, CM_PAGE = 5, CM_TOPICS = 30;
 static void AddSentence(char* out, size_t cap, const char* text);
 struct CmView { int state, head, topics, row, title, text, at, texts; };
-static bool CmNow(uint32_t b, CmView& m)
+static bool CmNowIn(uint32_t file, uint32_t table, CmView& m)
 {
     uint32_t P = u32(GUIDE_HOLDER), c = P + CM_CURSOR;
-    if (!PdmHeap(P) || u32(P + GUIDE_FILE) != u32(b + CUST_HELP_FILE) || u32(P + GUIDE_TABLE) != 2u) return false;
+    if (!PdmHeap(P) || u32(P + GUIDE_FILE) != file || u32(P + GUIDE_TABLE) != table) return false;
     m.state = (int) u32(P + CM_STATE);
     if (m.state != CM_LIST && m.state != CM_PAGE) return false;
     m.head = (int16_t) g_host->read16(g_host->ctx, P + CM_HEAD);
@@ -7651,7 +7656,7 @@ static bool CmNow(uint32_t b, CmView& m)
     if (u32(c) != 0xCu || u32(c + 0x20u) != 0 || u32(c + 0x24u) != last || last != (uint32_t) (m.topics - 1)) return false;
     m.at = 0; m.texts = 1;
     if (m.state == CM_PAGE) {
-        m.row = GuidePage(b, &m.title, &m.text, &m.at, &m.texts);   // the cursor's row is the page index
+        m.row = GuidePageIn(file, table, &m.title, &m.text, &m.at, &m.texts);   // the cursor's row is the page index
         return m.row >= 0 && m.row < m.topics;
     }
     // On the list the text showing is whatever the last page left (or nothing yet): only the title.
@@ -7660,11 +7665,11 @@ static bool CmNow(uint32_t b, CmView& m)
     m.title = (int16_t) g_host->read16(g_host->ctx, P + GUIDE_REC * (uint32_t) m.row + GUIDE_TITLE);
     return (uint32_t) m.row <= last;
 }
+static bool CmNow(uint32_t b, CmView& m) { return CmNowIn(u32(b + CUST_HELP_FILE), 2u, m); }
 static bool CmUp(uint32_t b) { CmView m; return CmNow(b, m); }
 // mode 0 a move or a turn, 1 arriving, 2 Where Am I.
-static bool CmLine(uint32_t b, const CmView& m, int mode, char* out, size_t cap)
+static bool CmLineIn(uint32_t t, const CmView& m, int mode, char* out, size_t cap)
 {
-    uint32_t t = PakTable(u32(b + CUST_HELP_FILE), 2u);
     char head[96], title[96], text[1024], of[32] = "";
     size_t shown;
     if (!MsgLine(t, m.title, title, sizeof title, &shown)) return false;
@@ -7682,6 +7687,10 @@ static bool CmLine(uint32_t b, const CmView& m, int mode, char* out, size_t cap)
     AddSentence(out, cap, text);
     return true;
 }
+static bool CmLine(uint32_t b, const CmView& m, int mode, char* out, size_t cap)
+{
+    return CmLineIn(PakTable(u32(b + CUST_HELP_FILE), 2u), m, mode, out, cap);
+}
 static int g_cmKey = -1;
 static void CmFrame(uint32_t b)
 {
@@ -7696,6 +7705,73 @@ static void CmFrame(uint32_t b)
     int mode = g_cmKey < 0 || opened ? 1 : 0;
     g_cmKey = key;
     if (CmLine(b, m, mode, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+}
+// ---- The start menu's manual and notices (addendum 143) ----
+// The guide's window serves the start menu too, with the start menu's "mess pak" (the handle at
+// MENU_PAK) and its table 1: line 0 "Start Menu", then the titles ("◆PP Catalog Unlocked!") and
+// their texts. Start on the start menu opens it as a manual (P+0 15), its list of the notices
+// seen so far, which reads as Customization's manual does. When something new is unlocked the
+// game opens the window on that notice's page by itself (P+0 10, state 5, the page at
+// P+0x10A4) with the list's cursor never set up (its first word 0): a notice. Circle closes
+// either, and the start menu's row is read again then. Measured on the disc 2026-12-18 after
+// the first chapter's report ("PP Catalog Unlocked!", page 1 of the two).
+static const uint32_t STM_TABLE = 1u;
+static const char* const kGroupStm = "startman";
+static int g_stmKey = -1;
+// 1 the manual, 2 a notice, 0 neither.
+static int StmNow(CmView& m)
+{
+    uint32_t file = u32(MENU_PAK);
+    if (CmNowIn(file, STM_TABLE, m)) return 1;
+    uint32_t P = u32(GUIDE_HOLDER);
+    if (u32(P + CM_STATE) != (uint32_t) CM_PAGE || u32(P + CM_CURSOR) != 0) return 0;   // the window's own checks below
+    m.state = CM_PAGE;
+    m.head = (int16_t) g_host->read16(g_host->ctx, P + CM_HEAD);
+    m.topics = (int16_t) g_host->read16(g_host->ctx, P + CM_COUNT);
+    if (m.topics > CM_TOPICS) return 0;   // and the row below them, so at least one
+    m.row = GuidePageIn(file, STM_TABLE, &m.title, &m.text, &m.at, &m.texts);
+    return m.row >= 0 && m.row < m.topics ? 2 : 0;
+}
+// A notice: "PP Catalog Unlocked! The PP Catalog has been ... Circle to close." on arriving and
+// in Where Am I, "Page 2 of 3. ..." on a turn.
+static bool StmLine(int kind, const CmView& m, int mode, char* out, size_t cap)
+{
+    uint32_t t = PakTable(u32(MENU_PAK), STM_TABLE);
+    if (kind == 1) return CmLineIn(t, m, mode, out, cap);
+    char title[96], text[1024], of[32] = "";
+    size_t shown;
+    if (!MsgLine(t, m.title, title, sizeof title, &shown) || !MsgLine(t, m.text, text, sizeof text, &shown)) return false;
+    if (m.texts > 1) snprintf(of, sizeof of, "%s %d of %d", mode == 0 ? "Page" : ", page", m.at + 1, m.texts);
+    if (mode == 0) snprintf(out, cap, "%s", of);
+    else snprintf(out, cap, "%s%s", title, of);
+    AddSentence(out, cap, text);
+    AddSentence(out, cap, "Circle to close.");
+    return true;
+}
+static void StmFrame(void)
+{
+    CmView m;
+    int kind = g_host ? StmNow(m) : 0;
+    if (!kind) {
+        if (g_stmKey >= 0) { g_stmKey = -1; g_lastMain = -1; g_lastSub = -2; }   // closed: the row again
+        return;
+    }
+    int key = kind * 65536 + m.state * 4096 + m.row * 16 + m.at;
+    if (key == g_stmKey) return;
+    bool opened = m.state == CM_PAGE && (g_stmKey < 0 || (g_stmKey / 4096) % 16 != CM_PAGE || (g_stmKey / 16) % 256 != m.row);
+    int mode = g_stmKey < 0 || opened ? 1 : 0;
+    g_stmKey = key;
+    char line[1200];
+    if (StmLine(kind, m, mode, line, sizeof line)) SayGrouped(line, kGroupStm, oga::Priority::Normal);
+}
+static bool SayStm(oga::Priority pri)
+{
+    CmView m;
+    int kind = g_host ? StmNow(m) : 0;
+    char line[1200];
+    if (!kind || !StmLine(kind, m, 2, line, sizeof line)) return false;
+    SayGrouped(line, kGroupStm, pri);
+    return true;
 }
 static bool CustRowLine(uint32_t b, int row, bool arrival, bool where, char* out, size_t cap)
 {
@@ -9607,6 +9683,7 @@ static void OnFrame(void)
     FieldBoxFrame();
     ManualFrame();
     CustFrame();
+    StmFrame();
     g_frameNo++;
     if (DlgFrame()) return;         // the PSP's own Load screen or message box covers the game
     TitleCardFrame();
@@ -9701,7 +9778,7 @@ static void OnFrame(void)
         g_lastQuit = quit;
     }
     int sub = m >= 0 ? SubIndex() : -2;
-    if (quit >= 0) {
+    if (quit >= 0 || g_stmKey >= 0) {         // the start menu's manual or a notice: its own lines
         g_lastMain = m;                       // the main row under the box is not said again
         g_mainWait = -1;
     } else if (sub >= 0) {
@@ -9837,6 +9914,7 @@ static void Command(oga::Command cmd)
         if (SayStory(oga::Priority::High)) return;
         if (SayOpt(oga::Priority::High)) return;
         if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High) || SayOr(oga::Priority::High) || SayOre(oga::Priority::High)) return;
+        if (SayStm(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -9858,7 +9936,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_boardFight = false; g_boardFightFrames = 0; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_boardFight = false; g_boardFightFrames = 0; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); g_stmKey = -1; }
 
 } // namespace dissidia012
 
