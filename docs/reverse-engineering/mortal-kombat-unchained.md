@@ -3278,3 +3278,29 @@ is on screen and matching his transform to a record (or finding that he has none
 then Cross at about 1 to 2 units for 90 s. The VM-side binding of
 `npc_lose_tooth_interact` needs the decomp: look for the interact-table loader
 that consumes the name list at 0x09DA3xxx.
+
+
+### SCREAM voice handles and the centred field (2026-12-18)
+
+- MKU's sound comes from Sony's SCREAM library over `sceSasCore`. Every fight
+  voice was measured centred: in a Practice fight with 632 `sceSasSetVolume`
+  calls, all 632 had `left == right` (the wrapper logs showed pairs such as
+  `voice=0 L=820 R=820`, `voice=3 L=1350 R=1350`). The game never asks for pan.
+- SCREAM keeps 32 sound handles at **0x08DD3DE8**, stride **0x68** (live load
+  base 0x08804000; the static file's `lui s1,0x22/addiu 0x2788` is relocated to
+  that address). The active handle used for a fight voice had:
+  `+38 flags` (0xBF while starting, 0x0F while playing), `+3C left volume`,
+  `+40 right volume` (both 0x334 for that voice), `+4C pitch` (0x800),
+  `+50 VAG address` (0x087FD56C), `+54 VAG size` (0x2A80), `+60 0x80FF`,
+  `+64 0x9FC0`; `+0C` points to the sound definition (id 0x85000002 at
+  0x08DD4B00) and `+10` is a code callback.
+- Every frame the sound update loop at live **0x08A60D30** calls
+  `sceSasSetVolume` with the handle's `+3C/+40` pair, so writing those two
+  fields after the game starts a voice is the same pan-after-key-on seam as
+  the PS1 SPU path. The PS1 reader did not need a new console API for that;
+  MKU would need either a guest-memory write verb or a PSP SAS write hook.
+- Ownership is still unknown: the handle has no speaker field. Candidate
+  identities are `+0C` (sound definition), `+50` (VAG sample) and the active
+  voice; the next probe should label key-ons by the frame's health drop to
+  separate P1 and P2 sample sets, then pan only those handles.
+
