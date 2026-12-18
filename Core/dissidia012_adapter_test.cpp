@@ -481,6 +481,55 @@ int main(){
     CHECK(said.size()==k,"start menu: PP Catalog not drawn, silent"); lit(5,0x7e);
     slot(1,12,0xfd); ram[0x096aebec]=1; ram[0x096aec14]=1; a->on_frame(); CHECK(said.back()=="Battle Mode","start menu: slot not the name's length, name alone");
     slot(1,11,0xfd); a->command(oga::Command::WhereAmI); CHECK(said.back()==bh,"start menu: query with the help line");
+    // The start menu's manual and notices (addendum 143): the guide's window on this pak's table 1.
+    // A notice comes up by itself (state 5, the list's cursor never set up); Start opens the manual.
+    { const uint32_t GH=0x08b84b4c, W=0x09701640, WC=W+0x10a0, T1=P+0x3000; uint32_t o1=0x80;
+      auto put1=[&](int m,uint32_t lead,const char* t){ std::vector<uint32_t> u; if(lead) u.push_back(lead); for(;*t;t++) u.push_back((uint8_t)*t);
+        ram[T1+2+2*m]=o1; uint32_t ad=T1+2*o1; ram[ad]=2*(uint32_t)(u.size()+1);
+        for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o1+=(uint32_t)u.size()+2; };
+      ram[P+0x18]=0x3000; ram[T1]=40;
+      put1(0,0,"Start Menu"); put1(1,0x25c6,"Welcome to DISSIDIA 012 FINAL FANTASY!"); put1(3,0x25c6,"PP Catalog Unlocked!"); put1(4,0x25c6,"Modes Unlocked!");
+      put1(8,0,"Welcome!"); put1(11,0,"The PP Catalog has been unlocked! Take a look."); put1(12,0,"New modes are open."); put1(13,0,"Try them out.");
+      auto rec=[&](uint32_t i,int n,int t,int x){ uint32_t r=W+28*i; ram[r+0x20]=(uint32_t)n; ram[r+0x22]=(uint32_t)t; ram[r+0x24]=(uint32_t)x; ram[r+0x26]=(uint32_t)x+1; };
+      rec(0,1,1,8); rec(1,1,3,11); rec(2,2,4,12); rec(3,1,3,11);
+      const std::string pp="PP Catalog Unlocked! The PP Catalog has been unlocked! Take a look. Circle to close.";
+      auto notice=[&](){ ram[W]=10; ram[W+0xedc]=PH; ram[W+0xee0]=1; ram[W+8]=5; ram[W+0x14]=0; ram[W+0x18]=3; ram[W+0x10ec]=0;
+        for(uint32_t i=0;i<0x28;i+=4) ram[WC+i]=0; ram[W+0x10a4]=1; ram[GH]=W; };   // the cursor's row word is the page
+      notice(); size_t k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()==pp,"start notice: read as it comes up, the diamond dropped, Circle named");
+      a->on_frame(); CHECK(said.size()==k+1,"start notice: no repeat");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==pp,"start notice: query reads it");
+      ram[0x096aebec]=0; ram[0x096aec14]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"start notice: the main row under it not said");
+      ram[W+0x10a4]=2; a->on_frame(); CHECK(said.back()=="Modes Unlocked!, page 1 of 2. New modes are open. Circle to close.","start notice: a notice of two texts");
+      ram[W+0x10ec]=1; a->on_frame(); CHECK(said.back()=="Page 2 of 2. Try them out. Circle to close.","start notice: turning its page");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Modes Unlocked!, page 2 of 2. Try them out. Circle to close.","start notice: query on its second text");
+      // Closing is the menu's arrival again: the row waits for a submenu as it does then.
+      auto settle=[&](){ for(int i=0;i<24;i++) a->on_frame(); };
+      ram[W+8]=0; k=said.size(); for(int i=0;i<23;i++) a->on_frame(); CHECK(said.size()==k,"start notice: closing, the row waits");
+      a->on_frame(); CHECK(said.size()==k+1 && said.back()==sh,"start notice: closing reads the start menu's row");
+      a->on_frame(); CHECK(said.size()==k+1,"start notice: closed, once");
+      // Start: the manual's list (the cursor set up), a page, and back.
+      ram[W]=15; ram[W+8]=2; ram[W+0x10a4]=1; ram[W+0x10ec]=0; ram[WC]=0xc; ram[WC+4]=0; ram[WC+0xc]=2; ram[WC+0x20]=0; ram[WC+0x24]=2;
+      k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Manual, Start Menu. Welcome to DISSIDIA 012 FINAL FANTASY!","start manual: opening names the heading and the topic");
+      ram[WC+4]=1; a->on_frame(); CHECK(said.back()=="PP Catalog Unlocked!","start manual: a move on the list");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual, Start Menu: PP Catalog Unlocked!, 2 of 3","start manual: query on the list");
+      ram[W+8]=5; a->on_frame(); CHECK(said.back()=="PP Catalog Unlocked! The PP Catalog has been unlocked! Take a look.","start manual: a topic's page");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Manual, Start Menu, PP Catalog Unlocked! The PP Catalog has been unlocked! Take a look.","start manual: query on a page");
+      ram[W+8]=2; a->on_frame(); CHECK(said.back()=="PP Catalog Unlocked!","start manual: back on the list");
+      ram[0x096aebec]=1; ram[0x096aec14]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"start manual: the main row under it not said");
+      ram.erase(GH); settle(); CHECK(said.size()==k+1 && said.back()==bh,"start manual: closing reads the start menu's row");
+      // Each guard leaves the notice unread: the menu's row is said again as it goes.
+      struct SG { uint32_t at, bad; const char* m; } sg[]={ {W+0xedc,P,"start notice: another file"}, {W+0xee0,2,"start notice: another table"},
+        {W+8,2,"start notice: the list's state"}, {WC,4,"start notice: a cursor set up"}, {W+0x18,31,"start notice: too many topics"},
+        {W+0x10a4,3,"start notice: a page past the topics"} };
+      for(const SG& g: sg){ notice(); a->on_frame(); CHECK(said.back()==pp,g.m); uint32_t keep=ram[g.at]; ram[g.at]=g.bad; settle(); CHECK(said.back()==bh,g.m); ram[g.at]=keep; }
+      // A title that is only the diamond: nothing to read.
+      put1(5,0x25c6,""); rec(4,1,5,11); notice(); ram[W+0x18]=5; a->on_frame(); CHECK(said.back()==pp,"start notice: before a title of only the diamond");
+      ram[W+0x10a4]=4; k=said.size(); a->on_frame(); CHECK(said.size()==k,"start notice: a title of only the diamond, silent");
+      ram[W+0x18]=3; settle();
+      // With the menu's pak out of reach its row loses its help line too.
+      notice(); a->on_frame(); ram[0x096aea74]=0x0a000000; k=said.size(); settle(); CHECK(said.size()==k+1 && said.back()=="Battle Mode","start notice: the menu's pak out of reach"); ram[0x096aea74]=PH;
+      notice(); a->on_frame(); ram[W+0x18]=0; k=said.size(); settle(); CHECK(said.size()==k+1 && said.back()==bh,"start notice: no topics");
+      ram.erase(GH); a->on_frame(); }
     // Battle Mode's submenu: rows 21 to 23 drawn, the cursor's row again at 32 + k.
     for(int i=2;i<7;i++) lit(i,0);
     ram[0x096aec18]=8; ram[0x096aec1c]=0; ram[0x096aec24]=2; ram[0x096aec44]=0;

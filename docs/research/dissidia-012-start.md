@@ -20012,6 +20012,53 @@ color and icon skips, the space before + and -, the line break, the
 box's item check, Equipment, the wait and its limit, the trimming and
 the empty line).
 
+## Addendum 143: the start menu's notices and manual
+
+After the first chapter's report, the start menu opened a "PP Catalog
+Unlocked!" notice over itself, and it was silent. Start on the start
+menu opens a manual of those notices, and that was silent too.
+
+Both use the guide's window (addenda 123 and 125, the word at
+0x08B84B4C), but with the start menu's own "mess pak" (the handle at
+0x096AEA74) and its table 1. Line 0 is "Start Menu", lines 1 to 7 the
+titles ("◆Welcome to DISSIDIA 012 FINAL FANTASY!", "◆PP Catalog
+Unlocked!", "Modes Unlocked!" and others), lines 8 to 15 their texts.
+On the disc page 0 is title 1 with text 8, page 1 title 3 with text
+11.
+
+- The manual (P+0 15) reads as Customization's manual does: the list
+  with its cursor at P+0x10A0 set up, a topic's page in state 5.
+- A notice (P+0 10) is the same window in state 5, opened on its page
+  by the game, with the list's cursor never set up: its first word is
+  0, and its row word (P+0x10A4) is the page.
+
+While either is up, the start menu's row under it isn't said. When it
+closes the row is said again, after the menu's usual 24-frame wait.
+
+What it says, on the disc:
+
+- At the first chapter's end, back on the start menu: "PP Catalog
+  Unlocked! The PP Catalog has been unlocked! You can use the PP
+  gained throughout the game to add new content! ... Circle to close."
+  Where Am I reads it again. Circle: "Story Mode. Unlock gateways
+  around the world map to progress through the story."
+- Start: "Manual, Start Menu. Welcome to DISSIDIA 012 FINAL
+  FANTASY!", Down "PP Catalog Unlocked!", Cross reads its page, Where
+  Am I "Manual, Start Menu, PP Catalog Unlocked! The PP Catalog ...",
+  Circle back to the list, Circle again the start menu's row.
+
+The text's " + " bullets are read as they stand.
+
+Not checked: a notice of more than one text, and the other notices
+(Modes Unlocked!, New Inventory!, You Got an Artifact! and the rest);
+the test save has only reached the first.
+
+Tests: 2751 passed, 0 failed (+34 checks). Sabotage: each of 24
+mutants fails at least one check (the window's file and table, the
+notice's state and cursor checks, the topics' limit and the page
+below them, Circle named, the page turn, the manual's lines, the
+key's parts, the row kept quiet and said again on close, and Where Am
+I).
 ## Addendum 144: the PP Catalog
 
 The PP Catalog (start menu > PP Catalog) is read from its screen
@@ -20086,7 +20133,7 @@ Not read: the Complete percentage (its value wasn't found) and the
 NEW markers. Not checked on the disc: an item that can be bought
 again, a bought item on the other tabs and an alternate costume.
 
-Tests: 2812 passed, 0 failed (+95 checks). Sabotage: each of 44
+Tests: 2846 passed, 0 failed (+95 checks). Sabotage: each of 44
 mutants fails at least one check (each of the screen's checks, the
 box's checks, each filler kind, bought, locked and not enough PP,
 the again-buyable rule, the blurb, the page and banner said once,
