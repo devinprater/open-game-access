@@ -98,6 +98,11 @@ struct Host {
     bool (*spu_read)(void* ctx, uint32_t reg, uint16_t* out);
     bool (*spu_write)(void* ctx, uint32_t reg, uint16_t value);
     int  (*spu_key_ons)(void* ctx, OgaSpuKeyOn* out, int max);
+    /// Write one 32-bit word of guest memory. Optional: nullptr means this
+    /// backend exposes no write path, and an adapter must not promise to
+    /// change the game's audio. Used by the PSP reader to place the voices of
+    /// SCREAM sound handles after the game has started them.
+    bool (*write32)(void* ctx, uint32_t addr, uint32_t value);
 };
 
 /// One accessibility query, mapped to whatever the player's input device sends.

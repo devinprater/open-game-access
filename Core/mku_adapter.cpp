@@ -1335,6 +1335,9 @@ constexpr int   kSfMilestoneRearm = 5;   // percent points above a milestone
 constexpr float kSfFoeHiHz = 1200.0f, kSfFoeLoHz = 300.0f;
 constexpr float kSfOwnHiHz = 800.0f,  kSfOwnLoHz = 200.0f;
 constexpr float kSfFoePan = 0.8f, kSfOwnPan = -0.8f;
+void VoiceDropBegin(int side);
+void MkuVoicePanFrame(void);
+void VoicePanReset(void);
 
 int SfPct(float frac)
 {
@@ -1413,14 +1416,22 @@ void WatchMkuHealthCues(void)
 {
     if (InFight()) {
         // Versus: P1 is the reader's side, P2 the foe.
-        SfTrackSide(g_sfOwnTrack, 1 + u32(kP1FighterIdAddr),
-                    f32(kP1HpAddr), false);
-        SfTrackSide(g_sfFoeTrack, 1 + u32(kP2FighterIdAddr),
-                    f32(kP2HpAddr), true);
-        if (f32(kP1HpAddr) <= 0.0f) g_sfOwnTrack = MkuHealthTrack{};
-        if (f32(kP2HpAddr) <= 0.0f) g_sfFoeTrack = MkuHealthTrack{};
+        float hp1 = f32(kP1HpAddr);
+        float hp2 = f32(kP2HpAddr);
+        uint32_t who1 = 1 + u32(kP1FighterIdAddr);
+        uint32_t who2 = 1 + u32(kP2FighterIdAddr);
+        bool drop1 = g_sfOwnTrack.who == who1 && g_sfOwnTrack.prev > hp1;
+        bool drop2 = g_sfFoeTrack.who == who2 && g_sfFoeTrack.prev > hp2;
+        SfTrackSide(g_sfOwnTrack, who1, hp1, false);
+        SfTrackSide(g_sfFoeTrack, who2, hp2, true);
+        if (drop1) VoiceDropBegin(0);
+        if (drop2) VoiceDropBegin(1);
+        MkuVoicePanFrame();
+        if (hp1 <= 0.0f) g_sfOwnTrack = MkuHealthTrack{};
+        if (hp2 <= 0.0f) g_sfFoeTrack = MkuHealthTrack{};
         return;
     }
+    VoicePanReset();
     if (g_boutLive) {
         // Konquest bout: same struct, Konquest ids — tagged apart
         // from the versus ids so the tracks never share a latch.
@@ -1443,6 +1454,125 @@ void SfReset(void)
     g_sfPendFoeHz = g_sfPendOwnHz = 0.0f;
     g_sfOwnTrack = MkuHealthTrack{};
     g_sfFoeTrack = MkuHealthTrack{};
+}
+
+// ---- SCREAM character-voice panning ----------------------------------------
+//
+// MKU's SCREAM mixer keeps 32 sound handles at 0x08DD3DE8 (stride 0x68),
+// and its update loop copies each active handle's left/right volume
+// (+0x3C/+0x40) into sceSasSetVolume every frame. The game writes equal
+// values there for every fight voice (632/632 measured calls in a practice
+// fight were centred). After a hit, the losing fighter's hurt voices key on
+// a few frames later; learning those sample addresses lets this reader pan
+// only the character voices it has actually seen, leaving the announcer,
+// music and stage sounds centred. The pan is fixed to the same sides as the
+// health beeps (P1 left, P2 right) because MKU's arena is a 3D corridor and
+// a fighter can cross up; ownership, not screen projection, is the stable
+// cue for a blind listener.
+constexpr uint32_t kSasHandleBase = 0x08DD3DE8u;
+constexpr int kSasHandleCount = 32;
+constexpr uint32_t kSasHandleStride = 0x68u;
+constexpr uint32_t kSasLeftOff = 0x3Cu;
+constexpr uint32_t kSasRightOff = 0x40u;
+constexpr uint32_t kSasSampleOff = 0x50u;
+constexpr uint32_t kSasSizeOff = 0x54u;
+constexpr uint32_t kSasMaxVoiceBytes = 16384u;
+constexpr uint32_t kSasMinVoiceBytes = 256u;
+constexpr float kMkuVoicePan = 0.55f;
+constexpr int kMkuLearnFrames = 8;
+constexpr int kMkuSetCap = 64;
+
+struct MkuVoiceLearn {
+    uint32_t set[kMkuSetCap];
+    int n = 0;
+    uint32_t pre[32];
+    int preN = 0;
+    int frames = 0;
+};
+MkuVoiceLearn g_voiceLearn[2];      // [0] P1 (left), [1] P2 (right)
+uint32_t g_lastSamples[32];
+int g_lastSampleCount = 0;
+
+bool VoiceSetHas(const MkuVoiceLearn& v, uint32_t sample)
+{
+    for (int i = 0; i < v.n; i++) if (v.set[i] == sample) return true;
+    return false;
+}
+
+void VoiceSetAdd(MkuVoiceLearn& v, uint32_t sample)
+{
+    if (!sample || v.n >= kMkuSetCap || VoiceSetHas(v, sample)) return;
+    v.set[v.n++] = sample;
+}
+
+// Snapshot the samples active last frame as the "already playing" baseline.
+void VoiceDropBegin(int side)
+{
+    if (side < 0 || side > 1) return;
+    MkuVoiceLearn& v = g_voiceLearn[side];
+    v.preN = g_lastSampleCount;
+    for (int i = 0; i < v.preN; i++) v.pre[i] = g_lastSamples[i];
+    v.frames = kMkuLearnFrames;
+}
+
+void MkuVoicePanFrame(void)
+{
+    if (!g_host || !g_host->write32) return;
+    uint32_t now[32];
+    int nowN = 0;
+    for (int i = 0; i < kSasHandleCount; i++) {
+        uint32_t h = kSasHandleBase + (uint32_t) i * kSasHandleStride;
+        uint32_t sample = g_host->read32(g_host->ctx, h + kSasSampleOff);
+        uint32_t size = g_host->read32(g_host->ctx, h + kSasSizeOff);
+        uint32_t l = g_host->read32(g_host->ctx, h + kSasLeftOff);
+        uint32_t r = g_host->read32(g_host->ctx, h + kSasRightOff);
+        if (l == 0 && r == 0) continue;
+        if (sample < 0x08000000u || sample > 0x09FFFF00u) continue;
+        if (size < kSasMinVoiceBytes || size > kSasMaxVoiceBytes) continue;
+        bool seenNow = false;
+        for (int j = 0; j < nowN; j++) if (now[j] == sample) seenNow = true;
+        if (!seenNow && nowN < 32) now[nowN++] = sample;
+
+        // Learn samples that started during a hit's aftermath and were not
+        // already sounding before the hit.
+        for (int side = 0; side < 2; side++) {
+            MkuVoiceLearn& v = g_voiceLearn[side];
+            if (v.frames <= 0) continue;
+            bool pre = false;
+            for (int j = 0; j < v.preN; j++) if (v.pre[j] == sample) pre = true;
+            if (!pre) VoiceSetAdd(v, sample);
+        }
+
+        bool in1 = VoiceSetHas(g_voiceLearn[0], sample);
+        bool in2 = VoiceSetHas(g_voiceLearn[1], sample);
+        if (in1 == in2) continue;   // unlearned, or ambiguous: leave centred
+        float pan = in1 ? -kMkuVoicePan : kMkuVoicePan;
+        if (l > 0xFFFFu || r > 0xFFFFu) continue;
+        uint32_t base, nl, nr;
+        if (pan > 0.0f) {
+            base = r >= l ? r : l;      // right is untouched by a right pan
+            nl = (uint32_t) (base * (1.0f - pan) + 0.5f);
+            nr = base;
+        } else {
+            base = l >= r ? l : r;      // left is untouched by a left pan
+            nl = base;
+            nr = (uint32_t) (base * (1.0f + pan) + 0.5f);
+        }
+        if (nl > 0xFFFFu) nl = 0xFFFFu;
+        if (nr > 0xFFFFu) nr = 0xFFFFu;
+        if (nl != l) g_host->write32(g_host->ctx, h + kSasLeftOff, nl);
+        if (nr != r) g_host->write32(g_host->ctx, h + kSasRightOff, nr);
+    }
+    g_lastSampleCount = nowN;
+    for (int i = 0; i < nowN; i++) g_lastSamples[i] = now[i];
+    for (int side = 0; side < 2; side++)
+        if (g_voiceLearn[side].frames > 0) g_voiceLearn[side].frames--;
+}
+
+void VoicePanReset(void)
+{
+    for (int i = 0; i < 2; i++) g_voiceLearn[i] = MkuVoiceLearn{};
+    g_lastSampleCount = 0;
 }
 
 // The cue feed (adapter.h CueSnapshot): silent, read-only, polled

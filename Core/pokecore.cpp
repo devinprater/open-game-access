@@ -1076,6 +1076,15 @@ static int HostSpuKeyOns(void* ctx, OgaSpuKeyOn* out, int max)
     return ps1_spu_key_ons(core->ps1, out, max);
 }
 
+/* The adapter's guest-memory write verb (Host::write32). Only a backend that
+ * implements OgaCoreOps::write has a path; the PSP uses psp_debug_write. */
+static bool HostWrite32(void* ctx, uint32_t addr, uint32_t value)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->backend.ops || !core->backend.ops->write) return false;
+    return core->backend.ops->write(core->backend.state, addr, 4, value);
+}
+
 // One Host per core, held in the core so its lifetime matches.
 static void BuildHost(PokeCore* core)
 {
@@ -1096,6 +1105,7 @@ static void BuildHost(PokeCore* core)
     core->host.spu_read       = HostSpuRead;
     core->host.spu_write      = HostSpuWrite;
     core->host.spu_key_ons    = HostSpuKeyOns;
+    core->host.write32        = HostWrite32;
     core->host.ctx        = core;
 }
 

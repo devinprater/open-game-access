@@ -3304,3 +3304,19 @@ that consumes the name list at 0x09DA3xxx.
   voice; the next probe should label key-ons by the frame's health drop to
   separate P1 and P2 sample sets, then pan only those handles.
 
+
+### Panning implemented (2026-12-18)
+
+- The adapter now learns each fighter's voice samples from the hit moments:
+  after a health drop it snapshots the samples already active on the previous
+  frame, then adds the samples that start in the next 8 frames. In a Practice
+  fight where only Kenshi lost health, the learned set was exactly the P2
+  hurt/impact samples (085E.... and 084B....); the P1 samples (0867.... and
+  0851....) stayed out.
+- It writes the learned handle's left/right volumes at +0x3C/+0x40 with a
+  fixed 0.55 pan (P1 left, P2 right), preserving the game's base volume on
+  the untouched channel. Measured through the HLE probe: 627 of 2,692
+  sceSasSetVolume calls became unequal, starting at frame 3274 after the
+  first hit; announcer and unattributed sounds stayed centred.
+- Host::write32 was the only new host seam, wired through the existing
+  OgaCoreOps::write path (PSP's psp_debug_write).
