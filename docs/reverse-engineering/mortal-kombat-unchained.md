@@ -3313,6 +3313,9 @@ that consumes the name list at 0x09DA3xxx.
   fight where only Kenshi lost health, the learned set was exactly the P2
   hurt/impact samples (085E.... and 084B....); the P1 samples (0867.... and
   0851....) stayed out.
+- The attacker side is learned too: samples that started in the 45 frames
+  before a hit and are not known to the victim are credited to the other
+  fighter, so attack grunts pan with their owner.
 - It writes the learned handle's left/right volumes at +0x3C/+0x40 with a
   fixed 0.55 pan (P1 left, P2 right), preserving the game's base volume on
   the untouched channel. Measured through the HLE probe: 627 of 2,692

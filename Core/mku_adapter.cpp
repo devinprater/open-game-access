@@ -1480,7 +1480,9 @@ constexpr uint32_t kSasMaxVoiceBytes = 16384u;
 constexpr uint32_t kSasMinVoiceBytes = 256u;
 constexpr float kMkuVoicePan = 0.55f;
 constexpr int kMkuLearnFrames = 8;
+constexpr int kMkuAttackerFrames = 45;
 constexpr int kMkuSetCap = 64;
+constexpr int kMkuRecentCap = 256;
 
 struct MkuVoiceLearn {
     uint32_t set[kMkuSetCap];
@@ -1492,6 +1494,10 @@ struct MkuVoiceLearn {
 MkuVoiceLearn g_voiceLearn[2];      // [0] P1 (left), [1] P2 (right)
 uint32_t g_lastSamples[32];
 int g_lastSampleCount = 0;
+struct MkuRecentSample { uint32_t sample; int frame; };
+MkuRecentSample g_recentSamples[kMkuRecentCap];
+int g_recentCount = 0;
+int g_panFrame = 0;
 
 bool VoiceSetHas(const MkuVoiceLearn& v, uint32_t sample)
 {
@@ -1506,6 +1512,20 @@ void VoiceSetAdd(MkuVoiceLearn& v, uint32_t sample)
 }
 
 // Snapshot the samples active last frame as the "already playing" baseline.
+// Sounds that started in the frames just before a hit are the attacker's:
+// learn those not already known to belong to the victim.
+void VoiceLearnAttacker(int victimSide)
+{
+    int attacker = 1 - victimSide;
+    for (int i = 0; i < g_recentCount; i++) {
+        int age = g_panFrame - g_recentSamples[i].frame;
+        if (age < 0 || age > kMkuAttackerFrames) continue;
+        uint32_t sample = g_recentSamples[i].sample;
+        if (VoiceSetHas(g_voiceLearn[victimSide], sample)) continue;
+        VoiceSetAdd(g_voiceLearn[attacker], sample);
+    }
+}
+
 void VoiceDropBegin(int side)
 {
     if (side < 0 || side > 1) return;
@@ -1513,11 +1533,13 @@ void VoiceDropBegin(int side)
     v.preN = g_lastSampleCount;
     for (int i = 0; i < v.preN; i++) v.pre[i] = g_lastSamples[i];
     v.frames = kMkuLearnFrames;
+    VoiceLearnAttacker(side);
 }
 
 void MkuVoicePanFrame(void)
 {
     if (!g_host || !g_host->write32) return;
+    g_panFrame++;
     uint32_t now[32];
     int nowN = 0;
     for (int i = 0; i < kSasHandleCount; i++) {
@@ -1563,6 +1585,22 @@ void MkuVoicePanFrame(void)
         if (nl != l) g_host->write32(g_host->ctx, h + kSasLeftOff, nl);
         if (nr != r) g_host->write32(g_host->ctx, h + kSasRightOff, nr);
     }
+    // Remember newly started samples for the attacker-learning window.
+    for (int i = 0; i < nowN; i++) {
+        bool wasPlaying = false;
+        for (int j = 0; j < g_lastSampleCount; j++)
+            if (g_lastSamples[j] == now[i]) wasPlaying = true;
+        if (!wasPlaying && g_recentCount < kMkuRecentCap) {
+            g_recentSamples[g_recentCount].sample = now[i];
+            g_recentSamples[g_recentCount].frame = g_panFrame;
+            g_recentCount++;
+        }
+    }
+    if (g_recentCount >= kMkuRecentCap) {
+        memmove(g_recentSamples, g_recentSamples + kMkuRecentCap / 2,
+                sizeof(MkuRecentSample) * (kMkuRecentCap / 2));
+        g_recentCount = kMkuRecentCap / 2;
+    }
     g_lastSampleCount = nowN;
     for (int i = 0; i < nowN; i++) g_lastSamples[i] = now[i];
     for (int side = 0; side < 2; side++)
@@ -1573,6 +1611,8 @@ void VoicePanReset(void)
 {
     for (int i = 0; i < 2; i++) g_voiceLearn[i] = MkuVoiceLearn{};
     g_lastSampleCount = 0;
+    g_recentCount = 0;
+    g_panFrame = 0;
 }
 
 // The cue feed (adapter.h CueSnapshot): silent, read-only, polled
