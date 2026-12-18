@@ -3229,6 +3229,53 @@ int main(){
       W(L+0x5C,4); run(1); W(O+0x38,O+0x144); W(O+0x3C,O+0xB0); W(O+0x44,2); W(O+0x48,1); k=said.size(); W(L+0x5C,3); run(1);
       CHECK(said.size()==k+1 && said.back()=="Loaded. Cross to start.","oi: slot kinds out of order, the Next prompt");
       W(L+0x5C,4); run(1); W(O+0x38,O+0x50); W(O+0x3C,O+0xB0); W(O+0x40,O+0x144); W(O+0x44,0); W(O+0x48,1); W(O+0x4C,2); W(O+0xF3C,0); run(1); }
+    // Addendum 142: the effect box under the stats. The widget at O+0x678: +4 a handle {count,
+    // table} of a "UTF8" table, +12 the item it shows; the item's definition has its line at +4.
+    { const uint32_t HE=0x08CCB000u, T8=0x08CCB100u, E=O+0x678;
+      // Four lines are laid out but three counted, so the fourth is there to be read past the count.
+      auto utf8tab=[&](const std::vector<std::string>& ls){ uint32_t nl=(uint32_t)ls.size(); W(T8,0x38465455u); W(T8+4,nl-1); uint32_t off=4+nl;
+        for(uint32_t i=0;i<nl;i++){ W(T8+8+2*i,off); uint32_t a2=T8+2*off, len=(uint32_t)ls[i].size(); W(a2,len+1);
+          for(uint32_t c=0;c<len;c++) W(a2+2+c,(uint8_t)ls[i][c]); W(a2+2+len,0); off+=(2+len+1+1)/2; } };
+#define U8L(x) std::string(x, sizeof(x) - 1)
+      utf8tab({ U8L("\x10\x00" "A\x01\x01\xff" "Defense\x1b\x00-50%"),
+                U8L("\x10\x00\x01\x01\x81\xff" "Basic Accessory\x1b\x00\n\x10\x00" "A\x01\x01\xff" "Damage\x1b\x00+3%"),
+                U8L("\x1e\x00" "QQ" "Caf\xc3\xa9\xe3\x80\x80" "LUK\x1b\x00+1\xe3\x80\x80"),
+                U8L("Hidden") });
+#undef U8L
+      W(HE,3); W(HE+4,T8); W(ID+4,1); W(ID+0x44+4,0);
+      const std::string BG="Battlegen: Sky Pirate's Desire, 1 of 1. Effect: Defense -50%.";
+      W(L+0x5C,3); run(1); CHECK(said.back().rfind("Opponent Info. Vaan",0)==0,"oi effect: on Opponent Info");
+      W(E+4,HE); W(E+12,0); k=said.size(); W(O+0xF3C,1); run(1);
+      CHECK(said.size()==k+1 && said.back()=="Accessories: Power Ring, 1 of 1. Effect: Basic Accessory. Damage +3%.","oi effect: the Accessories page with its effect");
+      k=said.size(); W(O+0xF3C,2); run(3); CHECK(said.size()==k,"oi effect: the box behind, waited for");
+      W(E+12,0x143); run(1); CHECK(said.size()==k+1 && said.back()==BG,"oi effect: the box caught up, read");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().find("Luck 10. "+BG+" Battle BGM")!=std::string::npos,"oi effect: Where Am I with the effect");
+      k=said.size(); W(O+0xF3C,1); run(30); CHECK(said.size()==k,"oi effect: waited 30 frames for the box");
+      run(1); CHECK(said.size()==k+1 && said.back()=="Accessories: Power Ring, 1 of 1.","oi effect: the box never came, the item without it");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().find("Power Ring, 1 of 1. Battle BGM")!=std::string::npos,"oi effect: Where Am I with the box behind, no effect");
+      W(E+12,0); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Power Ring, 1 of 1. Effect: Basic Accessory. Damage +3%. Battle BGM")!=std::string::npos,"oi effect: Where Am I once it shows");
+      W(ID+4,2); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Power Ring, 1 of 1. Effect: Café LUK +1. Battle BGM")!=std::string::npos,"oi effect: icons skipped, UTF-8 and the wide space read");
+      W(ID+4,1);
+      // Each check off: the item without its effect.
+      uint32_t L1=T8+2*ram[T8+8+2];
+      // The header check: line 1 pointed into the header, at the third offset, made to read as "Z".
+      struct { uint32_t ad, v, ad2, v2, ad3, v3; const char* m; } ebad[] = {
+        {T8,0x38465454u,0,0,0,0,"oi effect: not a UTF8 table, no effect"}, {T8+4,4,0,0,0,0,"oi effect: table count not the handle's, no effect"},
+        {ID+4,3,0,0,0,0,"oi effect: line past the count, no effect"}, {ID+4,0xFFFF,0,0,0,0,"oi effect: a negative line, no effect"},
+        {T8+8+2,6,T8+12,2,T8+14,'Z',"oi effect: offset inside the header, no effect"}, {L1,0,0,0,0,0,"oi effect: an empty line, no effect"},
+        {L1,0x201,0,0,0,0,"oi effect: a line too long, no effect"}, {L1+2+6,0xFF,0,0,0,0,"oi effect: not UTF-8, no effect"},
+        {HE+4,0x0A000000u,0,0,0,0,"oi effect: table outside RAM, no effect"}, {E+4,0,0,0,0,0,"oi effect: no handle, no effect"},
+        {E+4,0x0A000000u,0x0A000000u,3,0x0A000004u,T8,"oi effect: handle outside RAM, no effect"} };
+      for(auto& b: ebad){ uint32_t keep=ram[b.ad], keep2=b.ad2?ram[b.ad2]:0, keep3=b.ad3?ram[b.ad3]:0;
+        ram[b.ad]=b.v; if(b.ad2) ram[b.ad2]=b.v2; if(b.ad3) ram[b.ad3]=b.v3; a->command(oga::Command::WhereAmI);
+        CHECK(said.back().find("Power Ring, 1 of 1. Battle BGM")!=std::string::npos,b.m); ram[b.ad]=keep; if(b.ad2) ram[b.ad2]=keep2; if(b.ad3) ram[b.ad3]=keep3; }
+      W(ID+4,3); W(T8+4,4); W(HE,4); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Effect: Hidden.")!=std::string::npos,"oi effect: the fourth line once counted"); W(ID+4,1); W(T8+4,3); W(HE,3);
+      W(L1+2+6,(uint8_t)'B'); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Effect: Basic Accessory. Damage +3%.")!=std::string::npos,"oi effect: all back");
+      // No table behind the box: nothing to wait for.
+      W(E+4,0); W(E+12,0x99); k=said.size(); W(O+0xF3C,2); run(1); CHECK(said.size()==k+1 && said.back()=="Battlegen: Sky Pirate's Desire, 1 of 1.","oi effect: no table, no wait");
+      // Equipment has no effect box.
+      W(E+4,HE); W(E+12,0x65); W(ID+0x44,0x65); W(O+0xF3C,0); run(1); CHECK(said.back()=="Equipment: Leather Armor, 2 of 2.","oi effect: none on Equipment, though the box names its number"); W(ID+0x44,0x143);
+      W(E+4,0); W(E+12,0); run(1); }
     // The object's checks: each one off falls back to the Next prompt.
     struct { uint32_t ad, v; const char* m; } obad[] = {
       {O+0x38,O+0x54,"oi: first list pointer off, the Next prompt"}, {O+0x3C,0,"oi: second list pointer off, the Next prompt"},
