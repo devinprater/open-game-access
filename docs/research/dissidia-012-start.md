@@ -20059,3 +20059,83 @@ notice's state and cursor checks, the topics' limit and the page
 below them, Circle named, the page turn, the manual's lines, the
 key's parts, the row kept quiet and said again on close, and Where Am
 I).
+## Addendum 144: the PP Catalog
+
+The PP Catalog (start menu > PP Catalog) is read from its screen
+task. The word at 0x089D6668 is the task (0 on other screens) and
+its +0x138 the arena X:
+
+- X+0x884 the catalog file F. Its header is an s16 4, then the five
+  tabs' item counts (117, 44, 31, 93, 41 on the disc). The items
+  follow from F+0x10, 28 bytes each, tab after tab.
+- X+0x88C the handle of the screen's mess pak. Table 0 holds the
+  screen's own lines (5 "Use PP to obtain this item?", 6 "New items
+  added to the PP Catalog!", 7 "You can now play as X!") and the
+  items' names; 1 stage names, 2 character names, 3 the items'
+  descriptions, 4 rulesets, 6 music, 7 the characters' blurbs, 8
+  Arcade Mode's courses.
+- X+0x10E4 the tab's rows (each an item number within the tab),
+  X+0x14E4 a pointer to the tab's first item, X+0x14E8 the tab
+  (Characters, System, Calendar, Icons, Etc), X+0x14F8 the screen's
+  mode and X+0x1500 the PP.
+- The mode is 0x100 on the list, with 0x2 for the Yes or No box, 0x10
+  for a character's unlock page and 0x200 for the "New items" banner.
+- The list object is X+0xB80 (tag 10, +4 the tab again) with its
+  cursor at +0x2C (tag 12, +4 the row, +0xC the last row). The box's
+  cursor is X+0xBD8 (tag 9, +4 0 for Yes and 1 for No, +0xC 1). It
+  keeps its value after the box closes, so it is only read while the
+  mode has 0x2.
+
+An item: +0 its cost, +4 its name line and +6 its description line
+(table 0 and 3), +8 a limit, +0xC the event flag its row is grey
+without (the level before it), +0xE the flag that buying it sets,
++0x12 its kind, and the name's and the description's filler at
++0x14 and +0x18: a kind, then a value (0 a number, 1 a character, 2
+a stage, 5 a ruleset, 7 a song, 9 an Arcade course). Code 0x13 in a
+line is where the filler goes, as in "Unlocks <13> as a playable
+character." Buying Garland set flag 701 and took the PP from 120 to
+90. The game's own row state (0x08A2C944) gives 0x80 for a bought
+row from the same flag; rows that cost more than the PP are drawn
+grey separately. An item with a limit and kind -1 can be bought
+again and again, so it never says bought.
+
+The unlock page's blurb is the character's line in table 7, in the
+roster screen's order: character c is line c+1 for 0 to 19, the same
+line for 21 and 22, 23 for Chaos (20), c-21 for 45 to 52 and 32 for
+62. Its "[Nemesis]" becomes "Nemesis.".
+
+What it says, on the disc (a clear save with 120 PP):
+
+- Arriving: "PP Catalog, Characters, 120 PP. Garland, 30 PP. Unlocks
+  Garland as a playable character."
+- Down: "The Emperor, 30 PP. Unlocks The Emperor as a playable
+  character."
+- R: "System. Preset - Lv 50, 900 PP, not enough PP. Unlocks "Lv 50"
+  characters in preset customization options for Arcade and
+  Communications Modes."
+- On Calendar: "EXP Icon Boost Lv 3, 120 PP, locked. Increases the
+  bonus to EXP ..."
+- Cross: "Use PP to obtain this item? Yes.", then "No" and "Yes" as it
+  moves.
+- Yes: "You can now play as Garland! Nemesis. Destroys foes with
+  heavy attacks from a multiform weapon. Cross to close.", then
+  "New items added to the PP Catalog! Garland, bought. 90 PP."
+- No: "The Emperor, 30 PP. 90 PP." once the box is gone.
+- Where Am I: "PP Catalog, Characters, 120 PP. Garland, 30 PP, 1 of
+  60. Unlocks Garland as a playable character. L and R change
+  categories."
+
+After Yes the mode is the plain list for 5 frames before the unlock
+page comes up, so the row waits 12 frames after the box before it is
+said again.
+
+Not read: the Complete percentage (its value wasn't found) and the
+NEW markers. Not checked on the disc: an item that can be bought
+again, a bought item on the other tabs and an alternate costume.
+
+Tests: 2846 passed, 0 failed (+95 checks). Sabotage: each of 44
+mutants fails at least one check (each of the screen's checks, the
+box's checks, each filler kind, bought, locked and not enough PP,
+the again-buyable rule, the blurb, the page and banner said once,
+the box's choice said once, the wait after the box, a new tab during
+the wait, and the empty filler).

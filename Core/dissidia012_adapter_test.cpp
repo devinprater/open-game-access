@@ -4893,4 +4893,131 @@ int main(){
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=B&&ad<O+0x500)||(ad>=RP&&ad<RP+12)||(ad>=HDR&&ad<END+64)||(ad>=TBL&&ad<TBL+0x1000)||ad==HOLD+4||ad==0x089D726C||(ad>=FW&&ad<FW+0x100);
       it=drop?ram.erase(it):std::next(it); }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"options: cleared, silent"); }
+  // The PP Catalog (start menu > PP Catalog; addendum 144): the screen task's arena, the catalog
+  // file's items, the list's cursor, the Yes or No box, the unlock page and the banner.
+  { const uint32_t ST=0x089D6668, S=0x09A00000, X=0x09A10000, O=X+0xB80, F=0x09A20000, H=0x09A30000, P=0x09A40000, FW=0x08BCCCC0;
+    auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=9; ram[H]=P;
+    uint32_t offs[9];
+    for(uint32_t t=0;t<9;t++){ ram[P+0x10+8*t]=0x1000*(t+1); ram[P+0x1000*(t+1)]=40; offs[t]=0x40; }
+    auto put=[&](uint32_t t,int m,std::vector<uint32_t> u){ uint32_t TB=P+0x1000*(t+1); ram[TB+2+2*m]=offs[t]; uint32_t ad=TB+2*offs[t]; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; offs[t]+=(uint32_t)u.size()+2; };
+    auto txt=[](const char* t){ std::vector<uint32_t> u; for(;*t;t++) u.push_back(*t=='@'?0x13u:(uint8_t)*t); return u; };
+    put(0,5,txt("Use PP to obtain\nthis item?")); put(0,6,txt("New items added to the PP Catalog!")); put(0,7,txt("You can now play as @!"));
+    put(0,10,txt("@")); put(0,11,txt("EXP Boost Lv 3")); put(0,12,txt("Phoenix Down")); put(0,13,txt("Preset - Lv 50"));
+    put(0,14,txt("Stage")); put(0,15,txt("Song")); put(0,16,txt("Course")); put(0,17,txt("Rules"));
+    put(1,0,txt("Order's Sanctuary")); put(2,0,txt("Garland")); put(2,1,txt("The Emperor")); put(2,30,txt("Gilgamesh"));
+    put(3,0,txt("Unlocks @ as a playable character.")); put(3,1,txt("Boosts EXP by @%.")); put(3,2,txt("Adds @."));
+    put(3,3,txt("Revives once.")); put(3,4,txt("Number @ in the list."));
+    put(4,0,txt("Rookie")); put(6,0,txt("Prelude")); put(7,1,txt("[Nemesis] Destroys foes.")); put(8,0,txt("Warrior of Light's course"));
+    // The items: cost, name line, description line, limit, grey flag, bought flag, kind, fillers.
+    auto item=[&](uint32_t i,int cost,int nl,int dl,int lim,int grey,int flag,int kind,int nk,int nv,int dk,int dv){ uint32_t e=F+0x10+28*i;
+      ram[e]=(uint16_t)cost; ram[e+4]=(uint16_t)nl; ram[e+6]=(uint16_t)dl; ram[e+8]=(uint16_t)lim; ram[e+0xA]=0xFFFF; ram[e+0xC]=(uint16_t)grey;
+      ram[e+0xE]=(uint16_t)flag; ram[e+0x10]=0xFFFF; ram[e+0x12]=(uint16_t)kind; ram[e+0x14]=(uint16_t)nk; ram[e+0x16]=(uint16_t)nv; ram[e+0x18]=(uint16_t)dk; ram[e+0x1A]=(uint16_t)dv; };
+    ram[F]=4; ram[F+2]=3; ram[F+4]=2; ram[F+6]=1; ram[F+8]=1; ram[F+10]=1;
+    item(0,30,10,0,-1,-1,701,0,1,0,1,0); item(1,30,10,0,-1,-1,702,0,1,1,1,1); item(2,500,11,1,-1,703,705,0,3,-1,0,30);
+    item(3,900,13,4,-1,-1,706,0,3,-1,0,7); item(4,10,12,3,5,-1,704,-1,3,-1,3,-1);
+    item(5,40,15,2,-1,-1,707,0,3,-1,7,0); item(6,50,16,2,-1,-1,708,0,3,-1,9,0); item(7,60,17,2,-1,-1,709,0,3,-1,5,0);
+    ram[0x089D726C]=FW;
+    const int base[5]={0,3,5,6,7};
+    auto up=[&](int tab,int row,std::vector<uint32_t> rows){ ram[ST]=S; ram[S+0x138]=X; ram[X+0x884]=F; ram[X+0x88C]=H; ram[X+0x14E8]=tab; ram[X+0x14F8]=0x100;
+      ram[X+0x1500]=120; ram[X+0x14E4]=F+0x10+28*base[tab]; ram[O]=10; ram[O+4]=tab; ram[O+0x2C]=12; ram[O+0x30]=row; ram[O+0x38]=(uint32_t)rows.size()-1;
+      for(size_t i=0;i<rows.size();i++) ram[X+0x10E4+4*(uint32_t)i]=rows[i]; };
+    auto tab=[&](int t,int row,std::vector<uint32_t> rows){ ram[X+0x14E8]=t; ram[O+4]=t; ram[X+0x14E4]=F+0x10+28*base[t]; ram[O+0x30]=row; ram[O+0x38]=(uint32_t)rows.size()-1;
+      for(size_t i=0;i<rows.size();i++) ram[X+0x10E4+4*(uint32_t)i]=rows[i]; };
+    auto said1=[&](size_t k0){ return said.size()==k0+1; };
+    const std::string GAR="Garland, 30 PP. Unlocks Garland as a playable character.";
+    k=said.size(); up(0,0,{0,1,2}); a->on_frame();
+    CHECK(said1(k)&&said.back()=="PP Catalog, Characters, 120 PP. "+GAR,"catalog: arrival says the tab, the PP and the row");
+    a->on_frame(); CHECK(said1(k),"catalog: said once");
+    ram[O+0x30]=1; a->on_frame(); CHECK(said.back()=="The Emperor, 30 PP. Unlocks The Emperor as a playable character.","catalog: a new row with its filled-in description");
+    ram[O+0x30]=2; a->on_frame(); CHECK(said.back()=="EXP Boost Lv 3, 500 PP, locked, not enough PP. Boosts EXP by 30%.","catalog: locked, too dear, and a number filler");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="PP Catalog, Characters, 120 PP. EXP Boost Lv 3, 500 PP, locked, not enough PP, 3 of 3. Boosts EXP by 30%. L and R change categories.","catalog: Where Am I");
+    ram[FW+4*(703>>5)]=1u<<(703&31); ram[X+0x1500]=600; a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="PP Catalog, Characters, 600 PP. EXP Boost Lv 3, 500 PP, 3 of 3. Boosts EXP by 30%. L and R change categories.","catalog: its flag set and enough PP, plain");
+    ram[X+0x1500]=120; ram[FW+4*(703>>5)]=0;
+    ram[X+0x10E4+8]=0; a->on_frame(); CHECK(said.back()==GAR,"catalog: a row's item changes, the row is said");
+    ram[X+0x10E4+8]=2; a->on_frame();
+    tab(1,0,{1,0}); a->on_frame(); CHECK(said.back()=="System. Phoenix Down, 10 PP. Revives once.","catalog: a new tab is named before its row, through the row list");
+    ram[FW+4*(704>>5)]=1u<<(704&31); ram[O+0x30]=1; a->on_frame(); CHECK(said.back()=="Preset - Lv 50, 900 PP, not enough PP. Number 7 in the list.","catalog: row 2 of the tab");
+    ram[O+0x30]=0; a->on_frame(); CHECK(said.back()=="Phoenix Down, 10 PP. Revives once.","catalog: an item bought again and again never says bought");
+    tab(2,0,{0}); a->on_frame(); CHECK(said.back()=="Calendar. Song, 40 PP. Adds Prelude.","catalog: a song filler");
+    tab(3,0,{0}); a->on_frame(); CHECK(said.back()=="Icons. Course, 50 PP. Adds Warrior of Light's course.","catalog: a course filler");
+    tab(4,0,{0}); a->on_frame(); CHECK(said.back()=="Etc. Rules, 60 PP. Adds Rookie.","catalog: a ruleset filler");
+    { uint32_t e=F+0x10+28*7; ram[e+0x18]=2; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Adds Order's Sanctuary.")!=std::string::npos,"catalog: a stage filler");
+      ram[e+0x18]=4; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Rules, 60 PP, 1 of 1. Adds. L and R")!=std::string::npos,"catalog: a filler of no known kind is left out"); ram[e+0x18]=5; }
+    tab(0,0,{0,1,2}); ram[FW+4*(701>>5)]=1u<<(701&31); a->on_frame();
+    CHECK(said.back()=="Characters. Garland, bought. Unlocks Garland as a playable character.","catalog: a bought item");
+    ram[FW+4*(701>>5)]=0; ram[0x089D726C]=0; a->command(oga::Command::WhereAmI);
+    CHECK(said.back().rfind("PP Catalog, Characters, 120 PP. Garland, 30 PP, 1 of 3.",0)==0,"catalog: flags out of reach, not bought");
+    ram[O+0x30]=2; a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("PP Catalog, Characters, 120 PP. EXP Boost Lv 3, 500 PP, not enough PP, 3 of 3.",0)==0,"catalog: flags out of reach, not locked");
+    ram[O+0x30]=1; ram[0x089D726C]=FW; ram[F+0x10+28+8]=1; ram[FW+4*(702>>5)]=1u<<(702&31); a->command(oga::Command::WhereAmI);
+    CHECK(said.back().rfind("PP Catalog, Characters, 120 PP. The Emperor, bought, 2 of 3.",0)==0,"catalog: a limit with a kind still says bought");
+    ram[F+0x10+28+8]=0xFFFF; ram[FW+4*(702>>5)]=0; ram[O+0x30]=0; a->on_frame(); a->on_frame();
+    ram[0x089D726C]=FW;
+    // The box: its question with the choice, then the choice alone; the row once it's gone.
+    const uint32_t B=X+0xBD8;
+    k=said.size(); ram[X+0x14F8]=0x102; ram[B]=9; ram[B+4]=0; ram[B+0xC]=1; a->on_frame();
+    CHECK(said1(k)&&said.back()=="Use PP to obtain this item? Yes.","catalog: the box with its question");
+    ram[B+4]=1; a->on_frame(); CHECK(said.back()=="No","catalog: the box's choice moves");
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"catalog: the choice said once");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Use PP to obtain this item? No.","catalog: Where Am I on the box");
+    ram[B+4]=0; a->on_frame(); CHECK(said.back()=="Yes","catalog: back to Yes");
+    k=said.size(); ram[X+0x14F8]=0x100; run(12); CHECK(said.size()==k,"catalog: the row waits after the box goes");
+    a->on_frame(); CHECK(said1(k)&&said.back()=="Garland, 30 PP. 120 PP.","catalog: then the row and the PP");
+    // Yes: the purchase, the unlock page, then the banner with the row.
+    ram[X+0x14F8]=0x102; a->on_frame(); ram[FW+4*(701>>5)]=1u<<(701&31); ram[X+0x1500]=90; ram[X+0x14F8]=0x100; k=said.size(); run(5);
+    CHECK(said.size()==k,"catalog: between the box and the unlock page, silent");
+    ram[X+0x14F8]=0x110; a->on_frame(); CHECK(said1(k)&&said.back()=="You can now play as Garland! Nemesis. Destroys foes. Cross to close.","catalog: the unlock page with the blurb");
+    a->on_frame(); CHECK(said1(k),"catalog: the page said once");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="You can now play as Garland! Nemesis. Destroys foes. Cross to close.","catalog: Where Am I on the page");
+    k=said.size(); ram[X+0x14F8]=0x300; run(20); CHECK(said1(k)&&said.back()=="New items added to the PP Catalog! Garland, bought. 90 PP.","catalog: the banner, then the row and the PP");
+    ram[X+0x14F8]=0x100; k=said.size(); run(20); CHECK(said.size()==k,"catalog: the banner goes, silent");
+    { uint32_t e=F+0x10; ram[e+0x16]=30; ram[X+0x14F8]=0x110; a->on_frame(); CHECK(said.back()=="You can now play as Gilgamesh! Cross to close.","catalog: a character with no blurb");
+      ram[X+0x14F8]=0x100; ram[e+0x16]=0; a->on_frame(); a->on_frame(); }
+    // A box widget that doesn't check out is no box.
+    ram[X+0x14F8]=0x102; ram[B]=8; a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("PP Catalog, Characters, 90 PP. Garland, bought, 1 of 3.",0)==0,"catalog: another widget, no box");
+    ram[B]=9; ram[B+0xC]=2; a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("PP Catalog,",0)==0,"catalog: a box of three, no box");
+    ram[B+0xC]=1; ram[B+4]=2; a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("PP Catalog,",0)==0,"catalog: a choice past No, no box");
+    ram[B+4]=0; ram[X+0x14F8]=0x100; run(14); ram[FW+4*(701>>5)]=0; ram[X+0x1500]=120;
+    // A new tab while the row waits after the box: the tab's row, and nothing after it.
+    ram[X+0x14F8]=0x102; a->on_frame(); ram[X+0x14F8]=0x100; a->on_frame(); k=said.size(); tab(1,0,{1,0}); a->on_frame();
+    CHECK(said1(k)&&said.back()=="System. Phoenix Down, 10 PP. Revives once.","catalog: a new tab after the box");
+    run(20); CHECK(said1(k),"catalog: no row waits after a new tab");
+    tab(0,0,{0,1,2}); a->on_frame();
+    ram[O+0x30]=1; a->on_frame(); ram[O+0x30]=0; a->on_frame(); CHECK(said.back()==GAR,"catalog: back on Garland");
+    // Every check fails closed: silent, and Where Am I gives no catalog line.
+    auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame();
+      bool quiet=said.size()==k2; a->command(oga::Command::WhereAmI); bool noq=said.size()==k2||said.back().find("PP Catalog")==std::string::npos;
+      CHECK(quiet&&noq,what); ram[ad]=old; a->on_frame(); CHECK(said.back()=="PP Catalog, Characters, 120 PP. "+GAR,"catalog: back after a failed check"); };
+    bad("catalog: no screen task",ST,0); bad("catalog: task unaligned",ST,S+2); bad("catalog: arena outside RAM",S+0x138,0x0A000000);
+    bad("catalog: file outside RAM",X+0x884,0x07000000); bad("catalog: list of another tag",O,9); bad("catalog: cursor of another tag",O+0x2C,11);
+    bad("catalog: file of another kind",F,5); bad("catalog: not the list",X+0x14F8,0x10); bad("catalog: tab past the five",X+0x14E8,5);
+    bad("catalog: the list's tab differs",O+4,1); bad("catalog: a tab with no items",F+2,0); bad("catalog: a tab with too many",F+2,401);
+    bad("catalog: first item elsewhere",X+0x14E4,F+0x10+28); bad("catalog: no rows",O+0x38,0xFFFFFFFFu); bad("catalog: more rows than items",O+0x38,3);
+    bad("catalog: cursor past the rows",O+0x30,3); bad("catalog: cursor before the first row",O+0x30,0xFFFFFFFFu); bad("catalog: a row's item past the tab",X+0x10E4,3); bad("catalog: no pak",X+0x88C,0);
+    bad("catalog: not a mess pak",P,0);
+    // Checks that only show with everything else in place.
+    auto badSet=[&](const char* what,std::vector<std::pair<uint32_t,uint32_t>> set,uint32_t from,uint32_t to,uint32_t len){
+      std::vector<std::pair<uint32_t,uint32_t>> copy; for(auto& e: ram) if(len && e.first>=from && e.first<from+len) copy.push_back({e.first-from+to,e.second});
+      for(auto& c: copy) ram[c.first]=c.second;
+      std::vector<std::pair<uint32_t,uint32_t>> old; for(auto& e: set){ old.push_back({e.first,ram[e.first]}); ram[e.first]=e.second; }
+      size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2; a->command(oga::Command::WhereAmI);
+      bool noq=said.size()==k2||said.back().find("PP Catalog")==std::string::npos; CHECK(quiet&&noq,what);
+      for(auto it=old.rbegin(); it!=old.rend(); ++it) ram[it->first]=it->second; for(auto& c: copy) ram.erase(c.first);
+      a->on_frame(); CHECK(said.back()=="PP Catalog, Characters, 120 PP. "+GAR,"catalog: back after a failed check"); };
+    badSet("catalog: task outside RAM",{{ST,0x0A000000},{0x0A000138,X}},0,0,0);
+    badSet("catalog: task unaligned",{{ST,S+2},{S+2+0x138,X}},0,0,0);
+    badSet("catalog: arena outside RAM",{{S+0x138,0x0A010000}},X,0x0A010000,0x1600);
+    badSet("catalog: file outside RAM",{{X+0x884,0x0A020000},{X+0x14E4,0x0A020010}},F,0x0A020000,0x200);
+    item(8,30,10,0,-1,-1,701,0,1,0,1,0);
+    badSet("catalog: a sixth tab",{{X+0x14E8,5},{O+4,5},{F+12,1},{X+0x14E4,F+0x10+28*8},{O+0x38,0},{X+0x10E4,0}},0,0,0);
+    badSet("catalog: an empty tab before this one",{{X+0x14E8,1},{O+4,1},{F+2,0},{X+0x14E4,F+0x10},{O+0x38,1}},0,0,0);
+    k=said.size(); ram[F+0x10+4]=60; a->on_frame(); CHECK(said.size()==k,"catalog: name line past the table, silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.size()==k||said.back().find("PP Catalog")==std::string::npos,"catalog: name line past the table, no Where Am I");
+    ram[F+0x10+4]=10; a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("PP Catalog, Characters, 120 PP. Garland, 30 PP, 1 of 3.",0)==0,"catalog: the name back, Where Am I again");
+    // Cleared: silent, and the screen is spoken fresh next time.
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=ad==ST||(ad>=S&&ad<S+0x200)||(ad>=X&&ad<X+0x1600)||(ad>=F&&ad<F+0x200)||ad==H||(ad>=P&&ad<P+0xA000)||ad==0x089D726C||(ad>=FW&&ad<FW+0x100);
+      it=drop?ram.erase(it):std::next(it); }
+    k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k||said.back().find("PP Catalog")==std::string::npos,"catalog: cleared, silent"); }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
