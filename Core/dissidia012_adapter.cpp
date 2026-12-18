@@ -4790,6 +4790,8 @@ static const char* MsgPicture(uint32_t code)
 // Set while Options reads a help line: there a line that opens on a colour code is a value's own
 // entry ("Action-style: Freely control character" then "RPG Mode: ..."), so it starts a sentence.
 static bool g_msgColourItems = false;
+// What a line's 0x13 stands for, when its reader fills it in (the PP Catalog's names, addendum 144).
+static const char* g_msgFill = nullptr;
 static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
 {
     out[0] = 0; *shown = 0;
@@ -4824,6 +4826,17 @@ static bool MsgLine(uint32_t tbl, int msg, char* out, size_t cap, size_t* shown)
         if (ch == 0x10) { if (g_msgColourItems && lineStart && breaks == 1) breaks = 2; k += 2; continue; }
         if (ch == 0x11) { k += 1; continue; }   // a style switch and its letter ("Cure (ground)", addendum 77)
         if (ch == 0x1F) { k += 1; continue; }   // a report's aqua term and its letter (addendum 140)
+        if (ch == 0x13) {                         // the filler's place ("Unlocks <13> as a playable character.")
+            if (!g_msgFill) continue;
+            if (!*g_msgFill) { while (len > 0 && out[len - 1] == ' ') len--; continue; }   // "Adds ." -> "Adds."
+            afterIcon = false;
+            if (!sep()) break;
+            size_t fl = strlen(g_msgFill);
+            if (len + fl + 1 > cap) break;
+            memcpy(out + len, g_msgFill, fl);
+            len += fl;
+            continue;
+        }
         if ((ch == 0x1E || ch == 0x15) && k + 1 < units) {
             uint32_t code = g_host->read16(g_host->ctx, a + 4u + 2u * k);
             const char* name = ch == 0x1E ? TalkIcon(code) : MsgPicture(code);
@@ -7697,6 +7710,189 @@ static void CmFrame(uint32_t b)
     g_cmKey = key;
     if (CmLine(b, m, mode, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
+// ---- The PP Catalog (start menu > PP Catalog; addendum 144) ----
+// The catalog's screen task is the word at CAT_TASK (0 on other screens), its arena X the word
+// at task+0x138. X+0x884 is the catalog file F (header: s16 4, then the five tabs' item counts,
+// 117 44 31 93 41; the items from F+0x10, 28 bytes each, tab after tab) and X+0x88C the handle
+// of the screen's "mess pak": table 0 its own lines (5 "Use PP to obtain this item?", 6 "New
+// items added to the PP Catalog!", 7 "You can now play as X!") and the items' names, 1 stage
+// names, 2 character names, 3 the items' descriptions, 4 rulesets, 6 music, 7 the characters'
+// blurbs, 8 Arcade Mode's courses. X+0x10E4 lists the tab's rows (the item numbers within the
+// tab), X+0x14E4 points at the tab's first item, X+0x14E8 is the tab (Characters, System,
+// Calendar, Icons, Etc), X+0x14F8 the screen's mode (0x100 the list, 0x2 the Yes or No box,
+// 0x10 a character's unlock page, 0x200 the "New items" banner) and X+0x1500 the PP. The list
+// object is X+0xB80 (tag 10, +4 the tab again, its cursor at +0x2C: tag 12, +4 the row, +0xC
+// the last) and the box's cursor X+0xBD8 (tag 9, +4 0 Yes 1 No, +0xC the last, 1). An item: +0
+// its cost, +4 its name line and +6 its description line, +8 a limit, +0xC the event flag its
+// row is grey without (the level before it), +0xE the flag buying it sets, +0x12 its kind, and
+// the name's and the description's filler at +0x14 and +0x18 (a kind, then a value: 0 a
+// number, 1 a character, 2 a stage, 5 a ruleset, 7 a song, 9 an Arcade course). The rows that
+// cost more than the PP are grey too. Measured on the disc 2026-12-18 (Garland bought for 30).
+static const uint32_t CAT_TASK = 0x089D6668u, CAT_ARENA = 0x138u, CAT_FILE = 0x884u, CAT_PAK = 0x88Cu;
+static const uint32_t CAT_OBJ = 0xB80u, CAT_ROWS = 0x10E4u, CAT_FIRST = 0x14E4u, CAT_TAB = 0x14E8u;
+static const uint32_t CAT_MODE = 0x14F8u, CAT_PP = 0x1500u, CAT_BOX = 0xBD8u, CAT_ITEM = 28u;
+static const uint32_t CAT_LIST = 0x100u, CAT_ASK = 0x2u, CAT_UNLOCK = 0x10u, CAT_NEWS = 0x200u;
+static const int CAT_TABS = 5, CAT_MAX = 400;
+static const char* const kCatTabs[CAT_TABS] = { "Characters", "System", "Calendar", "Icons", "Etc" };
+static const char* const kGroupCat = "catalog";
+struct CatView { uint32_t x, item, pak; int tab, row, rows, pp, box; uint32_t mode; };
+static int CatS16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
+static bool CatRead(CatView* v)
+{
+    uint32_t task = u32(CAT_TASK);
+    if (!PdmHeap(task)) return false;
+    uint32_t x = u32(task + CAT_ARENA), o = x + CAT_OBJ, f = u32(x + CAT_FILE);
+    if (!PdmHeap(x) || !PdmHeap(f) || u32(o) != 10u || u32(o + 0x2Cu) != 12u || CatS16(f) != CAT_TABS - 1) return false;
+    v->x = x; v->mode = u32(x + CAT_MODE);
+    v->tab = (int) u32(x + CAT_TAB);
+    if (!(v->mode & CAT_LIST) || v->tab < 0 || v->tab >= CAT_TABS || u32(o + 4u) != (uint32_t) v->tab) return false;
+    int base = 0, count = 0;
+    for (int t = 0; t <= v->tab; t++) {
+        count = CatS16(f + 2u + 2u * (uint32_t) t);
+        if (count < 1 || count > CAT_MAX) return false;
+        if (t < v->tab) base += count;
+    }
+    if (u32(x + CAT_FIRST) != f + 0x10u + CAT_ITEM * (uint32_t) base) return false;
+    v->row = (int) u32(o + 0x30u);
+    v->rows = (int) u32(o + 0x38u) + 1;
+    if (v->rows > count || v->row < 0 || v->row >= v->rows) return false;   // and so 1 or more rows
+    uint32_t n = u32(x + CAT_ROWS + 4u * (uint32_t) v->row);
+    if (n >= (uint32_t) count) return false;
+    v->item = f + 0x10u + CAT_ITEM * ((uint32_t) base + n);
+    v->pak = u32(x + CAT_PAK);
+    if (!PakTable(v->pak, 0u)) return false;
+    v->pp = (int) u32(x + CAT_PP);
+    v->box = -1;
+    uint32_t b = x + CAT_BOX;
+    if ((v->mode & CAT_ASK) && u32(b) == 9u && u32(b + 0xCu) == 1u && u32(b + 4u) <= 1u) v->box = (int) u32(b + 4u);
+    return true;
+}
+// The filler for a line's 0x13: a number, or a name from one of the pak's tables.
+static void CatFill(const CatView& v, uint32_t at, char* out, size_t cap)
+{
+    int kind = CatS16(at), value = CatS16(at + 2u);
+    size_t shown;
+    out[0] = 0;
+    if (kind == 0) { snprintf(out, cap, "%d", value); return; }
+    int t = kind == 1 ? 2 : kind == 2 ? 1 : kind == 5 ? 4 : kind == 7 ? 6 : kind == 9 ? 8 : -1;
+    if (t < 0 || !MsgLine(PakTable(v.pak, (uint32_t) t), value, out, cap, &shown)) out[0] = 0;
+}
+static bool CatText(const CatView& v, uint32_t t, int line, uint32_t fill, char* out, size_t cap)
+{
+    char name[96];
+    size_t shown;
+    CatFill(v, fill, name, sizeof name);
+    g_msgFill = name;
+    bool ok = MsgLine(PakTable(v.pak, t), line, out, cap, &shown);
+    g_msgFill = nullptr;
+    return ok;
+}
+// "Garland, bought", "The Emperor, 30 PP", "Shantotto, 100 PP, not enough PP", "EXP Icon Boost
+// Lv 3, 120 PP, locked"; then the description unless short. Items that can be bought again and
+// again (a limit with no kind) never say bought.
+static bool CatRowLine(const CatView& v, bool desc, bool where, char* out, size_t cap)
+{
+    char name[96], text[640], pos[24] = "";
+    if (!CatText(v, 0u, CatS16(v.item + 4u), v.item + 0x14u, name, sizeof name)) return false;
+    int cost = CatS16(v.item), grey = CatS16(v.item + 0xCu), flag = CatS16(v.item + 0xEu);
+    bool again = CatS16(v.item + 0x12u) == -1 && CatS16(v.item + 8u) != -1;
+    if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    if (flag >= 0 && !again && EventFlag((uint32_t) flag) == 1) snprintf(out, cap, "%s, bought%s", name, pos);
+    else snprintf(out, cap, "%s, %d PP%s%s%s", name, cost,
+                  grey >= 0 && EventFlag((uint32_t) grey) == 0 ? ", locked" : "",
+                  cost > v.pp ? ", not enough PP" : "", pos);
+    if (desc && CatText(v, 3u, CatS16(v.item + 6u), v.item + 0x18u, text, sizeof text)) AddSentence(out, cap, text);
+    return true;
+}
+// The character a bought item unlocks has its blurb in table 7, in the order of the roster screen.
+static int CatBlurb(int c)
+{
+    if (c >= 0 && c <= 19) return c + 1;
+    if (c == 21 || c == 22) return c;
+    if (c == 20) return 23;
+    if (c >= 45 && c <= 52) return c - 21;
+    return c == 62 ? 32 : -1;
+}
+static bool CatUnlockLine(const CatView& v, char* out, size_t cap)
+{
+    char blurb[400];
+    size_t shown;
+    if (!CatText(v, 0u, 7, v.item + 0x14u, out, cap)) return false;
+    int b = CatS16(v.item + 0x14u) == 1 ? CatBlurb(CatS16(v.item + 0x16u)) : -1;
+    if (b >= 0 && MsgLine(PakTable(v.pak, 7u), b, blurb, sizeof blurb, &shown)) {
+        char* p = blurb;
+        if (*p == '[') { p++; char* e = strchr(p, ']'); if (e) *e = '.'; }   // "[Nemesis] Destroys ..."
+        AddSentence(out, cap, p);
+    }
+    AddSentence(out, cap, "Cross to close.");
+    return true;
+}
+// Yes on the box goes to the list for a few frames before a character's unlock page comes up
+// (5 on the disc), so the row waits CAT_BOX_WAIT frames after the box before it is said.
+static const int CAT_BOX_WAIT = 12;
+static int g_catTab = -1, g_catRow = -1, g_catBox = -2, g_catWait = 0;
+static uint32_t g_catItem = 0, g_catMode = 0;
+static void CatReset(void) { g_catTab = -1; g_catRow = -1; g_catBox = -2; g_catWait = 0; g_catItem = 0; g_catMode = 0; }
+// On arrival "PP Catalog, Characters, 120 PP." and the row; a new tab is named before its row;
+// a new row is said with its description. The box is said with its question, then its choice
+// alone as it moves; the unlock page whole; the banner as it comes. Back on the list from the
+// box or the page the row is said again without its description, with the PP left.
+static void CatFrame(void)
+{
+    CatView v;
+    if (!g_host || !CatRead(&v)) { CatReset(); return; }
+    char line[1400], part[800];
+    size_t shown;
+    line[0] = 0;
+    if (v.mode & CAT_UNLOCK) {
+        g_catWait = 0;
+        if (!(g_catMode & CAT_UNLOCK)) CatUnlockLine(v, line, sizeof line);
+    } else if (v.box >= 0) {
+        g_catWait = 0;
+        if (g_catBox < 0 && CatText(v, 0u, 5, v.item + 0x14u, line, sizeof line)) AddSentence(line, sizeof line, v.box == 0 ? "Yes." : "No.");
+        else if (g_catBox >= 0 && v.box != g_catBox) snprintf(line, sizeof line, "%s", v.box == 0 ? "Yes" : "No");
+    } else {
+        if ((v.mode & CAT_NEWS) && !(g_catMode & CAT_NEWS)) MsgLine(PakTable(v.pak, 0u), 6, line, sizeof line, &shown);
+        bool back = (g_catMode & CAT_UNLOCK) != 0;
+        if (g_catBox >= 0) g_catWait = CAT_BOX_WAIT;
+        else if (g_catWait > 0 && --g_catWait == 0) back = true;
+        if (g_catTab < 0) {
+            g_catWait = 0;
+            snprintf(line, sizeof line, "PP Catalog, %s, %d PP.", kCatTabs[v.tab], v.pp);
+            if (CatRowLine(v, true, false, part, sizeof part)) AddSentence(line, sizeof line, part);
+        } else if (v.tab != g_catTab) {
+            g_catWait = 0;
+            if (CatRowLine(v, true, false, part, sizeof part)) snprintf(line, sizeof line, "%s. %s", kCatTabs[v.tab], part);
+        } else if (v.row != g_catRow || v.item != g_catItem) {
+            g_catWait = 0;
+            if (CatRowLine(v, true, false, part, sizeof part)) AddSentence(line, sizeof line, part);
+        } else if (back && CatRowLine(v, false, false, part, sizeof part)) {
+            AddSentence(line, sizeof line, part);
+            snprintf(part, sizeof part, "%d PP.", v.pp);
+            AddSentence(line, sizeof line, part);
+        }
+    }
+    g_catTab = v.tab; g_catRow = v.row; g_catItem = v.item; g_catBox = v.box; g_catMode = v.mode;
+    if (line[0]) SayGrouped(line, kGroupCat, oga::Priority::Normal);
+}
+static bool SayCat(oga::Priority pri)
+{
+    CatView v;
+    char line[1400], part[800];
+    if (!g_host || !CatRead(&v)) return false;
+    if (v.mode & CAT_UNLOCK) {
+        if (!CatUnlockLine(v, line, sizeof line)) return false;
+    } else if (v.box >= 0) {
+        if (!CatText(v, 0u, 5, v.item + 0x14u, line, sizeof line)) return false;
+        AddSentence(line, sizeof line, v.box == 0 ? "Yes." : "No.");
+    } else {
+        if (!CatRowLine(v, true, true, part, sizeof part)) return false;
+        snprintf(line, sizeof line, "PP Catalog, %s, %d PP. %s", kCatTabs[v.tab], v.pp, part);
+        AddSentence(line, sizeof line, "L and R change categories.");
+    }
+    SayGrouped(line, kGroupCat, pri);
+    return true;
+}
 static bool CustRowLine(uint32_t b, int row, bool arrival, bool where, char* out, size_t cap)
 {
     char label[96], help[320];
@@ -9607,6 +9803,7 @@ static void OnFrame(void)
     FieldBoxFrame();
     ManualFrame();
     CustFrame();
+    CatFrame();
     g_frameNo++;
     if (DlgFrame()) return;         // the PSP's own Load screen or message box covers the game
     TitleCardFrame();
@@ -9837,6 +10034,7 @@ static void Command(oga::Command cmd)
         if (SayStory(oga::Priority::High)) return;
         if (SayOpt(oga::Priority::High)) return;
         if (SayQb(oga::Priority::High) || SayQs(oga::Priority::High) || SayPty(oga::Priority::High) || SayPs(oga::Priority::High) || SayFc(oga::Priority::High) || SayOr(oga::Priority::High) || SayOre(oga::Priority::High)) return;
+        if (SayCat(oga::Priority::High)) return;
         int m = MainIndex();
         int quit = m >= 0 ? QuitIndex() : -1;
         if (quit >= 0) { SayQuit(quit, true, oga::Priority::High); return; }
@@ -9858,7 +10056,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_boardFight = false; g_boardFightFrames = 0; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_boardFight = false; g_boardFightFrames = 0; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); CatReset(); }
 
 } // namespace dissidia012
 
