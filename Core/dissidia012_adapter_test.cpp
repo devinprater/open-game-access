@@ -4307,6 +4307,128 @@ int main(){
       for(uint32_t x: {LT,T+0x138,T+0x13c,W+0x920,W+0x91c,O}) ram.erase(x);
       for(auto it=ram.begin(); it!=ram.end();){ if(it->first>=D && it->first<D+0x200) it=ram.erase(it); else ++it; } }
     ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame();
+    // The Shop (addendum 145): block state 7 on row 6, the shop's object at block+0x2C50, its
+    // work area through S+0xC4, the rows shown and the category's stock, the boxes.
+    { const uint32_t S=0x09700000, W=0x09710000, GD=0x09720000, GCN=0x09721000, GN=0x09722000, ID=0x09724000, ICN=0x09725000, IN=0x09726000, GA=0x08bbfa00, GB=0x08bbfa28, AT=0x09b48c88;
+      auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+      auto names=[&](uint32_t h,uint32_t tb,std::vector<const char*> nm){ ram[h]=(uint32_t)nm.size(); ram[h+4]=tb; ram[tb]=(uint32_t)nm.size(); uint32_t o=0x20;
+        for(uint32_t i=0;i<nm.size();i++){ ram[tb+2+2*i]=o; uint32_t ad=tb+2*o, len=(uint32_t)strlen(nm[i]); ram[ad]=2*(len+1);
+          for(uint32_t c=0;c<len;c++) ram[ad+2+2*c]=(uint8_t)nm[i][c]; ram[ad+2+2*len]=0; o+=len+2; } };
+      names(0x09b4e828,GN,{"Broadsword","Knife"}); ram[0x089d740c]=GD; ram[0x089d7408]=GCN; ram[GCN+8]=2;
+      ram[GD]=0; ram[GD+2]=0; ram[GD+0xd]=0; ram[GD+0xe]=1; ram[GD+0x3c]=4;
+      ram[GD+0x68]=7; ram[GD+0x6a]=1; ram[GD+0x68+0xd]=1; ram[GD+0x68+0xe]=1; ram[GD+0x68+0x3c]=2; ram[GD+0x68+0x3e]=2; ram[GD+0x68+0x40]=85; ram[GD+0x68+0x42]=0xffec;
+      names(0x09b49118,IN,{"Power Ring","Flash's Desire"}); ram[0x089d72bc]=ID; ram[0x089d72b8]=ICN; ram[ICN+8]=2;
+      ram[ID]=0; ram[ID+2]=0; ram[ID+0x2c]=0x146; ram[ID+0x2e]=3; ram[ID+0x30]=0xffff; ram[ID+0x38]=1; ram[ID+0x44]=0x146; ram[ID+0x46]=1;
+      { std::vector<uint32_t> u=cat(cat(cat(cat({0x10,0x41,0x42},txt("Basic Accessory")),{0x1b,'\n',0x3000,0x10,0x43,0x44}),txt("Damage")),cat({0x1b},txt("+3%")));
+        for(uint32_t i=0;i<u.size();i++) ram[AT+2*i]=u[i]; ram[AT+2*(uint32_t)u.size()]=0; }
+      const uint32_t T2=P1+0x100+0x2000*2; std::map<uint32_t,uint32_t> keep2; for(int m: {0,1,9,10,16}) keep2[T2+2+2*m]=ram[T2+2+2*m];   // table 2 holds the introduction too
+      put(P1,2,0,txt("Buy")); put(P1,2,1,txt("Sell")); put(P1,2,9,txt("Will you equip this now?")); put(P1,2,10,txt("Gear equipped.")); put(P1,2,16,txt("Accept this trade?"));
+      put(P1,1,150,txt("Purchase items.")); put(P1,1,151,txt("Sell items.")); put(P1,1,152,txt("Select an item to purchase."));
+      put(P1,1,153,txt("How many would you like?")); put(P1,1,154,txt("How many would you like to sell?"));
+      put(P1,0,0x57,txt("Equip Level")); put(P1,0,0x63,txt("Sword")); put(P1,0,0x64,txt("Dagger"));
+      auto rec=[&](int c,uint32_t i,uint32_t id,uint32_t fl,uint32_t price,uint32_t held){ uint32_t r=W+0x3264+0x3e80*(uint32_t)c+0x14*i; ram[r]=id; ram[r+3]=fl; ram[r+4]=price; ram[r+0xc]=held; };
+      auto end=[&](int c,uint32_t i){ ram[W+0x3264+0x3e80*(uint32_t)c+0x14*i]=0x7fff; };
+      auto shown=[&](std::vector<uint32_t> ids){ for(uint32_t i=0;i<ids.size();i++) ram[W+0xe72+0x12*i]=ids[i]; ram[W+0xe72+0x12*(uint32_t)ids.size()]=0xffff; };
+      rec(0,0,0,0,500,1); rec(0,1,7,4,1140,0); end(0,2); rec(4,0,0,8,100,0); end(4,1); end(5,0); shown({0,7});
+      ram[S+0xc4]=W+4; ram[S+0xc8]=W+0x404; ram[S+0xcc]=W+0x884;
+      ram[S+0x3fc]=8; ram[S+0x400]=0; ram[S+0x408]=1; ram[S+0x454]=12; ram[S+0x458]=0; ram[S+0x460]=1; ram[S+0x464]=0; ram[S+0xb8]=0; ram[S+0x42c]=0;
+      ram[GA]=1050; ram[GB]=1050; ram[S+0x3dc]=0;
+      ram[B+0x2c50]=S; ram[C+4]=6; ram[B+0xb48]=6; ram[B+0xb3c]=7; ram[B+0x2e04]=150; k=said.size(); run(5);
+      CHECK(said.size()==k,"shop: a new screen waits before it is said");
+      run(2); CHECK(said.size()==k+1 && said.back()=="Shop. Buy. Purchase items.","shop: arrival on the menu");
+      run(10); CHECK(said.size()==k+1,"shop: said once");
+      ram[S+0x400]=1; ram[B+0x2e04]=151; run(7); CHECK(said.back()=="Sell. Sell items.","shop: the menu's cursor moves");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Shop: Sell, 2 of 2. Sell items. 1050 gil.","shop: Where Am I on the menu");
+      ram[S+0x400]=0; ram[B+0x2e04]=150; run(7); CHECK(said.back()=="Buy. Purchase items.","shop: back to Buy");
+      ram[S+0x3dc]=2; ram[B+0x2e04]=152; run(7);
+      CHECK(said.back()=="Buy, Weapons. Broadsword, 500 gil, held 1. Sword, Equip Level 1. ATK +4","shop: Buy opens on the category and the row");
+      k=said.size(); ram[S+0x458]=1; run(3); ram[S+0x3dc]=3; run(2); ram[S+0x3dc]=2; run(3); CHECK(said.size()==k,"shop: a state that passes is not said");
+      run(4); CHECK(said.size()==k+1 && said.back()=="Knife, 1140 gil, held 0, not enough gil. Dagger, Equip Level 1. HP +85, BRV -20, ATK +2, DEF +2","shop: a row, its stats in the box's order");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Shop, Buy, Weapons: Knife, 1140 gil, held 0, not enough gil, 2 of 2. Dagger, Equip Level 1. HP +85, BRV -20, ATK +2, DEF +2. 1050 gil. L and R change categories.","shop: Where Am I on the list");
+      ram[GA]=2000; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Knife, 1140 gil, held 0, unavailable, 2 of 2.")!=std::string::npos,"shop: refused with gil enough, unavailable");
+      ram[GA]=100000000; a->command(oga::Command::WhereAmI); CHECK(said.back().find("held 0, unavailable, 2 of 2.")!=std::string::npos && said.back().find(" gil. L and R")==std::string::npos,"shop: gil out of range, not said");
+      ram[GA]=1050; ram[GB]=0; a->command(oga::Command::WhereAmI); CHECK(said.back().find("1050 gil. L and R")!=std::string::npos,"shop: the first copy of gil, as the shop updates it");
+      ram[S+0x458]=0; run(7);
+      // Buying: the quantity box, the equip question, the note, then the row again.
+      const uint32_t Q=S-0x5c; ram[Q]=0; ram[Q+4]=1; ram[Q+8]=2; ram[Q+0xc]=500;
+      ram[S+0x3dc]=390; ram[B+0x2e04]=153; run(7); CHECK(said.back()=="Broadsword. How many would you like? 1. Total 500 gil, 550 gil left.","shop: the quantity box");
+      ram[Q+4]=2; run(7); CHECK(said.back()=="2. Total 1000 gil, 50 gil left.","shop: a new quantity");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()=="Broadsword. How many would you like? 2. Total 1000 gil, 50 gil left.","shop: Where Am I on the quantity");
+      const uint32_t BX=B+0xbc0; ram[BX]=9; ram[BX+4]=0; ram[BX+0xc]=1; ram[GA]=50;
+      ram[S+0x3dc]=166; run(7); CHECK(said.back()=="Will you equip this now? Yes.","shop: the equip question");
+      ram[BX+4]=1; run(7); CHECK(said.back()=="No","shop: its choice moves");
+      ram[BX+4]=0; run(7); CHECK(said.back()=="Yes","shop: back to Yes");
+      ram[S+0x3dc]=198; run(7); CHECK(said.back()=="Gear equipped. Cross to close.","shop: the note");
+      ram[S+0x3dc]=2; rec(0,0,0,4,500,0x103); run(7); CHECK(said.back()=="Broadsword, 500 gil, held 3, not enough gil. 50 gil.","shop: back on the list, the row and the gil");
+      // Selling.
+      ram[S+0x3dc]=0; ram[S+0x400]=1; ram[B+0x2e04]=151; run(7); CHECK(said.back()=="Sell. Sell items.","shop: back on the menu, its row");
+      rec(0,0,0,4,250,3); ram[S+0x3dc]=2; run(7); CHECK(said.back()=="Sell, Weapons. Broadsword, 250 gil, held 3. Sword, Equip Level 1. ATK +4","shop: Sell's list, no refusal");
+      ram[Q+4]=1; ram[Q+8]=3; ram[Q+0xc]=250; ram[S+0x3dc]=390; ram[B+0x2e04]=154; run(7);
+      CHECK(said.back()=="Broadsword. How many would you like to sell? 1. Total 250 gil, 300 gil after.","shop: selling counts the gil up");
+      ram[S+0x3dc]=2; run(7); CHECK(said.back()=="Broadsword, 250 gil, held 3. 50 gil.","shop: back from selling");
+      rec(0,0,0,0xc,250,3); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Broadsword, 250 gil, held 3, 1 of 2.")!=std::string::npos,"shop: Sell has no trades and no refusals");
+      // A trade.
+      ram[S+0x400]=0; ram[S+0xb8]=4; ram[S+0x42c]=4; ram[S+0x460]=0; shown({0}); ram[GA]=1050; run(7);
+      CHECK(said.back()=="Accessories. Power Ring, trade 3 Flash's Desire and 100 gil, held 0. Basic Accessory. Damage +3%","shop: a new category, a trade's row");
+      const uint32_t TB=S+0x4c8; ram[TB]=9; ram[TB+4]=1; ram[TB+0xc]=1;
+      ram[S+0x3dc]=1410; run(7); CHECK(said.back()=="Accept this trade? Power Ring for 3 Flash's Desire and 100 gil. No.","shop: the trade's question");
+      ram[TB+4]=0; run(7); CHECK(said.back()=="Yes","shop: the trade's choice");
+      rec(4,0,0,0xc,100,1); ram[GA]=950; ram[S+0x3dc]=2; run(7); CHECK(said.back()=="Power Ring, trade 3 Flash's Desire and 100 gil, held 1, not enough to trade. 950 gil.","shop: traded, not enough for another");
+      ram[ID+0x2c]=0xffff; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Power Ring, trade 100 gil, held 1")!=std::string::npos,"shop: a material with no name is left out");
+      ram[ID+0x2c]=0x146; ram[ID+0x38]=0; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Power Ring, trade 100 gil, held 1")!=std::string::npos,"shop: no materials, the gil alone");
+      ram[ID+0x38]=1;
+      // An empty category; and one whose items have no names.
+      ram[S+0xb8]=5; ram[S+0x42c]=5; shown({}); run(7); CHECK(said.back()=="Other. No items.","shop: an empty category");
+      k=said.size(); shown({0}); rec(5,0,0,0,10,1); end(5,1); ram[S+0x460]=0; run(10); a->command(oga::Command::WhereAmI);
+      CHECK(said.size()==k+1 && said.back()=="Customization, Shop. This screen isn't read yet.","shop: Other's items aren't read");
+      end(5,0); shown({0,7}); ram[S+0xb8]=0; ram[S+0x42c]=0; ram[S+0x460]=1; ram[S+0x458]=1; rec(0,0,0,0,500,1); run(10);
+      a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Customization, Shop, Buy, Weapons: Knife, 1140 gil",0)==0,"shop: back on Weapons");
+      k=said.size(); shown({0}); rec(5,0,0,0,10,1); end(5,1); ram[S+0xb8]=5; ram[S+0x42c]=5; ram[S+0x458]=0; ram[S+0x460]=0; run(10); CHECK(said.size()==k,"shop: a row not read, silent");
+      end(5,0); shown({0,7}); ram[S+0xb8]=0; ram[S+0x42c]=0; ram[S+0x460]=1; ram[S+0x458]=1; run(10);
+      CHECK(said.size()==k+1 && said.back().rfind("Knife, 1140 gil",0)==0,"shop: back from a row not read, weighed against the last row said");
+      k=said.size(); ram[P1+0xa]=2; ram[S+0x3dc]=198; run(10); CHECK(said.size()==k,"shop: a note whose words are missing, silent");
+      ram[P1+0xa]=4; ram[S+0x3dc]=2; run(10); CHECK(said.size()==k+1 && said.back()=="Knife, 1140 gil, held 0, not enough gil. Dagger, Equip Level 1. HP +85, BRV -20, ATK +2, DEF +2","shop: back from a box not said, the row as a move");
+      // Every check fails closed: silent, and Where Am I names the screen without reading it.
+      auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); run(10); bool quiet=said.size()==k2;
+        a->command(oga::Command::WhereAmI); CHECK(quiet && said.back()=="Customization, Shop. This screen isn't read yet.",what);
+        ram[ad]=old; run(10); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Customization, Shop, Buy, Weapons: Knife, 1140 gil",0)==0,"shop: back after a failed check"); };
+      bad("shop: no shop object",B+0x2c50,0); bad("shop: shop object misaligned",B+0x2c50,S+2); bad("shop: menu of another tag",S+0x3fc,9); bad("shop: menu of three rows",S+0x408,2);
+      bad("shop: menu cursor past its rows",S+0x400,2); bad("shop: a state not known",S+0x3dc,4); bad("shop: work area not linked",S+0xc8,W); bad("shop: work area's other link",S+0xcc,W+0x880);
+      bad("shop: work area outside RAM",S+0xc4,0x0a000004); bad("shop: category past the six",S+0xb8,6); bad("shop: the category's copy differs",S+0x42c,1);
+      bad("shop: list of another tag",S+0x454,11); bad("shop: cursor past the last row",S+0x458,2); bad("shop: first row shown after the cursor",S+0x464,2);
+      bad("shop: cursor past the rows shown",S+0x464,0xfffffff0u); bad("shop: too many rows",S+0x460,800); bad("shop: a shown row not in stock",W+0xe72+0x12,9);
+      bad("shop: a price out of range",W+0x3264+0x14+4,1000000); bad("shop: a shown row's id missing from the stock",W+0x3264+0x14,8);
+      { size_t k2=said.size(); ram[B+0xb48]=5; run(10); a->command(oga::Command::WhereAmI); CHECK(said.size()==k2+1 && said.back().find("Shop")==std::string::npos,"shop: another row, not the shop"); ram[B+0xb48]=6; run(10); }
+      auto badSet=[&](const char* what,std::vector<std::pair<uint32_t,uint32_t>> set,uint32_t from,uint32_t to,uint32_t len){
+        std::vector<std::pair<uint32_t,uint32_t>> copy; for(auto& e: ram) if(len && e.first>=from && e.first<from+len) copy.push_back({e.first-from+to,e.second});
+        for(auto& c: copy) ram[c.first]=c.second;
+        std::vector<std::pair<uint32_t,uint32_t>> old; for(auto& e: set){ old.push_back({e.first,ram.count(e.first)?ram[e.first]:0u}); ram[e.first]=e.second; }
+        size_t k2=said.size(); run(10); bool quiet=said.size()==k2; a->command(oga::Command::WhereAmI); CHECK(quiet && said.back()=="Customization, Shop. This screen isn't read yet.",what);
+        for(auto it=old.rbegin(); it!=old.rend(); ++it) ram[it->first]=it->second; for(auto& c: copy) ram.erase(c.first);
+        run(10); a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Customization, Shop, Buy, Weapons: Knife, 1140 gil",0)==0,"shop: back after a failed check"); };
+      badSet("shop: shop object misaligned, its words in place",{{B+0x2c50,S+0x10002}},S-0x100,S+0x10002-0x100,0x1100);
+      badSet("shop: work area outside RAM, linked",{{S+0xc4,0x0a000004},{S+0xc8,0x0a000404},{S+0xcc,0x0a000884}},0,0,0);
+      badSet("shop: a seventh category",{{S+0xb8,6},{S+0x42c,6},{W+0x3264+0x3e80*6,7},{W+0x3264+0x3e80*6+4,10},{W+0x3264+0x3e80*6+0x14,0x7fff}},0,0,0);
+      badSet("shop: the cursor past the rows shown",{{S+0x460,10},{S+0x458,9}},0,0,0);
+bad("shop: another block state",B+0xb3c,9);
+      { ram[S+0x458]=0; run(10); ram[Q+4]=1; ram[Q+8]=2; ram[Q+0xc]=500; ram[S+0x3dc]=390; run(10);
+        auto badq=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); run(10); bool quiet=said.size()==k2;
+          a->command(oga::Command::WhereAmI); CHECK(quiet && said.back()=="Customization, Shop. This screen isn't read yet.",what); ram[ad]=old; run(10); };
+        badq("shop: quantity box of another item",Q,7); badq("shop: no quantity",Q+4,0); badq("shop: quantity past the most",Q+4,3); badq("shop: too many to buy",Q+8,1000);
+        badq("shop: quantity box's price differs",Q+0xc,499);
+        ram[S+0x3dc]=166; run(10); badq("shop: equip box of another tag",BX,8); badq("shop: equip box of three",BX+0xc,2);
+        ram[S+0x3dc]=1410; run(10); badq("shop: trade box of another tag",TB,8); badq("shop: trade box past No",TB+4,2); badq("shop: trade box of three",TB+0xc,2);
+        ram[S+0x3dc]=2; shown({}); ram[S+0x458]=0; ram[S+0x460]=1; run(10); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Shop. This screen isn't read yet.","shop: no row with more rows listed");
+        ram[S+0x460]=0; ram[S+0x3dc]=390; run(10); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Shop. This screen isn't read yet.","shop: a box on an empty category");
+        ram[S+0x3dc]=198; run(10); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Shop. This screen isn't read yet.","shop: a note on an empty category"); }
+      // Leaving: the block's state goes back to the list; coming back is an arrival again.
+      ram[S+0x3dc]=0; ram[S+0x400]=0; ram[B+0x2e04]=150; run(10); ram[B+0xb3c]=5; ram[C+4]=6; a->on_frame();
+      ram[B+0xb3c]=7; ram[B+0xb48]=6; k=said.size(); run(10); CHECK(said.size()==k+1 && said.back()=="Shop. Buy. Purchase items.","shop: coming back is an arrival");
+      ram[B+0xb3c]=5; a->on_frame();
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=S-0x100&&ad<S+0x1000)||(ad>=W&&ad<W+0x20000)||(ad>=GD&&ad<IN+0x1000)||ad==GA||ad==GB||(ad>=AT&&ad<AT+0x200)||ad==B+0x2c50||(ad>=BX&&ad<BX+0x10)||
+        ad==0x09b4e828||ad==0x09b4e82c||ad==0x089d740c||ad==0x089d7408||ad==0x09b49118||ad==0x09b4911c||ad==0x089d72bc||ad==0x089d72b8; it=drop?ram.erase(it):std::next(it); }
+      for(auto& kv: keep2) ram[kv.first]=kv.second;
+      ram[B+0xb48]=0; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
     // The banners over Customization (addendum 120): block+0xB40 is 4 while they play, the queue
     // at block+0x2D34 (16-bit kind and value), the next entry at +0x2D28, the kinds' 8-byte table
     // at 0x08B015B8 (+4 the labels file's table 3 line, +6 flags), accomplishments by steps.
