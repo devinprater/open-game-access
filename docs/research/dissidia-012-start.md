@@ -20139,3 +20139,93 @@ box's checks, each filler kind, bought, locked and not enough PP,
 the again-buyable rule, the blurb, the page and banner said once,
 the box's choice said once, the wait after the box, a new tab during
 the wait, and the empty filler).
+
+## Addendum 145: the Shop
+
+The Shop opens on Customization's last row once the story reaches
+Chapter 2 ("New inventory in the shop!"). Cross on it puts the
+block's state at 7 with the row (6) at block+0xB48, the same state as
+Adjust Level. The shop's object S is the word at block+0x2C50:
+
+- S+0x3DC is the shop's state: 0 the Buy or Sell menu, 2 a list, 390
+  the quantity box, 166 "Will you equip this now?", 198 "Gear
+  equipped." and 1410 a trade's Yes or No.
+- S+0x3FC is the menu's cursor (tag 8, +4 0 for Buy and 1 for Sell,
+  +0xC 1). Sell's list works like Buy's, with selling prices.
+- S+0x454 is the list's cursor (tag 12, +4 the row, +0xC the last
+  row, +0x10 the first row shown; nine rows show).
+- S+0xB8 is the category, with a copy at S+0x42C: 0 weapons, 1 hand,
+  2 head, 3 body, 4 accessories (traded for), 5 other (empty here).
+  The tabs are pictures with no words, so the reader names them.
+- S+0x4C8 is the trade box's cursor (tag 9, 0 Yes, 1 No). The equip
+  question uses the block's own box cursor, block+0xBC0.
+- S-0x5C is the quantity box: +0 the item, +4 how many, +8 the most
+  that can be bought (or sold) and +0xC the price of one. Cross buys
+  at once; the equip question follows for gear.
+- S+0xC0 is the gear under the cursor, but it doesn't follow the
+  cursor on accessories, so it isn't read.
+
+S+0xC4 points 4 bytes into the shop's work area W (S+0xC8 and S+0xCC
+point at W+0x404 and W+0x884). W+0xE72 holds the ids of the rows on
+the screen, 0x12 bytes apart, 0xFFFF after the last. The category's
+stock is at W+0x3264+0x3E80*category in records of 0x14 bytes: +0
+the id, +3 flags (4 can't be bought now, 8 a trade), +4 the price
+(the selling price on Sell), +0xC how many are held. 0x7FFF ends it.
+The stock's order can differ from the screen's (the sort), so a row's
+record is found by its id.
+
+Weapons and armor are gear. The definition's s16s at +0x3C (ATK),
++0x3E (DEF), +0x40 (HP) and +0x42 (BRV) are what the box shows, in
+the order HP, BRV, ATK, DEF ("HP+85 BRV-20 ATK+4 DEF+2" on the Rod).
+The definition's +0x60 is the price and +0x64 the selling price.
+Accessories are items: the definition's +0x2C holds the materials
+(4 bytes each: the id and how many) and +0x38 how many kinds, +0x3C
+the gil. Their box text is the game's message buffer at 0x09B48C88,
+as on Accessories. The words come from the help file's table 2 (0
+"Buy", 1 "Sell", 9 "Will you equip this now?", 10 "Gear equipped.",
+16 "Accept this trade?"); the question along the bottom is block
++0x2E04 into its table 1 ("How many would you like?").
+
+Gil in the shop is the first copy, 0x08BBFA00. The shop doesn't
+update the second copy at 0x08BBFA28, so the two disagree here.
+
+A change is said 6 frames after it settles, because the screens
+pass through other states for a frame or two.
+
+What it says, on the disc (Chapter 2, Vaan, 1050 gil):
+
+- Arriving: "Shop. Buy. Purchase items." Down: "Sell. Sell items."
+- Buy: "Buy, Weapons. Broadsword, 500 gil, held 1. Sword, Equip
+  Level 1. ATK +4", then "Knife, 500 gil, held 0. Dagger, Equip Level
+  1. ATK +2, DEF +2".
+- R: "Hand. Kunai, 400 gil, held 0. Parrying, Equip Level 1. ATK +2,
+  DEF +1", "Head. ...", "Body. Leather Clothing, 950 gil, held 0.
+  Clothing, Equip Level 1. HP +428, BRV +9, DEF -2", "Accessories.
+  Power Ring, trade 3 Flash's Desire and 100 gil, held 0. Basic
+  Accessory. Damage +3%", "Other. No items."
+- Cross on the Broadsword: "Broadsword. How many would you like? 1.
+  Total 500 gil, 550 gil left.", Up "2. Total 1000 gil, 50 gil
+  left.", Cross "Will you equip this now? Yes.", then "Gear
+  equipped. Cross to close.", then "Broadsword, 500 gil, held 3, not
+  enough gil. 50 gil."
+- Sell: "Sell, Weapons. Broadsword, 250 gil, held 1. ...", Cross
+  "Broadsword. How many would you like to sell? 1. Total 250 gil,
+  1300 gil after."
+- A trade: "Accept this trade? Power Ring for 3 Flash's Desire and
+  100 gil. No.", then after Yes "Power Ring, trade 3 Flash's Desire
+  and 100 gil, held 1, not enough to trade. 950 gil."
+- Where Am I adds the place, the position ("1 of 11"), the gil and
+  "L and R change categories."
+
+Not read: how many of a trade's materials are held (the "(3)" beside
+"x 3"), the stats panel's before and after, the NEW marks and Sort
+(Triangle). Not checked: Sell's questions for equipped gear and for
+items that affect CP (table 2 lines 6 to 8 and 17), a trade for gear,
+and anything in the "other" category, which is empty on this save
+and isn't read.
+
+Tests: 2948 passed, 0 failed (+102 checks). Sabotage: each of 52
+mutants fails at least one check (each of the screen's checks, the
+quantity and the boxes, each stat and their order, the trade's
+materials, held as a byte, Sell's prices, the first copy of gil, the
+accessory text, the wait and what a change is weighed against).

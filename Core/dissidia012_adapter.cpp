@@ -41,6 +41,7 @@
 #include "adapter.h"
 #include "osk_echo.h"
 #include <stdarg.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -8786,6 +8787,280 @@ static void LevelFrame(uint32_t b)
     g_lvlValue = lv.value; g_lvlBox = lv.box;
     if (moved && LevelLine(b, lv, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
+// ---- The Shop (Customization > Shop; addendum 145) ----
+// Cross on Shop puts the block's state at 7 with the row (6) at block+0xB48, like Adjust Level.
+// The shop's object S is the word at block+0x2C50: S+0x3DC its state (0 the Buy or Sell menu, 2
+// a list, 390 the quantity box, 166 "Will you equip this now?", 198 "Gear equipped.", 1410 a
+// trade's Yes or No), S+0x3FC the menu's cursor (tag 8, +4 0 Buy 1 Sell, +0xC 1), S+0x454 the
+// list's cursor (tag 12, +4 the row, +0xC the last row, +0x10 the first row shown, 9 shown),
+// S+0xB8 the category (0 weapons, 1 hand, 2 head, 3 body, 4 accessories, 5 other; S+0x42C the
+// same), S+0x4C8 the trade box's cursor (tag 9, 0 Yes 1 No) and S-0x5C the quantity box (+0 the
+// item, +4 the quantity, +8 the most, +0xC the price of one). S+0xC4 points 4 bytes into the
+// shop's work area W: W+0xE72 holds the ids of the rows shown (0x12 apart, 0xFFFF after the
+// last) and W+0x3264+0x3E80*category the category's stock, 0x14 a record: +0 the id, +3 flags
+// (4 can't be bought now, 8 a trade), +4 the price (the selling price on Sell), +0xC how many
+// are held; 0x7FFF ends it. Weapons and armor are gear (kResGear; the definition's s16s at
+// +0x3C ATK, +0x3E DEF, +0x40 HP, +0x42 BRV are what the box shows, in the order HP BRV ATK
+// DEF); accessories are items (kResItem), traded for the definition's materials (+0x2C, four
+// bytes each: the id and how many, +0x38 how many kinds). The words are the help file's table 2
+// (0 "Buy", 1 "Sell", 9 "Will you equip this now?", 10 "Gear equipped.", 16 "Accept this
+// trade?") and the question along the bottom its table 1. Measured on the disc 2026-12-20
+// (Chapter 2, Vaan, 1050 gil: a Knife bought, a Power Ring traded).
+static const uint32_t SHOP_ROW = 6u, SHOP_OBJ = 0x2C50u, SHOP_STATE = 0x3DCu, SHOP_MENU = 0x3FCu, SHOP_LIST = 0x454u;
+static const uint32_t SHOP_CAT = 0xB8u, SHOP_CAT2 = 0x42Cu, SHOP_TRADE = 0x4C8u, SHOP_WORK = 0xC4u, SHOP_QTY = 0x5Cu;
+static const uint32_t SHOP_SHOWN = 0xE72u, SHOP_STOCK = 0x3264u, SHOP_STOCK_CAT = 0x3E80u, SHOP_REC = 0x14u;
+static const int SHOP_SHOWN_ROWS = 9, SHOP_MAX = 800, SHOP_CATS = 6;
+static const int SHOP_S_MENU = 0, SHOP_S_LIST = 2, SHOP_S_QTY = 390, SHOP_S_EQUIP = 166, SHOP_S_EQUIPPED = 198, SHOP_S_TRADE = 1410;
+static const char* const kShopCats[SHOP_CATS] = { "Weapons", "Hand", "Head", "Body", "Accessories", "Other" };
+struct ShopView {
+    uint32_t b, s, w, rec;
+    int state, sell, menu, cat, row, rows, id, held, price, flags, qty, most, yes, gil;
+};
+static int ShopU8(uint32_t a) { return g_host->read8(g_host->ctx, a); }
+static bool ShopCursor(uint32_t c, uint32_t tag, int* row, int* last)
+{
+    if (u32(c) != tag) return false;
+    *row = (int) u32(c + 4u); *last = (int) u32(c + 0xCu);
+    return *row >= 0 && *last >= 0 && *row <= *last;
+}
+static bool ShopNow(uint32_t b, ShopView& v)
+{
+    if (u32(b + CUST_PART_ROW) != SHOP_ROW) return false;   // the block's state is 7 here (CustNow)
+    uint32_t s = u32(b + SHOP_OBJ);
+    if (!PdmHeap(s)) return false;
+    int last;
+    v.b = b; v.s = s; v.w = 0; v.rec = 0;
+    v.state = (int) u32(s + SHOP_STATE);
+    if (!ShopCursor(s + SHOP_MENU, 8u, &v.menu, &last) || last != 1) return false;
+    v.sell = v.menu;
+    v.cat = v.row = v.rows = v.id = v.held = v.price = v.flags = v.qty = v.most = v.yes = -1;
+    v.gil = (int) u32(GIL_A);   // the shop updates the first copy only, so the pair disagrees here
+    if (u32(GIL_A) > 99999999u) v.gil = -1;
+    if (v.state == SHOP_S_MENU) return true;
+    if (v.state != SHOP_S_LIST && v.state != SHOP_S_QTY && v.state != SHOP_S_EQUIP && v.state != SHOP_S_EQUIPPED && v.state != SHOP_S_TRADE) return false;
+    uint32_t w = u32(s + SHOP_WORK) - 4u, c = s + SHOP_LIST;
+    if (!PdmHeap(w) || u32(s + SHOP_WORK + 4u) != w + 0x404u || u32(s + SHOP_WORK + 8u) != w + 0x884u) return false;
+    v.w = w;
+    v.cat = (int) u32(s + SHOP_CAT);
+    if (v.cat < 0 || v.cat >= SHOP_CATS || u32(s + SHOP_CAT2) != (uint32_t) v.cat) return false;
+    int top = (int) u32(c + 0x10u);
+    if (!ShopCursor(c, 12u, &v.row, &last) || last >= SHOP_MAX || top < 0 || top > v.row || v.row - top >= SHOP_SHOWN_ROWS) return false;
+    v.id = (int) g_host->read16(g_host->ctx, w + SHOP_SHOWN + 0x12u * (uint32_t) (v.row - top));
+    if (v.id == 0xFFFF) {   // an empty category: one row, nothing on it
+        if (v.row != 0 || last != 0 || v.state != SHOP_S_LIST) return false;
+        v.rows = 0; v.id = -1;
+        return true;
+    }
+    v.rows = last + 1;
+    uint32_t r = w + SHOP_STOCK + SHOP_STOCK_CAT * (uint32_t) v.cat;
+    for (int i = 0; i < SHOP_MAX && !v.rec; i++, r += SHOP_REC) {
+        int id = (int) g_host->read16(g_host->ctx, r);
+        if (id == 0x7FFF) break;
+        if (id == v.id) v.rec = r;
+    }
+    if (!v.rec) return false;
+    v.flags = ShopU8(v.rec + 3u);
+    v.price = (int) u32(v.rec + 4u);
+    v.held = ShopU8(v.rec + 0xCu);
+    if (v.price < 0 || v.price > 999999) return false;
+    if (v.state == SHOP_S_QTY) {
+        uint32_t q = s - SHOP_QTY;
+        v.qty = (int) u32(q + 4u); v.most = (int) u32(q + 8u);
+        if ((int) g_host->read16(g_host->ctx, q) != v.id || v.qty < 1 || v.most < v.qty || v.most > 999 || (int) u32(q + 0xCu) != v.price) return false;
+    }
+    if (v.state == SHOP_S_EQUIP && (!ShopCursor(b + CUST_BOX_CURSOR, 9u, &v.yes, &last) || last != 1)) return false;
+    if (v.state == SHOP_S_TRADE && (!ShopCursor(s + SHOP_TRADE, 9u, &v.yes, &last) || last != 1)) return false;
+    return true;
+}
+static bool ShopWord(const ShopView& v, uint32_t t, int line, char* out, size_t cap)
+{
+    size_t shown;
+    return MsgLine(PakTable(u32(v.b + CUST_HELP_FILE), t), line, out, cap, &shown);
+}
+static bool ShopName(const ShopView& v, int id, char* out, size_t cap)
+{
+    size_t n = 0;
+    if (v.cat == 5 || !ResNamed(v.cat == 4 ? kResItem : kResGear, id, out, &n, cap)) return false;
+    out[n < cap ? n : cap - 1] = 0;
+    return true;
+}
+// "HP +85, BRV -20, ATK +4, DEF +2", as the box shows them.
+static void ShopStats(uint32_t d, char* out, size_t cap)
+{
+    static const char* const names[4] = { "HP", "BRV", "ATK", "DEF" };
+    static const uint32_t at[4] = { 0x40u, 0x42u, 0x3Cu, 0x3Eu };
+    size_t n = 0;
+    out[0] = 0;
+    for (int k = 0; k < 4; k++) {
+        int x = s16(d + at[k]);
+        if (!x) continue;
+        n += (size_t) snprintf(out + n, n < cap ? cap - n : 0, "%s%s %+d", n ? ", " : "", names[k], x);
+        if (n >= cap) { out[cap - 1] = 0; return; }
+    }
+}
+// An accessory's box text, from the game's message buffer: "Basic Accessory. Damage +3%".
+static void ShopAcc(char* out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (uint32_t k = 0; k < ACC_TEXT_UNITS; k++) {
+        uint32_t ch = g_host->read16(g_host->ctx, ACC_TEXT + 2u * k);
+        if (!ch) break;
+        if (ch == 0x10u) { k += 2; continue; }
+        if (ch == 0x11u || ch == 0x1Eu) { k += 1; continue; }
+        if (ch == '\n') {
+            while (n && out[n - 1] == ' ') n--;
+            if (n && !strchr(".!?:", out[n - 1]) && n + 2 < cap) { out[n++] = '.'; out[n++] = ' '; }
+            continue;
+        }
+        if ((ch == '+' || ch == '-') && n && n + 1 < cap && isalpha((unsigned char) out[n - 1])) out[n++] = ' ';   // "Damage+3%"
+        if (!ResPut(out, &n, cap, ch)) break;
+    }
+    while (n && out[n - 1] == ' ') n--;
+    if (n < cap) out[n] = 0;
+}
+// What a trade takes: "3 Flash's Desire and 100 gil".
+static void ShopTrade(const ShopView& v, char* out, size_t cap)
+{
+    uint32_t d = ResDef(kResItem, v.id);
+    size_t n = 0;
+    out[0] = 0;
+    int kinds = d ? ShopU8(d + 0x38u) : 0;
+    for (int k = 0; k < kinds && k < 3; k++) {
+        int id = (int) g_host->read16(g_host->ctx, d + 0x2Cu + 4u * (uint32_t) k), count = ShopU8(d + 0x2Eu + 4u * (uint32_t) k);
+        char name[96];
+        size_t m = 0;
+        if (!ResNamed(kResItem, id, name, &m, sizeof name)) continue;
+        name[m < sizeof name ? m : sizeof name - 1] = 0;
+        n += (size_t) snprintf(out + n, n < cap ? cap - n : 0, "%s%d %s", n ? ", " : "", count, name);
+        if (n >= cap) { out[cap - 1] = 0; return; }
+    }
+    snprintf(out + n, n < cap ? cap - n : 0, "%s%d gil", n ? " and " : "", v.price);
+}
+// A row: "Knife, 500 gil, held 0. Dagger, Equip Level 1. ATK +2, DEF +2." With desc false the
+// name, price and count alone.
+static bool ShopRowLine(const ShopView& v, bool desc, bool where, char* out, size_t cap)
+{
+    char name[96], price[256], info[400] = "", pos[24] = "", note[48] = "";
+    if (v.rows == 0) { snprintf(out, cap, "No items."); return true; }
+    if (!ShopName(v, v.id, name, sizeof name)) return false;
+    bool trade = !v.sell && (v.flags & 8);
+    if (trade) { char t[200]; ShopTrade(v, t, sizeof t); snprintf(price, sizeof price, "trade %s", t); }
+    else snprintf(price, sizeof price, "%d gil", v.price);
+    if (!v.sell && (v.flags & 4)) snprintf(note, sizeof note, v.gil >= 0 && v.price > v.gil ? ", not enough gil" : trade ? ", not enough to trade" : ", unavailable");
+    if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    snprintf(out, cap, "%s, %s, held %d%s%s", name, price, v.held, note, pos);
+    if (!desc) return true;
+    if (v.cat == 4) ShopAcc(info, sizeof info);
+    else {
+        uint32_t d = ResDef(kResGear, v.id);
+        char kind[64] = "", lvl[64], stats[128];
+        int k = ShopU8(d + 0xDu), level = ShopU8(d + 0xEu);
+        if (k < 31) CustFixed(v.b, kGearKinds[k], kind, sizeof kind);
+        if (!CustFixed(v.b, 0x57, lvl, sizeof lvl)) snprintf(lvl, sizeof lvl, "Equip Level");
+        snprintf(info, sizeof info, "%s%s%s %d", kind, kind[0] ? ", " : "", lvl, level);
+        ShopStats(d, stats, sizeof stats);
+        AddSentence(info, sizeof info, stats);
+    }
+    AddSentence(out, cap, info);
+    return true;
+}
+static void ShopTotal(const ShopView& v, char* out, size_t cap)
+{
+    int total = v.qty * v.price;
+    if (v.gil < 0) snprintf(out, cap, "%d. Total %d gil.", v.qty, total);
+    else if (v.sell) snprintf(out, cap, "%d. Total %d gil, %d gil after.", v.qty, total, v.gil + total);
+    else snprintf(out, cap, "%d. Total %d gil, %d gil left.", v.qty, total, v.gil - total);
+}
+// mode 0 a change, 1 arriving at the state, 2 Where Am I.
+static bool ShopLine(const ShopView& v, int mode, bool fromBox, char* out, size_t cap)
+{
+    char word[160], help[320], row[1000], head[200] = "";
+    if (v.state == SHOP_S_MENU) {
+        if (!ShopWord(v, 2u, v.menu, word, sizeof word)) return false;
+        CustHelpText(v.b, help, sizeof help);
+        if (mode == 2) snprintf(head, sizeof head, "Customization, Shop: ");
+        else if (mode == 1 && !fromBox) snprintf(head, sizeof head, "Shop. ");
+        snprintf(out, cap, "%s%s%s", head, word, mode == 2 ? (v.menu ? ", 2 of 2" : ", 1 of 2") : "");
+        AddSentence(out, cap, help);
+        if (mode == 2 && v.gil >= 0) { snprintf(word, sizeof word, "%d gil.", v.gil); AddSentence(out, cap, word); }
+        return true;
+    }
+    if (v.state == SHOP_S_LIST) {
+        if (!ShopWord(v, 2u, v.sell, word, sizeof word)) snprintf(word, sizeof word, v.sell ? "Sell" : "Buy");
+        if (!ShopRowLine(v, !fromBox, mode == 2, row, sizeof row)) return false;
+        if (mode == 2) snprintf(out, cap, "Customization, Shop, %s, %s: %s", word, kShopCats[v.cat], row);
+        else if (mode == 1 && !fromBox) snprintf(out, cap, "%s, %s. %s", word, kShopCats[v.cat], row);
+        else snprintf(out, cap, "%s", row);
+        if ((mode == 2 || fromBox) && v.gil >= 0) { snprintf(word, sizeof word, "%d gil.", v.gil); AddSentence(out, cap, word); }
+        if (mode == 2) AddSentence(out, cap, "L and R change categories.");
+        return true;
+    }
+    if (v.state == SHOP_S_QTY) {
+        ShopTotal(v, row, sizeof row);
+        if (mode == 0) { snprintf(out, cap, "%s", row); return true; }
+        if (!CustHelpText(v.b, help, sizeof help)) snprintf(help, sizeof help, "How many?");
+        char name[96];
+        if (!ShopName(v, v.id, name, sizeof name)) return false;
+        snprintf(out, cap, "%s", name);
+        AddSentence(out, cap, help);
+        AddSentence(out, cap, row);
+        return true;
+    }
+    const char* pick = v.yes == 0 ? "Yes" : "No";
+    if (v.state == SHOP_S_EQUIPPED) {
+        if (!ShopWord(v, 2u, 10, out, cap)) return false;
+        AddSentence(out, cap, "Cross to close.");
+        return true;
+    }
+    if (mode == 0) { snprintf(out, cap, "%s", pick); return true; }
+    if (v.state == SHOP_S_EQUIP) {
+        if (!ShopWord(v, 2u, 9, out, cap)) return false;
+    } else {
+        char name[96], t[200];
+        if (!ShopWord(v, 2u, 16, out, cap) || !ShopName(v, v.id, name, sizeof name)) return false;
+        ShopTrade(v, t, sizeof t);
+        snprintf(row, sizeof row, "%s for %s.", name, t);
+        AddSentence(out, cap, row);
+    }
+    snprintf(word, sizeof word, "%s.", pick);
+    AddSentence(out, cap, word);
+    return true;
+}
+// A change waits SHOP_SETTLE frames before it is said: the screens pass through other states
+// for a frame or two, and the box's text follows the row a frame late.
+static const int SHOP_SETTLE = 6;
+static int g_shopKey = -1, g_shopWait = 0, g_shopState = -1, g_shopCat = -1, g_shopMenu = -1, g_shopRow = -1, g_shopId = -1;
+static void ShopReset(void) { g_shopKey = -1; g_shopWait = 0; g_shopState = -1; g_shopCat = -1; g_shopMenu = -1; g_shopRow = -1; g_shopId = -1; }
+static int ShopKey(const ShopView& v)
+{
+    return ((((v.state * 7 + v.menu) * 7 + v.cat + 1) * 1009 + v.row + 1) * 4099 + v.id + 1) * 31 + (v.qty + 1) * 3 + v.yes + 1;
+}
+static void ShopFrame(uint32_t b)
+{
+    ShopView v;
+    if (!ShopNow(b, v)) { g_shopKey = -2; return; }
+    int key = ShopKey(v);
+    if (key != g_shopKey) { g_shopKey = key; g_shopWait = SHOP_SETTLE; return; }
+    if (g_shopWait == 0 || --g_shopWait > 0) return;
+    char line[1400];
+    int mode = 1;
+    bool fromBox = false;
+    if (g_shopState >= 0 && v.state == g_shopState) mode = 0;
+    else if (g_shopState >= 0) {
+        fromBox = g_shopState != SHOP_S_MENU && v.state == SHOP_S_LIST;   // back on the list from a box
+        if (g_shopState != SHOP_S_MENU && v.state == SHOP_S_MENU) fromBox = true;   // back on the menu: its row alone
+        mode = 1;
+    }
+    if (v.state == SHOP_S_LIST && g_shopState == SHOP_S_LIST && v.cat != g_shopCat) {
+        char row[1000];
+        if (!ShopRowLine(v, true, false, row, sizeof row)) return;
+        snprintf(line, sizeof line, "%s. %s", kShopCats[v.cat], row);
+        SayGrouped(line, kGroupCust, oga::Priority::Normal);
+    } else if (ShopLine(v, mode, fromBox, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+    else return;   // not said: the next state is weighed against the last one said
+    g_shopState = v.state; g_shopCat = v.cat; g_shopMenu = v.menu; g_shopRow = v.row; g_shopId = v.id;
+}
 static bool SayCust(bool where, oga::Priority pri)
 {
     uint32_t b;
@@ -8808,6 +9083,8 @@ static bool SayCust(bool where, oga::Priority pri)
         LevelView lv;
         char part[96];
         if (LevelNow(b, lv) && LevelLine(b, lv, where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+        ShopView sv;
+        if (ShopNow(b, sv) && ShopLine(sv, where ? 2 : 1, false, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
         // Another of the list's screens (the Shop takes the same state): named, not read.
         if (where && CustTopLabel(b, (int) u32(b + CUST_PART_ROW), part, sizeof part)) {
             snprintf(line, sizeof line, "Customization, %s. This screen isn't read yet.", part);
@@ -8844,6 +9121,7 @@ static void CustFrame(void)
     if (k == 4) {
         // Adjust Level keeps its own state; back on the list it reads as an arrival.
         LevelFrame(b);
+        ShopFrame(b);
         g_custSaid = 4; g_custKey = 4;
         return;
     }
@@ -8862,6 +9140,7 @@ static void CustFrame(void)
     g_cmKey = -1;
     g_bnKey = -1;
     g_lvlState = -1;
+    ShopReset();
     CustView v = { 0, -1, -1, -1, 0, b, 0 };
     if (k == 3) v = CustPart(b, row);
     int key = k == 3 ? CustViewKey(v) : k == 1 ? 1 + 256 * GuideKey(b) : k;
@@ -10134,7 +10413,7 @@ static void Command(oga::Command cmd)
 static bool Ready(void) { return g_host && BuildOk(); }
 bool FieldLiveForTest(void) { return FieldPlayer() != 0; }
 int TitleIndexForTest(void) { return TitleIndex(); }
-static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_boardFight = false; g_boardFightFrames = 0; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); g_stmKey = -1; CatReset(); }
+static void Detach(void) { g_host = nullptr; g_hud = 0; g_hudScan = HUD_SCAN_START; BattleReset(); g_lastTitle = -1; g_lastName = 0; g_lastNameText[0] = 0; g_kbd.reset(); g_lastCfg = -1; g_lastSetupId = -1; g_lastSetupIdx = -1; g_lastDcfg = -1; g_lastDcfgBox = -1; g_lastDcfgDone = nullptr; g_lastDcfgSub = 0xFFFFFFFFu; g_lastMain = -1; g_lastSub = -2; g_lastQuit = -1; g_mainWait = -1; g_lastLang = -2; g_lastXfer = -1; g_langWait = -1; g_promptQueued = false; BoardReset(); g_boardWasLive = false; g_boardSeenOff = false; g_boardFight = false; g_boardFightFrames = 0; g_lastTalkBox = 0; g_lastTalkRow = -1; g_lastTalkMenu = 0; g_talkBoxQueued = false; g_lastNarration = 0; MsgReset(); g_msgScan = HUD_SCAN_START; BannerReset(); BbReset(); ResultReset(); GrowthReset(); TutReset(); EndReset(); PreReset(); NextReset(); VsReset(); SubtitleReset(); PauseReset(); ManualReset(); CustReset(); StoryReset(); QbReset(); QsReset(); PtyReset(); PsReset(); DlgReset(); OptReset(); FcReset(); OrReset(); OreReset(); g_stmKey = -1; CatReset(); ShopReset(); }
 
 } // namespace dissidia012
 
