@@ -4553,7 +4553,17 @@ bad("shop: another block state",B+0xb3c,9);
     for(int i=40;i<50;i++) cmd(i,0x01,0); ram[IDX]=50; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
     CHECK(said.size()==k+1 && said.back()!="What they cannot know...","narration: too far back, silent");
     cmd(50,0xd6,20); ram[IDX]=51; k=said.size(); a->on_frame(); CHECK(said.size()==k,"narration: missing line, silent");
-    for(int i=35;i<51;i++) cmd(i,0x64,0); ram[TR]=40; ram[TBL]=8; ram[IDX]=34; ram[CTX]=0; ram[BOX]=0x08bf229c; a->on_frame();
+    // A chapter's captions over the world map (addendum 146): 0xD9 shows one, a wait for a
+    // press, then 0xDA takes it down.
+    ram[TBL]=12; msg(8,txt("While retreating after parting ways with\nLightning, Vaan strays from his friends.")); msg(9,txt("He is nearby a lake in the mountains..."));
+    cmd(51,0xd9,8); cmd(52,0x01,0); cmd(53,0x09,0); ram[IDX]=54; k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="While retreating after parting ways with Lightning, Vaan strays from his friends.","map caption: read");
+    a->on_frame(); CHECK(said.size()==k+1,"map caption: no repeat");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="While retreating after parting ways with Lightning, Vaan strays from his friends.","map caption: Where Am I repeats it");
+    cmd(54,0xda,0); ram[IDX]=55; k=said.size(); a->on_frame(); CHECK(said.size()==k,"map caption: taken down, silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back().find("Vaan strays")==std::string::npos,"map caption: taken down, Where Am I leaves it out");
+    cmd(55,0xd9,9); ram[IDX]=56; a->on_frame(); CHECK(said.back()=="He is nearby a lake in the mountains...","map caption: the next one");
+    for(int i=35;i<56;i++) cmd(i,0x64,0); ram[TR]=40; ram[TBL]=8; ram[IDX]=34; ram[CTX]=0; ram[BOX]=0x08bf229c; a->on_frame();
     // The field's runner (addendum 74): a heap object the field controller points to at +0x744,
     // laid out like the story runner; its boxes read the same way, with the stick and the
     // two halves of SELECT named.
