@@ -643,6 +643,9 @@ static int TalkMenu(int* msgs, int cap, int* hi)
 // ("The divine conflict between harmony and discord..."). The same runner shows it with
 // command 0xD6 (word 2: the message) and takes it down with 0xD7, with only a wait between, so
 // on each track the newer of the two within TALK_BACK says whether a narration line is up.
+// A chapter's captions over the world map ("While retreating after parting ways with
+// Lightning, Vaan strays from his friends.") are 0xD9 and 0xDA the same way, with a wait for
+// a press between (addendum 146).
 // Returns the message, -1 if none; *cmd gets the 0xD6 command (the latch).
 static int TalkNarration(uint32_t* cmd)
 {
@@ -654,8 +657,8 @@ static int TalkNarration(uint32_t* cmd)
             uint32_t c = TalkCommand(k, idx - d);
             if (!c) break;
             uint32_t op = u32(c);
-            if (op == 0xD7u) break;                       // taken down on this track
-            if (op == 0xD6u) { bestDist = d; *cmd = c; msg = (int32_t) u32(c + 8u); break; }
+            if (op == 0xD7u || op == 0xDAu) break;        // taken down on this track
+            if (op == 0xD6u || op == 0xD9u) { bestDist = d; *cmd = c; msg = (int32_t) u32(c + 8u); break; }
         }
     }
     return msg;

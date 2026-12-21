@@ -20229,3 +20229,36 @@ mutants fails at least one check (each of the screen's checks, the
 quantity and the boxes, each stat and their order, the trade's
 materials, held as a byte, Sell's prices, the first copy of gil, the
 accessory text, the wait and what a change is weighed against).
+
+## Addendum 146: a chapter's captions over the world map
+
+Chapter 2 opens on the world map with captions across the middle of
+the screen ("While retreating after parting ways with Lightning, Vaan
+strays from his friends."), each waiting for a press. They were
+silent, and Where Am I said "Not on the field."
+
+The story runner at 0x08B851A0 plays them. Its track 0 at the start
+of Chapter 2 runs 0xD9 with word 2 the message (61), 0x01 (a wait of
+20 frames), 0x09 (a wait for a press) and 0xDA, which takes the
+caption down; then the same again for message 62. The messages are
+the runner's own table (the handle at its context +0x390, here
+0x099FB540 with 114 lines), the same one narration (addendum 73)
+reads. So the narration reader now takes 0xD9 as a line going up and
+0xDA as it coming down, beside 0xD6 and 0xD7.
+
+The game draws the caption into a picture once and doesn't read the
+text again, so the text can't be watched on the screen.
+
+What it says, on the disc (Chapter 2 from the chapter list):
+
+- "While retreating after parting ways with Lightning, Vaan strays
+  from his friends."
+- Cross: "He is nearby a lake in the mountains looking for a way back
+  to Sanctuary..."
+- Where Am I repeats the caption that is up.
+
+Not checked: other chapters' captions (only Chapter 2's two were
+seen).
+
+Tests: 2954 passed, 0 failed (+6 checks). Sabotage: each of 4 mutants
+fails at least one check (0xD9 and 0xDA each, beside 0xD6 and 0xD7).
