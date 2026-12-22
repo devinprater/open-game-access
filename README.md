@@ -25,13 +25,18 @@ from earlier milestones are in [`docs/history/`](docs/history/).
 
 | Piece | State |
 |---|---|
-| DS emulation (melonDS + Lua 5.4) | working; iOS, host harness |
-| GB / GBC / GBA emulation (mGBA) | working; iOS, Android |
-| PSP emulation (PPSSPP, IR interpreter + software GPU) | working; iOS simulator boots Dissidia in CI |
-| Adapter seam (`Core/adapter.h`) | native game adapters, keyed on ROM game code |
-| Announcement queue (`Core/announce.*`) | one line in flight, priorities, dedup; wired on iOS and in all adapters |
-| Speech engine, VoiceOver routing, input bridging | working; device proof of the queue pending |
-| Android | Pokémon Lua readers only — native adapters need the NDK port |
+| DS emulation (melonDS + Lua 5.4) | working; iOS, Android (shared Core), host harness |
+| GB / GBC / GBA emulation (mGBA) | working; iOS, Android (shared Core) |
+| NES / SNES emulation (MesenCE) | working; iOS, Android (shared Core) |
+| Sega Genesis emulation (Genesis Plus GX) | working; iOS, Android (shared Core) |
+| N64 emulation (Mupen64Plus-Next, software path) | working; iOS, Android (shared Core), host-proved in CI |
+| PlayStation 1 emulation (PCSX ReARMed, interpreter + software GPU) | working; iOS, Android (shared Core), host-proved in CI |
+| PlayStation 2 wrapper (`Core/ps2_core.cpp`, runtime libretro core) | Android runtime loader, host-tested |
+| PSP emulation (PPSSPP, IR interpreter + software GPU) | working; iOS (shared Core, CI boots Dissidia), Android (`PspSessionJNI`) |
+| Adapter seam (`Core/adapter.h`) | native game adapters, keyed on ROM game code, CRC, or disc serial |
+| Announcement queue (`Core/announce.*`) | one line in flight, priorities, dedup; wired on iOS, Android, and in all adapters |
+| In-game debug channel (`Core/debug_channel.h`) | `cmd.txt` + Reading log typed commands; wired on shared Core — [design](docs/design/debug-channel.md) |
+| Speech engine, VoiceOver / TalkBack routing, input & controller bridging | working on iOS and Android (Compose launcher) |
 
 ### Games
 
@@ -39,16 +44,20 @@ from earlier milestones are in [`docs/history/`](docs/history/).
 |---|---|---|
 | Pokémon Black/White (DS) | Lua (Ola's `main.lua`) | working |
 | Pokémon Red/Blue/Yellow, Gold/Silver/Crystal, Emerald, FireRed/LeafGreen | Lua (`gba-lua` readers) | working |
+| Dragon Warrior & The Legend of Zelda (NES) | Lua (MesenCE reader sets) | bundled and staged on iOS and Android |
 | Fire Emblem: Shadow Dragon (DS) | native | map reader (cursor, terrain, units, allies/enemies) and title/menu/difficulty — [notes](docs/fire-emblem-shadow-dragon-memory.md) |
 | Dissidia Final Fantasy (PSP, ULUS10437) | native | menus, dialogs, battle + EX Burst prompts, board, name entry, story speakers — host-tested; [notes](docs/reverse-engineering/dissidia-final-fantasy.md) |
-| Dragon Ball Z: Shin Budokai — Another Road (PSP, ULUS10234) | native | story-mode field reader: city health, nearest city — host-tested; [notes](docs/reverse-engineering/dbz-another-road.md) |
-| The Legend of Zelda: A Link to the Past (SNES) | native | reader keyed on the ROM CRC — [notes](docs/plans/alttp-reader.md) |
+| Dissidia 012 Final Fantasy (PSP, ULUS10566) | native | menus, setup/OSK, story scenes/subtitles/captions, gateway boards, battle HUD/cues/banners/Paradigm, results, Customization, Reports, Shop, PP Catalog, Opponent Info — host-tested |
+| Dragon Ball Z: Shin Budokai — Another Road (PSP, ULUS10234) | native | story-mode field reader: city health, nearest city, audio radar cue — host-tested; [notes](docs/reverse-engineering/dbz-another-road.md) |
+| The Legend of Zelda: A Link to the Past (SNES) | native | dialogue, menus, file select, status, light/dark overworld + dungeon Guide routes, objectives, overworld auto-walk (per-game setting) — host-tested; [plan](docs/plans/alttp-reader.md), [auto-walk](docs/design/auto-walk.md) |
 | Dragon Ball Z: Attack of the Saiyans (DS) | native | party HP/Ki — [notes](docs/reverse-engineering/dbz-attack-of-the-saiyans.md) |
-| Dragon Quest IX (DS, YDQE) | native | scaffold: where-am-I, party cycling, dump — [notes](docs/reverse-engineering/dragon-quest-ix.md) |
-| Mortal Kombat: Unchained (PSP, ULUS10102) | native | menus, character select, fight state, pause, Konquest dialogue — host-tested; [notes](docs/reverse-engineering/mortal-kombat-unchained.md) |
-| Kingdom Hearts: Birth by Sleep (PSP, ULUS10505) | native | title/difficulty, field state (world, room, position, health, command, gauge), camp menu + command inventory + meld, lock-on foe readout — host-tested, local only; [notes](docs/reverse-engineering/kingdom-hearts-birth-by-sleep.md) |
+| Dragon Quest IX (DS, YDQE) | native | menu speech (title, character creation, name entry), where-am-I, party cycling, nearby scan, dump — [notes](docs/reverse-engineering/dragon-quest-ix.md) |
+| Mortal Kombat: Unchained (PSP, ULUS10102) | native | menus, character select, fight state + health/proximity cues + panned fight voices, pause, Konquest dialogue/objectives/bouts/free-roam guide — host-tested; [notes](docs/reverse-engineering/mortal-kombat-unchained.md) |
+| Mortal Kombat Trilogy (PS1, SLUS00330) | native | menus, character select, ladder/continue, fight state + health/closeness cues + panned fight voices, pause — host-tested; [notes](docs/reverse-engineering/mortal-kombat-trilogy.md) |
+| Kingdom Hearts: Birth by Sleep (PSP, ULUS10505) | native | title/difficulty, Trinity Archives, field state, camp menu + command inventory + meld, lock-on/enemy roster, world map, Mirage Arena, Command Board, save/load, landmark guide — host-tested; [notes](docs/reverse-engineering/kingdom-hearts-birth-by-sleep.md) |
 | Pokémon Stadium (N64, USA Rev 2) | native | lineup picks; battles: the game's own battle text, both Pokémon on the field, moves by C button with PP, switch list, hits, status, faints, stat stages; brief-speech setting — host-tested and driven live through three turns; [spec](docs/design/pokemon-stadium-adapter.md) |
-| Chrono Trigger (SNES, USA) | native | dialogue read page by page in the game's own words (item, technique and enemy names included), choices with the highlighted answer, place names on arrival, the room's exits and the world map's places, where they lead (from the ROM's own exit table) and a walking route to each, with footstep and wall-bump sounds, battles (enemies, turns, cursors, HP), the main menu's ribbon and items, the naming screen, party HP/MP/level and gold — host-tested, driven live from power-on to Marle joining at the fair; [design](docs/design/chrono-trigger-adapter.md) |
+| Chrono Trigger (SNES, USA) | native | dialogue, choices, place names, room exits & world-map walking routes (with footsteps/wall bumps), chests, shops, Formation/Settings/Item/Equip/Tech menus, battles, naming screen, party HP/MP/level/gold — host-tested; [design](docs/design/chrono-trigger-adapter.md) |
+| Chrono Cross (PS1, Disc 1 & 2, USA) | native | name entry, field dialogue/choices, room announcements & nearby actor scanner, El Nido world map, Element Shop & Blacksmith, Deep Camp (allocation, memory card saves, status/elements/equip), battle HUD/turn countdown/named attackers/hit cues & victory gains — host-tested; [design](docs/design/chrono-cross-adapter.md) |
 
 Every native reader reads the game's own structures, verified against a running
 emulator; what is verified, what is not, and the method for each is in the linked
