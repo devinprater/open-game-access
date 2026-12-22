@@ -939,6 +939,25 @@ int main(void)
     ok("a zero-item screen (Network Battle) speaks its name only",
        NSPOKEN == 1 && said("Network Battle."));
 
+    // Profile Card's child screens (menuId 9..13): custom screens with count 0. The
+    // reader names them with the game's own Profile Card description of the opening row.
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(9, 0, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Profile Card's shop screen (menuId 9) is named with the game's own text",
+       NSPOKEN == 1 && said("Buy materials for creating Profile Cards."));
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(11, 0, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the battle-records screen (menuId 11) is named too",
+       NSPOKEN == 1 && said("View your battle records."));
+
     // Refusals: a state struct that fails validation is NOT a menu.
     setup();
     oga::AT(&H);

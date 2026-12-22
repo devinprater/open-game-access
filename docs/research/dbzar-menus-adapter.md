@@ -256,11 +256,16 @@ in RAM at that screen). Both are recorded negatives, not guesses.
   Assign buttons, +2 rows below the fold) and the struct layout is recorded here for
   whoever maps it properly.
 - **Shop / Booster Shop / Profile Card children.** Profile Card rows 0..4 enter menuId
-  9, 10, 11, 12, 13 (row 0 = "Buy materials for creating Profile Cards" = the shop). The
-  engine state `S` exists on those screens with `menuId` set but `count = 0`, and the
-  `#MSG` container at `S+0xA80` is STALE (still the main-menu 80-message container). They
-  are custom screens drawn by their own code; no cursor or text was mapped. The reader
-  currently says "Menu 9." etc. (unknown screen name) — honest, no invention.
+  9, 10, 11, 12, 13 (row 0 = the shop). The engine state `S` exists on those screens with
+  `menuId` set but `count = 0`, and the `#MSG` container at `S+0xA80` is STALE (still the
+  main-menu 80-message container). They are custom screens drawn by their own code.
+  NAMING (done): the screen's own title is a sprite block, so the reader speaks the game's
+  own Profile Card description of the opening row (MSG 36..40), verified live: menuId 9
+  "Buy materials for creating Profile Cards.", 10 "Edit your profile card for network
+  battles.", 11 "View your battle records.", 12 "View the results of your network
+  battles.", 13 "View the profile cards of your friends and rivals." A UTF-16 scan of RAM
+  on menuId 9 and 11 found no screen text beyond the static engine/save strings (no list
+  rows in RAM), so their item CURSOR and values are still unmapped — recorded negative.
 - **Customise / Team Edit boosters and partners.** The Team Edit VIEW is now recognized
   (phase 2) and its character named. Its booster grid / partner slots did not respond to
   d-pad/square/triangle in the anchor region (no RAM change seen); not mapped.
@@ -300,3 +305,17 @@ PASS Game Settings (phase 3) is refused by the char-select gate
 
 Mutations (all caught, restored): `CS_PHASE_MAX 2→3` fails 2 checks; dropping map pointer B
 fails 1; `node >= k → >` fails 1; disabling the partner branch fails 3.
+
+
+## Third update: Profile Card child names verified live
+
+`live_reader` + the running emulator (Profile Card menuId 5):
+```
+Profile Card, item 1 of 5: Buy materials for creating Profile Cards.
+row 2 -> menuId 11: View your battle records.
+row 0 -> menuId 9:  Buy materials for creating Profile Cards.
+```
+Host suite now 123 checks (`scripts/dbzar-adapter-test.sh`). Team Edit's own screen
+(phase 2) is animated background at ~50k changed words with NO input, so a full-RAM diff
+cannot isolate its booster cursor; its booster grid/partners remain mapped-open in
+continuation card t_ad872ad9.

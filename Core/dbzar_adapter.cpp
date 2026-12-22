@@ -309,6 +309,15 @@ static const MenuScreenName kMenuScreenNames[] = {
     { 16, "Save/Load" },
     { 18, "Screen Display" },
     { 20, "Connection Style" },
+    // Profile Card's five children (menuId 9..13, live-verified in that order from rows
+    // 0..4). Their own titles are sprite blocks and the #MSG container is stale on them,
+    // so the label is the game's OWN description of the row that opens them, read live
+    // from the Profile Card container (MSG names 36..40).
+    { 9,  "Buy materials for creating Profile Cards" },
+    { 10, "Edit your profile card for network battles" },
+    { 11, "View your battle records" },
+    { 12, "View the results of your network battles" },
+    { 13, "View the profile cards of your friends and rivals" },
 };
 /// Verified on-screen labels for the two screens whose labels are sprite blocks
 /// (no string in RAM). Order = display order, confirmed live against the #MSG
