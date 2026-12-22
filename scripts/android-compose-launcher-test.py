@@ -1587,6 +1587,21 @@ else:
         "without the bridge built at Mesen start, the view "
         "re-forward and the widened announce guard, launcher lines "
         "during NES/SNES play reach no voice")
+if ("nativeMesenSetAlttpAutoWalk" in mesen_externals
+        and "poke_set_alttp_auto_walk(" in mesen_jni
+        and "setAlttpAutoWalk(" in mesen_session
+        and "effectiveAlttpAutoWalk" in mesen_session
+        and "ID_ALTTP" in mesen_session):
+    ok("the Mesen session pushes ALttP's effective auto-walk setting at start")
+else:
+    bad("the Mesen session pushes ALttP's effective auto-walk setting at start",
+        "nativeMesenSetAlttpAutoWalk -> poke_set_alttp_auto_walk or "
+        "MesenGameSession's ID_ALTTP push is missing")
+if cmd_block and got_cmds.get("WALK_TOGGLE") == 44:
+    ok("MesenAdapterCommands mirrors WalkToggle (44)")
+else:
+    bad("MesenAdapterCommands mirrors WalkToggle (44)",
+        "WALK_TOGGLE = 44 is missing from MesenAdapterCommands")
 # ---- 14. THE GAME BOY RUNS ON THE SHARED CORE ------------------------------
 # The Android-only Game Boy host (MGBARunner/MGBACore/MGBAScriptJNI) is gone;
 # the Game Boy family rides pokecore through GbSessionJNI.cpp, exactly as on

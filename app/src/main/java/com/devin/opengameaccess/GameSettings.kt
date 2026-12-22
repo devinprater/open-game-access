@@ -34,10 +34,12 @@ object GameSettings {
     private const val PREFS = "oga_settings"
     private const val KEY_HUD_GAUGE_CUES_SOUND = "hud_gauge_cues_sound"
     private const val KEY_STADIUM_BRIEF_SPEECH = "stadium_brief_speech"
+    private const val KEY_ALTTP_AUTO_WALK = "alttp_auto_walk"
 
     /** Adapter registry ids, named where other code must match them. */
     const val ID_KHBBS = "khbbs"
     const val ID_POKESTADIUM = "pokestadium"
+    const val ID_ALTTP = "alttp"
 
     /** One setting a game can carry an override for. */
     enum class Setting(val key: String, val title: String) {
@@ -50,6 +52,10 @@ object GameSettings {
 
         /** Pokémon Stadium's battle speech mode: brief (true) or full. */
         STADIUM_BRIEF_SPEECH("stadium_brief_speech", "Brief battle speech"),
+
+        /** A Link to the Past's directional auto walk: enabled (true) or
+         * off with one-time explanation (false). */
+        ALTTP_AUTO_WALK("alttp_auto_walk", "Auto walk"),
     }
 
     // ---- which games can use which setting ------------------------------
@@ -62,13 +68,15 @@ object GameSettings {
      * a cue snapshot in Core (dissidia, dbzar, mku, mkt, khbbs);
      * HUD_GAUGE_CUES belongs to khbbs alone — the seam is that
      * adapter's own setter (oga::KhbbsHudGaugeCues); likewise
-     * STADIUM_BRIEF_SPEECH to pokestadium. Pokémon Stadium fills a cue
-     * snapshot too, but this platform's N64 session plays no cues yet,
-     * so BATTLE_CUES would be a dead control here (iOS lists it).
+     * STADIUM_BRIEF_SPEECH to pokestadium, and ALTTP_AUTO_WALK to alttp
+     * (oga::AlttpAutoWalk). Pokémon Stadium fills a cue snapshot too,
+     * but this platform's N64 session plays no cues yet, so BATTLE_CUES
+     * would be a dead control here (iOS lists it).
      */
     fun supportedSettings(gameId: String): List<Setting> = when (gameId) {
         ID_KHBBS -> listOf(Setting.BATTLE_CUES, Setting.HUD_GAUGE_CUES)
         ID_POKESTADIUM -> listOf(Setting.STADIUM_BRIEF_SPEECH)
+        ID_ALTTP -> listOf(Setting.ALTTP_AUTO_WALK)
         "dissidia", "dbzar", "mku", "mkt" -> listOf(Setting.BATTLE_CUES)
         else -> emptyList()
     }
@@ -80,6 +88,7 @@ object GameSettings {
         Setting.BATTLE_CUES -> CueSettings.battleCuesEnabled(context)
         Setting.HUD_GAUGE_CUES -> prefs(context).getBoolean(KEY_HUD_GAUGE_CUES_SOUND, true)
         Setting.STADIUM_BRIEF_SPEECH -> prefs(context).getBoolean(KEY_STADIUM_BRIEF_SPEECH, false)
+        Setting.ALTTP_AUTO_WALK -> prefs(context).getBoolean(KEY_ALTTP_AUTO_WALK, false)
     }
 
     /** The Settings screen's write path for the gauge-cues global. */
@@ -90,6 +99,11 @@ object GameSettings {
     /** The Settings screen's write path for the brief-battle-speech global. */
     fun setGlobalStadiumBriefSpeech(context: Context, brief: Boolean) {
         prefs(context).edit().putBoolean(KEY_STADIUM_BRIEF_SPEECH, brief).apply()
+    }
+
+    /** The Settings screen's write path for the ALttP auto-walk global. */
+    fun setGlobalAlttpAutoWalk(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ALTTP_AUTO_WALK, enabled).apply()
     }
 
     // ---- overrides --------------------------------------------------------
@@ -142,6 +156,9 @@ object GameSettings {
 
     fun effectiveStadiumBriefSpeech(context: Context, gameId: String?): Boolean =
         effective(context, gameId, Setting.STADIUM_BRIEF_SPEECH)
+
+    fun effectiveAlttpAutoWalk(context: Context, gameId: String?): Boolean =
+        effective(context, gameId, Setting.ALTTP_AUTO_WALK)
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

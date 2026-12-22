@@ -43,6 +43,9 @@ enum GameSettings {
         case hudGaugeCues = "hud_gauge_cues"
         /// Pokémon Stadium's battle speech mode: brief (true) or full.
         case stadiumBriefSpeech = "stadium_brief_speech"
+        /// A Link to the Past's directional auto walk: enabled (true) or
+        /// off with one-time explanation (false).
+        case alttpAutoWalk = "alttp_auto_walk"
 
         /// The row's name, in the words the global Settings use.
         var title: String {
@@ -50,6 +53,7 @@ enum GameSettings {
             case .battleCues: return "Battle cue sounds"
             case .hudGaugeCues: return "Gauge-full cues"
             case .stadiumBriefSpeech: return "Brief battle speech"
+            case .alttpAutoWalk: return "Auto walk"
             }
         }
 
@@ -63,6 +67,8 @@ enum GameSettings {
                 return "When the Focus or D-Link gauge fills: on plays a short sound, off speaks a line instead. Kingdom Hearts: Birth by Sleep only."
             case .stadiumBriefSpeech:
                 return "On: health only when it falls below half or a quarter, moves without PP, and the game's own battle text without extra lines. Off: every health change. Pokémon Stadium only."
+            case .alttpAutoWalk:
+                return "On: Auto walk steers Link along the Guide's route using directional input only, stopping for dialogue, menus, damage, ledges, or your own pad. Off: Auto walk explains itself instead. A Link to the Past only."
             }
         }
     }
@@ -78,13 +84,16 @@ enum GameSettings {
     /// CueSnapshot (a non-null cue_snapshot in Core): dissidia, dbzar,
     /// mku, mkt, khbbs, pokestadium. hudGaugeCues belongs to khbbs alone — the
     /// seam is that adapter's own setter (oga::KhbbsHudGaugeCues); likewise
-    /// stadiumBriefSpeech to pokestadium (oga::PokemonStadiumBriefSpeech).
+    /// stadiumBriefSpeech to pokestadium (oga::PokemonStadiumBriefSpeech),
+    /// and alttpAutoWalk to alttp (oga::AlttpAutoWalk).
     static func supportedSettings(forGameID gameID: String) -> [Setting] {
         switch gameID {
         case "khbbs":
             return [.battleCues, .hudGaugeCues]
         case "pokestadium":
             return [.battleCues, .stadiumBriefSpeech]
+        case "alttp":
+            return [.alttpAutoWalk]
         case "dissidia", "dbzar", "mku", "mkt":
             return [.battleCues]
         default:
@@ -95,7 +104,7 @@ enum GameSettings {
     // MARK: - Global defaults
 
     /// The current global default for a setting, read from wherever
-    /// the global lives. The session owns both globals (its published
+    /// the global lives. The session owns the globals (its published
     /// properties persist them); these reads exist for the panel,
     /// which must show the default a game is inheriting.
     static func globalDefault(_ setting: Setting,
@@ -107,6 +116,8 @@ enum GameSettings {
             return defaults.object(forKey: "hudGaugeCuesSound") as? Bool ?? true
         case .stadiumBriefSpeech:
             return defaults.object(forKey: "stadiumBriefSpeech") as? Bool ?? false
+        case .alttpAutoWalk:
+            return defaults.object(forKey: "alttpAutoWalk") as? Bool ?? false
         }
     }
 

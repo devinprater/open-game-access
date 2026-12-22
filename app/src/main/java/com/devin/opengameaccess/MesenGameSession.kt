@@ -258,6 +258,17 @@ object MesenGameSession {
                 } catch (t: Throwable) {
                     ""
                 }
+                // Per-game settings apply at start (docs/design/per-game-settings.md):
+                // A Link to the Past's auto walk is adapter state, pushed before
+                // the first frame.
+                if (selectedAdapterId == GameSettings.ID_ALTTP) {
+                    try {
+                        MesenAccessibilityScript.setAlttpAutoWalk(
+                            GameSettings.effectiveAlttpAutoWalk(app, selectedAdapterId))
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "ALttP auto walk push threw: ${t.message}")
+                    }
+                }
                 storedAnnouncementView?.let { AccessibilityScript.setAnnouncementView(it) }
                 startAudio()
                 Log.i(TAG, "Mesen session running: $loadedBackendId $gameCode")
@@ -929,6 +940,7 @@ object MesenAdapterCommands {
     const val STATUS = 40
     const val GUIDE = 41
     const val OBJECTIVE = 42
+    const val WALK_TOGGLE = 44
 }
 
 /**

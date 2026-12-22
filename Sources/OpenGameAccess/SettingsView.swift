@@ -54,6 +54,10 @@ struct SettingsView: View {
                 // mode (today Pokémon Stadium). An app default, like the two above.
                 Toggle("Brief battle speech", isOn: $session.stadiumBriefSpeech)
                     .accessibilityHint("On: health only when it falls below half or a quarter, moves without PP, and the game's own battle text without extra lines. Off: every health change. Applies to Pokémon Stadium.")
+                // Directional auto walk, for readers that implement it (today
+                // A Link to the Past). Off by default, per docs/design/auto-walk.md §4.
+                Toggle("Auto walk", isOn: $session.alttpAutoWalk)
+                    .accessibilityHint("On: Auto walk steers Link along the Guide's route using directional input only, stopping for dialogue, menus, damage, ledges, or your own pad. Off: Auto walk explains itself instead. Applies to A Link to the Past.")
             } header: {
                 Text("Sound")
             } footer: {

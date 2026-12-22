@@ -78,6 +78,7 @@ object MesenAccessibilityScript
     private external fun nativeMesenAdapterName(): String
     private external fun nativeMesenAdapterReady(): Boolean
     private external fun nativeMesenAdapterCommand(command: Int): Boolean
+    private external fun nativeMesenSetAlttpAutoWalk(enabled: Boolean)
     private external fun nativeMesenCuePoll(ints: IntArray, floats: FloatArray): Boolean
     private external fun nativeMesenCopyFrame(out: IntArray, sizeOut: IntArray): Int
 
@@ -258,6 +259,16 @@ object MesenAccessibilityScript
      * decides what a refusal says.
      */
     fun adapterCommand(command: Int): Boolean = nativeMesenAdapterCommand(command)
+
+    /**
+     * Pushes A Link to the Past's auto-walk setting (docs/design/auto-walk.md §4):
+     * true lets WalkToggle steer along the Guide's route; false leaves it
+     * speaking its one-time explanation instead. Call once at session start.
+     */
+    fun setAlttpAutoWalk(enabled: Boolean)
+    {
+        nativeMesenSetAlttpAutoWalk(enabled)
+    }
 
     /**
      * One frame of battle-cue data from the host's single shared

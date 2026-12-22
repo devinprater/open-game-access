@@ -433,7 +433,7 @@ void OptionsRow(char* out, size_t cap, bool with_section)
 {
     int idx = 0;
     const RowList* r = OptionsRowList(&idx);
-    if (!r) { snprintf(out, cap, ""); return; }
+    if (!r) { if (cap) out[0] = 0; return; }
     int list = (r == &kRowLists[0]) ? 0 : 1;
     if (with_section)
         snprintf(out, cap, "Options, %s. %s, %d of %d", kRowListTabs[list],
@@ -446,7 +446,7 @@ void OptionsRow(char* out, size_t cap, bool with_section)
 void OptionsTabRow(char* out, size_t cap)
 {
     int i = OptionsTabIndex();
-    if (i < 0) { snprintf(out, cap, ""); return; }
+    if (i < 0) { if (cap) out[0] = 0; return; }
     snprintf(out, cap, "Options. %s, %d of 3", kOptionsTabNames[i], i + 1);
 }
 
