@@ -259,6 +259,9 @@ class MainActivity : ComponentActivity() {
         var stadiumBriefSpeech by remember {
             mutableStateOf(GameSettings.globalDefault(context, GameSettings.Setting.STADIUM_BRIEF_SPEECH))
         }
+        var alttpAutoWalk by remember {
+            mutableStateOf(GameSettings.globalDefault(context, GameSettings.Setting.ALTTP_AUTO_WALK))
+        }
         var gameSound by remember { mutableStateOf(GameSoundSettings.gameSoundEnabled(context)) }
         var showPicture by remember { mutableStateOf(DisplaySettings.showPicture(context)) }
 
@@ -295,6 +298,11 @@ class MainActivity : ComponentActivity() {
                 onStadiumBriefSpeechChanged = { brief ->
                     stadiumBriefSpeech = brief
                     GameSettings.setGlobalStadiumBriefSpeech(context, brief)
+                },
+                alttpAutoWalk = alttpAutoWalk,
+                onAlttpAutoWalkChanged = { enabled ->
+                    alttpAutoWalk = enabled
+                    GameSettings.setGlobalAlttpAutoWalk(context, enabled)
                 },
                 gameSoundEnabled = gameSound,
                 onGameSoundChanged = { enabled ->

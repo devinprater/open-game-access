@@ -822,15 +822,19 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
 
 ## Game readers
 
-- [ ] **ALttP auto walk: what is left (2026-11-24).** Done: the stop earcon (bit 16 of
-  `poke_cue_health`, voiced by iOS `CueSynth` and Android `PspCueSynth`) and the push-block
+- [~] **ALttP auto walk: what is left (updated 2026-12-22).** Done: the stop earcon (bit 16 of
+  `poke_cue_health`, voiced by iOS `CueSynth` and Android `PspCueSynth`), the push-block
   census from the live `$7E:F940` table (`oga::AlttpPushBlocksInRoom`, logged by DumpState
-  as `pushblocks=N`); host tests cover both. Left: (1) the app never calls
-  `poke_set_alttp_auto_walk`, so auto walk is unreachable on a phone until a per-game
-  setting is wired (`docs/design/auto-walk.md` §4); (2) Android has no WalkToggle binding
-  for ALttP; (3) indoor steering, which must stop before any room with a push block or an
-  unknown census (§6); (4) the stage B Kakariko walk; (5) hear the earcon on a phone;
-  (6) check `pushblocks=` against a real dungeon room with push blocks.
+  as `pushblocks=N`), and — wired 2026-12-22, contract-tested, not yet run on a phone — the
+  `alttp_auto_walk` per-game setting (`docs/design/per-game-settings.md`) calling
+  `poke_set_alttp_auto_walk` at session start on both iOS (`GameSession.start`) and Android
+  (`MesenGameSession` → `MesenAccessibilityScript.setAlttpAutoWalk` → `MesenSessionJNI.cpp`)
+  plus exposing `WalkToggle` ("Auto walk") in ALttP's supported commands on both platforms
+  (`AdapterCommand.swift`, `tools/android-library-gen.cpp`, `AdapterLibraryData.kt`,
+  `MesenAdapterCommands.WALK_TOGGLE`). Left: (1) indoor steering, which must stop before any
+  room with a push block or an unknown census (§6); (2) the stage B Kakariko walk; (3) hear
+  the earcon and exercise Auto walk on a phone; (4) check `pushblocks=` against a real
+  dungeon room with push blocks.
 
 - [x] **Dissidia title tap-to-read diagnosis + fix:** root cause was the
   ready gate, not the fingerprint — `Ready()` was `ManagerOk()` only and

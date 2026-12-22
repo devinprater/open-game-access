@@ -349,10 +349,10 @@ enum AdapterCommand: Int32, CaseIterable {
             return []
 
         case "alttp":
-            // A Link to the Past: location, status, guidance and the debug
-            // dump are real. Menu and dialogue commands arrive with their own
-            // tasks.
-            return [.whereAmI, .status, .guide, .objective, .dumpState]
+            // A Link to the Past: location, status, guidance, objective,
+            // auto walk (gated by its per-game setting), and the debug dump
+            // are real. Menu and dialogue commands arrive with their own tasks.
+            return [.whereAmI, .status, .guide, .objective, .walkToggle, .dumpState]
 
         case "ct":
             // Chrono Trigger (SNES). Places and the naming screen speak
