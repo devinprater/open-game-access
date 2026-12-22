@@ -154,27 +154,27 @@ for path in sorted(glob.glob(os.path.join(CPP, "*SessionJNI.cpp"))):
     heads = re.findall(r"(Java_\w+_native\w*(?:AdapterCommand|StopSpeech))\s*\(", src)
     for head in heads:
         b = body(src, head + "(")
-        reaches = b is not None and ("poke_command(" in b or "PspAdapterHostCommand(" in b)
+        reaches = b is not None and "poke_command(" in b
         tears = b is not None and re.search(NATIVE_TEARDOWN, b)
         if reaches and not tears:
             ok("%s: %s only sends the command" % (fname, head.split("_native")[-1]))
         else:
             bad("%s: %s only sends the command" % (fname, head.split("_native")[-1]),
-                "it must reach poke_command (or PspAdapterHostCommand) and tear nothing down")
+                "it must reach poke_command and tear nothing down")
 
-psp_host = read(os.path.join(CPP, "PspAdapterHost.cpp"))
-cmd = body(psp_host, "bool PspAdapterHostCommand(int cmd)")
+pokecore = read(os.path.join("Core", "pokecore.cpp"))
+cmd = body(pokecore, "bool poke_command(PokeCore *core, int cmd)")
 if cmd:
     s = cmd.find("Command::StopSpeech")
-    d = cmd.find("g_adapter->command(command)")
+    d = cmd.find("core->adapter->command((oga::Command) cmd)")
     branch = cmd[s:cmd.find("}", s)] if s >= 0 else ""
     if s >= 0 and d > s and "return true" in branch and not re.search(NATIVE_TEARDOWN, branch):
-        ok("the PSP host answers StopSpeech itself, before any adapter dispatch")
+        ok("the shared core answers StopSpeech itself, before any adapter dispatch")
     else:
-        bad("the PSP host answers StopSpeech itself, before any adapter dispatch",
-            "PspAdapterHostCommand's StopSpeech branch moved or grew a teardown")
+        bad("the shared core answers StopSpeech itself, before any adapter dispatch",
+            "poke_command's StopSpeech branch moved or grew a teardown")
 else:
-    bad("the PSP host has PspAdapterHostCommand", "not found in PspAdapterHost.cpp")
+    bad("Core/pokecore.cpp has poke_command", "not found in Core/pokecore.cpp")
 
 # ---- 5: the controller chord -----------------------------------------------------------
 ctrl = all_src.get("ControllerInput.kt", "")

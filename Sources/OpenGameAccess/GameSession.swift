@@ -129,6 +129,24 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Directional auto walk — THE GLOBAL DEFAULT for the one reader that
+    /// implements it today (A Link to the Past): true enables WalkToggle to
+    /// steer Link along the Guide's route using directional input only;
+    /// false leaves WalkToggle speaking its one-time explanation instead.
+    /// A game can override it in its Per Game Settings; the effective value
+    /// is pushed into the adapter at start() through poke_set_alttp_auto_walk.
+    /// Default false, matching the adapter's own default (docs/design/auto-walk.md §4).
+    @Published var alttpAutoWalk: Bool =
+        UserDefaults.standard.object(forKey: "alttpAutoWalk") as? Bool ?? false {
+        didSet {
+            UserDefaults.standard.set(alttpAutoWalk, forKey: "alttpAutoWalk")
+            if !UIAccessibility.isVoiceOverRunning {
+                speech?.announce(alttpAutoWalk
+                    ? "Auto walk: on." : "Auto walk: off.")
+            }
+        }
+    }
+
     /// Which DS screen is rendered large. The accessibility script reads both,
     /// but the player is looking at whichever one matters right now.
     @Published var focusScreen: Int32 = POKE_SCREEN_BOTTOM
@@ -565,6 +583,11 @@ final class GameSession: ObservableObject {
         if let c = poke_adapter_id(core), String(cString: c) == "pokestadium" {
             poke_set_stadium_brief_speech(core, GameSettings.effective(
                 .stadiumBriefSpeech, forGameID: "pokestadium", globalDefault: stadiumBriefSpeech))
+        }
+        // A Link to the Past's auto walk: adapter state, pushed the same way.
+        if let c = poke_adapter_id(core), String(cString: c) == "alttp" {
+            poke_set_alttp_auto_walk(core, GameSettings.effective(
+                .alttpAutoWalk, forGameID: "alttp", globalDefault: alttpAutoWalk))
         }
         guard poke_start(core) else {
             let message = String(cString: poke_last_error(core))

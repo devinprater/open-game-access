@@ -310,6 +310,14 @@ object PspGameSession {
         if (!memstick.isDirectory && !memstick.mkdirs()) {
             return "The PSP save folder could not be created."
         }
+        // The debug channel's folder goes in before the load too, so the
+        // new core reads cmd.txt from its first frame. Never fatal: a
+        // missing folder only means no file-driven commands.
+        try {
+            PspAccessibilityScript.setDebugDir(DebugChannel.dir(context))
+        } catch (t: Throwable) {
+            Log.w(TAG, "debug channel folder not set", t)
+        }
         val loaded = try {
             PspAccessibilityScript.loadRom(romPath, memstick.absolutePath, assetDir)
         } catch (t: Throwable) {
@@ -983,27 +991,29 @@ object PspGameSession {
 }
 
 /**
- * The PSP button ids, in the core's own order (Core/psp_core.h).
+ * The PSP button ids, in the shared core's pad order (pokecore.h's
+ * POKE_BTN_*). Core/oga_core.cpp's kPadToPsp translates these shared
+ * slots onto PPSSPP's PSP_BTN_* order.
  *
- * ⛔ THESE ARE THE CORE'S VALUES, NOT A UI CONVENTION — the same warning
- * as GbKeys, for the same reason: psp_set_button indexes the core's own
- * table, so a wrong id is a wrong button with no error anywhere. The
- * launcher contract test checks this object against psp_core.h's
- * PSP_BTN_* defines.
+ * ⛔ THESE ARE THE SHARED CORE'S SLOTS, NOT A UI CONVENTION — the same
+ * warning as Ps1Keys / GenesisKeys: a wrong slot is a wrong button with
+ * no error anywhere. The launcher contract test checks this object
+ * against pokecore.h and verifies kPadToPsp lands every slot on the
+ * same-named PSP_BTN_*.
  */
 object PspKeys {
-    const val SELECT = 0
-    const val START = 1
-    const val UP = 2
-    const val RIGHT = 3
-    const val DOWN = 4
-    const val LEFT = 5
-    const val TRIANGLE = 6
-    const val CIRCLE = 7
-    const val CROSS = 8
-    const val SQUARE = 9
-    const val L = 10
-    const val R = 11
+    const val CROSS = 0      // POKE_BTN_A -> PSP_BTN_CROSS
+    const val CIRCLE = 1     // POKE_BTN_B -> PSP_BTN_CIRCLE
+    const val SELECT = 2     // POKE_BTN_SELECT -> PSP_BTN_SELECT
+    const val START = 3      // POKE_BTN_START -> PSP_BTN_START
+    const val RIGHT = 4      // POKE_BTN_RIGHT -> PSP_BTN_RIGHT
+    const val LEFT = 5       // POKE_BTN_LEFT -> PSP_BTN_LEFT
+    const val UP = 6         // POKE_BTN_UP -> PSP_BTN_UP
+    const val DOWN = 7       // POKE_BTN_DOWN -> PSP_BTN_DOWN
+    const val R = 8          // POKE_BTN_R -> PSP_BTN_R
+    const val L = 9          // POKE_BTN_L -> PSP_BTN_L
+    const val TRIANGLE = 10  // POKE_BTN_X -> PSP_BTN_TRIANGLE
+    const val SQUARE = 11    // POKE_BTN_Y -> PSP_BTN_SQUARE
 }
 
 /**

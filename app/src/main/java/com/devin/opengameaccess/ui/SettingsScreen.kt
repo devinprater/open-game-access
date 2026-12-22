@@ -74,6 +74,8 @@ fun SettingsScreen(
     onHudGaugeCuesChanged: (Boolean) -> Unit,
     stadiumBriefSpeech: Boolean = false,
     onStadiumBriefSpeechChanged: (Boolean) -> Unit = {},
+    alttpAutoWalk: Boolean = false,
+    onAlttpAutoWalkChanged: (Boolean) -> Unit = {},
     gameSoundEnabled: Boolean,
     onGameSoundChanged: (Boolean) -> Unit,
     showPicture: Boolean,
@@ -321,6 +323,38 @@ fun SettingsScreen(
                 "every health change is spoken. This is the app default; the game " +
                 "can override it for itself from Per Game Settings on its page in " +
                 "the games list.",
+            fontSize = 14.sp,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
+        )
+
+        Text(
+            text = "Auto walk",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = "Auto walk", fontSize = 16.sp)
+            Switch(
+                checked = alttpAutoWalk,
+                onCheckedChange = { enabled ->
+                    onAlttpAutoWalkChanged(enabled)
+                    // iOS's own words for this change.
+                    changed(if (enabled) "Auto walk: on." else "Auto walk: off.")
+                },
+            )
+        }
+        Text(
+            text = "For A Link to the Past. When on, Auto walk steers Link " +
+                "along the Guide's route using directional input only, stopping " +
+                "for dialogue, menus, damage, ledges, or your own pad. When off, " +
+                "Auto walk explains itself instead. This is the app default; the " +
+                "game can override it for itself from Per Game Settings on its " +
+                "page in the games list.",
             fontSize = 14.sp,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
         )

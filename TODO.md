@@ -534,28 +534,30 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   `*GameSession.kt` to this by file name, so a new console is checked too: stopSpeech tears
   nothing down, sends StopSpeech, its native side only reaches poke_command, and the
   controller chord reaches every session but DS. Seven planted bugs must each fail it.
-- [~] **Android on the shared Core (plan steps 2 and 5; Game Boy moved 2026-11-24, NOT yet run on a phone).**
-  Every Android console except PSP now runs on `Core/pokecore.cpp`, the iOS host: DS
-  (DsSessionJNI), NES/SNES (MesenSessionJNI), Genesis (GenesisSessionJNI) and, since
-  this change, Game Boy / Game Boy Color / GBA (GbSessionJNI over `Core/gba_core.cpp`).
-  The Android-only Game Boy host (MGBARunner/MGBACore/MGBAScriptJNI) and the unused
-  PokeScript host are deleted; the GB audio queue moved into `Core/gb_audio_queue.h`, so
+- [~] **Android on the shared Core (plan steps 2 and 5; Game Boy moved 2026-11-24, PSP moved 2026-12-22, NOT yet run on a phone).**
+  Every Android console now runs on `Core/pokecore.cpp`, the iOS host: DS
+  (DsSessionJNI), NES/SNES (MesenSessionJNI), Genesis (GenesisSessionJNI),
+  PlayStation (Ps1SessionJNI), N64 (N64SessionJNI), PlayStation 2 (Ps2SessionJNI),
+  Game Boy / Game Boy Color / GBA (GbSessionJNI over `Core/gba_core.cpp`), and PSP
+  (PspSessionJNI over `Core/psp_core.cpp`).
+  The Android-only Game Boy host (MGBARunner/MGBACore/MGBAScriptJNI), the unused
+  PokeScript host, and the Android-only PSP adapter host (`PspAdapterHost.{h,cpp}`)
+  are deleted; the GB audio queue moved into `Core/gb_audio_queue.h`, so
   iOS Game Boy sound gets the same resampler and latency cap. Side effects worth knowing:
   Stop speech on a Game Boy game now stops the voice and leaves the game running (it used
-  to end the game while the screen still showed it); Game Boy joins the debug channel; and
-  Game Boy is now 64-bit only on Android, like DS/NES/SNES/Genesis (no 32-bit ARM phones).
-  Check on a phone: a .gb, a .gbc and a .gba Pokemon game load, speak, play sound, honour
-  the Game sound switch, play the reader's cue sounds, answer the reader hotkeys, keep the
-  game running after Stop speech, and keep the battery save across a quit and reload.
-  LEFT: (1) PSP still runs `psp_core` directly through PspSessionJNI + PspAdapterHost
-  instead of through pokecore; (2) ~~the launcher still routes by file extension in
-  LauncherScreen instead of reading `oga_system_*` over JNI~~ — **DONE (2026-12-22,
-  NOT yet run on a phone):** `SystemRegistry.kt` + `SystemRegistryJNI.cpp` expose
-  `oga_system_*` / `oga_unsupported_reason` over JNI, and `LauncherScreen.kt` routes
-  picks, extension display, and unsupported-file refusals through `SystemRegistry`
-  instead of the seven `pickedIs*` booleans or silent Game Boy fallthrough;
-  (3) `MelonInstance` and the rest of the upstream melonDS frontend are still compiled
-  around the shared-Core glue.
+  to end the game while the screen still showed it); Game Boy and PSP both join the debug
+  channel; Android PSP regains `Host::write32` (MKU SCREAM voice panning), `Host::list_saves`,
+  and commands past `Objective` (KH:BBS `Enemies`, Dissidia 012 `OskPrevLang`/`OskNextLang`);
+  `SystemRegistry.kt` + `SystemRegistryJNI.cpp` expose `oga_system_*` / `oga_unsupported_reason`
+  over JNI so `LauncherScreen.kt` routes picks, extension display, and unsupported-file refusals
+  through the shared registry instead of the seven `pickedIs*` booleans or silent Game Boy
+  fallthrough; and Game Boy is now 64-bit only on Android, like DS/NES/SNES/Genesis/PSP.
+  Check on a phone: a .gb, a .gbc and a .gba Pokemon game, plus a PSP game (e.g. MKU, KH:BBS,
+  Dissidia 012), load, speak, play sound, honour the Game sound switch, play cues, answer
+  reader buttons/hotkeys, keep running after Stop speech, and keep saves across reloads; also
+  verify unsupported files (e.g. `.3ds`, `.zip`) speak the honest refusal from `Core/systems.cpp`.
+  LEFT: `MelonInstance` and the rest of the upstream melonDS frontend are still compiled around
+  the shared-Core glue.
 - [~] **Make the shell emulator-agnostic (started 2026-10-04):** plan at
   `docs/plans/emulator-agnostic-shell.md`. Three of its steps are DONE:
   * **Registry:** 14 consoles (Genesis/Dreamcast/3DS added -- each has an
@@ -826,15 +828,19 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
 
 ## Game readers
 
-- [ ] **ALttP auto walk: what is left (2026-11-24).** Done: the stop earcon (bit 16 of
-  `poke_cue_health`, voiced by iOS `CueSynth` and Android `PspCueSynth`) and the push-block
+- [~] **ALttP auto walk: what is left (updated 2026-12-22).** Done: the stop earcon (bit 16 of
+  `poke_cue_health`, voiced by iOS `CueSynth` and Android `PspCueSynth`), the push-block
   census from the live `$7E:F940` table (`oga::AlttpPushBlocksInRoom`, logged by DumpState
-  as `pushblocks=N`); host tests cover both. Left: (1) the app never calls
-  `poke_set_alttp_auto_walk`, so auto walk is unreachable on a phone until a per-game
-  setting is wired (`docs/design/auto-walk.md` §4); (2) Android has no WalkToggle binding
-  for ALttP; (3) indoor steering, which must stop before any room with a push block or an
-  unknown census (§6); (4) the stage B Kakariko walk; (5) hear the earcon on a phone;
-  (6) check `pushblocks=` against a real dungeon room with push blocks.
+  as `pushblocks=N`), and — wired 2026-12-22, contract-tested, not yet run on a phone — the
+  `alttp_auto_walk` per-game setting (`docs/design/per-game-settings.md`) calling
+  `poke_set_alttp_auto_walk` at session start on both iOS (`GameSession.start`) and Android
+  (`MesenGameSession` → `MesenAccessibilityScript.setAlttpAutoWalk` → `MesenSessionJNI.cpp`)
+  plus exposing `WalkToggle` ("Auto walk") in ALttP's supported commands on both platforms
+  (`AdapterCommand.swift`, `tools/android-library-gen.cpp`, `AdapterLibraryData.kt`,
+  `MesenAdapterCommands.WALK_TOGGLE`). Left: (1) indoor steering, which must stop before any
+  room with a push block or an unknown census (§6); (2) the stage B Kakariko walk; (3) hear
+  the earcon and exercise Auto walk on a phone; (4) check `pushblocks=` against a real
+  dungeon room with push blocks.
 
 - [x] **Dissidia title tap-to-read diagnosis + fix:** root cause was the
   ready gate, not the fingerprint — `Ready()` was `ManagerOk()` only and

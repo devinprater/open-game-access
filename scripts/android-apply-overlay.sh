@@ -820,24 +820,15 @@ PYEOF
 
   # The glue rides along like mGBA's version stub does in section 7:
   # Core/psp_core.cpp is OGA code, not part of the copied upstream tree.
+  # PspSessionJNI.cpp and the PSP adapter TUs now live in section 9's
+  # shared-Core glue (pokecore), so this glue stays purely the psp_core
+  # backend and its Android platform shims.
   mkdir -p "$FRONTEND/app/ppsspp/glue"
   cp "$ROOT/Core/psp_core.cpp" "$ROOT/Core/psp_core.h" "$FRONTEND/app/ppsspp/glue/"
   cp "$OVERLAY/app/src/main/cpp/PspAndroidShims.cpp" "$FRONTEND/app/ppsspp/glue/"
-  cp "$OVERLAY/app/src/main/cpp/PspSessionJNI.cpp" "$FRONTEND/app/ppsspp/glue/"
   # uncompress2() for minSdk 24 (Bionic's libz has it only from API 28);
   # force-included into PSARUnpack.cpp by the generated CMake below.
   cp "$OVERLAY/app/src/main/cpp/oga_zlib_compat.h" "$FRONTEND/app/ppsspp/glue/"
-  # Stage 4: the adapter host + the adapter layer it drives (Core TUs,
-  # copied like psp_core.cpp; Core/story/ is Dissidia's scene include).
-  cp "$OVERLAY/app/src/main/cpp/PspAdapterHost.cpp" \
-     "$OVERLAY/app/src/main/cpp/PspAdapterHost.h" "$FRONTEND/app/ppsspp/glue/"
-  cp "$ROOT/Core/adapter.h" "$ROOT/Core/spu_key_on.h" "$ROOT/Core/announce.h" "$ROOT/Core/announce.cpp" \
-     "$ROOT/Core/osk_echo.h" "$ROOT/Core/osk_echo.cpp" \
-     "$ROOT/Core/dissidia_adapter.cpp" "$ROOT/Core/dissidia012_adapter.cpp" \
-     "$ROOT/Core/dbzar_adapter.cpp" \
-     "$ROOT/Core/mku_adapter.cpp" "$ROOT/Core/khbbs_adapter.cpp" \
-     "$FRONTEND/app/ppsspp/glue/"
-  cp -r "$ROOT/Core/story" "$FRONTEND/app/ppsspp/glue/"
   echo "     added the psp_core glue + the Android platform shims"
 
   # The runtime assets ride in the APK as assets/ppsspp-assets/ (PspProbe
@@ -991,16 +982,7 @@ set(OGA_PPSPP_INC
     emit_list(fh, "PPSPP_ANDROID_ARM64_CPP_SOURCES", AND_ARM64_CPP)
     emit_list(fh, "PPSPP_ANDROID_SOURCES", ANDROID)
     fh.write("""set(OGA_PPSPP_GLUE ${CMAKE_CURRENT_SOURCE_DIR}/glue/psp_core.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/PspAndroidShims.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/PspSessionJNI.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/PspAdapterHost.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/announce.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/osk_echo.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/dissidia_adapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/dissidia012_adapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/dbzar_adapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/mku_adapter.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/glue/khbbs_adapter.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/glue/PspAndroidShims.cpp)
 
 if (CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
     set(OGA_PPSPP_SOURCES
@@ -1463,16 +1445,20 @@ fi
 
 DS_GLUE="$FRONTEND/app/ds-glue"
 mkdir -p "$DS_GLUE"
-for f in pokecore oga_core systems adapters fe_adapter fe_access \
+for f in pokecore oga_core systems adapters announce osk_echo \
+         fe_adapter fe_access \
          dbz_adapter dq9_adapter gba_adapter nes_adapter alttp_adapter ct_adapter \
          alttp_text alttp_names alttp_rooms alttp_graph alttp_dungeon_graph \
-         n64_adapter gba_core; do
+         n64_adapter gba_core \
+         dissidia_adapter dissidia012_adapter dbzar_adapter \
+         mku_adapter khbbs_adapter; do
   cp "$ROOT/Core/$f.cpp" "$DS_GLUE/$f.cpp" || { echo "   !! Core/$f.cpp missing" >&2; exit 1; }
 done
 cp "$ROOT"/Core/*.h "$DS_GLUE/"
+cp -r "$ROOT/Core/story" "$DS_GLUE/" || { echo "   !! Core/story missing" >&2; exit 1; }
 cp "$ROOT/Core/ct_scene_names.inc" "$DS_GLUE/" || { echo "   !! Core/ct_scene_names.inc missing" >&2; exit 1; }
 cp "$ROOT/Sources/CPokeCore/include/pokecore.h" "$DS_GLUE/"
-echo "     staged the shared-Core host (18 Core translation units + headers)"
+echo "     staged the shared-Core host (26 Core translation units + headers)"
 
 CMAKE="$FRONTEND/app/CMakeLists.txt"
 if grep -q 'OGA_DS_GLUE' "$CMAKE"; then
@@ -1483,15 +1469,16 @@ import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
 NL = chr(10)
-tus = ["pokecore", "oga_core", "systems", "adapters", "fe_adapter",
-       "fe_access", "dbz_adapter", "dq9_adapter", "gba_adapter",
+tus = ["pokecore", "oga_core", "systems", "adapters", "announce", "osk_echo",
+       "fe_adapter", "fe_access", "dbz_adapter", "dq9_adapter", "gba_adapter",
        "nes_adapter", "alttp_adapter", "ct_adapter", "alttp_text", "alttp_names",
        "alttp_rooms", "alttp_graph", "alttp_dungeon_graph", "n64_adapter",
-       "gba_core"]
+       "gba_core", "dissidia_adapter", "dissidia012_adapter", "dbzar_adapter",
+       "mku_adapter", "khbbs_adapter"]
 lines = [
     "",
     "# ---------------------------------------------------------------------------",
-    "# OGA_DS_GLUE -- the Nintendo DS host (Core/pokecore.cpp and its glue),",
+    "# OGA_DS_GLUE -- the shared-Core host (Core/pokecore.cpp and its glue),",
     "# appended by scripts/android-apply-overlay.sh section 9. The DS glue",
     "# rides the frontend target itself, NOT a subproject library: pokecore",
     "# shares melonDS C++ class ABIs with the core, and only this target's",
@@ -1502,6 +1489,7 @@ lines = [
     "    target_sources(melonDS-android-frontend PRIVATE",
     "        ${ANDROID-CPP}/DsSessionJNI.cpp",
     "        ${ANDROID-CPP}/GbSessionJNI.cpp",
+    "        ${ANDROID-CPP}/PspSessionJNI.cpp",
     "        ${ANDROID-CPP}/SystemRegistryJNI.cpp",
     "        ${ANDROID-CPP}/DsBackendStubs.cpp",
 ]
@@ -1515,7 +1503,7 @@ lines += [
 ]
 s = s.rstrip("\n") + NL + NL.join(lines) + NL
 open(p, "w", encoding="utf-8").write(s)
-print("     wired the DS host into the frontend target")
+print("     wired the shared-Core host into the frontend target")
 PY
 fi
 

@@ -444,6 +444,13 @@ Java_me_magnum_melonds_accessibility_MesenAccessibilityScript_nativeMesenAdapter
   return (core && poke_command(core, (int)cmd)) ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_me_magnum_melonds_accessibility_MesenAccessibilityScript_nativeMesenSetAlttpAutoWalk(
+    JNIEnv * /*env*/, jobject /*self*/, jboolean enabled) {
+  PokeCore *core = g_core;
+  if (core) poke_set_alttp_auto_walk(core, enabled == JNI_TRUE);
+}
+
 // The cue poll: one frame of battle-cue data, packed exactly as the DS
 // and PSP polls pack it, so the session-side cue logic is the same
 // shape on every console. No NES or SNES reader raises these cues

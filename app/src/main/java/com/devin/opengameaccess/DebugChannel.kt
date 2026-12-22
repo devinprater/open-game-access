@@ -15,9 +15,9 @@ import java.io.File
  * external storage the internal files folder is used instead, which adb
  * can still read with run-as.
  *
- * The DS, NES/SNES, Genesis and Game Boy sessions run on the shared core
- * and so share this folder. PSP still runs its own host on Android and
- * has no channel yet.
+ * Every Android console — DS, NES/SNES, Genesis, Game Boy, PlayStation,
+ * Nintendo 64, PlayStation 2 and PSP — now runs on the shared core and
+ * shares this folder.
  */
 object DebugChannel
 {

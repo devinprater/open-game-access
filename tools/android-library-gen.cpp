@@ -124,7 +124,7 @@ static const int kSupportedFe11[] = {CMD(WhereAmI), CMD(NextAlly),
 static const int kSupportedDbzSaiyans[] = {CMD(WhereAmI), CMD(NextAlly),
     CMD(PrevAlly), CMD(DumpState)};
 static const int kSupportedAlttp[] = {CMD(WhereAmI), CMD(Status),
-    CMD(Guide), CMD(Objective), CMD(DumpState)};
+    CMD(Guide), CMD(Objective), CMD(WalkToggle), CMD(DumpState)};
 static const int kSupportedDissidia[] = {CMD(WhereAmI), CMD(MenuNext),
     CMD(MenuPrev), CMD(MenuLeft), CMD(MenuRight), CMD(CustToggle),
     CMD(CharToggle), CMD(OskToggle), CMD(DumpState)};
@@ -150,7 +150,7 @@ static const SupportedRow kSupported[] = {
     {"ct", kSupportedCt, 6},
     {"dbz-saiyans", kSupportedDbzSaiyans, 4},
     {"gba", nullptr, 0},
-    {"alttp", kSupportedAlttp, 5},
+    {"alttp", kSupportedAlttp, 6},
     {"dissidia", kSupportedDissidia, 9},
     {"khbbs", kSupportedKhbbs, 8},
     {"mku", kSupportedMku, 4},
@@ -199,6 +199,7 @@ static const char* CommandTitle(int command)
         case oga::Command::Guide: return "Guide";
         case oga::Command::Objective: return "Objective";
         case oga::Command::Enemies: return "Enemies";
+        case oga::Command::WalkToggle: return "Auto walk";
         default: return nullptr;
     }
 }
@@ -298,7 +299,7 @@ int main(void)
     printf(" */\n");
     printf("object AdapterCommandTitles {\n");
     printf("    val byId: Map<Int, String> = mapOf(\n");
-    for (int c = 0; c <= static_cast<int>(oga::Command::Enemies); c++) {
+    for (int c = 0; c <= static_cast<int>(oga::Command::WalkToggle); c++) {
         const char* title = CommandTitle(c);
         if (!title) continue;
         printf("        %d to \"%s\",\n", c, KotlinEscape(title).c_str());
