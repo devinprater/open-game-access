@@ -27,20 +27,26 @@ lead: a READ data breakpoint on the live container's text-pointer array (`contai
 then the script-VM state (script pointer + PC). Until then a blind player cannot follow the
 story between field sections.
 
-### 2. Menus (every one, not just the main menu)
-The adapter speaks nothing on any menu. Known live anchors exist in `scripts/psp-ar-reader.mjs`
-(screen `menuId`, main-menu cursor at heap `0x08C36F98`, character-select cursor) but are not
-ported into the C++ adapter, and these screens are unmapped or unverified:
+### 2. Menus — MOSTLY DONE (2026-12-22)
+The C++ adapter now reads the engine menu state struct `S` (located per boot by its unique
+(table row, menuId) pair) and character select; see `dbzar-menus-adapter.md`. Verified live:
+main menu, Arcade, Z Trial, Network Battle (zero-item), Profile Card, Options and its
+submenus (Assign Buttons, Sound, Save/Load, Screen Display, Connection Style), and
+character select. Still open:
 - Chapter select — a graph of chapter/mission nodes (map, not a list); entering one sets
   `AR_CHAPTER`. Needs spoken node names, which nodes are available/cleared, and the selected
   node.
 - Pre-mission Customise / Booster screen (character, form, up to 9 boosters on two pages,
-  partners), Booster Shop, Booster pick after a battle.
-- Character select (reader script verified live) and partner select.
+  partners), Booster Shop, Booster pick after a battle — not reached live; will read
+  through the menu struct if they are engine menus, refused otherwise.
 - Results / ranking / rewards / "Got a new Booster!" screens.
-- Pause menu (field and battle), Save/Load, Options (item vocabulary in `dbzar-submenus.md`).
-- Text source: the resident UI string pool (876 strings, `dbzar-ui-strings.txt`) is available
-  to read from RAM; strings must come from the game, never be invented.
+- Pause menus (field and battle): the Training pause menu was checked live and does NOT use
+  the engine menu struct; its selection is unmapped. Partner select on character select is
+  unmapped (character select itself is done).
+- Toggle-row VALUES (Options Voice Select, Screen Display, Connection Style) cannot be read
+  yet; the reader speaks the row only.
+- Unverified menuIds (7..13, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
+  the game's item descriptions until a live pass names them.
 
 ### 3. Field mode — the rest of the HUD
 Not read/said yet:

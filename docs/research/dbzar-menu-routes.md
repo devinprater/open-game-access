@@ -83,3 +83,13 @@ A, and reports honestly when `menuId` is one it has not mapped.
 | `psp-ar-active.mjs` / `psp-ar-active2.mjs` | the pointer-into-table searches (strict / loose) |
 | `psp-ar-desc.mjs` | reads the 24-row descriptor table live |
 | `psp-ar-nav.mjs` | deliberate navigation with a screenshot after every press |
+
+
+## Correction (2026-12-22, live)
+
+The "+0x70 screen id / +0x74 selection" table above was reading `H+0x70`/`H+0x74` of the
+located holder, which is NOT the menu state struct. The holder is a field of the state
+struct `S` at `H = S + 0x198`; the real fields are `S+0x70` (menuId), `S+0x994` (item
+count) and `S+0x998` (the selected index, which moves +1/-1 with D-pad down/up). The
+per-list cursor the old hunt never found is `S+0x998`. See `dbzar-menus-adapter.md` for the
+full layout and the live verification.

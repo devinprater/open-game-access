@@ -80,3 +80,17 @@ ordinal hunt on a screen where the list is focused.
 | `psp-ar-pool2.mjs` | dumps ALL UI strings not in the ELF -> `dbzar-ui-strings.txt` |
 | `psp-ar-submenu.mjs` | enters a submenu and walks it, reporting struct state |
 | `psp-ar-name.mjs` | read the struct + pool for the current screen |
+
+
+## Update (2026-12-22, live): display order and the real cursor
+
+Entered every Options row by hand and read the engine state struct `S` (see
+`dbzar-menus-adapter.md`):
+
+- Options display order is **Assign Buttons, Sound, Save/Load, Connection Style, Screen
+  Display, Voice Select** (6 rows on this save) — the pool order ambiguity is settled.
+- The selected index is `S+0x998` (count `S+0x994`), not `+0x74`; `+0x74` of the holder
+  struct was unrelated memory (the old note about it being a timer is consistent).
+- Submenu menuIds: Sound 15, Save/Load 16, Screen Display 18, Connection Style 20,
+  Assign Buttons 14 (8 rows, no #MSG text ids).
+- Toggle rows' current VALUES are still unread (option texts are not in the loaded #MSG).
