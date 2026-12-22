@@ -27,7 +27,7 @@ lead: a READ data breakpoint on the live container's text-pointer array (`contai
 then the script-VM state (script pointer + PC). Until then a blind player cannot follow the
 story between field sections.
 
-### 2. Menus — MOSTLY DONE (2026-12-22)
+### 2. Menus — MOSTLY DONE (2026-12-22; second pass: partner select, Team Edit, Stage Select)
 The C++ adapter now reads the engine menu state struct `S` (located per boot by its unique
 (table row, menuId) pair) and character select; see `dbzar-menus-adapter.md`. Verified live:
 main menu, Arcade, Z Trial, Network Battle (zero-item), Profile Card, Options and its
@@ -41,8 +41,10 @@ character select. Still open:
   through the menu struct if they are engine menus, refused otherwise.
 - Results / ranking / rewards / "Got a new Booster!" screens.
 - Pause menus (field and battle): the Training pause menu was checked live and does NOT use
-  the engine menu struct; its selection is unmapped. Partner select on character select is
-  unmapped (character select itself is done).
+  the engine menu struct; its widget cursor was found (`widget+0x10`, 10 rows) but the
+  widget has no static pointer and its labels are sprites — see dbzar-menus-adapter.md.
+  Stage Select, partner select and Team Edit are now DONE (see dbzar-menus-adapter.md);
+  what remains on Chapter Select is node names and the availability/cleared flags.
 - Toggle-row VALUES (Options Voice Select, Screen Display, Connection Style) cannot be read
   yet; the reader speaks the row only.
 - Unverified menuIds (7..13, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
