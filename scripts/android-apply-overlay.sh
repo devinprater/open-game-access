@@ -1490,6 +1490,7 @@ lines = [
     "        ${ANDROID-CPP}/DsSessionJNI.cpp",
     "        ${ANDROID-CPP}/GbSessionJNI.cpp",
     "        ${ANDROID-CPP}/PspSessionJNI.cpp",
+    "        ${ANDROID-CPP}/SystemRegistryJNI.cpp",
     "        ${ANDROID-CPP}/DsBackendStubs.cpp",
 ]
 lines += ["        ${CMAKE_CURRENT_SOURCE_DIR}/ds-glue/%s.cpp" % t for t in tus]

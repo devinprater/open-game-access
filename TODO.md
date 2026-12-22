@@ -548,13 +548,16 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   to end the game while the screen still showed it); Game Boy and PSP both join the debug
   channel; Android PSP regains `Host::write32` (MKU SCREAM voice panning), `Host::list_saves`,
   and commands past `Objective` (KH:BBS `Enemies`, Dissidia 012 `OskPrevLang`/`OskNextLang`);
-  and Game Boy is now 64-bit only on Android, like DS/NES/SNES/Genesis/PSP.
+  `SystemRegistry.kt` + `SystemRegistryJNI.cpp` expose `oga_system_*` / `oga_unsupported_reason`
+  over JNI so `LauncherScreen.kt` routes picks, extension display, and unsupported-file refusals
+  through the shared registry instead of the seven `pickedIs*` booleans or silent Game Boy
+  fallthrough; and Game Boy is now 64-bit only on Android, like DS/NES/SNES/Genesis/PSP.
   Check on a phone: a .gb, a .gbc and a .gba Pokemon game, plus a PSP game (e.g. MKU, KH:BBS,
   Dissidia 012), load, speak, play sound, honour the Game sound switch, play cues, answer
-  reader buttons/hotkeys, keep running after Stop speech, and keep saves across reloads.
-  LEFT: (1) the launcher still routes by file extension in LauncherScreen instead of reading
-  `oga_system_*` over JNI (plan step 3 on Android); (2) `MelonInstance` and the rest of the
-  upstream melonDS frontend are still compiled around the shared-Core glue.
+  reader buttons/hotkeys, keep running after Stop speech, and keep saves across reloads; also
+  verify unsupported files (e.g. `.3ds`, `.zip`) speak the honest refusal from `Core/systems.cpp`.
+  LEFT: `MelonInstance` and the rest of the upstream melonDS frontend are still compiled around
+  the shared-Core glue.
 - [~] **Make the shell emulator-agnostic (started 2026-10-04):** plan at
   `docs/plans/emulator-agnostic-shell.md`. Three of its steps are DONE:
   * **Registry:** 14 consoles (Genesis/Dreamcast/3DS added -- each has an
