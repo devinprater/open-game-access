@@ -20,6 +20,7 @@ stage() {
            "$TMP/t/Sources/CPokeCore/include" \
            "$TMP/t/Core"
   cp Core/adapters.cpp "$TMP/t/Core/"
+  cp Core/systems.h "$TMP/t/Core/"
   cp Core/psp_core.h "$TMP/t/Core/"
   cp Core/adapter.h "$TMP/t/Core/"
   cp Core/genesis_core.h "$TMP/t/Core/"
@@ -39,6 +40,7 @@ stage() {
      "$TMP/t/app/src/main/java/me/magnum/melonds/accessibility/"
   cp app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/GbAccessibilityScript.kt \
      app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/AccessibilityScript.kt \
+     app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/SystemRegistry.kt \
      app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/PspAccessibilityScript.kt \
      app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/DsAccessibilityScript.kt \
      app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/MesenAccessibilityScript.kt \
@@ -50,6 +52,7 @@ stage() {
      app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/N64RomResolver.kt \
      "$TMP/t/app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/"
   cp app/native-overlay/app/src/main/cpp/GbSessionJNI.cpp \
+     app/native-overlay/app/src/main/cpp/SystemRegistryJNI.cpp \
      app/native-overlay/app/src/main/cpp/PspSessionJNI.cpp \
      app/native-overlay/app/src/main/cpp/PspAdapterHost.cpp \
      app/native-overlay/app/src/main/cpp/DsSessionJNI.cpp \
@@ -225,6 +228,18 @@ case_pspsupported() {  # sabotage: a generated command set drops a real button
   sed -i 's/commands = listOf(0, 7, 1, 3, 43, 41, 40, 6)/commands = listOf(0, 7, 1, 3, 41, 40, 6)/' \
      "$TMP/t/app/src/main/java/com/devin/opengameaccess/AdapterLibraryData.kt"
 }
+case_sysregid() {  # sabotage: swap SYS_DS and SYS_GB ids in SystemRegistry.kt
+  sed -i 's/const val SYS_DS = 1/const val SYS_DS = 2/; s/const val SYS_GB = 2/const val SYS_GB = 1/' \
+     "$TMP/t/app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/SystemRegistry.kt"
+}
+case_sysregjni() {  # sabotage: rename a SystemRegistry JNI symbol so it no longer resolves
+  sed -i 's/Java_me_magnum_melonds_accessibility_SystemRegistry_nativeSystemIdForExtension/Java_me_magnum_melonds_accessibility_SystemRegistry_nativeSystemIdForExtensionRenamed/' \
+     "$TMP/t/app/native-overlay/app/src/main/cpp/SystemRegistryJNI.cpp"
+}
+case_sysregroute() {  # sabotage: drop unsupportedReason refusal in LauncherScreen
+  sed -i 's/SystemRegistry\.unsupportedReason(pickedName)/""/g' \
+     "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
+}
 
 # CONTROL: the staged tree, unmutated, must PASS. Without this, a staging gap
 # makes every case below "fail as required" vacuously and the suite proves
@@ -238,7 +253,7 @@ else
   bad=1
 fi
 
-for s in key announce sideeffect jni webview stale bridgelate library dsguard pspkeys pspjni pspline pspbridge pspcmd pspregistry pspsupported dsjni dskeys mesenjni mesenkeys mesenstubs genkeys genjni ps1keys ps1jni ps1bios ps1sniff ps1folder ps1clock ps1triggers n64keys n64jni n64stick n64thread gbstopspeech gbprobe gbstubs gbglue; do
+for s in key announce sideeffect jni webview stale bridgelate library dsguard pspkeys pspjni pspline pspbridge pspcmd pspregistry pspsupported dsjni dskeys mesenjni mesenkeys mesenstubs genkeys genjni ps1keys ps1jni ps1bios ps1sniff ps1folder ps1clock ps1triggers n64keys n64jni n64stick n64thread gbstopspeech gbprobe gbstubs gbglue sysregid sysregjni sysregroute; do
   stage
   "case_$s"
   if python3 "$TMP/t/scripts/android-compose-launcher-test.py" "$TMP/t" >/dev/null 2>&1; then

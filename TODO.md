@@ -548,8 +548,12 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   the Game sound switch, play the reader's cue sounds, answer the reader hotkeys, keep the
   game running after Stop speech, and keep the battery save across a quit and reload.
   LEFT: (1) PSP still runs `psp_core` directly through PspSessionJNI + PspAdapterHost
-  instead of through pokecore; (2) the launcher still routes by file extension in
-  LauncherScreen instead of reading `oga_system_*` over JNI (plan step 3 on Android);
+  instead of through pokecore; (2) ~~the launcher still routes by file extension in
+  LauncherScreen instead of reading `oga_system_*` over JNI~~ — **DONE (2026-12-22,
+  NOT yet run on a phone):** `SystemRegistry.kt` + `SystemRegistryJNI.cpp` expose
+  `oga_system_*` / `oga_unsupported_reason` over JNI, and `LauncherScreen.kt` routes
+  picks, extension display, and unsupported-file refusals through `SystemRegistry`
+  instead of the seven `pickedIs*` booleans or silent Game Boy fallthrough;
   (3) `MelonInstance` and the rest of the upstream melonDS frontend are still compiled
   around the shared-Core glue.
 - [~] **Make the shell emulator-agnostic (started 2026-10-04):** plan at

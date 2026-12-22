@@ -60,11 +60,16 @@ PSP_SCRIPT_KT = ("app/native-overlay/app/src/main/java/me/magnum/melonds/"
                  "accessibility/PspAccessibilityScript.kt")
 PSP_JNI_CPP = "app/native-overlay/app/src/main/cpp/PspSessionJNI.cpp"
 PSP_HEADER = "Core/psp_core.h"
+SYSTEMS_H = "Core/systems.h"
+SYSREG_KT = ("app/native-overlay/app/src/main/java/me/magnum/melonds/"
+             "accessibility/SystemRegistry.kt")
+SYSREG_JNI_CPP = "app/native-overlay/app/src/main/cpp/SystemRegistryJNI.cpp"
 
 # ⛔ SANITY: a missing file must be an ERROR, not a pass. An early version of this
 # class of check scanned a file that did not exist, found no bad strings in nothing,
 # and reported success.
-for rel in (SESSION_KT, SCREEN_KT, ACTIVITY_KT, GBSCRIPT_KT, DSSCRIPT_KT, JNI_CPP):
+for rel in (SESSION_KT, SCREEN_KT, ACTIVITY_KT, GBSCRIPT_KT, DSSCRIPT_KT, JNI_CPP,
+            SYSTEMS_H, SYSREG_KT, SYSREG_JNI_CPP):
     if not os.path.exists(rel):
         print("!! %s is missing; refusing to report a pass" % rel)
         sys.exit(1)
@@ -1101,12 +1106,12 @@ else:
         "lost chd")
 
 # The disc sniff: a .iso/.pbp/.bin is read for a PlayStation header (the
-# core resolver's own test, through JNI) before the PSP and Genesis claim
-# it by name.
+# core resolver's own test, through JNI) before the by-name registry lookup
+# gives it to PSP or Genesis.
 sniff_at = screen_raw.find("Ps1GameSession.isPs1Disc(context, uri, extension)")
-psp_route_at = screen_raw.find("pickedIsPsp = PspGameSession.handlesExtension")
+reg_route_at = screen_raw.find("SystemRegistry.systemIdForExtension(extension)")
 ps1_jni_raw = read(PS1_JNI_CPP)
-if (0 <= sniff_at < psp_route_at and 0 <= sniff_at < screen_raw.find("pickedIsGenesis = GenesisGameSession.handlesExtension")
+if (0 <= sniff_at < reg_route_at
         and "oga_disc_header_is_ps1(" in ps1_jni_raw
         and re.search(r'SNIFFED_EXTENSIONS\s*=\s*setOf\("iso",\s*"pbp",\s*"bin"\)', ps1_kt)):
     ok("a .iso, .pbp or .bin is read for a PlayStation header before the "
@@ -1114,7 +1119,7 @@ if (0 <= sniff_at < psp_route_at and 0 <= sniff_at < screen_raw.find("pickedIsGe
 else:
     bad("a .iso, .pbp or .bin is read for a PlayStation header before the "
         "PSP or Genesis claims it",
-        "the launcher's sniff call, its place before the PSP/Genesis "
+        "the launcher's sniff call, its place before the by-name registry "
         "routing, or the JNI's shared-Core test is missing")
 
 # A cue sheet's tracks: the folder picker answers needsFolder and the
@@ -1159,15 +1164,14 @@ else:
     bad("the PlayStation page has L2, R2, L3 and R3 buttons", "one is missing")
 
 bios_at = screen_raw.find("Ps1GameSession.isBiosName(pickedName)")
-gen_route_at = screen_raw.find("pickedIsGenesis = GenesisGameSession.handlesExtension")
-if (bios_at >= 0 and gen_route_at > bios_at
+if (bios_at >= 0 and reg_route_at > bios_at
         and "Ps1GameSession.importBios(" in screen_raw):
     ok("a picked PlayStation BIOS is imported, and tested before the "
        "Genesis .bin routing")
 else:
     bad("a picked PlayStation BIOS is imported, and tested before the "
         "Genesis .bin routing",
-        "the BIOS test is missing or comes after Genesis claims .bin")
+        "the BIOS test is missing or comes after the by-name registry claims .bin")
 
 ps1_cmake = re.search(r"OGA_PS1.*?endif", overlay_sh, re.S)
 if ("oga-pcsx" in overlay_sh and "oga-ps1-glue" in overlay_sh
@@ -1635,6 +1639,84 @@ else:
     bad("Stop speech stops the voice and leaves the Game Boy game running",
         "GbGameSession.stopSpeech must send pokecore's StopSpeech (37), "
         "not stop the session")
+
+# ---- 15. THE LAUNCHER READS THE SHARED SYSTEM REGISTRY (Core/systems.h) ----
+# Android's launcher routes picked files through Core/systems.cpp over JNI
+# (SystemRegistry.kt + SystemRegistryJNI.cpp) instead of maintaining seven
+# overlapping pickedIs* booleans and falling through to Game Boy for unknown
+# files. Hold every seam the compiler cannot check:
+#  * every SYS_* constant in SystemRegistry.kt matches OgaSystemId in Core/systems.h;
+#  * every external fun in SystemRegistry.kt has its exact Java_... JNI symbol;
+#  * the overlay compiles SystemRegistryJNI.cpp into the 64-bit shared-Core glue
+#    and the JNI surface delegates to oga_system_* / oga_unsupported_reason;
+#  * LauncherScreen routes through SystemRegistry and refuses unknown files
+#    with SystemRegistry.unsupportedReason instead of falling through to GB.
+systems_h_raw = read(SYSTEMS_H)
+sys_enum_m = re.search(r"typedef\s+enum\s*\{(.*?)\}\s*OgaSystemId\s*;",
+                       systems_h_raw, re.S)
+sysreg_kt_raw = read(SYSREG_KT)
+sysreg_kt = strip_kt(sysreg_kt_raw)
+sysreg_jni_raw = read(SYSREG_JNI_CPP)
+if not sys_enum_m:
+    bad("SystemRegistry SYS_* constants match Core/systems.h OgaSystemId",
+        "OgaSystemId enum not found in Core/systems.h")
+else:
+    c_sys_ids = {k: int(v) for k, v in
+                 re.findall(r"OGA_(SYS_\w+)\s*=\s*(\d+)", sys_enum_m.group(1))}
+    kt_sys_ids = {k: int(v) for k, v in
+                  re.findall(r"const\s+val\s+(SYS_\w+)\s*=\s*(\d+)", sysreg_kt)}
+    if c_sys_ids and c_sys_ids == kt_sys_ids:
+        ok("every SystemRegistry SYS_* constant matches Core/systems.h "
+           "OgaSystemId (%d systems)" % len(c_sys_ids))
+    else:
+        bad("SystemRegistry SYS_* constants match Core/systems.h OgaSystemId",
+            "mismatch: C=%s Kotlin=%s" % (c_sys_ids, kt_sys_ids))
+
+sysreg_jni_symbols = set(re.findall(r"Java_[A-Za-z0-9_]+", sysreg_jni_raw))
+sysreg_externals = re.findall(r"external\s+fun\s+(\w+)\s*\(", sysreg_kt)
+unbound_sysreg = []
+for name in sysreg_externals:
+    simple = ("Java_me_magnum_melonds_accessibility_"
+              "SystemRegistry_" + name)
+    if simple not in sysreg_jni_symbols:
+        unbound_sysreg.append(name)
+if sysreg_externals and not unbound_sysreg:
+    ok("every SystemRegistry external fun has its exact JNI symbol (%d)"
+       % len(sysreg_externals))
+else:
+    bad("every SystemRegistry external fun has its exact JNI symbol",
+        "unbound: %s" % unbound_sysreg)
+
+ds_glue_block = re.search(r"OGA_DS_GLUE.*?endif", overlay_sh, re.S)
+if (ds_glue_block and "SystemRegistryJNI.cpp" in ds_glue_block.group(0)
+        and all(call in sysreg_jni_raw for call in (
+            "oga_system_for_extension(", "oga_system_by_id(",
+            "oga_system_is_runnable(", "oga_unsupported_reason("))):
+    ok("the overlay wires SystemRegistryJNI.cpp into the shared-Core glue "
+       "and delegates to oga_system_*")
+else:
+    bad("the overlay wires SystemRegistryJNI.cpp into the shared-Core glue "
+        "and delegates to oga_system_*",
+        "SystemRegistryJNI.cpp is missing from section 9 OGA_DS_GLUE or "
+        "does not call oga_system_* / oga_unsupported_reason")
+
+old_flags = ("pickedIsPsp", "pickedIsDs", "pickedIsMesen", "pickedIsGenesis",
+             "pickedIsPs1", "pickedIsPs2", "pickedIsN64")
+# Strip // comments only: strip_kt's /*...*/ regex eats everything between the
+# two "*/*" MIME literals in LauncherScreen.kt (lines ~499 and ~985).
+screen_code = re.sub(r"(?m)//[^\n]*$", "", screen_raw)
+leftover_flags = [f for f in old_flags if f in screen_code]
+if ("SystemRegistry.systemIdForExtension(" in screen_code
+        and "SystemRegistry.unsupportedReason(" in screen_code
+        and "SystemRegistry.extensionsForSystem(" in screen_code
+        and not leftover_flags):
+    ok("LauncherScreen routes picks and refusals through SystemRegistry "
+       "with no leftover pickedIs* flags")
+else:
+    bad("LauncherScreen routes picks and refusals through SystemRegistry "
+        "with no leftover pickedIs* flags",
+        "leftover flags=%s or missing SystemRegistry calls in LauncherScreen.kt"
+        % leftover_flags)
 
 print()
 if fails:

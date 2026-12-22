@@ -84,7 +84,7 @@ import com.devin.opengameaccess.rememberGenesisFrameClock
 import com.devin.opengameaccess.rememberPs1FrameClock
 import com.devin.opengameaccess.rememberPs2FrameClock
 import com.devin.opengameaccess.rememberPspFrameClock
-import me.magnum.melonds.accessibility.MesenAccessibilityScript
+import me.magnum.melonds.accessibility.SystemRegistry
 
 /**
  * The launcher, mirroring the iOS RootView.
@@ -131,15 +131,25 @@ fun LauncherScreen(
     val n64Available = remember { N64GameSession.coreAvailable(context) }
     val available = gbAvailable || pspAvailable || dsAvailable || mesenAvailable || genesisAvailable || ps1Available || ps2Available || n64Available
 
+    fun isSystemCoreAvailable(sysId: Int): Boolean = when (sysId) {
+        SystemRegistry.SYS_GB, SystemRegistry.SYS_GBA -> gbAvailable
+        SystemRegistry.SYS_PSP -> pspAvailable
+        SystemRegistry.SYS_DS -> dsAvailable
+        SystemRegistry.SYS_NES, SystemRegistry.SYS_SNES -> mesenAvailable
+        SystemRegistry.SYS_GENESIS -> genesisAvailable
+        SystemRegistry.SYS_PS1 -> ps1Available
+        SystemRegistry.SYS_PS2 -> ps2Available
+        SystemRegistry.SYS_N64 -> n64Available
+        else -> false
+    }
+
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
     var pickedName by remember { mutableStateOf("") }
-    var pickedIsPsp by remember { mutableStateOf(false) }
-    var pickedIsDs by remember { mutableStateOf(false) }
-    var pickedIsMesen by remember { mutableStateOf(false) }
-    var pickedIsGenesis by remember { mutableStateOf(false) }
-    var pickedIsPs1 by remember { mutableStateOf(false) }
-    var pickedIsPs2 by remember { mutableStateOf(false) }
-    var pickedIsN64 by remember { mutableStateOf(false) }
+    // The console Core/systems.cpp (via SystemRegistry) resolved for pickedUri,
+    // or SYS_UNKNOWN when nothing playable is selected. Replaces the seven
+    // overlapping pickedIs* flags and stops unrecognised files from falling
+    // through to Game Boy.
+    var pickedSystemId by remember { mutableStateOf(SystemRegistry.SYS_UNKNOWN) }
     // ⛔ SEEDED FROM THE SESSIONS, NOT FROM FALSE. This screen leaves the
     // composition entirely when Settings or the games list opens, while
     // the session objects (singletons) keep the game running. Starting
@@ -308,12 +318,10 @@ fun LauncherScreen(
         // GB session and be refused there.
         pickedName = displayName(context, uri)
         problem = ""
-        // Routing is by extension, the Kotlin equivalent of the core's
-        // own backend resolution: a PSP disc image goes to the PSP
-        // session, a DS cartridge to the DS session, a Genesis
-        // cartridge to the Genesis session, everything else the
-        // launcher has ever handled goes to the GB session (which
-        // still refuses what it cannot run).
+        // Routing asks the shared C++ system registry (Core/systems.cpp via
+        // SystemRegistry) after BIOS checks and disc-header sniffing, so
+        // Android and iOS agree on every console and refuse unrecognised files
+        // honestly instead of falling through to Game Boy.
         val extension = pickedName.substringAfterLast('.', "").lowercase()
         // ⛔ A PLAYSTATION BIOS IS NOT A GAME. Picked through the same
         // picker (scph5501.bin and its kin), it is kept for every later
@@ -321,122 +329,49 @@ fun LauncherScreen(
         // game -- checked before routing, because Genesis claims .bin.
         if (Ps2GameSession.isBiosName(pickedName)) {
             pickedUri = null
-            pickedIsPs1 = false
-            pickedIsPs2 = false
-            pickedIsN64 = false
-            pickedIsGenesis = false
+            pickedSystemId = SystemRegistry.SYS_UNKNOWN
             say(Ps2GameSession.importBios(context, uri, pickedName))
             pickedName = ""
             return
         }
         if (Ps1GameSession.isBiosName(pickedName)) {
             pickedUri = null
-            pickedIsPs1 = false
-            pickedIsN64 = false
-            pickedIsGenesis = false
+            pickedSystemId = SystemRegistry.SYS_UNKNOWN
             say(Ps1GameSession.importBios(context, uri, pickedName))
             pickedName = ""
             return
         }
-        pickedIsN64 = N64GameSession.handlesExtension(extension)
-        if (pickedIsN64 && !n64Available) {
-            // Said at pick time, like the others: on a build without the
-            // Nintendo 64 core (armeabi-v7a) this is the honest one.
-            pickedIsPs1 = false
-            say(
-                "$pickedName selected. That is a Nintendo 64 game, and this build has no Nintendo 64 core.",
-            )
+        // ⛔ A SHARED NAME IS READ, NOT TRUSTED (Core/systems.cpp's rule).
+        // A .iso/.pbp is the PSP's by name and a .bin the Genesis's, but a
+        // PlayStation or PlayStation 2 disc saved under one of them is
+        // identified by its first bytes before the by-name registry lookup.
+        val sniffedPs1 = (ps1Available && Ps1GameSession.isPs1Disc(context, uri, extension))
+        val sniffedPs2 = !sniffedPs1 && ps2Available && Ps2GameSession.isPs2Disc(context, uri, extension)
+        val sysId = when {
+            sniffedPs1 -> SystemRegistry.SYS_PS1
+            sniffedPs2 -> SystemRegistry.SYS_PS2
+            else -> SystemRegistry.systemIdForExtension(extension)
+        }
+        // ⛔ NEVER DEFAULT AN UNRECOGNISED FILE TO GAME BOY. Ask Core/systems.cpp
+        // for the honest refusal (names the console when known, or the extension
+        // otherwise) and clear the pending pick.
+        if (sysId == SystemRegistry.SYS_UNKNOWN || !SystemRegistry.isRunnable(sysId)) {
+            pickedUri = null
+            pickedSystemId = SystemRegistry.SYS_UNKNOWN
+            say(SystemRegistry.unsupportedReason(pickedName))
             return
         }
-        // ⛔ A SHARED NAME IS READ, NOT TRUSTED. A .iso/.pbp is the
-        // PSP's by name and a .bin the Genesis's, but a PlayStation
-        // disc saved under one of them is a PlayStation disc: its first
-        // bytes decide (the core resolver's own test, so the two never
-        // disagree). Anything else keeps its by-name console below.
-        pickedIsPs1 = Ps1GameSession.handlesExtension(extension) ||
-            (ps1Available && Ps1GameSession.isPs1Disc(context, uri, extension))
-        if (pickedIsPs1 && ps1Available) {
-            pickedIsN64 = false
-            pickedIsPsp = false
-            pickedIsDs = false
-            pickedIsMesen = false
-            pickedIsGenesis = false
-            say("$pickedName selected. That is a PlayStation disc. Press Start Game.")
+        pickedSystemId = sysId
+        if (!isSystemCoreAvailable(sysId)) {
+            val consoleName = SystemRegistry.systemName(sysId)
+            say("$pickedName selected. That is a $consoleName game, and this build has no $consoleName core.")
             return
         }
-        if (pickedIsPs1 && !ps1Available) {
-            // Said at pick time, like the others below: on a build
-            // without the PlayStation core (armeabi-v7a) this is the
-            // honest one.
-            say(
-                "$pickedName selected. That is a PlayStation game, and this build has no PlayStation core.",
-            )
-            return
+        when (sysId) {
+            SystemRegistry.SYS_PS1 -> say("$pickedName selected. That is a PlayStation disc. Press Start Game.")
+            SystemRegistry.SYS_PS2 -> say("$pickedName selected. That is a PlayStation 2 disc. Press Start Game.")
+            else -> say("$pickedName selected. Press Start Game.")
         }
-        // ⛔ THE SAME RULE, ONE CONSOLE UP. A .iso is the PSP's by name,
-        // but a PlayStation 2 disc under it is a PlayStation 2 disc: its
-        // first bytes decide (a PLAYSTATION volume of DVD size — the
-        // line that keeps it disjoint from the PlayStation test above,
-        // so a disc is never claimed by both). The sniff runs on every
-        // build; off arm64-v8a the surface is absent, the question
-        // answers false, and the file keeps its by-name console.
-        pickedIsPs2 = ps2Available && Ps2GameSession.isPs2Disc(context, uri, extension)
-        if (pickedIsPs2) {
-            pickedIsN64 = false
-            pickedIsPsp = false
-            pickedIsDs = false
-            pickedIsMesen = false
-            pickedIsGenesis = false
-            say("$pickedName selected. That is a PlayStation 2 disc. Press Start Game.")
-            return
-        }
-        pickedIsPsp = PspGameSession.handlesExtension(extension)
-        pickedIsDs = DsGameSession.handlesExtension(extension)
-        pickedIsMesen = MesenGameSession.handlesExtension(extension)
-        if (pickedIsMesen && !mesenAvailable) {
-            // Said at pick time, like the DS and PSP answers below: on
-            // a build without the Mesen cores (armeabi-v7a) this is
-            // the honest one. The console is named from the extension
-            // sets the core's own surface declares.
-            val consoleName = if (extension in MesenAccessibilityScript.NES_EXTENSIONS) {
-                "Nintendo Entertainment System"
-            } else {
-                "Super Nintendo"
-            }
-            say(
-                "$pickedName selected. That is a $consoleName game, " +
-                    "and this build has no NES or Super Nintendo core.",
-            )
-            return
-        }
-        pickedIsGenesis = GenesisGameSession.handlesExtension(extension)
-        if (pickedIsGenesis && !genesisAvailable) {
-            // Said at pick time, like the DS/PSP answers below: on a
-            // build without the Genesis glue (armeabi-v7a) this is
-            // the honest one.
-            say(
-                "$pickedName selected. That is a Sega Genesis game, and this build has no Genesis core.",
-            )
-            return
-        }
-        if (pickedIsDs && !dsAvailable) {
-            // Said at pick time, like the PSP answer below: on a build
-            // without the DS host (armeabi-v7a) this is the honest one.
-            say(
-                "$pickedName selected. That is a Nintendo DS game, and this build has no DS core.",
-            )
-            return
-        }
-        if (pickedIsPsp && !pspAvailable) {
-            // Said at pick time, not left for a disabled Start button to
-            // imply: on a build without the PSP core (armeabi-v7a) this
-            // is the honest answer.
-            say(
-                "$pickedName selected. That is a PSP game, and this build has no PSP core.",
-            )
-            return
-        }
-        say("$pickedName selected. Press Start Game.")
     }
 
     // The speaking half of the controller watch above (kept below say's
@@ -607,7 +542,7 @@ fun LauncherScreen(
             say("That game could not be started.")
             return
         }
-        if (pickedIsMesen) {
+        if (pickedSystemId == SystemRegistry.SYS_NES || pickedSystemId == SystemRegistry.SYS_SNES) {
             if (!mesenAvailable) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -636,7 +571,7 @@ fun LauncherScreen(
             }
             return
         }
-        if (pickedIsDs) {
+        if (pickedSystemId == SystemRegistry.SYS_DS) {
             if (!dsAvailable) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -667,7 +602,7 @@ fun LauncherScreen(
             }
             return
         }
-        if (pickedIsN64) {
+        if (pickedSystemId == SystemRegistry.SYS_N64) {
             if (!n64Available) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -692,7 +627,7 @@ fun LauncherScreen(
             }
             return
         }
-        if (pickedIsPs1) {
+        if (pickedSystemId == SystemRegistry.SYS_PS1) {
             if (!ps1Available) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -721,7 +656,7 @@ fun LauncherScreen(
             }
             return
         }
-        if (pickedIsPs2) {
+        if (pickedSystemId == SystemRegistry.SYS_PS2) {
             if (!ps2Available) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -747,7 +682,7 @@ fun LauncherScreen(
             }
             return
         }
-        if (pickedIsGenesis) {
+        if (pickedSystemId == SystemRegistry.SYS_GENESIS) {
             if (!genesisAvailable) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -776,7 +711,7 @@ fun LauncherScreen(
             }
             return
         }
-        if (pickedIsPsp) {
+        if (pickedSystemId == SystemRegistry.SYS_PSP) {
             if (!pspAvailable) {
                 // acceptPickedRom already said this at pick time.
                 return
@@ -807,22 +742,26 @@ fun LauncherScreen(
             }
             return
         }
-        if (!gbAvailable) {
-            say("That is a Game Boy game, and this build has no Game Boy core.")
+        if (pickedSystemId == SystemRegistry.SYS_GB || pickedSystemId == SystemRegistry.SYS_GBA) {
+            if (!gbAvailable) {
+                say("That is a Game Boy game, and this build has no Game Boy core.")
+                return
+            }
+            val error = session.start(activity, uri)
+            if (error != null) {
+                problem = error
+                say("That game could not be started. $error", interrupt = true)
+                return
+            }
+            running = true
+            problem = ""
+            say(
+                "Game started. The reader will speak one startup line, " +
+                    "then only game content."
+            )
             return
         }
-        val error = session.start(activity, uri)
-        if (error != null) {
-            problem = error
-            say("That game could not be started. $error", interrupt = true)
-            return
-        }
-        running = true
-        problem = ""
-        say(
-            "Game started. The reader will speak one startup line, " +
-                "then only game content."
-        )
+        say(SystemRegistry.unsupportedReason(pickedName))
     }
 
     // ⛔ A LIBRARY PAGE'S LOAD LANDS HERE. The game page's Load button
@@ -881,17 +820,42 @@ fun LauncherScreen(
     }
 
     val extensions = remember(available) {
-        val parts = mutableListOf<String>()
-        if (gbAvailable) parts += GbGameSession.romExtensions()
-        if (pspAvailable) parts += PspGameSession.romExtensions()
-        if (dsAvailable) parts += DsGameSession.romExtensions()
-        if (mesenAvailable) parts += MesenGameSession.romExtensions()
-        if (genesisAvailable) parts += GenesisGameSession.romExtensions()
-        if (ps1Available) parts += Ps1GameSession.romExtensions()
-        if (n64Available) parts += N64GameSession.romExtensions()
+        val parts = LinkedHashSet<String>()
+        fun addSystemExts(sysId: Int, fallback: () -> Collection<String>) {
+            val fromRegistry = SystemRegistry.extensionsForSystem(sysId)
+            if (fromRegistry.isNotEmpty()) {
+                parts += fromRegistry
+            } else {
+                parts += fallback()
+            }
+        }
+        if (gbAvailable) {
+            val fromRegistry = SystemRegistry.extensionsForSystem(SystemRegistry.SYS_GB) +
+                SystemRegistry.extensionsForSystem(SystemRegistry.SYS_GBA)
+            if (fromRegistry.isNotEmpty()) {
+                parts += fromRegistry
+            } else {
+                parts += GbGameSession.romExtensions()
+            }
+        }
+        if (pspAvailable) addSystemExts(SystemRegistry.SYS_PSP) { PspGameSession.romExtensions() }
+        if (dsAvailable) addSystemExts(SystemRegistry.SYS_DS) { DsGameSession.romExtensions() }
+        if (mesenAvailable) {
+            val fromRegistry = SystemRegistry.extensionsForSystem(SystemRegistry.SYS_NES) +
+                SystemRegistry.extensionsForSystem(SystemRegistry.SYS_SNES)
+            if (fromRegistry.isNotEmpty()) {
+                parts += fromRegistry
+            } else {
+                parts += MesenGameSession.romExtensions()
+            }
+        }
+        if (genesisAvailable) addSystemExts(SystemRegistry.SYS_GENESIS) { GenesisGameSession.romExtensions() }
+        if (ps1Available) addSystemExts(SystemRegistry.SYS_PS1) { Ps1GameSession.romExtensions() }
+        if (ps2Available) addSystemExts(SystemRegistry.SYS_PS2) { Ps2GameSession.romExtensions() }
+        if (n64Available) addSystemExts(SystemRegistry.SYS_N64) { N64GameSession.romExtensions() }
         if (parts.isEmpty()) {
             "Game Boy, Game Boy Color, Game Boy Advance, PSP, Nintendo DS, " +
-                "Nintendo Entertainment System, Super Nintendo, Sega Genesis, PlayStation, Nintendo 64"
+                "Nintendo Entertainment System, Super Nintendo, Sega Genesis, PlayStation, PlayStation 2, Nintendo 64"
         } else {
             parts.joinToString(", ") { it.uppercase() }
         }
@@ -1056,7 +1020,7 @@ fun LauncherScreen(
                 Button(
                     onClick = { startPickedGame() },
                     enabled = available && pickedUri != null && !starting &&
-                        (if (pickedIsN64) n64Available else if (pickedIsPs1) ps1Available else if (pickedIsPs2) ps2Available else if (pickedIsMesen) mesenAvailable else if (pickedIsGenesis) genesisAvailable else if (pickedIsDs) dsAvailable else if (pickedIsPsp) pspAvailable else gbAvailable),
+                        isSystemCoreAvailable(pickedSystemId),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Start Game", fontSize = 18.sp)
