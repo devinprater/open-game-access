@@ -49,14 +49,15 @@
  *   count Senzu Beans, and it has no audio beacon (field mode is not battle, and no cue
  *   contract has been agreed for it). Those are open, not done.
  *
- * MENUS AND CHARACTER SELECT (added 2026-12-22; see the menu reader section below for the
- * live-verified layout): the game's menu screens share one heap state struct located at
- * runtime by its unique (descriptor-table row, menuId) word pair; its count, selected index
- * and the loaded #MSG item text are read from RAM, so the reader speaks the screen, the
- * highlighted item and the game's own description on every screen the engine menu struct
- * drives. Character select is read from its own "PLAYER\0\0COM\0" anchor. Pause menus,
- * Chapter Select, the shop and battle controls are NOT mapped — see the notes in the
- * registry entry and docs/research/dbzar-menus-adapter.md.
+ * MENUS, CHARACTER SELECT, STAGE SELECT (added 2026-12-22; see the reader sections below
+ * and docs/research/dbzar-menus-adapter.md): the game's menu screens share one heap state
+ * struct located at runtime by its unique (descriptor-table row, menuId) word pair; its
+ * count, selected index and the loaded #MSG item text are read from RAM. Character select
+ * is read from its own "PLAYER\0\0COM\0" anchor with the phase word (0 player, 1 partner,
+ * 2 Team Edit, 3 Game Settings refused). Another Road's Stage Select map is read from the
+ * node index 0x089B51D6 and the chapter record behind 0x089B4B18, gated on the map
+ * module's own pointers. Pause menus, the shop/Booster screens, results and battle
+ * controls are NOT mapped — see the notes in the registry entry and the doc.
  *
  * READ-ONLY. This adapter reads memory and speaks. It never writes RAM and never moves the
  * player; the proximity and team checks it uses are the game's own.
@@ -162,7 +163,7 @@ static float    RF32(uint32_t a) {
     memcpy(&f, &w, 4);
     return f;
 }
-static bool InRam(uint32_t a, uint32_t n) { return a >= RAM_LO && (a + n) <= RAM_HI; }
+static bool InRam(uint32_t a, uint32_t n) { return a >= RAM_LO && a < RAM_HI && n <= RAM_HI - a; }
 
 /// The mode flag is what tells us Another Road is up at all. Everything else here is
 /// meaningless outside it, so this is the gate every command and the frame hook use.
@@ -280,7 +281,8 @@ constexpr uint32_t CS_STR_FROM_CURSOR = 0x10u;
 constexpr uint32_t CS_PLAYER_W0 = 0x59414C50u;  // "PLAY"
 constexpr uint32_t CS_PLAYER_W1 = 0x00005245u;  // "ER\0\0"
 constexpr uint32_t CS_COM_W     = 0x004D4F43u;  // "COM\0"
-/// Phase word 0x20 BEFORE the cursor: 0/1 on Select Characters, 3 on Game Settings.
+/// Phase word 0x20 BEFORE the cursor: 0 Select Characters (player), 1 Select Characters
+/// (partner), 2 Team Edit, 3 Game Settings (anchor lingers with a stale id -> refused).
 constexpr uint32_t CS_PHASE_FROM_CURSOR = 0x20u;
 constexpr int      CS_PHASE_MAX = 2;
 /// Roster name table (24 UTF-16 pointers). Build-static: ELF 0x1E03F0 + 0x08804000.
@@ -326,7 +328,12 @@ static int      g_annMenuId = -1;        // last announced (menuId, count, sel)
 static int      g_annCount = -1;
 static int      g_annSel = -1;
 static int      g_annChar = -2;          // last announced char id (-2 = none)
+static int      g_annCharPhase = -1;     // last announced anchor phase (-1 = none)
+static int      g_annCharPlayer = -2;    // last announced partner-select player id
 static bool     g_annCharLive = false;
+static bool     g_annStageLive = false;  // last announced Stage Select state
+static int      g_annStageCh = -1;
+static int      g_annStageNode = -1;
 
 constexpr uint32_t kMenuScanPerFrame = 0x80000u;   // 512 KiB of words per frame while scanning
 constexpr uint32_t kMenuScanRetryMs  = 600u;       // after a full pass with no menu, wait this long
@@ -337,7 +344,8 @@ static void MenuReset(void)
     g_menuS = 0; g_scanNext = 0; g_scanWaitUntil = 0;
     g_anchorCur = 0;
     g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
-    g_annChar = -2; g_annCharLive = false;
+    g_annChar = -2; g_annCharPhase = -1; g_annCharPlayer = -2; g_annCharLive = false;
+    g_annStageLive = false; g_annStageCh = -1; g_annStageNode = -1;
 }
 
 /// Decode a NUL-terminated UTF-16LE string from RAM to ASCII speech. Newlines and
@@ -591,10 +599,22 @@ static void MenuSpeakList(const MenuSnap& m)
 
 // ---- character select ------------------------------------------------------
 
-/// Validate a candidate cursor address (the word after "PLAYER\0\0COM\0").
-/// The phase gate is what stops a stale lingering anchor (Game Settings, training
-/// pause) from claiming the screen.
-static bool CharSelValidate(uint32_t cur, int* outId)
+/// Is `v` a plausible roster id in the anchor's id word? (-1 is Random's sentinel.)
+static bool CharIdPlausible(int v) { return (v >= 0 && v <= 0x30) || v == -1; }
+
+/// Phase word 0x20 BEFORE the cursor, measured live on this build:
+///   0 = Select Characters, choosing the PLAYER  (id word = player id)
+///   1 = Select Characters, choosing the PARTNER (id word = partner<<16 | player)
+///   2 = Team Edit                                (id word = the character id)
+///   3 = Game Settings (the anchor LINGERS here with a stale id: refused)
+/// and on the training path the pause screen keeps phase 3 too.
+struct CharSnap {
+    int phase;    // 0 player, 1 partner, 2 team edit
+    int id;       // phase 0/2: the character; phase 1: the partner
+    int player;   // phase 1: the player id (low half of the word)
+};
+
+static bool CharSelRead(uint32_t cur, CharSnap* out)
 {
     if (cur < RAM_LO + CS_PHASE_FROM_CURSOR || !InRam(cur, 0x10)) return false;
     uint32_t a = cur - CS_STR_FROM_CURSOR;
@@ -602,15 +622,24 @@ static bool CharSelValidate(uint32_t cur, int* outId)
     if (R32(a + 4) != CS_PLAYER_W1) return false;
     if (R32(a + 8) != CS_COM_W) return false;
     if (R32(cur + 4) != 0 || R32(cur + 8) != 0) return false;
-    if (R32(cur - CS_PHASE_FROM_CURSOR) > (uint32_t) CS_PHASE_MAX) return false;
-    int v = (int) R32(cur);
-    bool ok = (v >= 0 && v <= 0x30) || v == -1;
-    if (!ok) return false;
-    if (outId) *outId = v;
+    int phase = (int) R32(cur - CS_PHASE_FROM_CURSOR);
+    if (phase < 0 || phase > CS_PHASE_MAX) return false;
+    uint32_t w = R32(cur);
+    if (phase == 1) {
+        int player = (int)(w & 0xFFFFu);
+        int partner = (int)(w >> 16);
+        if (!CharIdPlausible(player) || !CharIdPlausible(partner)) return false;
+        out->phase = 1; out->id = partner; out->player = player;
+        return true;
+    }
+    if (phase == 2 && (w >> 16) != 0) return false;   // Team Edit keeps a plain id word
+    int v = (int) w;
+    if (!CharIdPlausible(v)) return false;
+    out->phase = phase; out->id = v; out->player = v;
     return true;
 }
 
-/// A lingering anchor (any phase) with a plausible id and zeroed tail words.
+/// A lingering anchor (any phase) with plausible words and zeroed tail.
 static bool CharSelCandidateAt(uint32_t cur)
 {
     if (cur < RAM_LO + CS_PHASE_FROM_CURSOR || !InRam(cur, 0x10)) return false;
@@ -619,13 +648,13 @@ static bool CharSelCandidateAt(uint32_t cur)
     if (R32(a + 4) != CS_PLAYER_W1) return false;
     if (R32(a + 8) != CS_COM_W) return false;
     if (R32(cur + 4) != 0 || R32(cur + 8) != 0) return false;
-    int v = (int) R32(cur);
-    return (v >= 0 && v <= 0x30) || v == -1;
+    uint32_t w = R32(cur);
+    return CharIdPlausible((int)(w & 0xFFFFu)) || CharIdPlausible((int) w);
 }
 
-static bool CharSelLive(int* outId)
+static bool CharSelLive(CharSnap* out)
 {
-    if (g_anchorCur && CharSelValidate(g_anchorCur, outId)) return true;
+    if (g_anchorCur && CharSelRead(g_anchorCur, out)) return true;
     if (g_anchorCur && !CharSelCandidateAt(g_anchorCur)) g_anchorCur = 0;
     return false;
 }
@@ -646,16 +675,46 @@ static int CharDisplayPos(int id)
     return -1;
 }
 
-static void CharSpeak(int id, bool screenName, Priority prio, const char* key)
+/// One character's spoken name, or "Random" / "unknown character" for ids that have no name.
+static void CharNameWord(int id, char* out, int cap)
 {
-    char name[48], line[160];
-    if (id == kCharRandomId || id == -1) {
+    if (id == kCharRandomId || id == -1) { snprintf(out, cap, "Random"); return; }
+    if (RosterName(id, out, cap)) return;
+    snprintf(out, cap, "unknown character");
+}
+
+/// Speak the character-select / partner-select / Team Edit state.
+static void CharSpeak(const CharSnap& c, bool screenName, Priority prio, const char* key)
+{
+    char name[48], line[220];
+    if (c.phase == 2) {
+        CharNameWord(c.id, name, sizeof name);
+        if (c.id == kCharRandomId || c.id == -1)
+            snprintf(line, sizeof line, "Team Edit. Random.");
+        else
+            snprintf(line, sizeof line, "%s%s.", screenName ? "Team Edit. " : "", name);
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    if (c.phase == 1) {
+        char pname[48], partner[48];
+        CharNameWord(c.id, partner, sizeof partner);
+        CharNameWord(c.player, pname, sizeof pname);
+        if (screenName)
+            snprintf(line, sizeof line, "Select Characters, partner: %s. Player: %s.", partner, pname);
+        else
+            snprintf(line, sizeof line, "Partner: %s.", partner);
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    // phase 0: the player's own character, with the game's display position.
+    if (c.id == kCharRandomId || c.id == -1) {
         snprintf(line, sizeof line, "%sRandom.", screenName ? "Select Characters: " : "");
         SayRaw(line, prio, "dbzar-menu", key);
         return;
     }
-    int pos = CharDisplayPos(id);
-    if (!RosterName(id, name, sizeof name)) {
+    int pos = CharDisplayPos(c.id);
+    if (!RosterName(c.id, name, sizeof name)) {
         snprintf(line, sizeof line, "%sUnknown character.", screenName ? "Select Characters: " : "");
         SayRaw(line, prio, "dbzar-menu", key);
         return;
@@ -671,9 +730,110 @@ static void CharSpeak(int id, bool screenName, Priority prio, const char* key)
     SayRaw(line, prio, "dbzar-menu", key);
 }
 
-/// Per-frame menu/character-select watch. Called from OnFrame when no field is live.
-/// Speaks on CHANGE only (screen change, selection change, cursor change), first sighting
-/// included, so the screen reader hears where it landed without a timer.
+// ---- Stage Select (Another Road's chapter map) -----------------------------
+//
+// DECOMPILE + LIVE (see docs/research/dbzar-menus-adapter.md): the chapter map keeps
+// AR_MODE/AR_CHAPTER at 0x089B51D4/5, and the SELECTED NODE INDEX at 0x089B51D6
+// (DAT_001b11d6, passed to the map renderer as param_4 and to FUN_00007cc0 to centre the
+// camera). The node table pointer lives at 0x089B4B18, one 0x140-byte record per chapter,
+// each record 32 entries of 10 bytes: [0]=x<<4|y, [1]=flags, [2]=terminator (0xFF after the
+// last node), [3]=kind/id, [4..6]=left/up/down links, [7..9]=right links (0xFF = none).
+// Liveness: two map-module pointers at 0x089B02A8 / 0x089B02B4 are NONZERO on Stage
+// Select and ZERO in the opening cutscene, on character select and on Team Edit (diffed
+// across two boots; cutscene and both screens). Field mode is refused by FieldIsLive().
+constexpr uint32_t AR_MAP_NODE        = 0x089B51D6u;
+constexpr uint32_t AR_RECORD_PTR      = 0x089B4B18u;   // *this = chapter 0 record
+constexpr uint32_t AR_MAP_PTR_A       = 0x089B02A8u;
+constexpr uint32_t AR_MAP_PTR_B       = 0x089B02B4u;
+constexpr uint32_t AR_RECORD_STRIDE   = 0x140u;
+constexpr int      AR_CHAPTERS        = 7;
+constexpr int      AR_MAP_NODES_MAX       = 32;
+constexpr int      AR_MAP_NODE_STRIDE     = 10;
+
+struct StageSnap {
+    int chapter;   // 0-based chapter index (spoken as chapter + 1)
+    int node;      // 0-based selected node
+    int count;     // nodes in this chapter's record
+    uint32_t rec;  // this chapter's record address
+};
+
+static bool StageMapLive(StageSnap* out)
+{
+    if (!InAnotherRoad() || FieldIsLive()) return false;
+    if (R32(AR_MAP_PTR_A) == 0 || R32(AR_MAP_PTR_B) == 0) return false;
+    int ch = (int) R8(0x089B51D5u);
+    int node = (int) R8(AR_MAP_NODE);
+    if (ch < 0 || ch >= AR_CHAPTERS || node >= AR_MAP_NODES_MAX) return false;
+    uint32_t base = R32(AR_RECORD_PTR);
+    if (!InRam(base, AR_RECORD_STRIDE * (uint32_t) AR_CHAPTERS)) return false;
+    uint32_t rec = base + (uint32_t) ch * AR_RECORD_STRIDE;
+    int k = 0;
+    while (k < AR_MAP_NODES_MAX && R8(rec + (uint32_t) k * AR_MAP_NODE_STRIDE + 2) != 0xFF) k++;
+    if (k <= 0 || node >= k) return false;
+    // The first node's position nibbles must be a grid cell (both nibbles <= 15 is trivially
+    // true of any byte, so check the record terminator really follows the node count and
+    // the selected node's links are in range).
+    uint32_t np = rec + (uint32_t) node * AR_MAP_NODE_STRIDE;
+    for (int i = 4; i < 10; i++) {
+        uint8_t b = R8(np + (uint32_t) i);
+        if (b != 0xFF && (int) b >= k) return false;
+    }
+    out->chapter = ch; out->node = node; out->count = k; out->rec = rec;
+    return true;
+}
+
+/// The linked nodes of `node` as 1-based numbers, comma separated ("2, 3"), or "none".
+static void StageLinksWord(uint32_t rec, int node, int count, char* out, int cap)
+{
+    out[0] = 0;
+    int n = 0;
+    uint32_t np = rec + (uint32_t) node * AR_MAP_NODE_STRIDE;
+    bool seen[AR_MAP_NODES_MAX];
+    for (int i = 0; i < AR_MAP_NODES_MAX; i++) seen[i] = false;
+    for (int i = 4; i < 10; i++) {
+        uint8_t b = R8(np + (uint32_t) i);
+        if (b == 0xFF || (int) b >= count || (int) b == node || seen[b]) continue;
+        seen[b] = true;
+        // collect then sort
+    }
+    for (int i = 0; i < count; i++) {
+        if (!seen[i]) continue;
+        if (n > 0 && n < cap - 2) { out[n++] = ','; out[n++] = ' '; }
+        int w = snprintf(out + n, (size_t)(cap - n), "%d", i + 1);
+        if (w > 0) n += w;
+        if (n >= cap - 1) break;
+    }
+    if (n == 0) snprintf(out, cap, "none");
+    else { out[n] = 0; }
+}
+
+static void StageSpeak(const StageSnap& s, bool screenName, Priority prio, const char* key)
+{
+    char links[64], line[200];
+    StageLinksWord(s.rec, s.node, s.count, links, sizeof links);
+    if (screenName)
+        snprintf(line, sizeof line, "Stage Select, chapter %d, node %d of %d. Links: %s.",
+                 s.chapter + 1, s.node + 1, s.count, links);
+    else
+        snprintf(line, sizeof line, "Node %d of %d. Links: %s.", s.node + 1, s.count, links);
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void StageSpeakList(const StageSnap& s)
+{
+    char line[160], links[64];
+    snprintf(line, sizeof line, "Chapter %d, %d nodes.", s.chapter + 1, s.count);
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int i = 0; i < s.count; i++) {
+        StageLinksWord(s.rec, i, s.count, links, sizeof links);
+        snprintf(line, sizeof line, "Node %d links to %s.", i + 1, links);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    }
+}
+
+/// Per-frame menu/character-select/stage-map watch. Called from OnFrame when no field is
+/// live. Speaks on CHANGE only, first sighting included, so the player hears where they
+/// landed without a timer.
 static void MenuOnFrame(void)
 {
     bool field = FieldIsLive();
@@ -681,8 +841,8 @@ static void MenuOnFrame(void)
         if (!g_menuS && g_host && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
         int id = 0;
         if (g_menuS && MenuValidate(g_menuS, &id)) {
-            g_annCharLive = false;
-            g_annChar = -2;
+            g_annCharLive = false; g_annChar = -2;
+            g_annStageLive = false;
             MenuSnap m;
             m.id = id;
             m.count = (int) R32(g_menuS + MS_COUNT);
@@ -692,7 +852,6 @@ static void MenuOnFrame(void)
                 g_annMenuId = m.id; g_annCount = m.count; g_annSel = m.sel;
                 char key[32];
                 snprintf(key, sizeof key, "m%d:%d:%d", m.id, m.count, m.sel);
-                // A screen change prefixes the screen name; a cursor move names the item.
                 MenuSpeak(m, screenChanged, false, Priority::Normal,
                           screenChanged ? nullptr : key);
             }
@@ -701,20 +860,33 @@ static void MenuOnFrame(void)
     }
     if (g_annMenuId != -1) { g_annMenuId = -1; g_annCount = -1; g_annSel = -1; }
 
-    int cid = 0;
-    if (!field && CharSelLive(&cid)) {
-        if (!g_annCharLive || cid != g_annChar) {
+    CharSnap c;
+    if (!field && CharSelLive(&c)) {
+        g_annStageLive = false;
+        char key[24];
+        snprintf(key, sizeof key, "c%d:%d:%d", c.phase, c.id, c.player);
+        if (!g_annCharLive || c.phase != g_annCharPhase || c.id != g_annChar ||
+            c.player != g_annCharPlayer) {
             bool first = !g_annCharLive;
-            g_annCharLive = true;
-            g_annChar = cid;
-            char key[24];
-            snprintf(key, sizeof key, "c%d", cid);
-            CharSpeak(cid, first, Priority::Normal, key);
+            g_annCharLive = true; g_annCharPhase = c.phase; g_annChar = c.id; g_annCharPlayer = c.player;
+            CharSpeak(c, first, Priority::Normal, key);
         }
         return;
     }
-    g_annCharLive = false;
-    g_annChar = -2;
+    g_annCharLive = false; g_annChar = -2; g_annCharPhase = -1; g_annCharPlayer = -2;
+
+    StageSnap s;
+    if (!field && StageMapLive(&s)) {
+        char key[24];
+        snprintf(key, sizeof key, "s%d:%d", s.chapter, s.node);
+        if (!g_annStageLive || s.chapter != g_annStageCh || s.node != g_annStageNode) {
+            bool first = !g_annStageLive;
+            g_annStageLive = true; g_annStageCh = s.chapter; g_annStageNode = s.node;
+            StageSpeak(s, first, Priority::Normal, key);
+        }
+        return;
+    }
+    g_annStageLive = false;
 }
 
 /// Menu commands. Returns true when the command was answered by the menu reader.
@@ -730,8 +902,8 @@ static bool MenuCmd(Command cmd)
     // The command path owns the announcement state from here, so the frame watch does not
     // repeat the same line a moment later.
     g_annMenuId = m.id; g_annCount = m.count; g_annSel = m.sel;
-    g_annCharLive = false;
-    g_annChar = -2;
+    g_annCharLive = false; g_annChar = -2;
+    g_annStageLive = false;
 
     char key[32];
     snprintf(key, sizeof key, "m%d:%d:%d", m.id, m.count, m.sel);
@@ -756,34 +928,36 @@ static bool MenuCmd(Command cmd)
     }
 }
 
-/// Character-select commands. Returns true when the command was answered here.
+/// Character-select / Team Edit commands. Returns true when answered here.
 static bool CharSelCmd(Command cmd)
 {
     if (FieldIsLive()) return false;
-    int id = 0;
-    if (!g_anchorCur || !CharSelValidate(g_anchorCur, &id)) {
+    CharSnap c;
+    if (!g_anchorCur || !CharSelRead(g_anchorCur, &c)) {
         int dummy = 0;
         MenuLocateFull(&dummy);        // full pass also picks up the anchor when one exists
-        if (!g_anchorCur || !CharSelValidate(g_anchorCur, &id)) return false;
+        if (!g_anchorCur || !CharSelRead(g_anchorCur, &c)) return false;
     }
     g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
-    g_annCharLive = true; g_annChar = id;
+    g_annStageLive = false;
+    g_annCharLive = true; g_annCharPhase = c.phase; g_annChar = c.id; g_annCharPlayer = c.player;
     char key[24];
-    snprintf(key, sizeof key, "c%d", id);
+    snprintf(key, sizeof key, "c%d:%d:%d", c.phase, c.id, c.player);
     switch (cmd) {
         case Command::WhereAmI:
         case Command::Status:
         case Command::PrevEnemy:
         case Command::NextUnactedAlly:
-            CharSpeak(id, true, Priority::High, key);
+            CharSpeak(c, true, Priority::High, key);
             return true;
         case Command::MenuNext:
         case Command::MenuPrev:
         case Command::MenuLeft:
         case Command::MenuRight:
-            CharSpeak(id, false, Priority::Normal, key);
+            CharSpeak(c, false, Priority::Normal, key);
             return true;
         case Command::NextEnemy: {
+            if (c.phase != 0) { CharSpeak(c, true, Priority::High, key); return true; }
             char line[96], name[48];
             snprintf(line, sizeof line, "%d characters.", kCharDisplayCount);
             SayRaw(line, Priority::High, "dbzar-menu", nullptr);
@@ -794,6 +968,37 @@ static bool CharSelCmd(Command cmd)
             }
             return true;
         }
+        default:
+            return false;
+    }
+}
+
+/// Stage Select commands. Returns true when answered here.
+static bool StageCmd(Command cmd)
+{
+    StageSnap s;
+    if (!StageMapLive(&s)) return false;
+    g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+    g_annCharLive = false; g_annChar = -2;
+    g_annStageLive = true; g_annStageCh = s.chapter; g_annStageNode = s.node;
+    char key[24];
+    snprintf(key, sizeof key, "s%d:%d", s.chapter, s.node);
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status:
+        case Command::PrevEnemy:
+        case Command::NextUnactedAlly:
+            StageSpeak(s, true, Priority::High, key);
+            return true;
+        case Command::MenuNext:
+        case Command::MenuPrev:
+        case Command::MenuLeft:
+        case Command::MenuRight:
+            StageSpeak(s, false, Priority::Normal, key);
+            return true;
+        case Command::NextEnemy:
+            StageSpeakList(s);
+            return true;
         default:
             return false;
     }
@@ -1223,10 +1428,14 @@ static void CmdDump(void)
                      (int) R32(g_menuS + MS_COUNT), (int) R32(g_menuS + MS_SEL));
             g_host->log(g_host->ctx, line);
         } else {
-            int cid = 0;
-            if (CharSelLive(&cid))
-                snprintf(line, sizeof line, "DBZAR charsel cursor@0x%08X id=%d",
-                         (unsigned) g_anchorCur, cid);
+            CharSnap cs;
+            StageSnap st;
+            if (CharSelLive(&cs))
+                snprintf(line, sizeof line, "DBZAR charsel cursor@0x%08X phase=%d id=%d player=%d",
+                         (unsigned) g_anchorCur, cs.phase, cs.id, cs.player);
+            else if (StageMapLive(&st))
+                snprintf(line, sizeof line, "DBZAR stage select chapter=%d node=%d/%d rec=0x%08X",
+                         st.chapter + 1, st.node + 1, st.count, (unsigned) st.rec);
             else
                 snprintf(line, sizeof line, "DBZAR no menu state (scan@0x%08X anchor=0x%08X)",
                          (unsigned) g_scanNext, (unsigned) g_anchorCur);
@@ -1405,7 +1614,10 @@ static bool Ready(void)
     if (!g_menuS && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
     int id = 0;
     if (MenuLive(&id)) return true;      // a menu (or its submenu) is on screen
-    if (CharSelLive(&id)) return true;   // character select
+    CharSnap cs;
+    if (CharSelLive(&cs)) return true;   // character select / partner select / Team Edit
+    StageSnap st;
+    if (StageMapLive(&st)) return true;  // Another Road's chapter map (Stage Select)
     return false;
 }
 
@@ -1416,6 +1628,7 @@ static void Command(Command cmd)
     // below keep their exact old behaviour.
     if (MenuCmd(cmd)) return;
     if (CharSelCmd(cmd)) return;
+    if (StageCmd(cmd)) return;
     switch (cmd) {
         case Command::WhereAmI:        CmdWhereAmI();    break;
         case Command::DumpState:       CmdDump();        break;
@@ -1470,8 +1683,10 @@ const Adapter kDragonBallZAnotherRoad = {
     "item and its position, and the game's own description of the item. Next "
     "Enemy reads the menu's whole item list. Character select speaks the "
     "highlighted character.\n"
-    "Not mapped yet: battle controls, pause menus, Chapter Select and the "
-    "shop and customise screens.\n"
+    "Another Road's chapter map (Stage Select) speaks the chapter, the selected node "
+    "and its links. Character select also speaks the partner and Team Edit.\n"
+    "Not mapped yet: battle controls, pause menus, the shop and Booster screens, and "
+    "Chapter Select node names/states.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };

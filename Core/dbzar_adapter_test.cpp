@@ -208,6 +208,41 @@ static void setupMainMenu(int sel)
     menuSet(1, 7, sel);
     for (int i = 0; i < 7; i++) menuItemText(i, i);
 }
+
+// ---- Stage Select (chapter map) fixture: live-measured record shape --------
+static const uint32_t T_RECORDS = 0x08950000u;
+static const uint32_t T_AR_MAP_PTR_A = 0x089B02A8u;
+static const uint32_t T_AR_MAP_PTR_B = 0x089B02B4u;
+static const uint32_t T_AR_RECORD_PTR = 0x089B4B18u;
+static const uint32_t T_AR_CHAPTER = 0x089B51D5u;
+static const uint32_t T_AR_NODE = 0x089B51D6u;
+static void charSelPartner(int player, int partner)
+{
+    charSelSet(player, 1);
+    w32(T_CS + 0x10, ((uint32_t) (partner & 0xFFFF) << 16) | (uint32_t) (player & 0xFFFF));
+}
+/// A live-measured chapter 0 record: 5 nodes, links as the real chapter 1 has them.
+static void stageFixture(void)
+{
+    static const uint8_t nodes[5][10] = {
+        { 0x02, 0x04, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x01, 0xFF, 0xFF },
+        { 0x12, 0x00, 0x01, 0x15, 0x00, 0xFF, 0xFF, 0x02, 0x03, 0xFF },
+        { 0x22, 0x04, 0x01, 0x01, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+        { 0x23, 0x03, 0x02, 0x17, 0x01, 0xFF, 0xFF, 0x04, 0xFF, 0xFF },
+        { 0x33, 0x04, 0x02, 0x02, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF },
+    };
+    for (int i = 0; i < 5; i++)
+        for (int j = 0; j < 10; j++) w8(T_RECORDS + (uint32_t) i * 10 + j, nodes[i][j]);
+    for (int k = 5; k < 32; k++) w8(T_RECORDS + (uint32_t) k * 10 + 2, 0xFF);
+    w32(T_AR_RECORD_PTR, T_RECORDS);
+    w32(T_AR_MAP_PTR_A, 0x08C00BC0u);
+    w32(T_AR_MAP_PTR_B, 0x0893E2E0u);
+    w8(0x089B51D4u, 1);              // AR_MODE
+    w8(T_AR_CHAPTER, 0);
+    w8(T_AR_NODE, 0);
+    w32(0x089B03E4u, 0);             // FIELD_LIVE
+}
+
 /// An Options fixture (menuId 6): 6 rows, the live-verified text ids and descriptions.
 static void setupOptions(int sel)
 {
@@ -1023,6 +1058,145 @@ int main(void)
     oga::FR();
     ok("a cursor move speaks the new character",
        NSPOKEN == 1 && said("Item 2 of 16: Teen Gohan."));
+
+    // =========================================== 13. PARTNER SELECT / TEAM EDIT PHASES
+    // Phase 0 = player, 1 = partner (word = partner<<16 | player), 2 = Team Edit,
+    // 3 = Game Settings (refused). ⛔ On Team Edit the anchor is VALID with phase 2; before
+    // the phase split this screen was called "Select Characters" (a plausible lie).
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelPartner(2, 1);                            // player Gohan, partner Teen Gohan
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("partner select names the partner and the player",
+       NSPOKEN == 1 && said("Select Characters, partner: Teen Gohan. Player: Gohan."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("partner echo names the partner", NSPOKEN == 1 && said("Partner: Teen Gohan."));
+    charSelPartner(2, 8);                            // partner id 8 = Android #18 in the fixture
+    clear();
+    oga::FR();
+    ok("a partner cursor move speaks the new partner",
+       NSPOKEN == 1 && said("Partner: Android #18."));
+
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(23, 2);                               // Team Edit: Future Trunks
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Team Edit (phase 2) is spoken as Team Edit with the character name",
+       NSPOKEN == 1 && said("Team Edit. Future Trunks.") && !said("Select Characters"));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Team Edit echo names the character", NSPOKEN == 1 && said("Future Trunks."));
+
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(5, 2);
+    for (int i = 0; i < 6; i++) oga::FR();
+    ok("the frame watch announces Team Edit too",
+       NSPOKEN == 1 && said("Team Edit. Krillin."));
+
+    // A phase-1 word with an implausible half (player 0xFFFF) is refused.
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(0, 1);
+    w32(T_CS + 0x10, 0x0002FFFFu);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a partner word with an implausible player half is refused",
+       NSPOKEN == 1 && said("Not in story mode."));
+
+    // ===================================================== 14. STAGE SELECT (chapter map)
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    ok("Ready() is true on Stage Select", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Stage Select speaks chapter, node and links",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5. Links: 2."));
+    w8(T_AR_NODE, 1);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("a node move echoes the node and its links",
+       NSPOKEN == 1 && said("Node 2 of 5. Links: 1, 3, 4."));
+
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Next Enemy lists the chapter's nodes and their links",
+       said("Chapter 1, 5 nodes.") && said("Node 1 links to 2.") && said("Node 2 links to 1, 3, 4."));
+
+    // Frame watch: first sighting, cursor move, no repeats.
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    clear();
+    oga::FR();
+    ok("the frame watch announces Stage Select on first sighting",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5. Links: 2."));
+    clear();
+    oga::FR();
+    ok("and does not repeat it", NSPOKEN == 0);
+    w8(T_AR_NODE, 1);
+    clear();
+    oga::FR();
+    ok("a node move speaks the new node",
+       NSPOKEN == 1 && said("Node 2 of 5. Links: 1, 3, 4."));
+
+    // Refusals: map-module pointers zero (cutscene / other screens), node out of range,
+    // record pointer garbage, story mode off, field live.
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    w32(T_AR_MAP_PTR_A, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("map pointer A being zero refuses Stage Select (cutscene / other screens)",
+       NSPOKEN == 1 && said("Not in story mode."));
+    ok("and Ready() is false then", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    w32(T_AR_MAP_PTR_B, 0);
+    ok("map pointer B is the second independent gate", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    w8(T_AR_NODE, 5);                                // node index == count
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a node index past the chapter's node count is refused",
+       NSPOKEN == 1 && said("Not in story mode."));
+
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    w32(T_AR_RECORD_PTR, 0xFFFFFFFFu);               // not a RAM pointer
+    ok("a record pointer outside RAM is refused", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    w8(0x089B51D4u, 0);                              // AR_MODE off
+    ok("Stage Select needs story mode", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    w32(0x089B03E4u, 0x09AF1760u);                   // field live wins
+    CitySet(0, 0x0001, 900, 1000, 0.f, 0.f);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("with a live field the field answers, not Stage Select",
+       said("One city left, 90 percent.") && !said("Stage Select"));
+
 
     oga::DT();
 
