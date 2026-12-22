@@ -115,6 +115,115 @@ static void EntitySet(int slot, int team, float x, float z)
     w32(b + 0x30, (uint32_t) team);
 }
 
+// ---- menu / character-select fixtures (the live-verified layout) -----------
+static const uint32_t T_MENU_TABLE = 0x089EBBA0u, T_MENU_STRIDE = 0x14u;
+static const uint32_t T_S = 0x08900000u;          // menu state struct S (holder H = S + 0x198)
+static const uint32_t T_MSG_NAMES = 0x08902000u;  // #MSG names pointer array
+static const uint32_t T_MSG_TEXTS = 0x08902400u;  // #MSG UTF-16 text pointer array
+static const uint32_t T_MSG_NAME0 = 0x08903000u;  // ASCII message names
+static const uint32_t T_MSG_TEXT0 = 0x08904000u;  // UTF-16 message texts
+static const uint32_t T_CS = 0x08910000u;         // "PLAYER\0\0COM\0" start (cursor at +0x10)
+static const uint32_t T_ROSTER_TABLE = 0x08A243F0u;
+static const uint32_t T_ROSTER_STR0 = 0x08920000u;
+
+static void menuPutUtf16(uint32_t at, const char* s)
+{
+    for (; *s; s++, at += 2) { w8(at, (uint8_t)*s); w8(at + 1, 0); }
+    w16(at, 0);
+}
+static void menuPutAscii(uint32_t at, const char* s)
+{
+    for (; *s; s++) w8(at++, (uint8_t)*s);
+    w8(at, 0);
+}
+static void menuMsg(int idx, const char* name, const char* text)
+{
+    uint32_t na = T_MSG_NAME0 + (uint32_t) idx * 0x20;
+    uint32_t ta = T_MSG_TEXT0 + (uint32_t) idx * 0xC0;
+    menuPutAscii(na, name);
+    menuPutUtf16(ta, text);
+    w32(T_MSG_NAMES + (uint32_t) idx * 4, na);
+    w32(T_MSG_TEXTS + (uint32_t) idx * 4, ta);
+}
+static void menuMsgContainer(int count)
+{
+    uint32_t c = T_S + 0xA80;
+    w8(c, '!'); w8(c + 1, 'M'); w8(c + 2, 'S'); w8(c + 3, 'G');
+    w16(c + 0x12, (uint16_t) count);
+    w32(c + 0x14, T_MSG_NAMES);
+    w32(c + 0x18, T_MSG_TEXTS);
+}
+static void menuSet(int menuId, int count, int sel)
+{
+    w32(T_S + 0x198, T_MENU_TABLE + (uint32_t) menuId * T_MENU_STRIDE);
+    w32(T_S + 0x19C, (uint32_t) menuId);
+    w32(T_S + 0x070, (uint32_t) menuId);
+    w32(T_S + 0x994, (uint32_t) count);
+    w32(T_S + 0x998, (uint32_t) sel);
+}
+static void menuItemText(int idx, int textId)
+{
+    uint32_t b = T_S + 0x214 + (uint32_t) idx * 0x78;
+    w16(b + 0x2a, (uint16_t) idx);
+    w16(b + 0x2e, (uint16_t)(int16_t) textId);
+}
+static void menuClearState(void)
+{
+    for (uint32_t a = T_S; a < T_S + 0xAA0; a += 4) w32(a, 0);
+}
+static void charSelSet(int id, uint32_t phase)
+{
+    w32(T_CS, 0x59414C50u); w32(T_CS + 4, 0x00005245u); w32(T_CS + 8, 0x004D4F43u);
+    w32(T_CS + 0x10, (uint32_t) id);
+    w32(T_CS + 0x14, 0);
+    w32(T_CS + 0x18, 0);
+    w32(T_CS + 0x10 - 0x20, phase);
+}
+static void rosterSet(void)
+{
+    static const char* names[24] = {
+        "Goku","Teen Gohan","Gohan","Vegeta","Trunks","Krillin","Piccolo","Frieza",
+        "Android #18","Cell","Kid Buu","Cooler","Broly","Gotenks","Gogeta","Vegito",
+        "Pikkon","Janemba","Future Gohan","Majin Buu","Super Buu","Dabura","Bardock","Future Trunks"
+    };
+    for (int i = 0; i < 24; i++) {
+        uint32_t a = T_ROSTER_STR0 + (uint32_t) i * 0x20;
+        for (const char* s = names[i]; *s; s++, a += 2) { w8(a, (uint8_t)*s); w8(a + 1, 0); }
+        w16(a, 0);
+        w32(T_ROSTER_TABLE + (uint32_t) i * 4, T_ROSTER_STR0 + (uint32_t) i * 0x20);
+    }
+}
+/// A main-menu fixture as the real game leaves it: 7 items + the loaded #MSG container.
+static void setupMainMenu(int sel)
+{
+    menuClearState();
+    menuMsgContainer(8);
+    menuMsg(0, "MSG_MN_TOP_0", "An original story that takes place after\n\"Trunks Another Story.\"");
+    menuMsg(1, "MSG_MN_TOP_1", "In this mode, you fight CPU opponents one after the other at the World Tournament.");
+    menuMsg(2, "MSG_MN_TOP_2", "Participate in battles with various conditions and test your limits.");
+    menuMsg(3, "MSG_MN_TOP_3", "Battle other players in ad hoc mode. (Maximum 2 players).");
+    menuMsg(4, "MSG_MN_TOP_4", "Select an opponent and practice.");
+    menuMsg(5, "MSG_MN_TOP_5", "Manage profile cards or view battle data.");
+    menuMsg(6, "MSG_MN_TOP_6", "Edit various settings and Save/Load.");
+    menuSet(1, 7, sel);
+    for (int i = 0; i < 7; i++) menuItemText(i, i);
+}
+/// An Options fixture (menuId 6): 6 rows, the live-verified text ids and descriptions.
+static void setupOptions(int sel)
+{
+    menuClearState();
+    menuMsgContainer(72);
+    menuMsg(42, "MSG_MN_OPT_0", "Change controls in a\nbattle as desired.");
+    menuMsg(43, "MSG_MN_OPT_1", "Adjust the volume of\nmusic and sound.");
+    menuMsg(44, "MSG_MN_OPT_2", "Save/Load game data.");
+    menuMsg(45, "MSG_MN_OPT_3", "Select whether games can be\ninterrupted by challengers.");
+    menuMsg(48, "MSG_MN_OPT_6", "Set the display for \nthe Health and Ki Gauges.");
+    menuMsg(69, "MSG_MN_LOC_01", "Voice Select");
+    menuSet(6, 6, sel);
+    menuItemText(0, 42); menuItemText(1, 43); menuItemText(2, 44);
+    menuItemText(3, 45); menuItemText(4, 48); menuItemText(5, 69);
+}
+
 /// Did the most recently spoken line contain this text?
 static bool SPOKEN_LAST_HAS(const char* n) {
     return NSPOKEN > 0 && strstr(SPOKEN[NSPOKEN - 1], n) != nullptr;
@@ -687,6 +796,233 @@ int main(void)
     clear();
     oga::CM(oga::Command::NextUnactedAlly);
     ok("with no enemies at all, the ring says so", said("No enemies"));
+
+    // ================================================================ 11. MENUS (engine menu struct S)
+    // Layout: S is located at runtime by the unique (table row, menuId) word pair; +0x994 is
+    // the item count, +0x998 the selected index, and item+0x2e indexes the loaded #MSG texts.
+    setup();
+    oga::AT(&H);
+    setupMainMenu(2);
+    for (int i = 0; i < 6; i++) oga::FR();          // the incremental scan finds the menu (~3 frames)
+    ok("Ready() is true while a menu is on screen (no story mode needed)", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("WhereAmI on the main menu names the screen, item and position",
+       NSPOKEN == 1 && said("Main menu, item 3 of 7: Z Trial."));
+    ok("and appends the game's own description for the row",
+       said("Participate in battles with various conditions and test your limits."));
+
+    // The navigation echo names the row the game actually moved to (the game moves the
+    // cursor; the adapter reads it, it never steps anything itself).
+    w32(T_S + 0x998, 3);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("the navigation echo names the new row", NSPOKEN == 1 && said("Item 4 of 7: Network Battle."));
+
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("Status reads the same screen + item + description",
+       NSPOKEN == 1 && said("Main menu, item 4 of 7: Network Battle.") && said("ad hoc mode"));
+
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Next Enemy lists every item of the menu",
+       said("Main menu, 7 items.") && said("1. Another Road") && said("7. Options"));
+
+    // The frame watch announces on change only: first sighting, cursor moves, no repeats.
+    setup();
+    oga::AT(&H);
+    setupMainMenu(0);
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();          // the incremental scan finds the menu in ~3 frames
+    ok("the frame watch announces the menu on first sighting",
+       NSPOKEN == 1 && said("Main menu, item 1 of 7: Another Road."));
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();
+    ok("the same state does not speak again", NSPOKEN == 0);
+    w32(T_S + 0x998, 1);
+    clear();
+    oga::FR();
+    ok("a D-pad move speaks the new selection", NSPOKEN == 1 && said("Item 2 of 7: Arcade."));
+    clear();
+    oga::FR();
+    ok("and it is once per change, not per frame", NSPOKEN == 0);
+
+    // Leaving a menu resets the watch so the next entry announces again.
+    w32(T_S + 0x198, 0);
+    clear();
+    for (int i = 0; i < 4; i++) oga::FR();
+    ok("with the menu state gone the frame watch is silent", NSPOKEN == 0);
+    setupMainMenu(4);
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();
+    ok("re-entering a menu announces it again",
+       NSPOKEN == 1 && said("Main menu, item 5 of 7: Training."));
+
+    // Options: fixed labels in the live-verified display order, #MSG descriptions from RAM.
+    setup();
+    oga::AT(&H);
+    setupOptions(4);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Options names Screen Display at 5 of 6 with the game's description",
+       NSPOKEN == 1 && said("Options, item 5 of 6: Screen Display.") &&
+       said("Set the display for the Health and Ki Gauges."));
+    w32(T_S + 0x998, 5);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Options' sixth row is the Voice Select toggle", said("Item 6 of 6: Voice Select."));
+
+    // A screen the reader has NOT verified: no invented screen name, the game's own text
+    // for the item, and a positional fallback when the id has no text.
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuMsgContainer(2);
+    menuMsg(0, "MSG_X_0", "Buy materials for creating Profile Cards.");
+    menuSet(17, 2, 0);
+    menuItemText(0, 0);
+    menuItemText(1, 1);                              // id 1 has no message in this container
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("an unverified menuId speaks as Menu N, never a guessed name",
+       NSPOKEN == 1 && said("Menu 17, item 1 of 2: Buy materials for creating Profile Cards.") &&
+       said("1 of 2"));
+    w32(T_S + 0x998, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("an item whose text id has no message falls back to Item N",
+       NSPOKEN == 1 && said("Menu 17, item 2 of 2: Item 2."));
+
+    // Zero-item screens: named once, no items, no invention.
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(4, 0, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a zero-item screen (Network Battle) speaks its name only",
+       NSPOKEN == 1 && said("Network Battle."));
+
+    // Refusals: a state struct that fails validation is NOT a menu.
+    setup();
+    oga::AT(&H);
+    setupMainMenu(2);
+    w32(T_S + 0x198, 0);                             // holder pair missing
+    ok("a struct without the holder pair is not a menu", !oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("and the command refuses instead of reading it",
+       NSPOKEN == 1 && said("Not in story mode."));
+
+    setup();
+    oga::AT(&H);
+    setupMainMenu(2);
+    w32(T_S + 0x994, 33);                            // past the 16-slot item array's safe bound
+    clear();
+    oga::CM(oga::Command::WhereAmI);                 // full scan finds the struct, the gate rejects it
+    ok("an implausible item count fails the gate",
+       NSPOKEN == 1 && said("Not in story mode."));
+    setup();
+    oga::AT(&H);
+    setupMainMenu(2);
+    w32(T_S + 0x994, 16);
+    for (int i = 0; i < 6; i++) oga::FR();
+    ok("the 16-slot engine maximum is still accepted", oga::RD());
+
+    setup();
+    oga::AT(&H);
+    setupMainMenu(2);
+    w32(T_S + 0x070, 3);                             // menuId copy disagrees with the holder
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a menuId copy that disagrees with the holder fails the gate",
+       NSPOKEN == 1 && said("Not in story mode."));
+
+    setup();
+    oga::AT(&H);
+    menuSet(24, 1, 0);                               // row 24 is past the 23 real rows
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a holder pointing at a nonexistent table row fails the gate",
+       NSPOKEN == 1 && said("Not in story mode."));
+
+    // A live field WINS over any menu state left in memory.
+    setup();
+    oga::AT(&H);
+    setupMainMenu(2);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    CitySet(0, 0x0001, 900, 1000, 0.f, 0.f);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("with a live field the field answers, not the menu reader",
+       said("One city left, 90 percent.") && !said("Main menu"));
+
+    // =========================================================== 12. CHARACTER SELECT
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(5, 0);                                // Krillin, display position 8
+    for (int i = 0; i < 6; i++) oga::FR();          // the anchor is found by the same scan pass
+    ok("Ready() is true on character select", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("character select names the character and its display position",
+       NSPOKEN == 1 && said("Select Characters, item 8 of 16: Krillin."));
+    charSelSet(24, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the Random slot (id 24) is spoken as Random",
+       NSPOKEN == 1 && said("Select Characters: Random."));
+    charSelSet(-1, 0);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("and the -1 sentinel is Random too", said("Select Characters: Random."));
+
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("character select can list the 16 selectable characters",
+       said("16 characters.") && said("Goku.") && said("Future Trunks.") && said("Broly."));
+
+    // ⛔ THE STALE ANCHOR GATE. On Game Settings (and the training pause menu) the same anchor
+    // is still in RAM with a stale id; the phase word at cursor-0x20 is 3 there, 0/1 on the
+    // real screen. Without the phase gate the reader would name a character over a different
+    // screen, which is exactly the plausible lie this reader must not tell.
+    charSelSet(5, 3);
+    ok("a lingering anchor on another screen (phase 3) is NOT character select", !oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("and the command refuses rather than naming a stale character",
+       NSPOKEN == 1 && said("Not in story mode."));
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();
+    ok("the frame watch is silent on that stale anchor", NSPOKEN == 0);
+
+    // A text copy of the anchor (garbage tail words) must never be taken for the cursor.
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    w32(0x08930000u, 0x59414C50u); w32(0x08930004u, 0x00005245u); w32(0x08930008u, 0x004D4F43u);
+    w32(0x08930010u, 5); w32(0x08930014u, 12345u); w32(0x08930018u, 999u);
+    ok("a text copy of the anchor with a garbage tail is ignored", !oga::RD());
+
+    // Frame watch on the real screen: first sighting, cursor moves, no repeats.
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(0, 0);
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();
+    ok("the frame watch announces the character on first sighting",
+       NSPOKEN == 1 && said("Select Characters, item 1 of 16: Goku."));
+    clear();
+    oga::FR();
+    ok("and does not repeat it", NSPOKEN == 0);
+    charSelSet(1, 0);
+    clear();
+    oga::FR();
+    ok("a cursor move speaks the new character",
+       NSPOKEN == 1 && said("Item 2 of 16: Teen Gohan."));
 
     oga::DT();
 

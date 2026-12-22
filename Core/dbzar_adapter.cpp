@@ -49,6 +49,15 @@
  *   count Senzu Beans, and it has no audio beacon (field mode is not battle, and no cue
  *   contract has been agreed for it). Those are open, not done.
  *
+ * MENUS AND CHARACTER SELECT (added 2026-12-22; see the menu reader section below for the
+ * live-verified layout): the game's menu screens share one heap state struct located at
+ * runtime by its unique (descriptor-table row, menuId) word pair; its count, selected index
+ * and the loaded #MSG item text are read from RAM, so the reader speaks the screen, the
+ * highlighted item and the game's own description on every screen the engine menu struct
+ * drives. Character select is read from its own "PLAYER\0\0COM\0" anchor. Pause menus,
+ * Chapter Select, the shop and battle controls are NOT mapped — see the notes in the
+ * registry entry and docs/research/dbzar-menus-adapter.md.
+ *
  * READ-ONLY. This adapter reads memory and speaks. It never writes RAM and never moves the
  * player; the proximity and team checks it uses are the game's own.
  */
@@ -195,6 +204,600 @@ static void SayRaw(const char* text, Priority prio, const char* group, const cha
 /// act on. The game's own bands are 80/50/30, so 5 points is already finer than anything it
 /// distinguishes.
 static int BucketPct(int pct) { return (pct / 5) * 5; }
+
+
+// ---------------------------------------------------------------------------
+// THE MENU READER (the engine's menu state struct + character select)
+// ---------------------------------------------------------------------------
+// HOW THIS WAS FOUND (live PPSSPP, ULUS10234, 2026-12-22): the decompiled menu
+// module keeps its whole state in one heap struct S. The engine's active-menu
+// holder H is a field INSIDE S at +0x198: its first two words are
+//   +0x00 = &menu descriptor table[menuId]   +0x04 = menuId
+// and that (tableRow, menuId) pair is UNIQUE in RAM while a menu is on screen
+// (one hit, checked against a full 24 MiB dump). That is what makes S
+// locatable at runtime every boot: find the pair, S = H - 0x198.
+//
+// FIELDS OF S (offset from the decompile's accessors FUN_000e312c /
+// FUN_000e316c, then checked against a live menu and driven with the D-pad):
+//   +0x070  menuId  (1 main menu, 6 Options, 14 Assign Buttons, 15 Sound,
+//            16 Save/Load, 18 Screen Display, 20 Connection Style; verified
+//            live by entering each screen)
+//   +0x994  item COUNT of the current screen
+//   +0x998  SELECTED INDEX (down moves it +1, up -1; this is the per-list
+//            cursor the old reader scripts hunted for and never found. The
+//            old scripts read +0x74 of the HOLDER, which is not a cursor.)
+//   +0x214  item descriptors, stride 0x78. Item i:
+//             +0x2a, +0x2c  short layout ids
+//             +0x2e         short index into the loaded #MSG container = the
+//                           item's TEXT (the game's own words)
+//   +0xA80  the loaded #MSG container: '!MSG', u16 count at +0x12, names
+//           pointer array at +0x14 (ASCII "MSG_MN_..."), UTF-16 text pointer
+//           array at +0x18. So descriptions come from the game's RAM.
+//
+// ⛔ THE BIG MENU LABELS ARE NOT STRINGS IN RAM. The main-menu labels are
+// drawn from pre-rendered sprite blocks; a full-RAM scan in both encodings
+// finds no "Another Road" / "Arcade" / "Options" text. So the spoken NAMES
+// for the main menu and Options are the verified on-screen labels (keyed by
+// menuId + index), while every other screen speaks the game's own #MSG
+// description read live. Item ids NOT covered by a text fall back to
+// "Item N" — never a guess.
+//
+// ⛔ CHARACTER SELECT DOES NOT USE S. S is freed there (reads garbage). Its
+// cursor is the word at "PLAYER\0\0COM\0" + 0x10 = a roster name-table id;
+// the id JUMPS (0,1,2,18,3,4,23,5,...) because it indexes the name table
+// while the list runs in the game's display order. 24 (and -1) are Random.
+// ⛔ THE ANCHOR LINGERS after leaving the screen: on Game Settings and the
+// training pause menu the same anchor still reads a stale id with zeroed tail
+// words. The screen's own phase word sits at cursor-0x20: 0/1 on character
+// select, 3 on Game Settings — that is what the live gate uses.
+//
+// WHAT IS NOT MAPPED (honest negatives, see docs/research/dbzar-menus-adapter.md):
+//   - Pause menus (field and battle) do NOT use S: checked live on the
+//     Training pause menu, the menu holder is absent. Left for a later pass.
+//   - Chapter Select is a graph with no list cursor (see
+//     dbzar-chapter-select-map.md); not reached in this pass.
+//   - Customise / Booster Shop / results screens were not reached; they will
+//     read through S automatically if they are engine menus, and refuse if not.
+
+constexpr uint32_t MENU_TABLE   = 0x089EBBA0u;  // descriptor table (RAM), row stride 0x14
+constexpr uint32_t MENU_STRIDE  = 0x14u;
+constexpr int      MENU_ROWS    = 24;
+/// The holder H is a field of the state struct S at this offset (decompile:
+/// piRam00034660; the runtime holder was found inside S at H = S + 0x198).
+constexpr uint32_t MENU_HOLDER_IN_STATE = 0x198u;
+
+constexpr uint32_t MS_MENUID    = 0x070u;
+constexpr uint32_t MS_COUNT     = 0x994u;
+constexpr uint32_t MS_SEL       = 0x998u;
+constexpr uint32_t MS_ITEM0     = 0x214u;
+constexpr uint32_t MS_ITEM_STRIDE = 0x78u;
+constexpr uint32_t MS_ITEM_TEXTID = 0x2Eu;
+constexpr uint32_t MS_MSG       = 0xA80u;
+constexpr uint32_t MSG_MAGIC    = 0x47534D21u;  // "!MSG" bytes '!','M','S','G' little-endian
+
+/// Character select: "PLAYER\0\0COM\0" starts 0x10 before the cursor word.
+constexpr uint32_t CS_STR_FROM_CURSOR = 0x10u;
+constexpr uint32_t CS_PLAYER_W0 = 0x59414C50u;  // "PLAY"
+constexpr uint32_t CS_PLAYER_W1 = 0x00005245u;  // "ER\0\0"
+constexpr uint32_t CS_COM_W     = 0x004D4F43u;  // "COM\0"
+/// Phase word 0x20 BEFORE the cursor: 0/1 on Select Characters, 3 on Game Settings.
+constexpr uint32_t CS_PHASE_FROM_CURSOR = 0x20u;
+constexpr int      CS_PHASE_MAX = 2;
+/// Roster name table (24 UTF-16 pointers). Build-static: ELF 0x1E03F0 + 0x08804000.
+constexpr uint32_t ROSTER_TABLE = 0x08A243F0u;
+constexpr int      ROSTER_COUNT = 24;
+/// The game's own display order of the 16 selectable characters, as name-table ids
+/// (live-verified by cycling the cursor: 0,1,2,18,3,4,23,5,...; 24 = Random).
+static const int kCharDisplay[] = { 0, 1, 2, 18, 3, 4, 23, 5, 6, 7, 8, 9, 19, 10, 11, 12 };
+constexpr int kCharDisplayCount = 16;
+constexpr int kCharRandomId = 24;      // measured here; -1 also treated as Random
+
+/// menuId -> screen label. ONLY screens whose label was confirmed on screen are
+/// named (live entry by hand); an unverified id is spoken as "Menu N", never guessed.
+struct MenuScreenName { int id; const char* name; };
+static const MenuScreenName kMenuScreenNames[] = {
+    { 1,  "Main menu" },
+    { 2,  "Arcade" },
+    { 3,  "Z Trial" },
+    { 4,  "Network Battle" },
+    { 5,  "Profile Card" },
+    { 6,  "Options" },
+    { 14, "Assign Buttons" },
+    { 15, "Sound" },
+    { 16, "Save/Load" },
+    { 18, "Screen Display" },
+    { 20, "Connection Style" },
+};
+/// Verified on-screen labels for the two screens whose labels are sprite blocks
+/// (no string in RAM). Order = display order, confirmed live against the #MSG
+/// descriptions the game shows for each row.
+static const char* const kMainMenuLabels[7] = {
+    "Another Road", "Arcade", "Z Trial", "Network Battle", "Training", "Profile Card", "Options"
+};
+static const char* const kOptionsLabels[6] = {
+    "Assign Buttons", "Sound", "Save/Load", "Connection Style", "Screen Display", "Voice Select"
+};
+
+static uint32_t g_menuS = 0;             // cached menu state struct address (0 = unknown)
+static uint32_t g_scanNext = 0;          // incremental scan cursor
+static uint64_t g_scanWaitUntil = 0;     // throttle after a full pass finds nothing
+static uint32_t g_anchorCur = 0;         // cached char-select cursor address (0 = unknown)
+static int      g_annMenuId = -1;        // last announced (menuId, count, sel)
+static int      g_annCount = -1;
+static int      g_annSel = -1;
+static int      g_annChar = -2;          // last announced char id (-2 = none)
+static bool     g_annCharLive = false;
+
+constexpr uint32_t kMenuScanPerFrame = 0x80000u;   // 512 KiB of words per frame while scanning
+constexpr uint32_t kMenuScanRetryMs  = 600u;       // after a full pass with no menu, wait this long
+
+/// Forget every menu / character-select cache and announcement latch (attach/detach).
+static void MenuReset(void)
+{
+    g_menuS = 0; g_scanNext = 0; g_scanWaitUntil = 0;
+    g_anchorCur = 0;
+    g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+    g_annChar = -2; g_annCharLive = false;
+}
+
+/// Decode a NUL-terminated UTF-16LE string from RAM to ASCII speech. Newlines and
+/// line breaks fold to a space; a non-ASCII unit becomes '?'; trailing spaces trimmed.
+static void DecodeUtf16Text(uint32_t addr, char* out, int cap)
+{
+    int n = 0;
+    if (!out || cap <= 0) return;
+    out[0] = 0;
+    for (int k = 0; k < 200 && n < cap - 1; k++) {
+        uint16_t ch = R16(addr + (uint32_t) k * 2);
+        if (ch == 0) break;
+        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ') {
+            if (n > 0 && out[n - 1] != ' ') out[n++] = ' ';
+            continue;
+        }
+        if (ch >= 0x21 && ch < 0x7F) out[n++] = (char) ch;
+        else if (ch == 0xAE) continue;             // the registered-mark glyph after a name ("Goku ®")
+        else if (ch >= 0xA0) { if (n > 0 && out[n - 1] != ' ') out[n++] = ' '; }
+    }
+    while (n > 0 && (out[n - 1] == ' ')) n--;
+    out[n] = 0;
+}
+
+/// Read the text of message `idx` from the #MSG container at S + 0xA80.
+static bool MenuMsgText(uint32_t S, int idx, char* out, int cap)
+{
+    out[0] = 0;
+    if (idx < 0) return false;
+    uint32_t c = S + MS_MSG;
+    if (!InRam(c, 0x1C)) return false;
+    if (R32(c) != MSG_MAGIC) return false;
+    int cnt = (int) R16(c + 0x12);
+    if (cnt <= 0 || cnt > 2048 || idx >= cnt) return false;
+    uint32_t texts = R32(c + 0x18);
+    if (!InRam(texts, (uint32_t)(idx * 4 + 4))) return false;
+    uint32_t tp = R32(texts + (uint32_t) idx * 4);
+    if (!InRam(tp, 2)) return false;
+    DecodeUtf16Text(tp, out, cap);
+    return out[0] != 0;
+}
+
+/// Is S a live engine menu state? Checks the holder pair, the menuId copy and a plausible
+/// count. Every field must agree, so a freed/garbage struct fails closed.
+static bool MenuValidate(uint32_t S, int* outId)
+{
+    if (!InRam(S, MS_MSG + 0x40)) return false;
+    uint32_t row = R32(S + MENU_HOLDER_IN_STATE);
+    if (row < MENU_TABLE || row >= MENU_TABLE + (uint32_t) MENU_ROWS * MENU_STRIDE) return false;
+    uint32_t off = row - MENU_TABLE;
+    if (off % MENU_STRIDE) return false;
+    int id = (int)(off / MENU_STRIDE);
+    if (id < 1 || id >= MENU_ROWS) return false;
+    if ((int) R32(S + MENU_HOLDER_IN_STATE + 4) != id) return false;
+    if ((int) R32(S + MS_MENUID) != id) return false;
+    // The engine's item array holds 16 slots (FUN_000e316c clears exactly 0x10); anything
+    // past 32 is a garbage word, not a menu list.
+    if (R32(S + MS_COUNT) > 32u) return false;
+    if (outId) *outId = id;
+    return true;
+}
+
+static bool CharSelCandidateAt(uint32_t cur);   // defined below
+
+/// Scan [lo, hi) for the unique (tableRow, menuId) word pair. The same pass also picks up
+/// the character-select anchor when one exists (the anchor's first word shares the read),
+/// so a screen without S can still be found by the one scan.
+static bool MenuFindRange(uint32_t lo, uint32_t hi, uint32_t* outS)
+{
+    if (lo < RAM_LO) lo = RAM_LO;
+    if (hi > RAM_HI) hi = RAM_HI;
+    for (uint32_t a = lo; a + 8 <= hi; a += 4) {
+        uint32_t v = R32(a);
+        if (v == CS_PLAYER_W0 && !g_anchorCur) {
+            uint32_t cur = a + CS_STR_FROM_CURSOR;
+            if (CharSelCandidateAt(cur)) g_anchorCur = cur;
+            continue;
+        }
+        if (v < MENU_TABLE || v >= MENU_TABLE + (uint32_t) MENU_ROWS * MENU_STRIDE) continue;
+        uint32_t off = v - MENU_TABLE;
+        if (off % MENU_STRIDE) continue;
+        uint32_t id = off / MENU_STRIDE;
+        if (R32(a + 4) != id) continue;
+        if (a < RAM_LO + MENU_HOLDER_IN_STATE) continue;
+        uint32_t S = a - MENU_HOLDER_IN_STATE;
+        int got = 0;
+        if (!MenuValidate(S, &got)) continue;
+        if (R32(S + MENU_HOLDER_IN_STATE) != v) continue;
+        if (outS) *outS = S;
+        return true;
+    }
+    return false;
+}
+
+/// Is the cached menu state still live? Clears the cache on mismatch.
+static bool MenuLive(int* outId)
+{
+    if (g_menuS && MenuValidate(g_menuS, outId)) return true;
+    if (g_menuS) g_menuS = 0;
+    return false;
+}
+
+/// Full synchronous locate. Used by commands (an answer should not wait for the frame scan).
+static bool MenuLocateFull(int* outId)
+{
+    if (MenuLive(outId)) return true;
+    uint32_t S = 0;
+    if (MenuFindRange(RAM_LO, RAM_HI, &S) && MenuValidate(S, outId)) {
+        g_menuS = S;
+        return true;
+    }
+    return false;
+}
+
+/// One incremental slice of the locate scan, bounded per frame so the frame hook stays cheap.
+/// After a full pass with no hit the scan idles briefly instead of rescanning every frame.
+static bool MenuScanStep(uint64_t now)
+{
+    if (g_menuS) return true;
+    if (now < g_scanWaitUntil) return false;
+    uint32_t lo = g_scanNext ? g_scanNext : RAM_LO;
+    uint32_t hi = lo + kMenuScanPerFrame;
+    bool last = false;
+    if (hi + 8 > RAM_HI) { hi = RAM_HI; last = true; }
+    uint32_t S = 0;
+    uint32_t scanHi = hi + 8;                        // overlap so a hit on the boundary is not missed
+    if (scanHi > RAM_HI) scanHi = RAM_HI;
+    if (MenuFindRange(lo, scanHi, &S) && MenuValidate(S, nullptr)) {
+        g_menuS = S;
+        g_scanNext = 0;
+        return true;
+    }
+    if (last) { g_scanNext = 0; g_scanWaitUntil = now + kMenuScanRetryMs; }
+    else      { g_scanNext = hi; }
+    return false;
+}
+
+static const char* MenuScreenName(int id)
+{
+    for (size_t i = 0; i < sizeof(kMenuScreenNames) / sizeof(kMenuScreenNames[0]); i++)
+        if (kMenuScreenNames[i].id == id) return kMenuScreenNames[i].name;
+    return nullptr;
+}
+
+static void MenuScreenLabel(int id, char* out, int cap)
+{
+    const char* n = MenuScreenName(id);
+    if (n) snprintf(out, cap, "%s", n);
+    else   snprintf(out, cap, "Menu %d", id);
+}
+
+/// Verified fixed label for (menuId, index), or null when this screen has none.
+static const char* MenuFixedLabel(int menuId, int idx)
+{
+    if (menuId == 1 && idx >= 0 && idx < 7) return kMainMenuLabels[idx];
+    if (menuId == 6 && idx >= 0 && idx < 6) return kOptionsLabels[idx];
+    return nullptr;
+}
+
+struct MenuSnap {
+    int id;
+    int count;
+    int sel;
+};
+
+static bool MenuRead(MenuSnap* out)
+{
+    int id = 0;
+    if (!MenuLive(&id)) return false;
+    out->id = id;
+    out->count = (int) R32(g_menuS + MS_COUNT);
+    out->sel = (int) R32(g_menuS + MS_SEL);
+    return true;
+}
+
+static int MenuItemTextId(const MenuSnap& m, int idx)
+{
+    if (idx < 0 || idx >= m.count || idx >= 32) return -1;
+    uint32_t p = g_menuS + MS_ITEM0 + (uint32_t) idx * MS_ITEM_STRIDE + MS_ITEM_TEXTID;
+    if (!InRam(p, 2)) return -1;
+    return (int)(int16_t) R16(p);
+}
+
+/// Label for item `idx`: verified table label when one exists, else the game's own
+/// #MSG description for that item, else "Item N". Returns true when the label came
+/// from the fixed table (so callers do not repeat the same words as a description).
+static bool MenuItemLabel(const MenuSnap& m, int idx, char* out, int cap)
+{
+    const char* fixed = MenuFixedLabel(m.id, idx);
+    if (fixed) { snprintf(out, cap, "%s", fixed); return true; }
+    char desc[200];
+    int tid = MenuItemTextId(m, idx);
+    if (tid >= 0 && MenuMsgText(g_menuS, tid, desc, sizeof desc)) {
+        snprintf(out, cap, "%s", desc);
+        return false;
+    }
+    snprintf(out, cap, "Item %d", idx + 1);
+    return false;
+}
+
+static bool MenuItemDesc(const MenuSnap& m, int idx, char* out, int cap)
+{
+    int tid = MenuItemTextId(m, idx);
+    if (tid < 0) return false;
+    return MenuMsgText(g_menuS, tid, out, cap);
+}
+
+/// Speak the currently selected item. `screenName` prefixes the screen name; `withDesc`
+/// appends the game's description for rows whose label came from the fixed table.
+static void MenuSpeak(const MenuSnap& m, bool screenName, bool withDesc, Priority prio, const char* key)
+{
+    char scr[48], item[200], line[400];
+    MenuScreenLabel(m.id, scr, sizeof scr);
+    if (m.count <= 0) {
+        snprintf(line, sizeof line, "%s.", scr);
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    if (m.sel < 0 || m.sel >= m.count) {
+        snprintf(line, sizeof line, "%s, nothing selected.", scr);
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    bool fixed = MenuItemLabel(m, m.sel, item, sizeof item);
+    if (screenName) snprintf(line, sizeof line, "%s, item %d of %d: %s", scr, m.sel + 1, m.count, item);
+    else            snprintf(line, sizeof line, "Item %d of %d: %s", m.sel + 1, m.count, item);
+    size_t l = strlen(line);
+    if (l > 0 && line[l - 1] != '.' && l + 1 < sizeof line) { line[l] = '.'; line[l + 1] = 0; l++; }
+    if (withDesc && fixed) {
+        char desc[200];
+        if (MenuItemDesc(m, m.sel, desc, sizeof desc) && l < sizeof line - 2) {
+            snprintf(line + l, sizeof line - l, " %s", desc);
+        }
+    }
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+/// Every item of the current screen, one line each.
+static void MenuSpeakList(const MenuSnap& m)
+{
+    char scr[48], item[200], line[288];
+    MenuScreenLabel(m.id, scr, sizeof scr);
+    snprintf(line, sizeof line, "%s, %d items.", scr, m.count);
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int i = 0; i < m.count && i < 32; i++) {
+        MenuItemLabel(m, i, item, sizeof item);
+        snprintf(line, sizeof line, "%d. %s", i + 1, item);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    }
+}
+
+// ---- character select ------------------------------------------------------
+
+/// Validate a candidate cursor address (the word after "PLAYER\0\0COM\0").
+/// The phase gate is what stops a stale lingering anchor (Game Settings, training
+/// pause) from claiming the screen.
+static bool CharSelValidate(uint32_t cur, int* outId)
+{
+    if (cur < RAM_LO + CS_PHASE_FROM_CURSOR || !InRam(cur, 0x10)) return false;
+    uint32_t a = cur - CS_STR_FROM_CURSOR;
+    if (R32(a) != CS_PLAYER_W0) return false;
+    if (R32(a + 4) != CS_PLAYER_W1) return false;
+    if (R32(a + 8) != CS_COM_W) return false;
+    if (R32(cur + 4) != 0 || R32(cur + 8) != 0) return false;
+    if (R32(cur - CS_PHASE_FROM_CURSOR) > (uint32_t) CS_PHASE_MAX) return false;
+    int v = (int) R32(cur);
+    bool ok = (v >= 0 && v <= 0x30) || v == -1;
+    if (!ok) return false;
+    if (outId) *outId = v;
+    return true;
+}
+
+/// A lingering anchor (any phase) with a plausible id and zeroed tail words.
+static bool CharSelCandidateAt(uint32_t cur)
+{
+    if (cur < RAM_LO + CS_PHASE_FROM_CURSOR || !InRam(cur, 0x10)) return false;
+    uint32_t a = cur - CS_STR_FROM_CURSOR;
+    if (R32(a) != CS_PLAYER_W0) return false;
+    if (R32(a + 4) != CS_PLAYER_W1) return false;
+    if (R32(a + 8) != CS_COM_W) return false;
+    if (R32(cur + 4) != 0 || R32(cur + 8) != 0) return false;
+    int v = (int) R32(cur);
+    return (v >= 0 && v <= 0x30) || v == -1;
+}
+
+static bool CharSelLive(int* outId)
+{
+    if (g_anchorCur && CharSelValidate(g_anchorCur, outId)) return true;
+    if (g_anchorCur && !CharSelCandidateAt(g_anchorCur)) g_anchorCur = 0;
+    return false;
+}
+
+static bool RosterName(int id, char* out, int cap)
+{
+    out[0] = 0;
+    if (id < 0 || id >= ROSTER_COUNT) return false;
+    uint32_t p = R32(ROSTER_TABLE + (uint32_t) id * 4);
+    if (!InRam(p, 2)) return false;
+    DecodeUtf16Text(p, out, cap);
+    return out[0] != 0;
+}
+
+static int CharDisplayPos(int id)
+{
+    for (int i = 0; i < kCharDisplayCount; i++) if (kCharDisplay[i] == id) return i;
+    return -1;
+}
+
+static void CharSpeak(int id, bool screenName, Priority prio, const char* key)
+{
+    char name[48], line[160];
+    if (id == kCharRandomId || id == -1) {
+        snprintf(line, sizeof line, "%sRandom.", screenName ? "Select Characters: " : "");
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    int pos = CharDisplayPos(id);
+    if (!RosterName(id, name, sizeof name)) {
+        snprintf(line, sizeof line, "%sUnknown character.", screenName ? "Select Characters: " : "");
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    if (pos >= 0) {
+        if (screenName)
+            snprintf(line, sizeof line, "Select Characters, item %d of %d: %s.", pos + 1, kCharDisplayCount, name);
+        else
+            snprintf(line, sizeof line, "Item %d of %d: %s.", pos + 1, kCharDisplayCount, name);
+    } else {
+        snprintf(line, sizeof line, "%s%s.", screenName ? "Select Characters: " : "", name);
+    }
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+/// Per-frame menu/character-select watch. Called from OnFrame when no field is live.
+/// Speaks on CHANGE only (screen change, selection change, cursor change), first sighting
+/// included, so the screen reader hears where it landed without a timer.
+static void MenuOnFrame(void)
+{
+    bool field = FieldIsLive();
+    if (!field) {
+        if (!g_menuS && g_host && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
+        int id = 0;
+        if (g_menuS && MenuValidate(g_menuS, &id)) {
+            g_annCharLive = false;
+            g_annChar = -2;
+            MenuSnap m;
+            m.id = id;
+            m.count = (int) R32(g_menuS + MS_COUNT);
+            m.sel = (int) R32(g_menuS + MS_SEL);
+            if (m.id != g_annMenuId || m.count != g_annCount || m.sel != g_annSel) {
+                bool screenChanged = (m.id != g_annMenuId);
+                g_annMenuId = m.id; g_annCount = m.count; g_annSel = m.sel;
+                char key[32];
+                snprintf(key, sizeof key, "m%d:%d:%d", m.id, m.count, m.sel);
+                // A screen change prefixes the screen name; a cursor move names the item.
+                MenuSpeak(m, screenChanged, false, Priority::Normal,
+                          screenChanged ? nullptr : key);
+            }
+            return;
+        }
+    }
+    if (g_annMenuId != -1) { g_annMenuId = -1; g_annCount = -1; g_annSel = -1; }
+
+    int cid = 0;
+    if (!field && CharSelLive(&cid)) {
+        if (!g_annCharLive || cid != g_annChar) {
+            bool first = !g_annCharLive;
+            g_annCharLive = true;
+            g_annChar = cid;
+            char key[24];
+            snprintf(key, sizeof key, "c%d", cid);
+            CharSpeak(cid, first, Priority::Normal, key);
+        }
+        return;
+    }
+    g_annCharLive = false;
+    g_annChar = -2;
+}
+
+/// Menu commands. Returns true when the command was answered by the menu reader.
+static bool MenuCmd(Command cmd)
+{
+    if (FieldIsLive()) return false;
+    int id = 0;
+    if (!MenuLocateFull(&id)) return false;
+    MenuSnap m;
+    m.id = id;
+    m.count = (int) R32(g_menuS + MS_COUNT);
+    m.sel = (int) R32(g_menuS + MS_SEL);
+    // The command path owns the announcement state from here, so the frame watch does not
+    // repeat the same line a moment later.
+    g_annMenuId = m.id; g_annCount = m.count; g_annSel = m.sel;
+    g_annCharLive = false;
+    g_annChar = -2;
+
+    char key[32];
+    snprintf(key, sizeof key, "m%d:%d:%d", m.id, m.count, m.sel);
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status:
+        case Command::PrevEnemy:
+        case Command::NextUnactedAlly:        // the re-read key: screen + item + description
+            MenuSpeak(m, true, true, Priority::High, key);
+            return true;
+        case Command::MenuNext:
+        case Command::MenuPrev:
+        case Command::MenuLeft:
+        case Command::MenuRight:
+            MenuSpeak(m, false, false, Priority::Normal, key);
+            return true;
+        case Command::NextEnemy:              // the item list
+            MenuSpeakList(m);
+            return true;
+        default:
+            return false;
+    }
+}
+
+/// Character-select commands. Returns true when the command was answered here.
+static bool CharSelCmd(Command cmd)
+{
+    if (FieldIsLive()) return false;
+    int id = 0;
+    if (!g_anchorCur || !CharSelValidate(g_anchorCur, &id)) {
+        int dummy = 0;
+        MenuLocateFull(&dummy);        // full pass also picks up the anchor when one exists
+        if (!g_anchorCur || !CharSelValidate(g_anchorCur, &id)) return false;
+    }
+    g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+    g_annCharLive = true; g_annChar = id;
+    char key[24];
+    snprintf(key, sizeof key, "c%d", id);
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status:
+        case Command::PrevEnemy:
+        case Command::NextUnactedAlly:
+            CharSpeak(id, true, Priority::High, key);
+            return true;
+        case Command::MenuNext:
+        case Command::MenuPrev:
+        case Command::MenuLeft:
+        case Command::MenuRight:
+            CharSpeak(id, false, Priority::Normal, key);
+            return true;
+        case Command::NextEnemy: {
+            char line[96], name[48];
+            snprintf(line, sizeof line, "%d characters.", kCharDisplayCount);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+            for (int i = 0; i < kCharDisplayCount; i++) {
+                if (!RosterName(kCharDisplay[i], name, sizeof name)) continue;
+                snprintf(line, sizeof line, "%s.", name);
+                SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+            }
+            return true;
+        }
+        default:
+            return false;
+    }
+}
 
 // ---------------------------------------------------------------------------
 // city reads
@@ -611,6 +1214,25 @@ static void CmdDump(void)
         snprintf(line, sizeof line, "DBZAR ent[%d] team=%d x=%.1f y=%.1f z=%.1f", i, t, x, y, z);
         g_host->log(g_host->ctx, line);
     }
+    // Menu / character-select state, so a bug report shows which screen the reader saw.
+    {
+        int mid = 0;
+        if (MenuLive(&mid)) {
+            snprintf(line, sizeof line, "DBZAR menu S=0x%08X id=%d count=%d sel=%d",
+                     (unsigned) g_menuS, mid,
+                     (int) R32(g_menuS + MS_COUNT), (int) R32(g_menuS + MS_SEL));
+            g_host->log(g_host->ctx, line);
+        } else {
+            int cid = 0;
+            if (CharSelLive(&cid))
+                snprintf(line, sizeof line, "DBZAR charsel cursor@0x%08X id=%d",
+                         (unsigned) g_anchorCur, cid);
+            else
+                snprintf(line, sizeof line, "DBZAR no menu state (scan@0x%08X anchor=0x%08X)",
+                         (unsigned) g_scanNext, (unsigned) g_anchorCur);
+            g_host->log(g_host->ctx, line);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -631,6 +1253,8 @@ static void OnFrame(void)
             g_haveRatio[i] = false;
             g_bandLatch[i][0] = g_bandLatch[i][1] = g_bandLatch[i][2] = false;
         }
+        // No field: the frame watch belongs to the menus and character select.
+        MenuOnFrame();
         return;
     }
     static const float kBands[3] = { kBandHealthy, kBandHurt, kBandCritical };
@@ -759,6 +1383,7 @@ static bool Attach(const Host* host)
     for (int i = 0; i < CITY_COUNT; i++) g_haveRatio[i] = false;
     g_ringKind = KindEnemy; g_ringIndex = 0;
     g_havePrevPos = false; g_headingLive = false;
+    MenuReset();
     return true;   // the game-id check already happened in the registry
 }
 
@@ -767,19 +1392,30 @@ static void Detach(void)
     g_host = nullptr;
     for (int i = 0; i < CITY_COUNT; i++) g_haveRatio[i] = false;
     g_havePrevPos = false; g_headingLive = false;
+    MenuReset();
 }
 
 /// "Ready" means story mode is up AND the city array is readable. Nothing here speaks a
 /// guess, so when this is false the UI shows no reader rather than a stream of zeroes.
 static bool Ready(void)
 {
-    if (!g_host || !FieldIsLive()) return false;
-    CityInfo c;
-    return ReadCity(0, &c);
+    if (!g_host) return false;
+    if (FieldIsLive()) { CityInfo c; return ReadCity(0, &c); }
+    // Let a UI that polls Ready before on_frame still make scan progress (one bounded slice).
+    if (!g_menuS && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
+    int id = 0;
+    if (MenuLive(&id)) return true;      // a menu (or its submenu) is on screen
+    if (CharSelLive(&id)) return true;   // character select
+    return false;
 }
 
 static void Command(Command cmd)
 {
+    // MENUS AND CHARACTER SELECT COME FIRST: the main menu is where a player starts, and it
+    // exists outside story mode. With a live field nothing here fires, so the field answers
+    // below keep their exact old behaviour.
+    if (MenuCmd(cmd)) return;
+    if (CharSelCmd(cmd)) return;
     switch (cmd) {
         case Command::WhereAmI:        CmdWhereAmI();    break;
         case Command::DumpState:       CmdDump();        break;
@@ -828,7 +1464,14 @@ const Adapter kDragonBallZAnotherRoad = {
     "Controls: Next and Previous item step the target ring. Next Enemy "
     "reads the city list, Previous Enemy reads your status, and Next "
     "Waiting Ally re-reads the current target.\n"
-    "Not mapped yet: the game's menus and battle controls.\n"
+    "Menus: the reader follows the game's menu screens (main menu, Arcade, "
+    "Z Trial, Profile Card, Options and its submenus, and any other screen the "
+    "engine's menu struct drives). On a menu it speaks the screen, the highlighted "
+    "item and its position, and the game's own description of the item. Next "
+    "Enemy reads the menu's whole item list. Character select speaks the "
+    "highlighted character.\n"
+    "Not mapped yet: battle controls, pause menus, Chapter Select and the "
+    "shop and customise screens.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };
