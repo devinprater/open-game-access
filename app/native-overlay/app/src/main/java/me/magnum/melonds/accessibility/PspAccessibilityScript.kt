@@ -54,8 +54,10 @@ object PspAccessibilityScript
     /** The disc-image extensions this path handles. */
     val ROM_EXTENSIONS = setOf("iso", "cso", "pbp")
 
-    // Native side (PspSessionJNI.cpp, stage 3 surface).
+    // Native side (PspSessionJNI.cpp, shared Core surface over pokecore.h).
     private external fun nativePspAvailable(): Boolean
+    private external fun nativePspSetDebugDir(dir: String)
+    private external fun nativePspDebugCommand(text: String)
     private external fun nativePspLoadRom(romPath: String, saveDir: String, assetDir: String): Boolean
     private external fun nativePspGameCode(): String
     private external fun nativePspCoreMode(): String
@@ -70,9 +72,6 @@ object PspAccessibilityScript
     private external fun nativePspCopyFrame(out: IntArray, sizeOut: IntArray): Int
     private external fun nativePspSaveState(path: String): Boolean
     private external fun nativePspLoadState(path: String): Boolean
-
-    // Native side (PspSessionJNI.cpp, stage 4 adapter surface — thin
-    // forwards to PspAdapterHost.cpp).
     private external fun setPspSpeechBridge(bridge: Any?)
     private external fun nativePspAdapterId(): String
     private external fun nativePspAdapterName(): String
@@ -87,6 +86,23 @@ object PspAccessibilityScript
      * answer, and it belongs to the caller to catch.
      */
     fun isCoreLinked(): Boolean = nativePspAvailable()
+
+    /**
+     * The in-game debug channel's folder (docs/design/debug-channel.md):
+     * a cmd.txt saved there runs against the live game, and the replies
+     * land in replies.log beside it. Kept across loads and applied to
+     * every core created after it; "" turns the file off.
+     */
+    fun setDebugDir(dir: String)
+    {
+        nativePspSetDebugDir(dir)
+    }
+
+    /** The same commands without the file; runs on the next frame. */
+    fun debugCommand(text: String)
+    {
+        nativePspDebugCommand(text)
+    }
 
     fun handlesExtension(extension: String?): Boolean
     {

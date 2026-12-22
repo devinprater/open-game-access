@@ -1746,6 +1746,11 @@ void poke_set_psp_asset_dir(PokeCore* core, const char* asset_dir)
     core->pspAssetDir = (asset_dir && *asset_dir) ? asset_dir : "";
 }
 
+const char* poke_psp_core_mode(PokeCore* core)
+{
+    return (core && core->psp) ? psp_core_mode(core->psp) : "not booted";
+}
+
 // The folder holding the PlayStation 2 core libraries (the app's native
 // library directory on Android), and the folder the player's BIOS is
 // staged under (as <dir>/pcsx2/bios). Both are read at load time by
@@ -2125,6 +2130,8 @@ static bool LoadPspRom(PokeCore* core, const char* rom_path, const char* save_pa
 
     core->psp = psp_create();
     if (!core->psp) { SetError(core, "Could not create the PSP core."); return false; }
+    if (core->logCb)
+        psp_set_log_callback(core->psp, core->logCb, core->logUserdata);
     if (!core->pspAssetDir.empty())
         psp_set_asset_dir(core->psp, core->pspAssetDir.c_str());
     char code[16] = {0};

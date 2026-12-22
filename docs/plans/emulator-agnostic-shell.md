@@ -93,13 +93,12 @@ Mario Kart 64 (N64) or Double Dash (GameCube) would.
    **GB/GBC and GBA have a second, unused Mesen core** — mGBA already boots
    both, so those two are a choice (swap, or keep mGBA) and not a gap.
 5. **Android reads the registry** — retire `MelonInstance` for NDS too.
-   **MOSTLY DONE on the native side (2026-11-24).** DS, NES/SNES, Genesis and now
-   Game Boy / Game Boy Color / GBA all run on Android through `Core/pokecore.cpp`
-   (DsSessionJNI, MesenSessionJNI, GenesisSessionJNI, GbSessionJNI); the
-   Android-only `MGBAScriptJNI` host is gone and `MelonInstance` no longer hosts any
-   OGA game. Still left: PSP runs `psp_core` directly (PspSessionJNI +
-   PspAdapterHost) rather than through pokecore, and the Android launcher still
-   routes by file extension instead of reading `oga_system_*` over JNI.
+   **DONE on the native side (2026-12-22).** Every Android console — DS,
+   NES/SNES, Genesis, Game Boy / GBC / GBA, PlayStation, N64, PlayStation 2
+   and PSP — now runs through `Core/pokecore.cpp`; the Android-only
+   `MGBAScriptJNI` and `PspAdapterHost` hosts are gone and `MelonInstance` no
+   longer hosts any OGA game. Still left: the Android launcher still routes by
+   file extension instead of reading `oga_system_*` over JNI.
 6. **PS1**, then **N64** (measure first), then **SNES**.
 7. PS2 / GC / Wii: not planned; revisit when a core exists that runs on a phone.
 

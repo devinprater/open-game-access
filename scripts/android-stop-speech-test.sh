@@ -26,8 +26,8 @@ mutate() { # mutate <name> <file> <old> <new>
   local name="$1" file="$2" dir="$TMP/$1"
   mkdir -p "$dir/$KT" "$dir/$CPP" "$dir/Core"
   cp "$KT"/*.kt "$dir/$KT/"
-  cp "$CPP"/*SessionJNI.cpp "$CPP"/PspAdapterHost.cpp "$dir/$CPP/"
-  cp Core/adapter.h "$dir/Core/"
+  cp "$CPP"/*SessionJNI.cpp "$dir/$CPP/"
+  cp Core/adapter.h Core/pokecore.cpp "$dir/Core/"
   if ! python3 - "$dir/$file" "$3" "$4" <<'PYM'
 import sys
 p, old, new = sys.argv[1:4]

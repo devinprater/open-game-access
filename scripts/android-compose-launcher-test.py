@@ -353,23 +353,50 @@ for rel in (PSP_SESSION_KT, PSP_SCRIPT_KT, PSP_JNI_CPP, PSP_HEADER,
 
 psp_session = strip_kt(read(PSP_SESSION_KT))
 psp_header = read(PSP_HEADER)
+poke_hdr_psp = read("Sources/CPokeCore/include/pokecore.h")
+want_poke_psp = {k: int(v) for k, v in
+                 re.findall(r"#define\s+POKE_BTN_(\w+)\s+(\d+)", poke_hdr_psp)}
 want_psp = {k: int(v) for k, v in
             re.findall(r"#define\s+PSP_BTN_(\w+)\s+(\d+)", psp_header)}
-want_psp.pop("COUNT", None)  # a count, not a button; PspKeys holds buttons
+want_psp.pop("COUNT", None)
+PSP_SLOTS = {
+    "CROSS": "A", "CIRCLE": "B", "SELECT": "SELECT", "START": "START",
+    "RIGHT": "RIGHT", "LEFT": "LEFT", "UP": "UP", "DOWN": "DOWN",
+    "R": "R", "L": "L", "TRIANGLE": "X", "SQUARE": "Y",
+}
 block = re.search(r"object\s+PspKeys\s*\{(.*?)\n\}", psp_session, re.S)
 if not block:
     bad("PspKeys is defined", "no `object PspKeys {` found")
 else:
     got_psp = {k: int(v) for k, v in
                re.findall(r"const\s+val\s+(\w+)\s*=\s*(\d+)", block.group(1))}
-    if got_psp == want_psp and len(want_psp) == 12:
-        ok("the PSP button ids match psp_core.h exactly (%d buttons)"
-           % len(want_psp))
+    wrong = {k: (got_psp.get(k), want_poke_psp.get(slot))
+             for k, slot in PSP_SLOTS.items()
+             if got_psp.get(k) != want_poke_psp.get(slot)}
+    if not wrong and len(got_psp) == 12:
+        ok("the PSP button ids are the shared slots their names ride (%d buttons)"
+           % len(got_psp))
     else:
-        diff = {k: (got_psp.get(k), v) for k, v in want_psp.items()
-                if got_psp.get(k) != v}
-        bad("the PSP button ids match psp_core.h exactly",
-            "differs: %s" % diff)
+        bad("the PSP button ids are the shared slots their names ride",
+            "differs: %s" % wrong)
+
+psp_table = re.search(r"kPadToPsp\[POKE_BTN_COUNT\]\s*=\s*\{(.*?)\};",
+                      read("Core/oga_core.cpp"), re.S)
+psp_table_names = re.findall(r"PSP_BTN_(\w+)", psp_table.group(1)) if psp_table else []
+wrong = {}
+if len(psp_table_names) != 12:
+    wrong["table"] = psp_table_names
+else:
+    for name, slot in PSP_SLOTS.items():
+        idx = want_poke_psp[slot]
+        if psp_table_names[idx] != name or name not in want_psp:
+            wrong[name] = (psp_table_names[idx], want_psp.get(name))
+if not wrong:
+    ok("the core's PSP translation table lands every slot on the "
+       "same-named PSP_BTN_*")
+else:
+    bad("the core's PSP translation table lands every slot on the "
+        "same-named PSP_BTN_*", "differs: %s" % wrong)
 
 psp_kt = read(PSP_SCRIPT_KT)
 psp_jni = read(PSP_JNI_CPP)
@@ -438,54 +465,56 @@ else:
         "without the bridge built at PSP start, the view re-forward and the "
         "widened announce guard, launcher lines during PSP play reach no voice")
 
-# ---- 10. THE PSP ADAPTER HOST: REGISTRY, COMMANDS, THE SWIFT SETS ----------
-# Stage 4 wires the native adapters into the PSP session through
-# PspAdapterHost.cpp. The defect classes are the same, one level up:
-#  * The host dispatches by DISC_ID against its own PSP table because the
-#    registry TU (Core/adapters.cpp) cannot link on Android (two of its
-#    adapters need cores this build does not carry). A hand-kept table is
-#    a drift risk by construction, so it is checked against the registry:
-#    the host must name exactly the adapters whose TUs carry a ULUS code.
-#  * The command integers are the C ABI (adapter.h's append-only enum).
-#    PspAdapterCommands mirrors the ones the PSP screen sends; a swapped
-#    value is a wrong query with no error anywhere — the key-bit defect
-#    wearing a reader badge — so each is checked against adapter.h.
-#  * The buttons on the PSP screen come from the generated library data,
-#    whose command lists are COPIED from AdapterCommand.swift's
-#    supported(). The copy is checked against the Swift source itself:
-#    inventing a button an adapter does not support, or dropping one it
-#    does, both fail here.
-#  * The library page must stop saying the PSP reader "arrives in the
-#    next stage": it is in the build now, and a stale line is section 9's
-#    defect one stage later.
-PSP_HOST_CPP = "app/native-overlay/app/src/main/cpp/PspAdapterHost.cpp"
+# ---- 10. PSP ON THE SHARED CORE: GLUE, REGISTRY, COMMANDS, SWIFT SETS ------
+# PSP now runs on Core/pokecore.cpp through PspSessionJNI.cpp, matching every
+# other Android console, and the Android-only PspAdapterHost.{h,cpp} is gone:
+#  * PspSessionJNI.cpp drives pokecore (poke_load_rom, poke_set_psp_asset_dir,
+#    poke_start, poke_command, poke_debug_set_dir, poke_set_hud_gauge_cues)
+#    and PspGameSession wires DebugChannel.dir;
+#  * the overlay stages the PSP adapter TUs, announce/osk_echo, Core/story,
+#    and PspSessionJNI.cpp into the shared-Core glue (section 9);
+#  * PspAdapterCommands mirrors adapter.h's Command enum;
+#  * AdapterLibraryData matches AdapterCommand.supported() and title.
 OVERLAY_SH = "scripts/android-apply-overlay.sh"
 ADAPTER_H = "Core/adapter.h"
 SWIFT_CMD = "Sources/OpenGameAccess/AdapterCommand.swift"
-for rel in (PSP_HOST_CPP, OVERLAY_SH, ADAPTER_H, SWIFT_CMD):
+for rel in (OVERLAY_SH, ADAPTER_H, SWIFT_CMD):
     if not os.path.exists(rel):
         print("!! %s is missing; refusing to report a pass" % rel)
         sys.exit(1)
 
-psp_host = read(PSP_HOST_CPP)
 overlay_sh = read(OVERLAY_SH)
 
-# The glue wiring: the overlay must copy the host and the adapter layer
-# into the frontend's glue dir AND name them in the generated glue list,
-# or the stage builds a session with no host behind its JNI forwards.
-glue_names = ("PspAdapterHost.cpp", "announce.cpp", "osk_echo.cpp",
-              "dissidia_adapter.cpp", "dissidia012_adapter.cpp",
-              "dbzar_adapter.cpp",
-              "mku_adapter.cpp", "khbbs_adapter.cpp")
-missing_glue = [g for g in glue_names if "glue/" + g not in overlay_sh]
-if (not missing_glue and "PspAdapterHost.cpp" in overlay_sh
-        and "Core/story" in overlay_sh):
-    ok("the overlay wires the adapter host and the PSP adapter TUs "
-       "into the PSP glue")
+# The shared-Core glue wiring: the overlay must stage announce, osk_echo,
+# the PSP adapters, Core/story and PspSessionJNI.cpp in section 9, and the
+# retired Android-only PspAdapterHost must stay gone.
+psp_glue_names = ("announce", "osk_echo", "dissidia_adapter",
+                  "dissidia012_adapter", "dbzar_adapter",
+                  "mku_adapter", "khbbs_adapter")
+ds_loop_m = re.search(r'DS_GLUE="\$FRONTEND/app/ds-glue".*?\nfor f in (.*?); do',
+                      overlay_sh, re.S)
+ds_loop_tokens = set(ds_loop_m.group(1).replace("\\", " ").split()) if ds_loop_m else set()
+missing_glue = [g for g in psp_glue_names if g not in ds_loop_tokens]
+if (not missing_glue
+        and "PspSessionJNI.cpp" in overlay_sh
+        and "Core/story" in overlay_sh
+        and not os.path.exists("app/native-overlay/app/src/main/cpp/PspAdapterHost.cpp")
+        and not os.path.exists("app/native-overlay/app/src/main/cpp/PspAdapterHost.h")):
+    ok("the overlay wires PspSessionJNI and the PSP adapters into the "
+       "shared-Core glue and the old PspAdapterHost is gone")
 else:
-    bad("the overlay wires the adapter host and the PSP adapter TUs "
-        "into the PSP glue",
-        "missing from the generated glue list: %s" % missing_glue)
+    bad("the overlay wires PspSessionJNI and the PSP adapters into the "
+        "shared-Core glue and the old PspAdapterHost is gone",
+        "missing from DS_GLUE: %s" % missing_glue)
+
+if (all(call in psp_jni for call in ("poke_load_rom(", "poke_set_psp_asset_dir(",
+                                     "poke_start(", "poke_command(",
+                                     "poke_debug_set_dir(", "poke_set_hud_gauge_cues("))
+        and "DebugChannel.dir(" in psp_session):
+    ok("the PSP JNI surface drives pokecore and joins the debug channel")
+else:
+    bad("the PSP JNI surface drives pokecore and joins the debug channel",
+        "PspSessionJNI.cpp must drive pokecore and PspGameSession must wire DebugChannel.dir")
 
 # The ABI itself: adapter.h's Command enum, values by position.
 adapter_h = read(ADAPTER_H)
@@ -504,8 +533,8 @@ else:
         "got %d names, first/last %s/%s"
         % (len(enum_names), enum_names[:1], enum_names[-1:]))
 
-# The registry's PSP set: every adapter struct adapters.cpp registers,
-# resolved to the TU that defines it; PSP is a ULUS game code in that TU.
+# The registry TU owns AdapterNoteSpoken / AdapterSpeechReset and all 5 ULUS
+# adapters; pokecore dispatches through adapters.cpp directly.
 registry = read(REGISTRY_CPP)
 registered = sorted(set(re.findall(r"&(k\w+)", registry)))
 core_tus = {}
@@ -518,31 +547,20 @@ for struct in registered:
         block = re.search(r"const Adapter %s = \{(.*?)\n\};" % struct,
                           text, re.S)
         if block:
-            # The struct's fields are positional: id, display name,
-            # game code — the third string literal is the code the
-            # registry itself matches on.
             literals = re.findall(r'"([^"]*)"', block.group(1))
             if len(literals) >= 3 and literals[2].startswith("ULUS"):
                 expected_psp.add(struct)
             break
-host_set = set(re.findall(r"&oga::(k\w+)", psp_host))
-if host_set == expected_psp and len(expected_psp) == 5:
-    ok("the host's PSP dispatch table names exactly the registry's "
-       "ULUS adapters (%s)" % ", ".join(sorted(expected_psp)))
+if len(expected_psp) == 5:
+    ok("the shared registry carries all 5 ULUS PSP adapters (%s)"
+       % ", ".join(sorted(expected_psp)))
 else:
-    bad("the host's PSP dispatch table names exactly the registry's "
-        "ULUS adapters",
-        "host has %s, the registry's PSP set is %s"
-        % (sorted(host_set), sorted(expected_psp)))
-# The dedup helpers live in the registry TU ONLY. The PSP host used to
-# carry copies (the registry could not link here then); the DS stage
-# links adapters.cpp, copies and originals collided at link time, and
-# the copies were removed — a second definition anywhere is the
-# duplicate-symbol defect returning.
+    bad("the shared registry carries all 5 ULUS PSP adapters",
+        "registry's PSP set is %s" % sorted(expected_psp))
 if ("bool AdapterNoteSpoken(const char* s)" in registry
         and "void AdapterSpeechReset(void)" in registry
-        and "bool AdapterNoteSpoken(const char* s) {" not in psp_host
-        and "void AdapterSpeechReset(void) {" not in psp_host):
+        and "bool AdapterNoteSpoken(const char* s) {" not in psp_jni
+        and "void AdapterSpeechReset(void) {" not in psp_jni):
     ok("the spoken-line dedup helpers live in the registry TU only")
 else:
     bad("the spoken-line dedup helpers live in the registry TU only",
