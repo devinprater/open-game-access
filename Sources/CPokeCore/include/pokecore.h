@@ -117,6 +117,9 @@ void poke_set_script_dir(PokeCore *core, const char *dir);
 const char *poke_reader_set(PokeCore *core);
 // PSP runtime assets inside the app bundle; set before loading a PSP ROM.
 void poke_set_psp_asset_dir(PokeCore *core, const char *asset_dir);
+/* One-line description of the PSP CPU backend ("ir-jit", "ir-interpreter",
+ * "interpreter", or "not booted") from psp_core_mode. */
+const char *poke_psp_core_mode(PokeCore *core);
 
 /* The PlayStation 2's core-library folder and BIOS staging folder, read at
  * load time (see Core/pokecore.cpp). */

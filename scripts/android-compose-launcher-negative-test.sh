@@ -51,7 +51,6 @@ stage() {
      "$TMP/t/app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/"
   cp app/native-overlay/app/src/main/cpp/GbSessionJNI.cpp \
      app/native-overlay/app/src/main/cpp/PspSessionJNI.cpp \
-     app/native-overlay/app/src/main/cpp/PspAdapterHost.cpp \
      app/native-overlay/app/src/main/cpp/DsSessionJNI.cpp \
      app/native-overlay/app/src/main/cpp/MesenSessionJNI.cpp \
      app/native-overlay/app/src/main/cpp/DsBackendStubs.cpp \
@@ -104,8 +103,6 @@ case_gbstubs() {  # sabotage: the GBA refusal stub comes back beside the real gb
      >> "$TMP/t/app/native-overlay/app/src/main/cpp/DsBackendStubs.cpp"
 }
 case_gbglue() {  # sabotage: the overlay stops compiling gba_core into the shared-Core glue
-  sed -i 's/ n64_adapter gba_core; do/ n64_adapter; do/; s/"gba_core"\]/]/; s/"n64_adapter",$/"n64_adapter"]/' \
-     "$TMP/t/scripts/android-apply-overlay.sh"
   sed -i 's/gba_core/gbacore_removed/g' "$TMP/t/scripts/android-apply-overlay.sh"
 }
 case_webview() {  # sabotage: a second WebView launcher returns
@@ -125,8 +122,8 @@ case_dsguard() {  # sabotage: the DS-native guards come out of AccessibilityScri
   sed -i '/catch (e: UnsatisfiedLinkError)/d' \
      "$TMP/t/app/native-overlay/app/src/main/java/me/magnum/melonds/accessibility/AccessibilityScript.kt"
 }
-case_pspkeys() {  # sabotage: swap the CROSS and CIRCLE ids (a wrong button, silently)
-  sed -i 's/const val CIRCLE = 7/const val CIRCLE = 8/; s/const val CROSS = 8/const val CROSS = 7/' \
+case_pspkeys() {  # sabotage: swap the CROSS and CIRCLE slots (a wrong button, silently)
+  sed -i 's/const val CROSS = 0/const val CROSS = 1/; s/const val CIRCLE = 1/const val CIRCLE = 0/' \
      "$TMP/t/app/src/main/java/com/devin/opengameaccess/PspGameSession.kt"
 }
 case_pspjni() {  # sabotage: rename a PSP JNI symbol so it no longer resolves
@@ -145,9 +142,9 @@ case_pspcmd() {  # sabotage: a command value no longer matches adapter.h's enum
   sed -i 's/const val GUIDE = 41/const val GUIDE = 40/' \
      "$TMP/t/app/src/main/java/com/devin/opengameaccess/PspGameSession.kt"
 }
-case_pspregistry() {  # sabotage: the host's dispatch table loses an adapter
-  sed -i 's/kKingdomHeartsBirthBySleep/kKingdomHeartsBirthBySleepDropped/' \
-     "$TMP/t/app/native-overlay/app/src/main/cpp/PspAdapterHost.cpp"
+case_pspregistry() {  # sabotage: the shared-Core glue drops a PSP adapter or stops driving pokecore
+  sed -i 's/khbbs_adapter/khbbs_adapter_dropped/g' \
+     "$TMP/t/scripts/android-apply-overlay.sh"
 }
 case_dsjni() {  # sabotage: rename a DS JNI symbol so it no longer resolves
   sed -i 's/Java_me_magnum_melonds_accessibility_DsAccessibilityScript_nativeDsLoadRom/Java_me_magnum_melonds_accessibility_DsAccessibilityScript_nativeDsLoadRomRenamed/' \

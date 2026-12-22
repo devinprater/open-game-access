@@ -534,24 +534,27 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   `*GameSession.kt` to this by file name, so a new console is checked too: stopSpeech tears
   nothing down, sends StopSpeech, its native side only reaches poke_command, and the
   controller chord reaches every session but DS. Seven planted bugs must each fail it.
-- [~] **Android on the shared Core (plan steps 2 and 5; Game Boy moved 2026-11-24, NOT yet run on a phone).**
-  Every Android console except PSP now runs on `Core/pokecore.cpp`, the iOS host: DS
-  (DsSessionJNI), NES/SNES (MesenSessionJNI), Genesis (GenesisSessionJNI) and, since
-  this change, Game Boy / Game Boy Color / GBA (GbSessionJNI over `Core/gba_core.cpp`).
-  The Android-only Game Boy host (MGBARunner/MGBACore/MGBAScriptJNI) and the unused
-  PokeScript host are deleted; the GB audio queue moved into `Core/gb_audio_queue.h`, so
+- [~] **Android on the shared Core (plan steps 2 and 5; Game Boy moved 2026-11-24, PSP moved 2026-12-22, NOT yet run on a phone).**
+  Every Android console now runs on `Core/pokecore.cpp`, the iOS host: DS
+  (DsSessionJNI), NES/SNES (MesenSessionJNI), Genesis (GenesisSessionJNI),
+  PlayStation (Ps1SessionJNI), N64 (N64SessionJNI), PlayStation 2 (Ps2SessionJNI),
+  Game Boy / Game Boy Color / GBA (GbSessionJNI over `Core/gba_core.cpp`), and PSP
+  (PspSessionJNI over `Core/psp_core.cpp`).
+  The Android-only Game Boy host (MGBARunner/MGBACore/MGBAScriptJNI), the unused
+  PokeScript host, and the Android-only PSP adapter host (`PspAdapterHost.{h,cpp}`)
+  are deleted; the GB audio queue moved into `Core/gb_audio_queue.h`, so
   iOS Game Boy sound gets the same resampler and latency cap. Side effects worth knowing:
   Stop speech on a Game Boy game now stops the voice and leaves the game running (it used
-  to end the game while the screen still showed it); Game Boy joins the debug channel; and
-  Game Boy is now 64-bit only on Android, like DS/NES/SNES/Genesis (no 32-bit ARM phones).
-  Check on a phone: a .gb, a .gbc and a .gba Pokemon game load, speak, play sound, honour
-  the Game sound switch, play the reader's cue sounds, answer the reader hotkeys, keep the
-  game running after Stop speech, and keep the battery save across a quit and reload.
-  LEFT: (1) PSP still runs `psp_core` directly through PspSessionJNI + PspAdapterHost
-  instead of through pokecore; (2) the launcher still routes by file extension in
-  LauncherScreen instead of reading `oga_system_*` over JNI (plan step 3 on Android);
-  (3) `MelonInstance` and the rest of the upstream melonDS frontend are still compiled
-  around the shared-Core glue.
+  to end the game while the screen still showed it); Game Boy and PSP both join the debug
+  channel; Android PSP regains `Host::write32` (MKU SCREAM voice panning), `Host::list_saves`,
+  and commands past `Objective` (KH:BBS `Enemies`, Dissidia 012 `OskPrevLang`/`OskNextLang`);
+  and Game Boy is now 64-bit only on Android, like DS/NES/SNES/Genesis/PSP.
+  Check on a phone: a .gb, a .gbc and a .gba Pokemon game, plus a PSP game (e.g. MKU, KH:BBS,
+  Dissidia 012), load, speak, play sound, honour the Game sound switch, play cues, answer
+  reader buttons/hotkeys, keep running after Stop speech, and keep saves across reloads.
+  LEFT: (1) the launcher still routes by file extension in LauncherScreen instead of reading
+  `oga_system_*` over JNI (plan step 3 on Android); (2) `MelonInstance` and the rest of the
+  upstream melonDS frontend are still compiled around the shared-Core glue.
 - [~] **Make the shell emulator-agnostic (started 2026-10-04):** plan at
   `docs/plans/emulator-agnostic-shell.md`. Three of its steps are DONE:
   * **Registry:** 14 consoles (Genesis/Dreamcast/3DS added -- each has an
