@@ -216,6 +216,14 @@ static const uint32_t T_AR_MAP_PTR_B = 0x089B02B4u;
 static const uint32_t T_AR_RECORD_PTR = 0x089B4B18u;
 static const uint32_t T_AR_CHAPTER = 0x089B51D5u;
 static const uint32_t T_AR_NODE = 0x089B51D6u;
+/// Relocated progress table (static 0x99dae + module data base 0x08A83B50) and the
+/// unlocked-chapter count byte two before it (static 0x99dac). Real addresses from the
+/// live boot; the node state is at table + chapter*0x4A + 10 + node*2 (bit0 available,
+/// bit1 cleared) and the count byte was 1 on a fresh save.
+static const uint32_t T_AR_PROGRESS = 0x08B1D8FEu;
+static const uint32_t T_AR_PROGRESS_STRIDE = 0x4Au;
+static const uint32_t T_AR_PROGRESS_NODE0 = 10u;
+static const uint32_t T_AR_CHAPTER_COUNT = 0x08B1D8FCu;
 static void charSelPartner(int player, int partner)
 {
     charSelSet(player, 1);
@@ -241,6 +249,14 @@ static void stageFixture(void)
     w8(T_AR_CHAPTER, 0);
     w8(T_AR_NODE, 0);
     w32(0x089B03E4u, 0);             // FIELD_LIVE
+    // Fresh-save progress: the count byte is 1 and every node state byte is 0.
+    for (uint32_t i = 0; i < 2u + T_AR_PROGRESS_STRIDE * 7u; i++) w8(T_AR_CHAPTER_COUNT + i, 0);
+    w8(T_AR_CHAPTER_COUNT, 1);
+}
+/// Progress node `node` of chapter 0 in the Stage Select fixture.
+static void stageSetNodeState(int node, uint8_t state)
+{
+    w8(T_AR_PROGRESS + T_AR_PROGRESS_NODE0 + (uint32_t) node * 2u, state);
 }
 
 /// An Options fixture (menuId 6): 6 rows, the live-verified text ids and descriptions.
@@ -1137,18 +1153,74 @@ int main(void)
     ok("Ready() is true on Stage Select", oga::RD());
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Stage Select speaks chapter, node and links",
-       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5. Links: 2."));
+    ok("Stage Select speaks chapter, node, START label and links",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5: Start. Links: 2."));
     w8(T_AR_NODE, 1);
     clear();
     oga::CM(oga::Command::MenuNext);
-    ok("a node move echoes the node and its links",
-       NSPOKEN == 1 && said("Node 2 of 5. Links: 1, 3, 4."));
+    ok("a locked battle node reads Boss (the word the map draws) and Locked",
+       NSPOKEN == 1 && said("Node 2 of 5: Boss. Locked. Links: 1, 3, 4."));
 
     clear();
     oga::CM(oga::Command::NextEnemy);
-    ok("Next Enemy lists the chapter's nodes and their links",
-       said("Chapter 1, 5 nodes.") && said("Node 1 links to 2.") && said("Node 2 links to 1, 3, 4."));
+    ok("Next Enemy lists every node with its name, state and links",
+       said("Chapter 1, 5 nodes.") && said("Node 1: Start. Links to 2.")
+       && said("Node 2: Boss. Locked. Links to 1, 3, 4."));
+
+    // Availability / cleared state: node 0 cleared (0x03), node 1 available (0x01).
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    rosterSet();
+    stageSetNodeState(0, 0x03);
+    stageSetNodeState(1, 0x01);
+    w8(T_AR_NODE, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("an available battle node names its portrait character (Dabura) and says Available",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 2 of 5: Dabura. Available. Links: 1, 3, 4."));
+    w8(T_AR_NODE, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a cleared START node says Cleared",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5: Start. Cleared. Links: 2."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("the node list carries the per-node state too",
+       said("Node 1: Start. Cleared. Links to 2.")
+       && said("Node 2: Dabura. Available. Links to 1, 3, 4."));
+    // A locked node must NOT leak the hidden character name even when the roster is loaded.
+    w8(T_AR_NODE, 1);
+    stageSetNodeState(1, 0x00);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a locked battle node never names the hidden opponent",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 2 of 5: Boss. Locked. Links: 1, 3, 4.") && !said("Dabura"));
+    // Special marker labels: node 2 = NEXT CHAPTER, node 4 = END (record flags bit2).
+    w8(T_AR_NODE, 2);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the NEXT CHAPTER marker node is named",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 3 of 5: Next chapter. Locked. Links: 2."));
+    w8(T_AR_NODE, 4);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the END marker node is named",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 5 of 5: End. Locked. Links: 4."));
+    // An unrecognised chapter-count byte means the progress table is not trusted: no
+    // Available/Cleared/Marker claim is made, and a normal node falls back to Boss.
+    setup();
+    oga::AT(&H);
+    stageFixture();
+    rosterSet();
+    stageSetNodeState(1, 0x01);
+    w8(T_AR_CHAPTER_COUNT, 0);
+    w8(T_AR_NODE, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("an invalid chapter-count byte degrades to node+links without state claims",
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 2 of 5: Boss. Links: 1, 3, 4.")
+       && !said("Available"));
 
     // Frame watch: first sighting, cursor move, no repeats.
     setup();
@@ -1157,7 +1229,7 @@ int main(void)
     clear();
     oga::FR();
     ok("the frame watch announces Stage Select on first sighting",
-       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5. Links: 2."));
+       NSPOKEN == 1 && said("Stage Select, chapter 1, node 1 of 5: Start. Links: 2."));
     clear();
     oga::FR();
     ok("and does not repeat it", NSPOKEN == 0);
@@ -1165,7 +1237,7 @@ int main(void)
     clear();
     oga::FR();
     ok("a node move speaks the new node",
-       NSPOKEN == 1 && said("Node 2 of 5. Links: 1, 3, 4."));
+       NSPOKEN == 1 && said("Node 2 of 5: Boss. Locked. Links: 1, 3, 4."));
 
     // Refusals: map-module pointers zero (cutscene / other screens), node out of range,
     // record pointer garbage, story mode off, field live.

@@ -758,12 +758,28 @@ constexpr uint32_t AR_RECORD_STRIDE   = 0x140u;
 constexpr int      AR_CHAPTERS        = 7;
 constexpr int      AR_MAP_NODES_MAX       = 32;
 constexpr int      AR_MAP_NODE_STRIDE     = 10;
+// Per-chapter progress table (decompile FUN_000325e8 / FUN_000314a8 / FUN_000089d4,
+// relocated data segment at 0x08A83B50; static 0x99dae -> runtime 0x08B1D8FE).
+// Record = 0x4A bytes: [0] = saved node index, [1..9] other chapter state,
+// +10 + node*2 = 16-bit node state: bit0 AVAILABLE (icon lit/unlocked; targets must
+// have it to be moved onto), bit1 CLEARED (clear marker; a node needs it to move
+// right/up/down off it), byte+1 low nibble = clear-marker variant.
+// The byte two before the table (static 0x99dac -> 0x08B1D8FC) is the UNLOCKED CHAPTER
+// COUNT (1 on a fresh save; FUN_000325e8 clamps the chapter index to it).
+// Verified across a restart (same address; entering node 0 set bit0 live).
+constexpr uint32_t AR_PROGRESS_TABLE  = 0x08B1D8FEu;
+constexpr uint32_t AR_PROGRESS_STRIDE = 0x4Au;
+constexpr uint32_t AR_PROGRESS_NODE0  = 10u;
+constexpr uint32_t AR_PROGRESS_NODE_STRIDE = 2u;
+constexpr uint32_t AR_CHAPTER_COUNT   = 0x08B1D8FCu;   // static 0x99dac
 
 struct StageSnap {
     int chapter;   // 0-based chapter index (spoken as chapter + 1)
     int node;      // 0-based selected node
     int count;     // nodes in this chapter's record
     uint32_t rec;  // this chapter's record address
+    uint8_t state; // progress byte: bit0 available, bit1 cleared (0 if !stateKnown)
+    bool stateKnown;
 };
 
 static bool StageMapLive(StageSnap* out)
@@ -787,7 +803,20 @@ static bool StageMapLive(StageSnap* out)
         uint8_t b = R8(np + (uint32_t) i);
         if (b != 0xFF && (int) b >= k) return false;
     }
+    // The progress table is a second module's data, so sanity-check its chapter-count byte
+    // (1..AR_CHAPTERS) before trusting a read: an unrecognised value means state unknown.
+    int chapCount = (int) R8(AR_CHAPTER_COUNT);
+    bool ok = (chapCount >= 1 && chapCount <= AR_CHAPTERS)
+              && InRam(AR_PROGRESS_TABLE + AR_PROGRESS_STRIDE * (uint32_t)(AR_CHAPTERS - 1),
+                       AR_PROGRESS_STRIDE);
+    uint8_t state = 0;
+    if (ok) {
+        uint32_t ap = AR_PROGRESS_TABLE + (uint32_t) ch * AR_PROGRESS_STRIDE
+                      + AR_PROGRESS_NODE0 + (uint32_t) node * AR_PROGRESS_NODE_STRIDE;
+        state = R8(ap);
+    }
     out->chapter = ch; out->node = node; out->count = k; out->rec = rec;
+    out->state = state; out->stateKnown = ok;
     return true;
 }
 
@@ -816,26 +845,84 @@ static void StageLinksWord(uint32_t rec, int node, int count, char* out, int cap
     else { out[n] = 0; }
 }
 
+/// A node's spoken identity. Record node[1] bit2 marks a SPECIAL node: its kind is a
+/// marker label, and the three live-read labels are 0 START, 1 NEXT CHAPTER, 2 END (read
+/// off the Stage Select screen). A normal node's kind 0..23 is the roster character id
+/// whose portrait the map draws (live chapter 1 node 2: kind 21 = Dabura portrait,
+/// roster name "Dabura"); while the node is not AVAILABLE the game draws the word "BOSS"
+/// instead (live fresh chapter 1), so a locked battle node is spoken as "Boss" rather than
+/// naming the hidden opponent. kind 24 (0x18) has its own sprite (0x9502168) and no
+/// roster name, so it falls back to "Boss".
+static bool StageNodeName(uint32_t rec, int node, bool known, uint8_t state, char* out, int cap)
+{
+    out[0] = 0;
+    uint32_t np = rec + (uint32_t) node * AR_MAP_NODE_STRIDE;
+    uint8_t flags = R8(np + 1), kind = R8(np + 3);
+    if (flags & 4) {
+        if (kind == 0) { snprintf(out, cap, "Start"); return true; }
+        if (kind == 1) { snprintf(out, cap, "Next chapter"); return true; }
+        if (kind == 2) { snprintf(out, cap, "End"); return true; }
+        return false;
+    }
+    if (known && (state & 1) && kind < ROSTER_COUNT && RosterName(kind, out, cap)) return true;
+    snprintf(out, cap, "Boss");
+    return true;
+}
+
+static const char* StageStateWord(uint32_t rec, int node, bool known, uint8_t state)
+{
+    if (!known) return "";
+    if (state & 2) return "Cleared";
+    if (state & 1) return "Available";
+    uint32_t np = rec + (uint32_t) node * AR_MAP_NODE_STRIDE;
+    uint8_t flags = R8(np + 1), kind = R8(np + 3);
+    if ((flags & 4) && kind == 0) return "";   // START is enterable on a fresh save
+    return "Locked";
+}
+
 static void StageSpeak(const StageSnap& s, bool screenName, Priority prio, const char* key)
 {
-    char links[64], line[200];
+    char links[64], name[48], line[240];
     StageLinksWord(s.rec, s.node, s.count, links, sizeof links);
+    bool hasName = StageNodeName(s.rec, s.node, s.stateKnown, s.state, name, sizeof name);
+    const char* st = StageStateWord(s.rec, s.node, s.stateKnown, s.state);
     if (screenName)
-        snprintf(line, sizeof line, "Stage Select, chapter %d, node %d of %d. Links: %s.",
-                 s.chapter + 1, s.node + 1, s.count, links);
+        snprintf(line, sizeof line, "Stage Select, chapter %d, node %d of %d",
+                 s.chapter + 1, s.node + 1, s.count);
     else
-        snprintf(line, sizeof line, "Node %d of %d. Links: %s.", s.node + 1, s.count, links);
+        snprintf(line, sizeof line, "Node %d of %d", s.node + 1, s.count);
+    size_t l = strlen(line);
+    if (hasName && l + 4 < sizeof line)
+        snprintf(line + l, sizeof line - l, ": %s", name);
+    l = strlen(line);
+    if (st[0] && l + 4 < sizeof line)
+        snprintf(line + l, sizeof line - l, ". %s", st);
+    l = strlen(line);
+    if (l + 14 < sizeof line)
+        snprintf(line + l, sizeof line - l, ". Links: %s.", links);
     SayRaw(line, prio, "dbzar-menu", key);
 }
 
 static void StageSpeakList(const StageSnap& s)
 {
-    char line[160], links[64];
+    char line[200], links[64], name[48];
     snprintf(line, sizeof line, "Chapter %d, %d nodes.", s.chapter + 1, s.count);
     SayRaw(line, Priority::High, "dbzar-menu", nullptr);
     for (int i = 0; i < s.count; i++) {
+        uint8_t st = 0;
+        if (s.stateKnown)
+            st = R8(AR_PROGRESS_TABLE + (uint32_t) s.chapter * AR_PROGRESS_STRIDE
+                    + AR_PROGRESS_NODE0 + (uint32_t) i * AR_PROGRESS_NODE_STRIDE);
         StageLinksWord(s.rec, i, s.count, links, sizeof links);
-        snprintf(line, sizeof line, "Node %d links to %s.", i + 1, links);
+        if (StageNodeName(s.rec, i, s.stateKnown, st, name, sizeof name)) {
+            const char* sw = StageStateWord(s.rec, i, s.stateKnown, st);
+            if (sw[0])
+                snprintf(line, sizeof line, "Node %d: %s. %s. Links to %s.", i + 1, name, sw, links);
+            else
+                snprintf(line, sizeof line, "Node %d: %s. Links to %s.", i + 1, name, links);
+        } else {
+            snprintf(line, sizeof line, "Node %d. Links to %s.", i + 1, links);
+        }
         SayRaw(line, Priority::High, "dbzar-menu", nullptr);
     }
 }

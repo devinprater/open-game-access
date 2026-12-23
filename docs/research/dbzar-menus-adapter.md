@@ -1,6 +1,6 @@
 # DBZ Another Road — the menu and character-select reader (adapter, 2026-12-22)
 
-Status: **implemented in `Core/dbzar_adapter.cpp`**, host-tested (100 checks in
+Status: **implemented in `Core/dbzar_adapter.cpp`**, host-tested (130 checks in
 `scripts/dbzar-adapter-test.sh`), and the shipped logic was re-checked against the
 running game through the PPSSPP debugger on every screen below.
 
@@ -215,32 +215,88 @@ Decompile (`FUN_000328c4`, `FUN_000089d4`, `FUN_00031484`, `FUN_000314a8`, `FUN_
 0x089B4B18  pointer to the chapter records (runtime 0x09AC65C0), 0x140 bytes per chapter
 record      node table: 32 entries x 10 bytes
               [0]  grid position, x<<4 | y
-              [1]  flags (bit 2 = special marker drawn by FUN_00007f00)
+              [1]  flags (bit 2 = special marker drawn by FUN_00007f00; bits 0/1 observed
+                   as record flags, not used by the reader)
               [2]  terminator: 0xFF after the last node (0..k-1 are real)
-              [3]  kind / icon id (0x15 = battle stage, 0x00 START, 0x01/0x02/0x03 events)
+              [3]  kind: special node (flags bit2) -> 0 START, 1 NEXT CHAPTER, 2 END
+                   (labels read off the Stage Select screen); normal node -> roster
+                   character id 0..23 (portrait drawn only when the node is available;
+                   while locked the map draws the word BOSS instead); 24 (0x18) is a
+                   separate non-roster sprite (0x9502168)
               [4..6] links (left/up/down), [7..9] links (right); 0xFF = none
 0x089B02A8  map-module pointer A } NONZERO on Stage Select, ZERO in the opening cutscene,
 0x089B02B4  map-module pointer B } on character select and on Team Edit (diffed across two
                                    boots). Together with AR_MODE=1 and FieldIsLive()==false
                                    they are the map's liveness gate.
+0x08B1D8FE  per-chapter PROGRESS table (0x4A bytes per chapter; static 0x99dae in the
+            relocated data segment whose runtime delta is 0x08A83B50, resolved from the
+            live code of FUN_000314a8: lui s1,0x8a9; addiu s0,s1,-0x4670 = 0x08A8B990
+            for static 0x7e40). Record: [0] saved node index, [1..9] other chapter state,
+            +10 + node*2 = progress byte: bit0 AVAILABLE (icon lit/unlocked; targets must
+            have it to be moved onto), bit1 CLEARED (clear marker; moving right/up/down
+            off a node also requires it), byte+1 low nibble = clear-marker variant.
+0x08B1D8FC  unlocked CHAPTER COUNT byte (static 0x99dac; 1 on a fresh save, used by
+            FUN_000325e8 to clamp the chapter index). Read as a sanity check on the
+            progress table: outside 1..7 the adapter treats the state as unknown.
 ```
 
-Live chapter 1 record = 5 nodes (0 `START` at (0,2) → 1 battle at (1,2) → 2 at (2,2)/
-3 at (2,3) branch, 4 at (3,3)); chapter 2 record = 8 nodes; node [3] kinds as above.
+Live chapter 1 record = 5 nodes (0 `START` at (0,2) → 1 battle at (1,2) → 2 at (2,2)/3 at (2,3) branch, 4 at (3,3)); chapter 2 record = 8 nodes.
 
 Spoken lines:
 ```
-WhereAmI/Status  Stage Select, chapter 1, node 1 of 5. Links: 2.
-node move echo   Node 2 of 5. Links: 1, 3, 4.
-Next Enemy       Chapter 1, 5 nodes.  then one line per node: "Node 2 links to 1, 3, 4."
+WhereAmI/Status  Stage Select, chapter 1, node 1 of 5: Start. Links: 2.
+                 Stage Select, chapter 1, node 2 of 5: Dabura. Available. Links: 1, 3, 4.
+                 Stage Select, chapter 1, node 1 of 5: Start. Cleared. Links: 2.
+                 Stage Select, chapter 1, node 2 of 5: Boss. Locked. Links: 1, 3, 4.
+node move echo   Node 2 of 5: Dabura. Available. Links: 1, 3, 4.
+Next Enemy       Chapter 1, 5 nodes.  then one line per node: "Node 1: Start. Cleared.
+                 Links to 2." / "Node 2: Dabura. Available. Links to 1, 3, 4."
 ```
-The reader speaks chapter, node number and the node's structural links. It does NOT claim
-availability/cleared state (the per-chapter availability table `chapter*0x4A + 0x99dae` is
-an overlay-relative address not yet resolved at runtime; the decompile gates movement on
-that table's bit 0 of the target and bit 1 of the current node, which is why right from the
-fresh `START` node sometimes does nothing) and it does NOT name the node: node labels are
-drawn as icons/portraits (the `START`/`NEXT` captions are sprites; no node name string is
-in RAM at that screen). Both are recorded negatives, not guesses.
+
+**Node names (third pass).** There is no node-name caption anywhere: full-screen captures of
+Stage Select show only `Stage Select`, `Chapter 1`, `START`/`BOSS`/`NEXT CHAPTER`/`END` and
+character portraits; a selected battle node shows its portrait and no name, condition or
+prompt. The AFS message tables have no node-name family (only chapter/story/city/clear
+strings), RAM at Stage Select holds only the banner and roster strings plus three
+`MSG_FLDSEL_DLG` placeholder names, and the 10-byte node record has no message id. The name
+the reader speaks comes from the game's own identifier: normal node `[3]` is the roster
+character id whose portrait the map draws (live: node 2 kind 0x15 = 21 -> Dabura portrait,
+roster table id 21 = "Dabura"), and special nodes are the three screen labels START/NEXT
+CHAPTER/END. While a normal node is NOT available the map draws `BOSS` instead of the
+portrait, so a locked node is spoken as "Boss" and never leaks the hidden opponent; kind 24
+has its own sprite with no roster name and falls back to "Boss". (The `START`/`BOSS`/
+`NEXT CHAPTER`/`END` words are sprite blocks, not strings in RAM — the names are spoken from
+the node record and roster table, not OCR.)
+
+**Availability / cleared (third pass).** The progress table was located through the live
+relocated instruction rather than a RAM hunt: static overlay data 0x99dae becomes 0x08B1D8FE
+(delta 0x08A83B50). Same address across a PPSSPP restart; live transitions:
+- fresh save: every node state byte 0;
+- press cross on START: node 0 becomes 0x01 (bit0 AVAILABLE);
+- finish the chapter intro and return to the map: node 0 becomes 0x03 (bit0|bit1 CLEARED)
+  and node 1 becomes 0x01; selection moves to node 1;
+- circle back to Chapter Select: the selected node index is saved in record byte 0
+  (`FUN_00032a0c`), and returns on re-entry;
+- left from node 1 works even though node 1 has bit1 clear, because the left branch of
+  `FUN_000089d4` checks only the target's bit0/bit1; right/up/down require the current
+  node's bit1 and the target's bit0. The reader speaks `Available` (bit0), `Cleared` (bit1),
+  `Locked` (neither, normal node and non-START special markers), and omits the state word
+  for START on a fresh save because START is enterable with neither bit.
+
+**Chapter switching (third pass, verified; not reachable on a fresh profile).**
+`FUN_000325e8` is the `AR_MODE == 0` Chapter Select screen handler, not the map
+(`AR_MODE == 1`): on the map, up/down move between nodes; on Chapter Select, down/up read
+the held-pad variable `uRam00099cbc` (0x40 down, 0x10 up) and change `0x089B51D5`, clamping
+to the byte at `0x08B1D8FC`. Live on the fresh profile that byte is 1, so down/down/up left
+`0x089B51D5` at 0 — up/down cannot move because there is only one unlocked chapter.
+The chapter table at `0x089B51D8` holds seven nonzero per-chapter ids then 0, matching the
+seven valid chapter records (0..6; record 7 exists but the game's index range and table say
+0..6, so `AR_CHAPTERS = 7` is right). The only chapter title the game draws is `Chapter N`
+(sprite text, verified `Chapter 1` on both Chapter Select and Stage Select); the message
+tables contain no proper chapter-name strings. Chapter switching with more than one unlocked
+chapter is therefore reachable in code but was not exercised live (no progressed save); the
+map reader already reads `0x089B51D5` and speaks the chapter number whenever it changes
+while the map is live.
 
 ## Remaining negatives, with their scope
 
@@ -272,8 +328,10 @@ in RAM at that screen). Both are recorded negatives, not guesses.
 - **Post-battle results, Booster pick, ranking screens.** Not reached in this pass (the
   path requires clearing a stage battle). Unmapped; the engine-menu reader will cover them
   automatically if they use `S`.
-- **Chapter switching on the map** (up/down changing `DAT_001b11d5` per `FUN_000325e8`) did
-  not move live on the fresh profile; chapter index is read, chapter switching unverified.
+- **Chapter switching** is only on the Chapter Select (`AR_MODE == 0`) screen and is gated
+  by the unlocked-chapter count at `0x08B1D8FC`; a fresh profile has count 1, so up/down
+  cannot move `0x089B51D5` (live verified). With count > 1 it is reachable in code but
+  unverified live (no progressed save); see the Stage Select section for the full scope.
 
 ## Live evidence (2026-12-22, second pass)
 
@@ -319,3 +377,26 @@ Host suite now 123 checks (`scripts/dbzar-adapter-test.sh`). Team Edit's own scr
 (phase 2) is animated background at ~50k changed words with NO input, so a full-RAM diff
 cannot isolate its booster cursor; its booster grid/partners remain mapped-open in
 continuation card t_ad872ad9.
+
+## Fourth update: Stage Select names, availability/cleared, chapter-switching verdict
+
+Host suite now **130 checks** (`scripts/dbzar-adapter-test.sh`). New checks cover the
+locked-node "Boss/Locked" wording, available portrait name (Dabura), cleared START,
+per-node state in the Next Enemy list, never naming a locked opponent even with the roster
+loaded, NEXT CHAPTER and END marker labels, and the invalid-chapter-count fallback.
+
+Live (`live_reader.py` updated to the shipped logic; PPSSPP, fresh boot):
+
+```
+fresh map:      Stage Select, chapter 1, node 1 of 5: Start. Links: 2.
+after clearing: Stage Select, chapter 1, node 2 of 5: Dabura. Available. Links: 1, 3, 4.
+left to START:  Stage Select, chapter 1, node 1 of 5: Start. Cleared. Links: 2.
+back right:     Stage Select, chapter 1, node 2 of 5: Dabura. Available. Links: 1, 3, 4.
+```
+
+Re-checked after a PPSSPP restart: the progress table is still at 0x08B1D8FE and pressing
+cross on START changes node 0's byte 0x00 -> 0x01 at that address. The fresh-save chapter
+count byte at 0x08B1D8FC was 1, up/down on Chapter Select left the chapter at 0, and full
+screenshots confirm the Chapter Select title is the sprite text "Chapter 1" with no proper
+chapter names in the message tables. Details and the relocation derivation are in the
+Stage Select section above.
