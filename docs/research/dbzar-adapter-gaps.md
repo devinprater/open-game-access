@@ -46,8 +46,12 @@ character select. Still open:
 - Results / ranking / rewards screens: the post-battle flow was captured in the ninth pass
   (YOU WIN!! -> RESULT with RANK letter, TIME/TECH/Health stars and zenie total -> "3 new
   items are now available in the shop!" -> Stage Select with the cleared node's rank badge).
-  Still open: the RESULT screen's rank, stars and zenie are NOT mapped in RAM yet, and the
-  Booster pick screen has not been seen (it did not appear in a story battle).
+  The RESULT record is mapped in the tenth pass (see dbzar-menus-adapter.md): 0x08AB48C0,
+  state +0x04 == 0x22, Total +0x08, rank 1..5 (D..S) +0x0C, stars Health/TIME/TECH at
+  +0x24/+0x25/+0x26, total before +0x28 and the battle's award +0x2C (Total = +0x28 + +0x2C;
+  the panel is live only once Total is committed — during the YOU WIN!! splash it is not yet).
+  Still open: the "+Zenie" row read +0 (its field was not located), and the Booster pick
+  screen has not been seen (it did not appear in a story battle).
 - Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
   is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
   5 value indexes; 5 battle rows and 13 training rows, verified live), and Another
@@ -65,12 +69,15 @@ character select. Still open:
   live (presence word in the first four u32, power +0x1C8, Battle Log wins/losses;
   Friend List shows power only). The Profile Card editor (menuId 10) reads its icon-tab
   menu (tab + option labels), Change Sheet list and Background Color picker; Arrange
-  Stamp (stage 2), Erase Stamp (stage 3), Edit Stamp (stage 4) and Edit Comments (stage 7,
-  PSP on-screen keyboard) are live-verified in the eighth pass (list block 0x08AB7670,
-  placed table off module+0x500, edit mode 0x08AB75B0, comment widget 0x08ABCBBC). Stages
-  8..16 and the title rows still refuse. The Booster Shop (album category 3) is
+  Stamp (stage 2), Erase Stamp (stage 3), Edit Stamp (stage 4), Edit Comments (stage 7,
+  PSP on-screen keyboard) and Arrange Title (stage 8, "Select Title") are live-verified
+  (list block 0x08AB7670, placed table off module+0x500, edit mode 0x08AB75B0, comment widget
+  0x08ABCBBC). Only stages 1..8 exist: the menu's per-row stage ids (0x08AB7214 + tab*0xC0 +
+  opt*0x24) hold 2..8 or -1, Delete Title (tab 2 row 3) and Save/Load/Initialize (tab 3) keep
+  stage 1 and open Yes/No confirm dialogs. Still open: the title-list fields (this save owns
+  no titles) and the confirm-dialog state word. The Booster Shop (album category 3) is
   live-verified in the seventh pass; the album's four category names are screen-read.
-  Post-battle screens remain open.
+  Post-battle RESULT is read (tenth pass); "+Zenie" row unmapped.
 - Unverified menuIds (7, 8, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
   the game's item descriptions until a live pass names them.
 
@@ -98,8 +105,10 @@ battle and an Arcade battle. Spoken: WhereAmI/Status = full summary (both fighte
 percent, ki stocks, timer), NextEnemy = opponent, PrevEnemy = your fighter; frame watch
 announces the matchup, below-half/critical for each side, and knockouts. Details and evidence:
 dbzar-menus-adapter.md "Ninth pass".
-Still open: the RESULT screen's rank/stars/zenie words, and a "Booster pick" screen (not seen
-in a story battle). The battle pause rows are already read (third pass).
+Still open: the "+Zenie" row field (the adapter speaks the battle award, Total = before + award).
+The battle pause rows are already read (third pass). Result record: 0x08AB48C0, state +0x04
+== 0x22, Total +0x08, rank 1..5 +0x0C, stars Health/TIME/TECH +0x24/+0x25/+0x26, before +0x28,
+award +0x2C (tenth pass, dbzar-menus-adapter.md); "+Zenie" row unmapped, Booster pick not seen.
 
 ### 5. App integration, docs, release
 The iOS app lists only WhereAmI / Status / DumpState for `dbzar`; the target ring and city

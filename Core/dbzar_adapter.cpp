@@ -1001,8 +1001,11 @@ static void StageSpeakList(const StageSnap& s)
 //             stage 3 Erase Stamp (selected record 0x08AB75A8); stage 4 Edit Stamp
 //             (mode 0x08AB75B0, placed record 0x08AB75B4); stage 5 Change Sheet (list
 //             pointer 0x08AB75A4); stage 6 Background Color (0x08AB7594); stage 7 Edit
-//             Comments (PSP on-screen keyboard, widget 0x08ABCBBC). Stages 8..16 keep a
-//             refusal.
+//             Comments (PSP on-screen keyboard, widget 0x08ABCBBC). Stage 8 is Arrange Title
+//             ("Select Title" screen; the row stage ids live at 0x08AB7214 + tab*0xC0 +
+//             opt*0x24: tab0 2/3/4, tab1 5/6/-1, tab2 7/8/-1, tabs 3-4 all -1 — the stage
+//             word never exceeds 8; Save/Load/Initialize and Delete Title run confirm
+//             dialogs over stage 1). Stages above 8 are refused; they never occur.
 //   menuId 9  Shop's Booster Shop is separate: album category 3 + [BOOSTER SHOP] state at
 //             0x08AB8C64 (3 blocks stride 0x208, tab +0x61C, money +0x620), live-verified Seventh pass
 //             from album category 3; decomp FUN_000fbcd4/000fc050/000fd120.
@@ -1510,6 +1513,7 @@ static const char* EditStageName(int stage)
         case 3: return "Erase Stamp";
         case 4: return "Edit Stamp";
         case 7: return "Edit Comments";
+        case 8: return "Arrange Title";
         default: return nullptr;
     }
 }
@@ -1542,7 +1546,11 @@ static bool EditRead(EditSnap* o)
     uint32_t m = R32(EDIT_MODULE_PTR);
     if (!InRam(m, 8)) return false;
     int stage = RI32(m + EDIT_STAGE_OFF);
-    if (stage < 1 || stage > 16) return false;
+    // The stage table at 0x089BD830 has only 9 records (indices 0..8) and the menu's own
+    // per-row stage ids (0x08AB7214 + tab*0xC0 + opt*0x24) hold 2..8 or -1; the tab-3
+    // Save/Load/Initialize rows and Delete Title run confirm dialogs at stage 1, so 1..8 is
+    // the whole stage range. Live: 8 is the Arrange Title / Select Title screen.
+    if (stage < 1 || stage > 8) return false;
     o->stage = stage;
     if (stage == 1) {
         int tab = (int) R8(EDIT_TAB);
@@ -1748,6 +1756,9 @@ static void EditSpeak(const EditSnap& e, bool screenName, Priority prio, const c
         else
             snprintf(line, sizeof line, "%sEdit Comments. On-screen keyboard, empty.",
                      screenName ? "Profile Card editor. " : "");
+    } else if (e.stage == 8) {
+        if (screenName) snprintf(line, sizeof line, "Profile Card editor. Arrange Title. Select Title.");
+        else            snprintf(line, sizeof line, "Arrange Title. Select Title.");
     } else {
         const char* st = EditStageName(e.stage);
         if (st && screenName) snprintf(line, sizeof line, "Profile Card editor. %s. Not tracked yet.", st);
@@ -2943,6 +2954,35 @@ constexpr uint32_t BTL_MODE         = 0x08B24A7Cu;
 constexpr uint32_t BTL_CTX          = 0x08B2310Cu;
 constexpr int      BTL_MODE_AR      = 8;
 
+// ---------------------------------------------------------------------------
+// the post-battle RESULT screen (verified live 2026-12-23, tenth pass)
+// ---------------------------------------------------------------------------
+// After a won battle the RESULT screen's record sits at 0x08AB48C0 (static BSS; the star/rank
+// calculator is FUN_000738cc, the totals are committed by FUN_000730c0 and FUN_000731d4):
+//   +0x04 i32  screen state: 0x22 while the RESULT record is up (it goes 0x22 already during
+//              the YOU WIN!! splash, ~4 s before the panel is drawn)
+//   +0x08 u32  the "Total" number on the panel (patched live: the drawn Total changed)
+//   +0x0C u8   RANK index 1..5, ascending D, C, B, A, S (live panels: 5 = S, 4 = A)
+//   +0x24 u8   Health stars, +0x25 TIME stars, +0x26 TECH stars (0..7; patched live and the
+//              drawn rows changed to the patched counts)
+//   +0x18 u32  total score = +0x3C before + +0x40 this battle
+//   +0x28 u32  zenie total before this battle, +0x2C u32 the battle's award,
+//              Total (+0x08) = +0x28 + +0x2C (all three results measured: 1280 = 0 + 1280,
+//              2190 = 1280 + 910, 2540 = 2190 + 350)
+// The screen's "+Zenie" row read +0 in all three live results; patching every candidate field
+// left it unchanged, so that row's own field was not located and nothing is spoken for it.
+constexpr uint32_t RESULT_BASE            = 0x08AB48C0u;
+constexpr uint32_t RESULT_STATE_OFF       = 0x04u;
+constexpr uint32_t RESULT_TOTAL_OFF       = 0x08u;
+constexpr uint32_t RESULT_RANK_OFF        = 0x0Cu;
+constexpr uint32_t RESULT_SCORE_OFF       = 0x18u;
+constexpr uint32_t RESULT_STARS_OFF       = 0x24u;
+constexpr uint32_t RESULT_PREV_TOTAL_OFF  = 0x28u;
+constexpr uint32_t RESULT_AWARD_OFF       = 0x2Cu;
+constexpr uint32_t RESULT_PREV_SCORE_OFF  = 0x3Cu;
+constexpr uint32_t RESULT_BATTLE_SCORE_OFF= 0x40u;
+constexpr int      RESULT_STATE_SHOWN     = 0x22;
+
 struct BattleSnap {
     bool live;
     bool hudVisible;
@@ -2969,11 +3009,17 @@ static int BattleKiStocks(const BattleSnap& b, int i)
     return s;
 }
 
+static bool ResultScreenUp(void);   // defined with the RESULT screen reader below
+
 static bool BattleRead(BattleSnap* o)
 {
     memset(o, 0, sizeof *o);
     o->timer = -1;
     if (RI32(BTL_HUD_STATE) != BTL_HUD_READY) return false;
+    // The FIX HUD module stays resident (state 2) through the post-battle screens, so the
+    // result record is the signal that the battle is over — otherwise the frozen HUD
+    // records would be spoken over the RESULT panel.
+    if (ResultScreenUp()) return false;
     for (int i = 0; i < 2; i++) {
         uint32_t b = BTL_HUD_BASE + (uint32_t) i * BTL_HUD_STRIDE;
         int id    = (int) R16(b + BTL_NAMEID);
@@ -3117,6 +3163,129 @@ static bool BattleCmd(Command cmd)
             return true;
         case Command::PrevEnemy:
             BattleSpeak(b, 0, Priority::High, nullptr);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the post-battle RESULT screen reader
+// ---------------------------------------------------------------------------
+struct ResultSnap {
+    int rank;                 // 1..5 = D, C, B, A, S
+    int health, time, tech;   // stars 0..7
+    int total;                // "Total" on the panel
+    int prevTotal, award;     // totals before this battle and this battle's award
+    int score, prevScore, battleScore;
+};
+
+static const char* ResultRankLetter(int rank)
+{
+    switch (rank) {
+        case 5: return "S";
+        case 4: return "A";
+        case 3: return "B";
+        case 2: return "C";
+        case 1: return "D";
+        default: return "?";
+    }
+}
+
+/// True from the moment the result record is computed (the YOU WIN!! splash) until the
+/// panel is dismissed (state goes back to 2 and the stars are cleared).
+static bool ResultScreenUp(void)
+{
+    if (!InRam(RESULT_BASE, RESULT_BATTLE_SCORE_OFF + 4u)) return false;
+    return RI32(RESULT_BASE + RESULT_STATE_OFF) == RESULT_STATE_SHOWN;
+}
+
+/// The RESULT panel itself. The total is only committed when the panel initializes: during
+/// the YOU WIN!! splash the state is already 0x22 and the rank/stars are set, but Total still
+/// equals the previous total, so the strict read waits for Total == prev + award.
+static bool ResultRead(ResultSnap* o)
+{
+    memset(o, 0, sizeof *o);
+    if (!ResultScreenUp()) return false;
+    int rank = (int) R8(RESULT_BASE + RESULT_RANK_OFF);
+    if (rank < 1 || rank > 5) return false;
+    int h = (int) R8(RESULT_BASE + RESULT_STARS_OFF + 0u);
+    int t = (int) R8(RESULT_BASE + RESULT_STARS_OFF + 1u);
+    int c = (int) R8(RESULT_BASE + RESULT_STARS_OFF + 2u);
+    if (h > 7 || t > 7 || c > 7) return false;
+    int total = RI32(RESULT_BASE + RESULT_TOTAL_OFF);
+    int prev  = RI32(RESULT_BASE + RESULT_PREV_TOTAL_OFF);
+    int award = RI32(RESULT_BASE + RESULT_AWARD_OFF);
+    if (total < 0 || total > 99999999) return false;
+    if (prev < 0 || award < 0 || prev > 99999999 || award > 99999999) return false;
+    if ((long long) prev + (long long) award != (long long) total) return false;
+    o->rank = rank; o->health = h; o->time = t; o->tech = c;
+    o->total = total; o->prevTotal = prev; o->award = award;
+    o->score = RI32(RESULT_BASE + RESULT_SCORE_OFF);
+    o->prevScore = RI32(RESULT_BASE + RESULT_PREV_SCORE_OFF);
+    o->battleScore = RI32(RESULT_BASE + RESULT_BATTLE_SCORE_OFF);
+    return true;
+}
+
+static void ResultStarsWord(int n, char* out, int cap)
+{
+    snprintf(out, cap, "%d %s", n, n == 1 ? "star" : "stars");
+}
+
+static void ResultSpeak(const ResultSnap& r, bool screenName, Priority prio, const char* key)
+{
+    char line[256], hs[16], ts[16], cs[16];
+    ResultStarsWord(r.health, hs, sizeof hs);
+    ResultStarsWord(r.time, ts, sizeof ts);
+    ResultStarsWord(r.tech, cs, sizeof cs);
+    if (screenName) {
+        snprintf(line, sizeof line,
+                 "Result. Rank %s. Time %s, Tech %s, Health %s. Zenie total %d, plus %d this battle.",
+                 ResultRankLetter(r.rank), ts, cs, hs, r.total, r.award);
+    } else {
+        snprintf(line, sizeof line,
+                 "Rank %s. Time %s, Tech %s, Health %s. Zenie total %d, plus %d this battle.",
+                 ResultRankLetter(r.rank), ts, cs, hs, r.total, r.award);
+    }
+    SayRaw(line, prio, "dbzar-result", key);
+}
+
+static bool g_resultAnnounced = false;
+
+static bool ResultFrameWatch(void)
+{
+    ResultSnap r;
+    if (!ResultRead(&r)) { g_resultAnnounced = false; return false; }
+    if (!g_resultAnnounced) {
+        g_resultAnnounced = true;
+        ResultSpeak(r, true, Priority::Normal, nullptr);
+    }
+    return true;
+}
+
+static bool ResultCmd(Command cmd)
+{
+    ResultSnap r;
+    if (ResultRead(&r)) {
+        switch (cmd) {
+            case Command::WhereAmI:
+            case Command::Status:
+                ResultSpeak(r, true, Priority::High, nullptr);
+                return true;
+            case Command::NextEnemy:
+            case Command::PrevEnemy:
+                ResultSpeak(r, false, Priority::High, nullptr);
+                return true;
+            default:
+                return false;
+        }
+    }
+    if (!ResultScreenUp()) return false;
+    // The YOU WIN!! splash: the record is computed but the panel is not up yet.
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status:
+            SayRaw("Victory screen.", Priority::High, "dbzar-result", nullptr);
             return true;
         default:
             return false;
@@ -3575,6 +3744,7 @@ static void OnFrame(void)
 {
     if (!g_host) return;
     if (PauseFrameWatch()) return;
+    if (ResultFrameWatch()) return;
     if (BattleFrameWatch()) return;
     if (!FieldIsLive()) {
         // Leaving a live field clears the per-city memory so the next entry announces from
@@ -3742,6 +3912,10 @@ static bool Ready(void)
         BattleSnap b{};
         if (BattleRead(&b)) return true;
     }
+    {
+        ResultSnap r{};
+        if (ResultRead(&r)) return true;
+    }
     if (FieldIsLive()) { CityInfo c; return ReadCity(0, &c); }
     // Let a UI that polls Ready before on_frame still make scan progress (one bounded slice).
     if (!g_menuS && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
@@ -3758,6 +3932,7 @@ static bool Ready(void)
 static void Command(Command cmd)
 {
     if (PauseCmd(cmd)) return;
+    if (ResultCmd(cmd)) return;
     if (BattleCmd(cmd)) return;
     // MENUS AND CHARACTER SELECT COME FIRST: the main menu is where a player starts, and it
     // exists outside story mode. With a live field nothing here fires, so the field answers

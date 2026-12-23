@@ -1041,13 +1041,117 @@ won the fight. The flow after the KO was:
 
 - **Results screen** (RESULT / RANK letter / TIME-TECH-Health stars / zenie total): seen live,
   not mapped in RAM. Next step: freeze or re-fight to the RESULT screen and diff its module
-  (the `[AR] RESULT PROC` / `[BTL] RSLT CHARA` tasks are in the task list then).
+  (the `[AR] RESULT PROC` / `[BTL] RSLT CHARA` tasks are in the task list then). [Mapped in
+  the tenth pass below.]
 - **Editor stages 8..16 and Arrange Title / Delete Title**: still scoped refusals. The editor's
   own prompt strings live UTF-16 in `data_sys_us.afs` at 0x1D5B5xx (`Edit stamp position.`,
   `Select edit mode.`, `Change Title`, `Select Title`, `Delete Title`, `Overwrite old profile
   card?`, `Changes will be lost. OK?`), which names the remaining screens; reaching them needs
-  the title rows entered and the stage word read.
+  the title rows entered and the stage word read. [Stage 8 and the title rows mapped in the
+  tenth pass below; the title-list fields are still open.]
 - **Battle pause row values**: the pause rows are read (third pass); no values exist in battle
+  mode (training only).
+- The arcade attract demo (mode 6, module state 0) is refused by design; it is not a playable
+  fight.
+
+# Tenth pass, same day: the post-battle RESULT record mapped live, editor stage 8 + title rows mapped
+
+Shipped in `Core/dbzar_adapter.cpp` (ResultScreenUp / ResultRead / ResultSpeak / ResultFrameWatch /
+ResultCmd, and editor stage 8), covered by the host suite (**299 checks, 0 failed**;
+test-strength PASS). Live reads ran against a fresh PPSSPP boot (pid 36732, same ULUS10234) via
+`~/dbzmenu/live.py`; the old save slot (2026/09/13) was loaded from the title menu (Start -> LOAD
+GAME -> Cross, Cross to back out).
+
+## The RESULT record at 0x08AB48C0 (static BSS)
+
+Found from the game's own code: `FUN_000738cc` computes the rank and the battle award,
+`FUN_00073b64` computes the star bytes from the fighter objects, and `FUN_000730c0` /
+`FUN_000731d4` commit the totals (Ghidra decompiles them as `cRam00030d94..` etc. — the
+decompiler's data names are the module base + 0x30dxx).
+
+```
+0x08AB48C0
+  +0x04 i32  state: 0x22 while the RESULT record is live; 2/1/0 during battle; 2 again on Cross
+  +0x08 u32  Total (the panel's "Total" number) — LIVE PATCH 2190 -> 7777 redrew the panel as
+             7777
+  +0x0C u8   RANK index 1..5 = D, C, B, A, S; live panels: 5 = S, 4 = A
+  +0x18 u32  total score = +0x3C (before) + +0x40 (this battle)
+  +0x24 u8   Health stars, +0x25 TIME stars, +0x26 TECH stars (0..7 each) — LIVE PATCH writing
+             Health 2 / TIME 6 / TECH 3 redrew the rows as TIME 6, TECH 3, Health 2
+  +0x28 u32  zenie total before this battle, +0x2C u32 this battle's award
+             Total (+0x08) = +0x28 + +0x2C
+  +0x3C u32  score before, +0x40 u32 score this battle
+```
+
+Three RESULT screens captured live (each with a full RAM dump while the panel was up):
+
+| battle | RANK | TIME / TECH / Health | +0x28 before | +0x2C award | Total |
+|--------|------|---------------------|--------------|-------------|-------|
+| Goku vs Piccolo (first win) | S (rank 5) | 7 / 1 / 7 | 0 | 1280 | 1280 |
+| Goku vs Majin Buu (cheat win) | A (rank 4) | 4 / 1 / 7 | 1280 | 910 | 2190 |
+| Goku vs Gohan, sloppy round-2 win | C (rank 2) | 6 / 1 / 0 | 2190 | 350 | 2540 |
+
+- **The liveness gate is the committed total.** The state word goes 0x22 while the `YOU WIN!!`
+  splash is still up (~4 s before the panel draws): rank and stars are already computed then,
+  but Total still equals the previous total. The panel is live only when
+  `Total == +0x28 + +0x2C`. Measured on the YOU WIN screen: state 0x22, rank 2, stars
+  00 06 02, Total 2190, before 2190, award 350 → refused until it committed 2540.
+- **The frozen battle HUD records stay live through the result screens** (module state
+  `0x08B24A6C` still 2, HUD-suppressed flag `0x08B24A68` bit 0 set). The adapter now refuses
+  `BattleRead` while `ResultScreenUp()` (state 0x22) so the dead HUD records never speak over
+  the panel.
+- **`+Zenie` row: NOT mapped.** The drawn row read `+0` in all three live results. Patching
+  every candidate field in the record (`+0x10..+0x54`, one at a time, with a screenshot diff
+  of the panel) never changed it, so its source is outside this record (or only set at panel
+  init). The adapter speaks the award (`+0x2C`, the amount Total rose by this battle) and does
+  not speak a `+Zenie` number the game's own row did not show.
+- Routing: win the fight with the HP cheat (player object +0x4DC = 4400, opponent = −500 every
+  ~0.3 s while mashing Cross / Up+Cross / Circle) → `YOU WIN!!` → Cross or wait ~4 s → RESULT.
+  The fresh boot ran the emulator at ~0.2x speed (13 fps, ticks ~48M/s vs 222M/s), so every
+  wait and press took ~5x the wall time; the addresses and frames were identical.
+
+## Editor stages: only 1..8 exist; stage 8 = Arrange Title ("Select Title")
+
+- The menu's per-row stage ids live at `0x08AB7214 + tab*0xC0 + opt*0x24`: tab 0 = 2/3/4,
+  tab 1 = 5/6/−1, tab 2 = 7/8/−1, tabs 3 and 4 all −1. The stage table `0x089BD830` has records
+  0..8 only and `FUN_000c7c08` is the only writer of module+4 (watched with a memory write
+  breakpoint: PC 0x088cbc8c = `FUN_000c7c08`). So the stage word never exceeds 8; the adapter's
+  bound is tightened to 1..8.
+- **Stage 8 (tab 2 row 2, Arrange Title)** live-verified: screen "Select Title" — logo preview,
+  banner `Select Title`, prompts Select / L R Skip / X Confirm / O Back. With this save (0
+  zenie, no titles owned) Cross, Square, Triangle, d-pad and L/R all did nothing; Circle
+  returns to stage 1. The title-list fields were not located (no owned title to measure), so
+  stage 8 speaks the screen name only.
+- **Delete Title (tab 2 row 3)** does NOT change the stage: it stays at stage 1 with the banner
+  `Delete Title`; with no titles owned Cross did nothing (`Delete Title. OK?` is in the prompt
+  strings). **Save (tab 3 row 0)** opens `Overwrite old profile card? X Yes / O No` over stage
+  1; **Load (row 1)** and **Initialize (row 2)** open `Changes will be lost. OK? X Yes / O No`
+  (status bars `Get stored cards.` / `Card initialization.`). Edit Comments (stage 7) is the
+  PSP on-screen keyboard and Start finishes it.
+
+## What the adapter now says (result + editor)
+
+- `WhereAmI` / `Status` on the RESULT panel: `Result. Rank S. Time 7 stars, Tech 1 star,
+  Health 7 stars. Zenie total 1280, plus 1280 this battle.` `NextEnemy` / `PrevEnemy` speak
+  the same line without the screen name. During the `YOU WIN!!` splash WhereAmI says
+  `Victory screen.` Frame watch announces the panel once per result.
+- Editor stage 8: `Profile Card editor. Arrange Title. Select Title.` (echo
+  `Arrange Title. Select Title.`); stages above 8 are refused.
+- Host tests: 19 new checks (result fixture + 5 rank results, refused rank/star/state/total,
+  splash refusal, dismissed record, battle-over-result precedence, result frame watch once and
+  again; Arrange Title speech/echo/list and out-of-range refusal).
+
+## Still open after this pass
+
+- **`+Zenie` row field**: unchanged by every patch of the result record; not located.
+- **Arrange Title / Delete Title title lists**: this save owns no titles, so the list fields
+  and the Delete Title confirm flow are unmeasured. Need a save with a title (buy one in the
+  Shop's `Purchase Title` tab or find the ownership field).
+- **Confirm dialogs** (`Overwrite old profile card?`, `Changes will be lost. OK?`,
+  `Delete Title. OK?`) are drawn over stage 1; their Yes/No state word is not mapped, so the
+  adapter does not read them.
+- **Booster pick screen**: still never seen in a story battle.
+- **Battle pause row values**: pause rows are read (third pass); no values exist in battle
   mode (training only).
 - The arcade attract demo (mode 6, module state 0) is refused by design; it is not a playable
   fight.

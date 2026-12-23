@@ -498,6 +498,35 @@ static void battleFixture(int id0, int hp0, int max0, int ki0,
     w32(T_BTL_CTX, 0x08AB3320u);
 }
 
+// ---- post-battle RESULT screen fixtures (live-verified 2026-12-23, tenth pass) -----
+// The result record sits at 0x08AB48C0: +0x04 state 0x22, +0x08 Total, +0x0C rank 1..5,
+// +0x24 stars (Health, TIME, TECH), +0x28 total before, +0x2C this battle's award.
+static const uint32_t T_RES = 0x08AB48C0u;
+static void resultSet(int rank, int health, int time, int tech, int prev, int award)
+{
+    w32(T_RES + 0x04, 0x22u);
+    w32(T_RES + 0x08, (uint32_t)(prev + award));
+    w32(T_RES + 0x0C, (uint32_t) rank);
+    w8(T_RES + 0x24, (uint8_t) health);
+    w8(T_RES + 0x25, (uint8_t) time);
+    w8(T_RES + 0x26, (uint8_t) tech);
+    w8(T_RES + 0x27, 0);
+    w32(T_RES + 0x28, (uint32_t) prev);
+    w32(T_RES + 0x2C, (uint32_t) award);
+    w32(T_RES + 0x3C, 12837u);
+    w32(T_RES + 0x40, 14514u);
+    w32(T_RES + 0x18, 27351u);
+}
+/// The live RESULT screen after a won battle: rank S (5), TIME 7 / TECH 1 / Health 7,
+/// Total 1280 (0 before + 1280 this battle). The frozen battle HUD records and the HUD
+/// module state 2 are still in place, as measured on the real screen.
+static void resultFixture(int rank, int health, int time, int tech, int prev, int award)
+{
+    battleFixture(19, 4400, 4500, 3907, 23, -500, 3000, 689, -1);
+    w32(T_BTL_HIDE, 1);        // bit 0 set: the HUD is suppressed during the result screens
+    resultSet(rank, health, time, tech, prev, award);
+}
+
 int main(void)
 {
     printf("Another Road (DBZ Shin Budokai 2) adapter tests\n");
@@ -2065,12 +2094,28 @@ int main(void)
     oga::CM(oga::Command::MenuNext);
     ok("Edit Comments reads the comment text from the keyboard widget",
        NSPOKEN == 1 && said("Edit Comments. On-screen keyboard. Text: Hello!"));
-    // Remaining sub-screens keep honest refusals
+    // Arrange Title (stage 8): the live "Select Title" screen. It is the LAST stage — the
+    // per-row stage id table at 0x08AB7214 + tab*0xC0 + opt*0x24 holds 2..8 or -1 (tab0
+    // 2/3/4, tab1 5/6/-1, tab2 7/8/-1, tabs 3-4 all -1); Delete Title and Save/Load/Initialize
+    // keep stage 1 and draw Yes/No confirm dialogs over the tab menu.
     w32(T_EDIT_MODULE + 4, 8);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("an unmapped editor sub-screen keeps the generic refusal",
-       NSPOKEN == 1 && said("Profile Card editor. Not tracked yet."));
+    ok("Arrange Title (stage 8) speaks the Select Title screen",
+       NSPOKEN == 1 && said("Profile Card editor. Arrange Title. Select Title."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Arrange Title echo names the screen",
+       NSPOKEN == 1 && said("Arrange Title. Select Title."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Arrange Title list speaks the screen",
+       NSPOKEN == 1 && said("Profile Card editor. Arrange Title. Select Title."));
+    // a stage word above 8 never occurs live; it must not be read as Arrange Title
+    w32(T_EDIT_MODULE + 4, 9);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a profile card editor stage above 8 is refused", NSPOKEN >= 1 && !said("Arrange Title"));
     // Frame watch: first sighting, option move, no repeat
     menuSet(5, 0, 0);
     clear();
@@ -2439,6 +2484,94 @@ int main(void)
     oga::FR();
     ok("the next battle announces its matchup again",
        NSPOKEN == 1 && said("Battle. Majin Buu against Future Trunks."));
+
+    // ---------------------------------------------------------------- post-battle RESULT screen
+    // Live map (tenth pass): record at 0x08AB48C0 — state 0x22, Total at +0x08, rank index at
+    // +0x0C (1..5 = D..S), stars Health/TIME/TECH at +0x24/+0x25/+0x26, previous total at
+    // +0x28 and the battle's award at +0x2C (Total = prev + award).
+    setup();
+    rosterSet();
+    oga::AT(&H);
+    resultFixture(5, 7, 7, 1, 0, 1280);
+    ok("Ready() is true on the RESULT screen", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("WhereAmI speaks the RESULT panel: rank, stars, total and award",
+       NSPOKEN == 1 && said("Result. Rank S. Time 7 stars, Tech 1 star, Health 7 stars. Zenie total 1280, plus 1280 this battle."));
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("Status repeats the RESULT panel", NSPOKEN == 1 && said("Result. Rank S."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("NextEnemy on the RESULT screen speaks the panel without the screen name",
+       NSPOKEN == 1 && said("Rank S. Time 7 stars, Tech 1 star, Health 7 stars. Zenie total 1280, plus 1280 this battle."));
+    ok("the frozen battle records do not speak over the RESULT screen",
+       !said("Battle.") && !said("percent") && !said("Majin Buu"));
+    // rank A result: TIME 4, TECH 1, Health 7, Total 2190 (1280 before + 910 this battle)
+    resultFixture(4, 7, 4, 1, 1280, 910);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a rank A result reads its own stars and total",
+       NSPOKEN == 1 && said("Result. Rank A. Time 4 stars, Tech 1 star, Health 7 stars. Zenie total 2190, plus 910 this battle."));
+    // the sloppy win: Health 0, TIME 6, TECH 1, rank index 2
+    resultFixture(2, 0, 6, 1, 2190, 350);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a low result with zero health stars and rank C is read",
+       NSPOKEN == 1 && said("Result. Rank C. Time 6 stars, Tech 1 star, Health 0 stars. Zenie total 2540, plus 350 this battle."));
+    // rank B and singular star words
+    resultFixture(3, 1, 1, 0, 0, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("rank B and singular star words read correctly",
+       NSPOKEN == 1 && said("Result. Rank B. Time 1 star, Tech 0 stars, Health 1 star. Zenie total 1, plus 1 this battle."));
+    resultFixture(1, 0, 0, 0, 0, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("rank D reads", NSPOKEN == 1 && said("Result. Rank D."));
+    // refusals: rank range, star range, uncommitted total (the YOU WIN!! splash)
+    resultFixture(5, 7, 7, 1, 0, 1280);
+    w32(T_RES + 0x0C, 6);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a rank index outside 1..5 is refused", NSPOKEN == 1 && said("Victory screen."));
+    w32(T_RES + 0x0C, 5);
+    w8(T_RES + 0x24, 8);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a star count above 7 is refused", NSPOKEN == 1 && said("Victory screen."));
+    resultFixture(5, 7, 7, 1, 0, 1280);
+    w32(T_RES + 0x08, 0);                          // Total not committed yet (still the previous total)
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the YOU WIN!! splash (state 0x22, total not committed) is not the RESULT panel",
+       NSPOKEN == 1 && said("Victory screen.") && !said("Rank"));
+    resultFixture(5, 7, 7, 1, 0, 1280);
+    w32(T_RES + 0x04, 2);                          // panel dismissed
+    w32(T_BTL_STATE, 0);                           // and back on Stage Select (HUD module gone)
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a dismissed result record is not read", NSPOKEN == 1 && said("Not in story mode.") && !said("Rank"));
+    // frame watch: one announcement per RESULT panel, no repeat, next panel speaks again
+    setup();
+    rosterSet();
+    oga::AT(&H);
+    resultFixture(5, 7, 7, 1, 0, 1280);
+    clear();
+    oga::FR();
+    ok("RESULT frame watch announces the panel on first sighting",
+       NSPOKEN == 1 && said("Result. Rank S. Time 7 stars, Tech 1 star, Health 7 stars. Zenie total 1280, plus 1280 this battle."));
+    clear();
+    oga::FR();
+    ok("the same RESULT state does not repeat", NSPOKEN == 0);
+    w32(T_RES + 0x04, 2);
+    clear();
+    oga::FR();
+    resultFixture(4, 7, 4, 1, 1280, 910);
+    clear();
+    oga::FR();
+    ok("the next RESULT panel announces again",
+       NSPOKEN == 1 && said("Result. Rank A."));
 
     oga::DT();
 
