@@ -620,3 +620,100 @@ readable tabs / refusal tabs / frame watch first sighting + tab change, Battle L
 Friend List empty and populated rows, list-only-with-data, no-data message, frame watch
 first sighting / move / no-repeat, and the unreadable-state fallback to the engine screen
 name.
+
+---
+
+# Sixth pass, same day: Battle Data fields, Profile Card editor tabs, Booster Shop (decomp)
+
+All of the below is implemented in `Core/dbzar_adapter.cpp` and covered by the host suite
+(**230 checks, 0 failed**, `scripts/dbzar-adapter-test.sh`). Live checks used one PPSSPP
+instance (a second PPSSPP instance — PPSSPPLive — can bind debugger port 12345 too and make
+a screenshot show the wrong window; kill it or check the `(instance: N)` title suffix).
+
+## Battle Data (menuId 11) — ratio, title, tabs 2 and 3
+
+Decompile: `FUN_000db368` (Game Info), `FUN_000daec4` (Network Battle), `FUN_000dbd68`
+(Challenge), `FUN_0011e45c` (Success ratio).
+
+```
+0x08B1DBB4/0x08B1DBB8  FUN_0011e45c counters (both 1 on a fresh save)
+0x08B1D8FE +1 + i*0x4A 7 s8 chapter bytes added to both sides (all 0 fresh)
+0x08A12B08             7 s8 weights, live 2,4,6,5,10,6,5 (base 14 -> 52)
+0x08B44F18 -> modeptr  four mode tables: pointer at +0x10+i*4, u16 count at +2
+0x08B1DBE4 + i*0x40  2-bit per game result bitmap (value 2 = win), 16 games per u32
+ratio = (v3 - 3) / (v4 - 3) * 100, drawn "%3.1f%%"
+0x08B1DB5A/5C          Network Battle u16 battles / victories, drawn "%3.2f%%"
+0x08AB7D48             Challenge cleared count (0x341f8)
+0x08B22FA0/A4/A6       Challenge time (frames at 60 fps), hits u16, damage u16
+0x08B1DFE4             current title id (0 = none; the game creates no title widget)
+0x08B44EDC -> +0xA8 -> +0x18  menu container's string table (UTF-16 pointers)
+```
+
+Live evidence (fresh save unless noted):
+- Success ratio formula computed 0.0% (matches screen); patching `0x08B1DBB4` 1 -> 101
+  made the formula 21.1% and the screen displayed **Success Ratio 21.1%**.
+- Current Title: patching title id 0 -> 1 before entering Battle Data made `S+0x9A4`
+  become a live widget (0x8c05700) and the table string at index 1 is `Elite Warrior`.
+  With id 0 the row is not drawn; the reader says "No current title."
+- Network Battle: patching battles 10 / victories 4 displayed **10**, **4**, **40.00%**.
+- Challenge: patching cleared 2, time 3723, hits 12, damage 4567 displayed **2**,
+  **00:01:02**, **12HIT**, **04567dmg**. Time is frames at 60 fps:
+  `hours=(t/3600)/60, minutes=(t/3600)%60, seconds=(t/60)%60` (3723 -> 00:01:02).
+
+## Profile Card editor (menuId 10)
+
+```
+0x08B44ED8 -> module; stage at +0x04
+stage 1  icon-tab menu: tab 0x089BD8C8 (0..4), option 0x089BD8CC
+         option counts live from 0x08AB71D0 + tab*0xC0 + 0xBC: 3,2,3,3,0
+stage 5  Change Sheet: 0x08AB75A4 -> {i32 selected at +0, entries +8 stride 8,
+         i32 count at +0x808} (live 1 sheet, selected 0)
+stage 6  Background Color: 0x08AB7594 -> i32 channel 0..2 at +0, R/G/B i32 at +4/+8/+12
+stage 2  Arrange Stamp, 3 Erase Stamp, 4 Edit Stamp, 7 Edit Comments (setup functions
+         in the 0x1B9830 table: 0xCB7DC, 0xCA084, 0xCA30C, 0xC8228)
+```
+
+Live screenshots read the tab option labels:
+- Tab 1 Stamps: Arrange Stamp / Erase Stamp / Edit Stamp
+- Tab 2 Card Layout: Change Sheet / Background Color
+- Tab 3 Comments: Edit Comments / Arrange Title / Delete Title
+- Tab 4 Save/Load: Save / Load / Initialize
+- Tab 5 Exit: no submenu (cursor does not move; count 0)
+
+Live state checks: stage 1 with tab/option 0..4; Change Sheet stage 5 (list count 1);
+Background Color stage 6 (128,128,128; Right incremented red 128->129, Down moved the
+channel cursor 0->1). The stamp and text sub-screens keep the scoped refusal.
+
+## Booster Shop (album category 3) — mapped from decomp, not live-verified
+
+Source: `FUN_000fbcd4` (init), `FUN_000fc050` (build lists), `FUN_000fd120` (input),
+`FUN_000fc74c/000fc920/000fcb84` (draw). Runtime base `0x35114 + 0x08A83B50 = 0x08AB8C64`
+(0x634 bytes), cleared by `FUN_000fbc9c`.
+
+```
++0x00   byte  exit flag (set to 1 by cross; album callback then clears the shop)
++0x04   3 blocks stride 0x208: u16 ids[256] at +0 (999 = empty sentinel appended to each
+        category), i32 count at +0x200, s16 cursor at +0x204, s16 top at +0x206
++0x61C  i32 tab 0..2 (cycled left/right, wraps)
++0x620  i32 money in zenie
++0x630  i32 has-any-booster flag (FUN_000fc250)
+Price: FUN_00102ab4 reads points from the booster table (value & 0x7FF); FUN_000fd120's
+affordability check compares points * 100 with the money word, so price = points * 100.
+```
+
+The album's category-3 shop path was not reached live this pass (the Another Road route
+reached Customize but the album did not open in the recorded run); the reader is wired
+only when album category 3 is live and the shop state is populated (exit flag 0, tab 0..2,
+count 1..257, cursor in range), so it falls back to the old refusal otherwise. Needs a
+live confirmation of item ids, prices and the shop tab names.
+
+## Remaining scoped negatives
+
+- Battle Log / Friend List populated records: offsets remain from `FUN_000dc9e4`; a
+  synthetic record plant in RAM did not complete a clean screenshot pass, so no new live
+  claim. No natural save with records was available.
+- Booster Album categories 2 (Ultimate Booster) and 3 (Booster Shop) names remain from the
+  string-table order/code path; not independently screen-read live.
+- Post-battle Booster pick / results / ranking screens: not reached (needs an Another Road
+  battle win).
+

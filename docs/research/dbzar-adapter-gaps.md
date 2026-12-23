@@ -40,8 +40,8 @@ character select. Still open:
   Team Edit reads its 2 rows (character / OK) and the character's 9 booster slots from the
   saved table plus the lock mask; Customize reads its 3x3 cursor slot and the booster in it;
   Booster Album reads category, cursor and the booster effect from the live definition
-  table. Still open there: the Booster Shop tab list (scoped refusal) and Power
-  Up/Ultimate effect wording (speaks category + points).
+  table. Still open there: Power Up/Ultimate effect wording (speaks category + points);
+  the Booster Shop list is mapped from decomp in the sixth pass but not live-verified.
 - Results / ranking / rewards / "Got a new Booster!" screens.
 - Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
   is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
@@ -53,13 +53,15 @@ character select. Still open:
   what remains on Chapter Select is node names and the availability/cleared flags.
 - Toggle-row VALUES (Options Voice Select, Screen Display, Connection Style) cannot be read
   yet; the reader speaks the row only.
-- Profile Card's children (fifth pass): Shop (menuId 9) reads tabs, items, prices and
-  money; Battle Data (11) reads both populated tabs (Game Info play time/power; Another
-  Road battles/victories/ratio/streaks) and refuses Network Battle/Challenge; Battle Log
-  (12) and Friend List (13) read the 20-row list cursor and record names. Still open: the
-  Profile Card editor (menuId 10), Battle Data's Success ratio and Current Title, and
-  Battle Log/Friend List populated-record fields (decomp offsets only; a fresh save only
-  has NO DATA rows).
+- Profile Card's children: Shop (menuId 9) reads tabs, items, prices and money; Battle
+  Data (11) now reads Game Info play time/power/success ratio/current title, Another Road,
+  Network Battle and Challenge; Battle Log (12) and Friend List (13) read the 20-row list
+  cursor and record names. The Profile Card editor (menuId 10) now reads its icon-tab menu
+  (tab + option labels), Change Sheet list and Background Color picker; its stamp and text
+  sub-screens refuse. The Booster Shop (album category 3) is mapped from decomp (lists,
+  tab, money, price = points*100) but not live-verified; Battle Log/Friend List populated
+  records still use decomp offsets only (no save with records; synthetic RAM plant did not
+  complete). Album categories 2/3 names and post-battle screens remain open.
 - Unverified menuIds (7, 8, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
   the game's item descriptions until a live pass names them.
 
@@ -101,3 +103,6 @@ release built and published (skills `oga-release`, `mac-ios-build-host`).
 - PPSSPP debugger allows one client per connection; restart or reuse a connection.
 - The host suite uses synthetic RAM and stub hosts; a passing host test is not a live proof.
   Grade claims: loads / reads real state / speaks — separately.
+- Two PPSSPP instances can both listen on debugger port 12345 (PPSSPPLive uses 12346);
+  the screenshot window picker can then capture the wrong game. Kill PPSSPPLive or match
+  the window title without an `(instance: N)` suffix before trusting a live screenshot.

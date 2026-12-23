@@ -197,6 +197,26 @@ static const uint32_t T_BD_TAB = 0x08AB7D44u, T_PLAY = 0x08B1D8F8u, T_POWER = 0x
 static const uint32_t T_LOG_VAR = 0x08AB7D4Cu, T_LOG_REC = 0x08B1E010u;
 static const uint32_t T_FRIEND_VAR = 0x08AB8024u, T_FRIEND_REC = 0x08B20590u;
 static const uint32_t T_SCRATCH = 0x08986000u;
+// Battle Data fields (sixth pass): success-ratio inputs, net stats, challenge stats,
+// title id + menu container string table.
+static const uint32_t T_BD_RATIO_A = 0x08B1DBB4u, T_BD_RATIO_B = 0x08B1DBB8u;
+static const uint32_t T_BD_RATIO_MODES = 0x08B44F18u, T_BD_RATIO_BITS = 0x08B1DBE4u;
+static const uint32_t T_BD_RATIO_WEIGHTS = 0x08A12B08u;
+static const uint32_t T_BD_NET = 0x08B1DB5Au;
+static const uint32_t T_BD_CH_COUNT = 0x08AB7D48u, T_BD_CH_TIME = 0x08B22FA0u;
+static const uint32_t T_BD_CH_HITS = 0x08B22FA4u, T_BD_CH_DMG = 0x08B22FA6u;
+static const uint32_t T_BD_TITLE_ID = 0x08B1DFE4u, T_MENU_CONTAINER_VAR = 0x08B44EDCu;
+// Profile Card editor (menuId 10) fixtures.
+static const uint32_t T_EDIT_VAR = 0x08B44ED8u, T_EDIT_MODULE = 0x089E8000u;
+static const uint32_t T_EDIT_TAB = 0x089BD8C8u, T_EDIT_OPT = 0x089BD8CCu;
+static const uint32_t T_EDIT_SHEET_PTR = 0x08AB75A4u, T_EDIT_SHEET = 0x089EC000u;
+static const uint32_t T_EDIT_COLOR = 0x08AB7594u;
+// Booster Shop (album category 3) fixtures.
+static const uint32_t T_BSHOP = 0x08AB8C64u;
+static const uint32_t T_BD_MODE = 0x089E0000u;
+static const uint32_t T_BD_MODE0 = 0x089E0100u, T_BD_EMPTY = 0x089E0200u;
+static const uint32_t T_CONTAINER = 0x089E1000u, T_CONT_A8 = 0x089E2000u;
+static const uint32_t T_TITLE_TABLE = 0x089E3000u, T_TITLE_STR = 0x089E4000u;
 
 /// The live booster table shape: u16 count at +2, u32 entries at +4.
 ///   id 0 Normal Health rank1 1pt (0x00010001), id 1 Normal Rush rank1 1pt (0x00011801),
@@ -209,6 +229,36 @@ static void boosterDefsFixture(void)
     w32(T_DEFS + 4 + 1 * 4, 0x00011801u);
     w32(T_DEFS + 4 + 2 * 4, 0x00004019u);
     w32(T_DEFS + 4 + 3 * 4, 0x0000803Cu);
+}
+/// A live-shaped success-ratio fixture: weights 2,4,6,5,10,6,5; mode 0 has 51 games, all
+/// wins (value 2 bits), other modes 0; counters 1+1; chapters clear -> 50.0%.
+static void battleRatioFixture(void)
+{
+    static const uint8_t weights[7] = { 2, 4, 6, 5, 10, 6, 5 };
+    for (int i = 0; i < 7; i++) w8(T_BD_RATIO_WEIGHTS + (uint32_t) i, weights[i]);
+    w32(T_BD_RATIO_A, 1);
+    w32(T_BD_RATIO_B, 1);
+    for (uint32_t i = 0; i < 7u * 0x4Au; i++) w8(0x08B1D8FEu + 1u + i, 0);
+    w32(T_BD_RATIO_MODES, T_BD_MODE);
+    w32(T_BD_MODE + 0x10, T_BD_MODE0);
+    for (uint32_t i = 1; i < 4; i++) w32(T_BD_MODE + 0x10 + i * 4, T_BD_EMPTY);
+    w16(T_BD_EMPTY + 2, 0);
+    w16(T_BD_MODE0 + 2, 51);
+    w32(T_BD_RATIO_BITS + 0x00, 0xAAAAAAAAu);
+    w32(T_BD_RATIO_BITS + 0x04, 0xAAAAAAAAu);
+    w32(T_BD_RATIO_BITS + 0x08, 0xAAAAAAAAu);
+    w32(T_BD_RATIO_BITS + 0x0C, 0x2Au);
+}
+static void battleTitleFixture(int id, const char* text)
+{
+    w32(T_BD_TITLE_ID, (uint32_t) id);
+    w32(T_MENU_CONTAINER_VAR, T_CONTAINER);
+    w32(T_CONTAINER + 0xA8, T_CONT_A8);
+    w32(T_CONT_A8 + 0x18, T_TITLE_TABLE);
+    if (id > 0) {
+        menuPutUtf16(T_TITLE_STR, text);
+        w32(T_TITLE_TABLE + (uint32_t) id * 4, T_TITLE_STR);
+    }
 }
 static void rosterSet(void)
 {
@@ -1060,7 +1110,7 @@ int main(void)
     clear();
     oga::CM(oga::Command::WhereAmI);
     ok("the battle-records screen (menuId 11) speaks its Battle Data readout",
-       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 0:00:00. Power level 0. Max power level 0."));
+       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 0:00:00. Success ratio unavailable. Power level 0. Max power level 0. No current title."));
 
     // Refusals: a state struct that fails validation is NOT a menu.
     setup();
@@ -1730,6 +1780,42 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("the Booster Shop tab is a scoped refusal",
        NSPOKEN == 1 && said("Booster Album. Booster Shop. Not tracked yet."));
+    // The album's category-3 shop state (decomp-mapped): 2 rows, first is NO.1 (100 zenie),
+    // second is the 999 sentinel (empty row).
+    w8(T_BSHOP + 0, 0);
+    w32(T_BSHOP + 0x61C, 0);
+    w32(T_BSHOP + 0x620, 500);
+    w32(T_BSHOP + 4 + 0x200, 2);
+    w16(T_BSHOP + 4 + 0x204, 0);
+    w16(T_BSHOP + 4 + 0, 0);
+    w16(T_BSHOP + 4 + 2, 999);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Booster Shop speaks item, price and money",
+       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 1 of 3, item 1 of 2: NO.1, Health up, 1 point, 100 zenie. You have 500 zenie."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Booster Shop echo is the item and price",
+       NSPOKEN == 1 && said("Booster Shop. Category 1 of 3, item 1 of 2: NO.1, Health up, 1 point, 100 zenie."));
+    w16(T_BSHOP + 4 + 0x204, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Booster Shop sentinel row is spoken as empty",
+       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 1 of 3, row 2 of 2: empty."));
+    w32(T_BSHOP + 0x61C, 1);
+    w32(T_BSHOP + 4 + 0x208 + 0x200, 1);
+    w16(T_BSHOP + 4 + 0x208 + 0x204, 0);
+    w16(T_BSHOP + 4 + 0x208, 999);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Booster Shop reads its tab and an empty category",
+       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 2 of 3, row 1 of 1: empty."));
+    w32(T_BSHOP + 0x61C, 0);
+    w16(T_BSHOP + 4 + 0x204, 0);
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Booster Shop lists items with prices and skips the sentinel",
+       said("Booster Shop, category 1 of 3, 2 rows. You have 500 zenie.") && said("NO.1: Health up, 1 point, 100 zenie."));
     // frame watch on first sighting + cursor move: leave the album first, as the game
     // does, so the latch resets and the entry is a fresh sighting.
     w8(T_ALBUM_LIVE, 0);
@@ -1750,6 +1836,94 @@ int main(void)
     clear();
     oga::FR();
     ok("and the same album cursor does not repeat", NSPOKEN == 0);
+
+    // ---------------------------------------------------------------- Profile Card editor (menuId 10)
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(10, 0, 0);
+    w32(T_EDIT_VAR, T_EDIT_MODULE);
+    w32(T_EDIT_MODULE + 4, 1);
+    w8(T_EDIT_TAB, 0); w8(T_EDIT_OPT, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Profile Card editor speaks the selected icon tab and option",
+       NSPOKEN == 1 && said("Profile Card editor. Stamps, row 1 of 3: Arrange Stamp."));
+    w8(T_EDIT_TAB, 1); w8(T_EDIT_OPT, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Profile Card editor reads a second tab's option",
+       NSPOKEN == 1 && said("Profile Card editor. Card Layout, row 2 of 2: Background Color."));
+    w8(T_EDIT_TAB, 4);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Profile Card editor Exit tab speaks its position",
+       NSPOKEN == 1 && said("Tab 5 of 5: Exit."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Profile Card editor lists every tab and option",
+       said("Profile Card editor, 5 tabs.") && said("Tab 1 of 5: Stamps.")
+       && said("Row 3 of 3: Edit Stamp.") && said("Tab 3 of 5: Comments.")
+       && said("Row 2 of 3: Arrange Title.") && said("Tab 4 of 5: Save/Load.")
+       && said("Row 3 of 3: Initialize."));
+    // Change Sheet sub-screen (stage 5)
+    w32(T_EDIT_MODULE + 4, 5);
+    w32(T_EDIT_SHEET_PTR, T_EDIT_SHEET);
+    w32(T_EDIT_SHEET + 0, 1);
+    w32(T_EDIT_SHEET + 0x808, 3);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Profile Card editor Change Sheet speaks the selected sheet",
+       NSPOKEN == 1 && said("Profile Card editor. Change Sheet. Sheet 2 of 3."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Change Sheet echo names the sheet",
+       NSPOKEN == 1 && said("Change Sheet. Sheet 2 of 3."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Change Sheet lists its sheets and marks the selected one",
+       said("Change Sheet, 3 sheets.") && said("Sheet 2, selected."));
+    // Background Color sub-screen (stage 6)
+    w32(T_EDIT_MODULE + 4, 6);
+    w32(T_EDIT_COLOR + 0, 1);
+    w32(T_EDIT_COLOR + 4, 128);
+    w32(T_EDIT_COLOR + 8, 64);
+    w32(T_EDIT_COLOR + 12, 255);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Profile Card editor Background Color speaks RGB and the edited channel",
+       NSPOKEN == 1 && said("Profile Card editor. Background Color. Red 128, green 64, blue 255. Editing green."));
+    // Remaining sub-screens keep honest refusals
+    w32(T_EDIT_MODULE + 4, 2);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Arrange Stamp sub-screen is a scoped refusal",
+       NSPOKEN == 1 && said("Profile Card editor. Arrange Stamp. Not tracked yet."));
+    w32(T_EDIT_MODULE + 4, 8);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("an unmapped editor sub-screen keeps the generic refusal",
+       NSPOKEN == 1 && said("Profile Card editor. Not tracked yet."));
+    // Frame watch: first sighting, option move, no repeat
+    menuSet(5, 0, 0);
+    clear();
+    oga::FR();
+    menuSet(10, 0, 0);
+    w32(T_EDIT_VAR, T_EDIT_MODULE);
+    w32(T_EDIT_MODULE + 4, 1);
+    w8(T_EDIT_TAB, 0); w8(T_EDIT_OPT, 0);
+    clear();
+    oga::FR();
+    ok("Profile Card editor frame watch announces first sighting",
+       NSPOKEN == 1 && said("Profile Card editor. Stamps, row 1 of 3: Arrange Stamp."));
+    w8(T_EDIT_OPT, 1);
+    clear();
+    oga::FR();
+    ok("Profile Card editor frame watch speaks an option move",
+       NSPOKEN == 1 && said("Row 2 of 3: Erase Stamp."));
+    clear();
+    oga::FR();
+    ok("and the same editor option does not repeat", NSPOKEN == 0);
 
     // ---------------------------------------------------------------- Shop (menuId 9)
     setup();
@@ -1797,10 +1971,17 @@ int main(void)
     w32(T_PLAY, 3661);                         // 1:01:01
     w32(T_POWER, 10000);
     w32(T_MAXPOWER, 10000);
+    battleRatioFixture();
+    battleTitleFixture(1, "Elite Warrior");
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Battle Data Game Info speaks play time and power levels",
-       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 1:01:01. Power level 10000. Max power level 10000."));
+    ok("Battle Data Game Info speaks play time, success ratio, power and current title",
+       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 1:01:01. Success ratio 50.0%. Power level 10000. Max power level 10000. Current title Elite Warrior."));
+    battleTitleFixture(0, "");
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Battle Data Game Info says there is no current title when the title id is 0",
+       NSPOKEN == 1 && said("Game Info. Play time 1:01:01. Success ratio 50.0%. Power level 10000. Max power level 10000. No current title."));
     w32(T_BD_TAB, 1);
     w16(T_ARSTATS, 10); w16(T_ARSTATS + 2, 7); w16(T_ARSTATS + 4, 3); w16(T_ARSTATS + 6, 5);
     clear();
@@ -1808,10 +1989,17 @@ int main(void)
     ok("Battle Data Another Road speaks battles, victories, ratio and streaks",
        NSPOKEN == 1 && said("Battle Data. Another Road. Battles 10. Victories 7. Victory ratio 70.00%. Consecutive wins 3. Max consecutive 5."));
     w32(T_BD_TAB, 2);
+    w16(T_BD_NET, 10); w16(T_BD_NET + 2, 4);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Battle Data Network Battle tab is a scoped refusal",
-       NSPOKEN == 1 && said("Battle Data. Network Battle. Not tracked yet."));
+    ok("Battle Data Network Battle speaks battles, victories and ratio",
+       NSPOKEN == 1 && said("Battle Data. Network Battle. Battles 10. Victories 4. Victory ratio 40.00%."));
+    w32(T_BD_TAB, 3);
+    w32(T_BD_CH_COUNT, 2); w32(T_BD_CH_TIME, 3723); w16(T_BD_CH_HITS, 12); w16(T_BD_CH_DMG, 4567);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Data Challenge speaks cleared count, time, hits and damage",
+       NSPOKEN == 1 && said("Battle Data. Challenge. Cleared 2. Time 00:01:02. Hits 12. Damage 4567."));
     // frame watch on tab change: leave to the Profile Card menu, then re-enter
     menuSet(5, 0, 0);
     clear();
@@ -1821,12 +2009,20 @@ int main(void)
     clear();
     oga::FR();
     ok("Battle Data frame watch announces the screen on first sighting",
-       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 1:01:01."));
+       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 1:01:01. Success ratio 50.0%."));
     w32(T_BD_TAB, 3);
     clear();
     oga::FR();
     ok("Battle Data frame watch speaks a tab change",
-       NSPOKEN == 1 && said("Battle Data. Challenge. Not tracked yet."));
+       NSPOKEN == 1 && said("Battle Data. Challenge. Cleared 2. Time 00:01:02. Hits 12. Damage 4567."));
+    // unreadable ratio/title inputs fail closed (ratio unavailable; id nonzero but no table)
+    w32(T_BD_TAB, 0);
+    w32(T_BD_RATIO_MODES, 0x1234);
+    w32(T_BD_TITLE_ID, 2);
+    menuSet(5, 0, 0); clear(); oga::FR();
+    menuSet(11, 0, 0); clear(); oga::FR();
+    ok("Battle Data with unreadable ratio and title says both are unavailable",
+       NSPOKEN == 1 && said("Success ratio unavailable.") && said("Current title unavailable."));
 
     // ---------------------------------------------------------------- Battle Log (menuId 12)
     setup();

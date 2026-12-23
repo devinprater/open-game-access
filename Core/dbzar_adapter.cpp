@@ -976,18 +976,26 @@ static void StageSpeakList(const StageSnap& s)
 //             +0x5048; per-tab block stride 0x100C: cursor at +0, count at +0x1008, items
 //             at +8 stride 16 = { u32 item_id, u32 price, u32 ?, f32 alpha }.
 //   menuId 11 Battle Data. Tab at 0x08AB7D44 (0..3). Tab 0 Game Info: play-time seconds
-//             at 0x08B1D8F8, power level 0x08B1DFF8, max power 0x08B1DFFC. Tab 1 Another
-//             Road: u16 battles, victories, consecutive wins, max consecutive at
-//             0x08B1E000..0x08B1E006. Tabs 2/3 are named only. Success ratio (computed by
-//             FUN_0011e45c from stats not isolated) and Current Title are NOT read.
+//             at 0x08B1D8F8, power level 0x08B1DFF8, max power 0x08B1DFFC, success ratio
+//             FUN_0011e45c (read from its live counters/tables), current title id at
+//             0x08B1DFE4 -> menu container string table. Tab 1 Another Road: u16 battles,
+//             victories, consecutive wins, max consecutive at 0x08B1E000..0x08B1E006.
+//             Tab 2 Network Battle: u16 battles/victories at 0x08B1DB5A/5C. Tab 3
+//             Challenge: cleared count 0x08AB7D48, time (frames) 0x08B22FA0, hits
+//             0x08B22FA4, damage 0x08B22FA6 (FUN_000dbd68).
 //   menuId 12 Battle Log. *0x08AB7D4C -> { i32 selected, i32 top }; 20 records at
 //             0x08B1E010 stride 0x1E0: ASCII name at +0x10 ("NO DATA" when empty), power
 //             level u32 at +0x1C8, wins u16 at +0x1D8, losses u16 at +0x1DA (offsets from
 //             FUN_000dc9e4; only the empty-record state was verifiable on a fresh save).
 //   menuId 13 Friend List. *0x08AB8024 -> { i32 selected, i32 top }; 20 records at
 //             0x08B20590 stride 0x1E0, name at +0x10.
-//   menuId 10 (profile card editor) is a graphical editor with icon tabs and no readable
-//   list; it keeps the screen-name-only behaviour (scoped negative).
+//   menuId 10 Profile Card editor. Module pointer at 0x08B44ED8, stage at +0x04; stage 1
+//             is the icon-tab menu (tab 0x089BD8C8, option 0x089BD8CC) whose labels were
+//             read on screen; stage 5 is Change Sheet (list pointer 0x08AB75A4); stage 6
+//             is the Background Color picker (0x08AB7594). Other stages keep a refusal.
+//   menuId 9  Shop's Booster Shop is separate: album category 3 + [BOOSTER SHOP] state at
+//             0x08AB8C64 (3 blocks stride 0x208, tab +0x61C, money +0x620), mapped from
+//             decomp FUN_000fbcd4/000fc050/000fd120 (not live-verified on the album path).
 
 constexpr uint32_t TE_MODULE_LIVE    = 0x08AB9E00u;
 constexpr uint32_t TE_CUSTOMIZE_ON   = 0x08AB9E01u;
@@ -1021,6 +1029,51 @@ constexpr uint32_t PC_FRIEND_PTR        = 0x08AB8024u;
 constexpr uint32_t PC_FRIEND_RECORDS    = 0x08B20590u;
 constexpr uint32_t PC_REC_STRIDE        = 0x1E0u;
 constexpr int      PC_RECORD_ROWS       = 20;
+// Battle Data fields (decompile FUN_000db368 / FUN_000daec4 / FUN_000dbd68 / FUN_0011e45c;
+// all read live in PPSSPP, see docs/research/dbzar-menus-adapter.md "Sixth pass").
+constexpr uint32_t PC_BD_RATIO_A        = 0x08B1DBB4u;  // FUN_0011e45c counters
+constexpr uint32_t PC_BD_RATIO_B        = 0x08B1DBB8u;
+constexpr uint32_t PC_BD_NET_STATS      = 0x08B1DB5Au;  // u16 battles, +2 victories
+constexpr uint32_t PC_BD_RATIO_MODE_PTR = 0x08B44F18u;  // -> 5 mode tables (base+0x10 entries)
+constexpr uint32_t PC_BD_RATIO_BITS     = 0x08B1DBE4u;  // 4 modes x 0x40, 2 bits per game
+constexpr uint32_t PC_BD_RATIO_WEIGHTS  = 0x08A12B08u;  // 7 s8 weights (2,4,6,5,10,6,5 live)
+constexpr uint32_t PC_BD_TITLE_ID       = 0x08B1DFE4u;  // current title id (0 = none)
+constexpr uint32_t PC_MENU_CONTAINER    = 0x08B44EDCu;  // -> menu container (text tables)
+constexpr uint32_t PC_BD_CH_COUNT       = 0x08AB7D48u;  // challenges cleared
+constexpr uint32_t PC_BD_CH_TIME        = 0x08B22FA0u;  // frames at 60 fps
+constexpr uint32_t PC_BD_CH_HITS        = 0x08B22FA4u;
+constexpr uint32_t PC_BD_CH_DMG         = 0x08B22FA6u;
+
+// Profile Card editor (menuId 10), module state at the pointer in 0x08B44ED8:
+//   module+0x04 = stage (1 = tab menu, 5 = Change Sheet, 6 = Background Color, ...)
+//   0x089BD8C8 = selected icon tab 0..4, 0x089BD8CC = selected option in that tab
+//   0x08AB71D0 + tab*0xC0: option count at +0xBC (3,2,3,3,0 live)
+//   0x08AB75A4 -> Change Sheet list {i32 selected, ..., entries at +8 stride 8, count +0x808}
+//   0x08AB7594: i32 channel 0..2, then R,G,B as i32 at +4/+8/+12
+constexpr uint32_t EDIT_MODULE_PTR      = 0x08B44ED8u;
+constexpr uint32_t EDIT_STAGE_OFF       = 0x04u;
+constexpr uint32_t EDIT_TAB             = 0x089BD8C8u;
+constexpr uint32_t EDIT_OPT             = 0x089BD8CCu;
+constexpr uint32_t EDIT_TAB_TABLE       = 0x08AB71D0u;
+constexpr uint32_t EDIT_TAB_STRIDE      = 0xC0u;
+constexpr uint32_t EDIT_TAB_COUNT_OFF   = 0xBCu;
+constexpr uint32_t EDIT_SHEET_PTR       = 0x08AB75A4u;
+constexpr uint32_t EDIT_SHEET_COUNT     = 0x808u;
+constexpr uint32_t EDIT_COLOR_STATE     = 0x08AB7594u;
+
+// [BOOSTER SHOP] (FUN_000fbcd4): 0x35114 + relocated base 0x08A83B50 = 0x08AB8C64.
+//   0x08AB8C64 byte  exit flag (1 = leaving back to the album)
+//   +0x04           3 blocks stride 0x208: u16 ids[256] at +0 (999 = empty row),
+//                   i32 count at +0x200, s16 cursor at +0x204, s16 top at +0x206
+//   +0x61C i32 tab 0..2, +0x620 i32 money (zenie), +0x630 has-any-booster flag
+constexpr uint32_t BSHOP_BASE           = 0x08AB8C64u;
+constexpr uint32_t BSHOP_LIST0          = 0x04u;
+constexpr uint32_t BSHOP_TAB_STRIDE     = 0x208u;
+constexpr uint32_t BSHOP_COUNT          = 0x200u;
+constexpr uint32_t BSHOP_CURSOR         = 0x204u;
+constexpr uint32_t BSHOP_TOP            = 0x206u;
+constexpr uint32_t BSHOP_TAB            = 0x61Cu;
+constexpr uint32_t BSHOP_MONEY          = 0x620u;
 
 static const char* const kBoosterStats[8] = {
     "Health", "Ki", "Defense", "Rush", "Smash", "Energy Blast", "Chasing ATK", "Special ATK"
@@ -1192,15 +1245,67 @@ static void CustList(void)
     }
 }
 
+// ---- Booster Shop (the album's category-3 shop, FUN_000fbcd4) ---------------
+/// Price is points * 100 zenie (FUN_000fd120's affordability test compares points*100
+/// with the money word); the booster definition table supplies the points.
+static bool BoosterPrice(int id, int* out)
+{
+    if (id < 0) return false;
+    uint32_t p = R32(BOOSTER_DEFS_PTR);
+    if (!InRam(p, 4)) return false;
+    int cnt = (int) R16(p + 2);
+    if (cnt <= 0 || cnt > 300 || id >= cnt) return false;
+    uint32_t ea = p + 4u + (uint32_t) id * 4u;
+    if (!InRam(ea, 4)) return false;
+    int pts = (int)(R32(ea) & 0x7FFu);
+    if (pts <= 0) return false;
+    *out = pts * 100;
+    return true;
+}
+
+struct BShopSnap { int tab, cursor, count, id, price, money; bool hasItem, priceKnown; char words[100]; };
+static bool BShopRead(BShopSnap* o)
+{
+    if (!AlbumLive() || (int)(int16_t) R16(ALBUM_CATEGORY) != 3) return false;
+    uint32_t b = BSHOP_BASE;
+    if (!InRam(b, 0x634)) return false;
+    if (R8(b) != 0) return false;                  // exit flag set: back on the album
+    int tab = RI32(b + BSHOP_TAB);
+    if (tab < 0 || tab > 2) return false;
+    uint32_t blk = b + BSHOP_LIST0 + (uint32_t) tab * BSHOP_TAB_STRIDE;
+    if (!InRam(blk, 0x208)) return false;
+    int cnt = RI32(blk + BSHOP_COUNT);
+    if (cnt < 1 || cnt > 257) return false;        // FUN_000fc050 always adds a 999 row
+    int cur = (int)(int16_t) R16(blk + BSHOP_CURSOR);
+    if (cur < 0 || cur >= cnt) return false;
+    int id = (int)(int16_t) R16(blk + (uint32_t) cur * 2u);
+    o->tab = tab; o->cursor = cur; o->count = cnt; o->id = id; o->money = RI32(b + BSHOP_MONEY);
+    o->hasItem = (id != 999 && id >= 0);
+    o->price = 0; o->priceKnown = false; o->words[0] = 0;
+    if (o->hasItem) {
+        BoosterLabel(id, o->words, sizeof o->words);
+        o->priceKnown = BoosterPrice(id, &o->price);
+    }
+    return true;
+}
+
 // ---- Booster Album ---------------------------------------------------------
-struct AlbumSnap { int cat, count, cursor, id; bool hasList; char words[100]; };
+struct AlbumSnap { int cat, count, cursor, id; bool hasList; bool shop; BShopSnap bs; char words[100]; };
 static bool AlbumRead(AlbumSnap* o)
 {
     if (!AlbumLive()) return false;
     int cat = (int)(int16_t) R16(ALBUM_CATEGORY);
     if (cat < 0 || cat > 3) return false;
-    o->cat = cat; o->count = 0; o->cursor = 0; o->id = -1; o->hasList = false; o->words[0] = 0;
-    if (cat == 3) return true;               // Booster Shop tab: no list mapped
+    o->cat = cat; o->count = 0; o->cursor = 0; o->id = -1; o->hasList = false;
+    o->shop = false; o->words[0] = 0;
+    if (cat == 3) {
+        BShopSnap s;
+        if (BShopRead(&s)) {
+            o->shop = true; o->bs = s;
+            o->count = s.count; o->cursor = s.cursor; o->id = s.id; o->hasList = true;
+        }
+        return true;                             // album tab 3 with the shop not open
+    }
     uint32_t b = ALBUM_BLOCKS + (uint32_t) cat * ALBUM_STRIDE;
     if (!InRam(b, 0x206)) return false;
     int cnt = (int)(int16_t) R16(b + 0x200);
@@ -1218,14 +1323,38 @@ static bool AlbumRead(AlbumSnap* o)
 
 static void AlbumSpeak(const AlbumSnap& a, bool screenName, Priority prio, const char* key)
 {
-    char line[240];
+    char line[300];
+    const char* pre = screenName ? "Booster Album. " : "";
+    if (a.shop) {
+        const BShopSnap& s = a.bs;
+        if (!s.hasItem) {
+            snprintf(line, sizeof line, "%sBooster Shop. Category %d of 3, row %d of %d: empty.",
+                     pre, s.tab + 1, s.cursor + 1, s.count);
+        } else if (screenName) {
+            if (s.priceKnown)
+                snprintf(line, sizeof line, "Booster Album. Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s, %d zenie. You have %d zenie.",
+                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words, s.price, s.money);
+            else
+                snprintf(line, sizeof line, "Booster Album. Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s. You have %d zenie.",
+                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words, s.money);
+        } else {
+            if (s.priceKnown)
+                snprintf(line, sizeof line, "Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s, %d zenie.",
+                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words, s.price);
+            else
+                snprintf(line, sizeof line, "Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s.",
+                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words);
+        }
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
     if (a.cat == 3) {
-        snprintf(line, sizeof line, "%sBooster Shop. Not tracked yet.", screenName ? "Booster Album. " : "");
+        snprintf(line, sizeof line, "%sBooster Shop. Not tracked yet.", pre);
         SayRaw(line, prio, "dbzar-menu", key);
         return;
     }
     if (!a.hasList) {
-        snprintf(line, sizeof line, "%s%s. No boosters.", screenName ? "Booster Album. " : "", kAlbumCategories[a.cat]);
+        snprintf(line, sizeof line, "%s%s. No boosters.", pre, kAlbumCategories[a.cat]);
         SayRaw(line, prio, "dbzar-menu", key);
         return;
     }
@@ -1240,7 +1369,26 @@ static void AlbumSpeak(const AlbumSnap& a, bool screenName, Priority prio, const
 
 static void AlbumList(const AlbumSnap& a)
 {
-    char line[240], w[100];
+    char line[300], w[100];
+    if (a.shop) {
+        const BShopSnap& s = a.bs;
+        snprintf(line, sizeof line, "Booster Shop, category %d of 3, %d rows. You have %d zenie.",
+                 s.tab + 1, s.count, s.money);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        uint32_t blk = BSHOP_BASE + BSHOP_LIST0 + (uint32_t) s.tab * BSHOP_TAB_STRIDE;
+        for (int i = 0; i < s.count && i < 257; i++) {
+            int id = (int)(int16_t) R16(blk + (uint32_t) i * 2u);
+            if (id == 999 || id < 0) continue;
+            BoosterLabel(id, w, sizeof w);
+            int price = 0;
+            if (BoosterPrice(id, &price))
+                snprintf(line, sizeof line, "NO.%d: %s, %d zenie.", id + 1, w, price);
+            else
+                snprintf(line, sizeof line, "NO.%d: %s.", id + 1, w);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+        return;
+    }
     if (a.cat == 3) { SayRaw("Booster Shop. Not tracked yet.", Priority::High, "dbzar-menu", nullptr); return; }
     uint32_t b = ALBUM_BLOCKS + (uint32_t) a.cat * ALBUM_STRIDE;
     if (a.count <= 0) {
@@ -1255,6 +1403,160 @@ static void AlbumList(const AlbumSnap& a)
         BoosterLabel(id, w, sizeof w);
         snprintf(line, sizeof line, "NO.%d: %s.", id + 1, w);
         SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    }
+}
+
+// ---- Profile Card editor (menuId 10) ---------------------------------------
+// The editor's icon tabs and their options are sprite/icon text confirmed on screen;
+// the cursor is the editor's own tab/option pair. Sub-screens: Change Sheet list and
+// Background Color picker are read directly; the stamp and text sub-screens keep the
+// scoped refusal.
+static const char* const kEditTabNames[5] = {
+    "Stamps", "Card Layout", "Comments", "Save/Load", "Exit"
+};
+static const char* const kEditStamps[3] = { "Arrange Stamp", "Erase Stamp", "Edit Stamp" };
+static const char* const kEditLayout[2] = { "Change Sheet", "Background Color" };
+static const char* const kEditComments[3] = { "Edit Comments", "Arrange Title", "Delete Title" };
+static const char* const kEditSaveLoad[3] = { "Save", "Load", "Initialize" };
+static const int kEditOptionCounts[5] = { 3, 2, 3, 3, 0 };
+static const char* const* EditOptionList(int tab)
+{
+    switch (tab) {
+        case 0: return kEditStamps;
+        case 1: return kEditLayout;
+        case 2: return kEditComments;
+        case 3: return kEditSaveLoad;
+        default: return nullptr;
+    }
+}
+static const char* EditStageName(int stage)
+{
+    switch (stage) {
+        case 2: return "Arrange Stamp";
+        case 3: return "Erase Stamp";
+        case 4: return "Edit Stamp";
+        case 7: return "Edit Comments";
+        default: return nullptr;
+    }
+}
+
+struct EditSnap {
+    int stage;
+    bool menuReady; int tab, opt, optCount;
+    bool sheetReady; int sheetSel, sheetCount;
+    bool colorReady; int colorCh, colorR, colorG, colorB;
+};
+static bool EditRead(EditSnap* o)
+{
+    o->stage = 0; o->menuReady = false; o->tab = -1; o->opt = -1; o->optCount = 0;
+    o->sheetReady = false; o->sheetSel = 0; o->sheetCount = 0;
+    o->colorReady = false; o->colorCh = o->colorR = o->colorG = o->colorB = 0;
+    uint32_t m = R32(EDIT_MODULE_PTR);
+    if (!InRam(m, 8)) return false;
+    int stage = RI32(m + EDIT_STAGE_OFF);
+    if (stage < 1 || stage > 16) return false;
+    o->stage = stage;
+    if (stage == 1) {
+        int tab = (int) R8(EDIT_TAB);
+        int opt = (int) R8(EDIT_OPT);
+        if (tab < 0 || tab > 4) return false;
+        int cnt = kEditOptionCounts[tab];
+        if (cnt > 0 && (opt < 0 || opt >= cnt)) return false;
+        if (cnt == 0) opt = 0;
+        o->tab = tab; o->opt = opt; o->optCount = cnt; o->menuReady = true;
+        return true;
+    }
+    if (stage == 5) {
+        uint32_t p = R32(EDIT_SHEET_PTR);
+        if (!InRam(p, EDIT_SHEET_COUNT + 4u)) return false;
+        int sel = RI32(p), cnt = RI32(p + EDIT_SHEET_COUNT);
+        if (cnt < 0 || cnt > 256) return false;
+        if (cnt > 0 && (sel < 0 || sel >= cnt)) return false;
+        if (cnt == 0) sel = 0;
+        o->sheetReady = true; o->sheetSel = sel; o->sheetCount = cnt;
+        return true;
+    }
+    if (stage == 6) {
+        if (!InRam(EDIT_COLOR_STATE, 16)) return false;
+        int ch = RI32(EDIT_COLOR_STATE);
+        int r = RI32(EDIT_COLOR_STATE + 4), g = RI32(EDIT_COLOR_STATE + 8), b = RI32(EDIT_COLOR_STATE + 12);
+        if (ch < 0 || ch > 2 || r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) return false;
+        o->colorReady = true; o->colorCh = ch; o->colorR = r; o->colorG = g; o->colorB = b;
+        return true;
+    }
+    return true;
+}
+
+static const char* EditChannelName(int ch)
+{
+    return ch == 0 ? "red" : (ch == 1 ? "green" : "blue");
+}
+
+static void EditSpeak(const EditSnap& e, bool screenName, Priority prio, const char* key)
+{
+    char line[260];
+    if (e.stage == 1 && e.menuReady) {
+        const char* tab = kEditTabNames[e.tab];
+        if (e.optCount <= 0) {
+            if (screenName) snprintf(line, sizeof line, "Profile Card editor. %s, tab %d of 5.", tab, e.tab + 1);
+            else            snprintf(line, sizeof line, "Tab %d of 5: %s.", e.tab + 1, tab);
+        } else {
+            const char* opt = EditOptionList(e.tab)[e.opt];
+            if (screenName) snprintf(line, sizeof line, "Profile Card editor. %s, row %d of %d: %s.", tab, e.opt + 1, e.optCount, opt);
+            else            snprintf(line, sizeof line, "Row %d of %d: %s.", e.opt + 1, e.optCount, opt);
+        }
+    } else if (e.stage == 5 && e.sheetReady) {
+        if (e.sheetCount <= 0) {
+            snprintf(line, sizeof line, "%sChange Sheet. No sheets.", screenName ? "Profile Card editor. " : "");
+        } else if (screenName) {
+            snprintf(line, sizeof line, "Profile Card editor. Change Sheet. Sheet %d of %d.", e.sheetSel + 1, e.sheetCount);
+        } else {
+            snprintf(line, sizeof line, "Change Sheet. Sheet %d of %d.", e.sheetSel + 1, e.sheetCount);
+        }
+    } else if (e.stage == 6 && e.colorReady) {
+        if (screenName)
+            snprintf(line, sizeof line, "Profile Card editor. Background Color. Red %d, green %d, blue %d. Editing %s.",
+                     e.colorR, e.colorG, e.colorB, EditChannelName(e.colorCh));
+        else
+            snprintf(line, sizeof line, "Red %d, green %d, blue %d. Editing %s.",
+                     e.colorR, e.colorG, e.colorB, EditChannelName(e.colorCh));
+    } else {
+        const char* st = EditStageName(e.stage);
+        if (st && screenName) snprintf(line, sizeof line, "Profile Card editor. %s. Not tracked yet.", st);
+        else if (st)          snprintf(line, sizeof line, "%s. Not tracked yet.", st);
+        else                  snprintf(line, sizeof line, "Profile Card editor. Not tracked yet.");
+    }
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void EditList(const EditSnap& e)
+{
+    char line[260];
+    if (e.stage == 1 && e.menuReady) {
+        SayRaw("Profile Card editor, 5 tabs.", Priority::High, "dbzar-menu", nullptr);
+        for (int t = 0; t < 5; t++) {
+            snprintf(line, sizeof line, "Tab %d of 5: %s.", t + 1, kEditTabNames[t]);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+            int cnt = kEditOptionCounts[t];
+            const char* const* opts = EditOptionList(t);
+            for (int o = 0; o < cnt && opts; o++) {
+                snprintf(line, sizeof line, "Row %d of %d: %s.", o + 1, cnt, opts[o]);
+                SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+            }
+        }
+    } else if (e.stage == 5 && e.sheetReady) {
+        snprintf(line, sizeof line, "Change Sheet, %d sheet%s.", e.sheetCount, e.sheetCount == 1 ? "" : "s");
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        for (int i = 0; i < e.sheetCount && i < 32; i++) {
+            snprintf(line, sizeof line, "Sheet %d%s.", i + 1, i == e.sheetSel ? ", selected" : "");
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+    } else if (e.stage == 6 && e.colorReady) {
+        snprintf(line, sizeof line, "Background Color. Red %d, green %d, blue %d. Editing %s.",
+                 e.colorR, e.colorG, e.colorB, EditChannelName(e.colorCh));
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    } else {
+        EditSpeak(e, true, Priority::High, nullptr);
     }
 }
 
@@ -1373,7 +1675,7 @@ static bool TeamBoostCmd(Command cmd)
 }
 
 // ---- Profile Card children (menuIds 9, 11, 12, 13) -------------------------
-static bool MenuChildApplies(int id) { return id == 9 || id == 11 || id == 12 || id == 13; }
+static bool MenuChildApplies(int id) { return id == 9 || id == 10 || id == 11 || id == 12 || id == 13; }
 static void MenuChildResetWatch(void)
 {
     g_annChildId = -1; g_annChildA = g_annChildB = g_annChildC = g_annChildD = -1;
@@ -1442,48 +1744,135 @@ static void ShopList(const ShopSnap& s)
     }
 }
 
-struct BattleDataSnap { int tab; uint32_t playTime, power, maxPower; int battles, victories, consec, maxConsec; };
+struct BattleDataSnap {
+    int tab;
+    uint32_t playTime, power, maxPower;
+    bool ratioKnown; float successRatio;
+    bool titleKnown; char title[48];
+    int battles, victories, consec, maxConsec;
+    int netBattles, netVictories;
+    int chCleared, chHits, chDamage; uint32_t chTime;
+};
+/// FUN_0011e45c: (wins - 3) / (games - 3) * 100, summed over the 4 mode tables and the
+/// 7 chapter progress bytes. Every term is read from the game's live tables; a bad
+/// pointer or range fails closed (the reader then says the ratio is unavailable).
+static bool BattleDataRatio(float* out)
+{
+    uint32_t mp = R32(PC_BD_RATIO_MODE_PTR);
+    if (!InRam(mp, 0x20)) return false;
+    if (!InRam(PC_BD_RATIO_WEIGHTS, 7)) return false;
+    int v3 = (int) R32(PC_BD_RATIO_A) + (int) R32(PC_BD_RATIO_B);
+    int v4 = 14;
+    for (int i = 0; i < 7; i++) {
+        if (!InRam(AR_PROGRESS_TABLE + 1u + (uint32_t) i * AR_PROGRESS_STRIDE, 1)) return false;
+        v4 += (int)(int8_t) R8(PC_BD_RATIO_WEIGHTS + (uint32_t) i);
+        v3 += (int)(int8_t) R8(AR_PROGRESS_TABLE + 1u + (uint32_t) i * AR_PROGRESS_STRIDE);
+    }
+    for (int i = 0; i < 4; i++) {
+        uint32_t p = R32(mp + (uint32_t) i * 4u + 0x10u);
+        if (!InRam(p, 4)) return false;
+        int cnt = (int) R16(p + 2);
+        if (cnt < 0 || cnt > 512) return false;
+        v4 += cnt;
+        for (int k = 0; k < cnt; k++) {
+            uint32_t a = PC_BD_RATIO_BITS + (uint32_t) i * 0x40u + ((uint32_t) k >> 4) * 4u;
+            if (!InRam(a, 4)) return false;
+            uint32_t b = R32(a);
+            if (((b >> ((k & 0xf) * 2)) & 3u) == 2u) v3++;
+        }
+    }
+    int den = v4 - 3, num = v3 - 3;
+    *out = den > 0 ? (float)((double) num * 100.0 / (double) den) : 0.0f;
+    return true;
+}
+/// Current Title (FUN_000e1ed0): title id 0 means none; otherwise the name is the string
+/// at menu container +0xA8 -> +0x18 string table [id].
+static bool BattleDataTitle(char* out, int cap)
+{
+    if (out && cap > 0) out[0] = 0;
+    uint32_t id = R32(PC_BD_TITLE_ID);
+    if (id == 0 || id > 200) return false;
+    uint32_t c = R32(PC_MENU_CONTAINER);
+    if (!InRam(c, 0xB0)) return false;
+    uint32_t cont = R32(c + 0xA8);
+    if (!InRam(cont, 0x20)) return false;
+    uint32_t tbl = R32(cont + 0x18);
+    if (!InRam(tbl, 4)) return false;
+    uint32_t tp = R32(tbl + id * 4u);
+    if (!InRam(tp, 2)) return false;
+    DecodeUtf16Text(tp, out, cap);
+    return out && out[0] != 0;
+}
+
 static bool BattleDataRead(BattleDataSnap* o)
 {
     int tab = RI32(PC_BD_TAB);
     if (tab < 0 || tab > 3) return false;
     o->tab = tab;
     o->playTime = 0; o->power = 0; o->maxPower = 0;
+    o->ratioKnown = false; o->successRatio = 0.0f;
+    o->titleKnown = false; o->title[0] = 0;
     o->battles = o->victories = o->consec = o->maxConsec = 0;
+    o->netBattles = o->netVictories = 0;
+    o->chCleared = o->chHits = o->chDamage = 0; o->chTime = 0;
     if (tab == 0) {
         o->playTime = R32(PC_PLAY_TIME);
         o->power = R32(PC_POWER_LEVEL);
         o->maxPower = R32(PC_MAX_POWER);
+        o->ratioKnown = BattleDataRatio(&o->successRatio);
+        o->titleKnown = BattleDataTitle(o->title, sizeof o->title);
     } else if (tab == 1) {
         o->battles = (int) R16(PC_AR_STATS);
         o->victories = (int) R16(PC_AR_STATS + 2);
         o->consec = (int) R16(PC_AR_STATS + 4);
         o->maxConsec = (int) R16(PC_AR_STATS + 6);
+    } else if (tab == 2) {
+        o->netBattles = (int) R16(PC_BD_NET_STATS);
+        o->netVictories = (int) R16(PC_BD_NET_STATS + 2);
+    } else {
+        o->chCleared = (int) R32(PC_BD_CH_COUNT);
+        o->chTime = R32(PC_BD_CH_TIME);
+        o->chHits = (int) R16(PC_BD_CH_HITS);
+        o->chDamage = (int) R16(PC_BD_CH_DMG);
     }
     return true;
 }
 
 static void BattleDataSpeak(const BattleDataSnap& d, bool screenName, Priority prio, const char* key)
 {
-    char line[256];
+    char line[320];
     const char* tab = kBattleDataTabs[d.tab];
+    const char* pre = screenName ? "Battle Data. " : "";
     if (d.tab == 0) {
         uint32_t t = d.playTime;
         const uint32_t cap = 999u * 3600u + 59u * 60u + 59u;
         if (t > cap) t = cap;
         uint32_t h = t / 3600u, m = (t / 60u) % 60u, s = t % 60u;
-        snprintf(line, sizeof line, "%s%s. Play time %u:%02u:%02u. Power level %u. Max power level %u.",
-                 screenName ? "Battle Data. " : "", tab,
-                 (unsigned) h, (unsigned) m, (unsigned) s,
-                 (unsigned) d.power, (unsigned) d.maxPower);
+        char ratio[64], title[72];
+        if (d.ratioKnown) snprintf(ratio, sizeof ratio, "Success ratio %.1f%%.", d.successRatio);
+        else snprintf(ratio, sizeof ratio, "Success ratio unavailable.");
+        if (R32(PC_BD_TITLE_ID) == 0) snprintf(title, sizeof title, "No current title.");
+        else if (d.titleKnown) snprintf(title, sizeof title, "Current title %s.", d.title);
+        else snprintf(title, sizeof title, "Current title unavailable.");
+        snprintf(line, sizeof line, "%s%s. Play time %u:%02u:%02u. %s Power level %u. Max power level %u. %s",
+                 pre, tab, (unsigned) h, (unsigned) m, (unsigned) s, ratio,
+                 (unsigned) d.power, (unsigned) d.maxPower, title);
     } else if (d.tab == 1) {
         double ratio = d.battles > 0 ? 100.0 * (double) d.victories / (double) d.battles : 0.0;
         snprintf(line, sizeof line,
                  "%s%s. Battles %d. Victories %d. Victory ratio %.2f%%. Consecutive wins %d. Max consecutive %d.",
-                 screenName ? "Battle Data. " : "", tab, d.battles, d.victories, ratio,
-                 d.consec, d.maxConsec);
+                 pre, tab, d.battles, d.victories, ratio, d.consec, d.maxConsec);
+    } else if (d.tab == 2) {
+        double ratio = d.netBattles > 0 ? 100.0 * (double) d.netVictories / (double) d.netBattles : 0.0;
+        snprintf(line, sizeof line, "%s%s. Battles %d. Victories %d. Victory ratio %.2f%%.",
+                 pre, tab, d.netBattles, d.netVictories, ratio);
     } else {
-        snprintf(line, sizeof line, "%s%s. Not tracked yet.", screenName ? "Battle Data. " : "", tab);
+        // FUN_000dbd68: time is in frames at 60 fps, drawn h:m:s.
+        uint32_t t = d.chTime;
+        uint32_t h = (t / 3600u) / 60u, m = (t / 3600u) % 60u, s = (t / 60u) % 60u;
+        if (h >= 1000u) { h = 99u; m = 59u; }
+        snprintf(line, sizeof line, "%s%s. Cleared %d. Time %02u:%02u:%02u. Hits %d. Damage %d.",
+                 pre, tab, d.chCleared, (unsigned) h, (unsigned) m, (unsigned) s, d.chHits, d.chDamage);
     }
     SayRaw(line, prio, "dbzar-menu", key);
 }
@@ -1577,6 +1966,18 @@ static bool MenuChildRead(int id, int* A, int* B, int* C, int* D)
         BattleDataSnap d;
         if (!BattleDataRead(&d)) return false;
         *A = d.tab;
+        if (d.tab == 2) { *B = d.netBattles; *C = d.netVictories; }
+        else if (d.tab == 3) { *B = d.chCleared; *C = (int) d.chTime; *D = d.chHits * 65536 + d.chDamage; }
+        return true;
+    }
+    if (id == 10) {
+        EditSnap e;
+        if (!EditRead(&e)) return false;
+        *A = e.stage;
+        *B = e.menuReady ? e.tab : 0;
+        *C = e.menuReady ? e.opt : 0;
+        if (e.stage == 5) *D = e.sheetSel * 300 + e.sheetCount + 1;
+        else if (e.stage == 6) *D = e.colorCh * 1000000 + e.colorR * 10000 + e.colorG * 100 + e.colorB + 1;
         return true;
     }
     RecordSnap r;
@@ -1596,6 +1997,7 @@ static bool MenuChildRead(int id, int* A, int* B, int* C, int* D)
 static void MenuChildSpeak(int id, bool screenName, Priority prio, const char* key)
 {
     if (id == 9) { ShopSnap s; if (ShopRead(&s)) ShopSpeak(s, screenName, prio, key); return; }
+    if (id == 10) { EditSnap e; if (EditRead(&e)) EditSpeak(e, screenName, prio, key); return; }
     if (id == 11) { BattleDataSnap d; if (BattleDataRead(&d)) BattleDataSpeak(d, screenName, prio, key); return; }
     RecordSnap r;
     if (id == 12 && RecordRead(PC_LOG_PTR, PC_LOG_RECORDS, &r)) { RecordSpeak(true, r, screenName, prio, key); return; }
@@ -1605,6 +2007,7 @@ static void MenuChildSpeak(int id, bool screenName, Priority prio, const char* k
 static void MenuChildList(int id)
 {
     if (id == 9) { ShopSnap s; if (ShopRead(&s)) ShopList(s); return; }
+    if (id == 10) { EditSnap e; if (EditRead(&e)) EditList(e); return; }
     if (id == 11) { BattleDataSnap d; if (BattleDataRead(&d)) BattleDataSpeak(d, true, Priority::High, nullptr); return; }
     if (id == 12) { RecordListSpeak(true, PC_LOG_RECORDS); return; }
     if (id == 13) { RecordListSpeak(false, PC_FRIEND_RECORDS); return; }
@@ -2892,9 +3295,14 @@ const Adapter kDragonBallZAnotherRoad = {
     "grid speaks the cursor slot and its booster, and the Booster Album speaks the "
     "selected booster's category, number and effect (read from the game's booster "
     "table). Profile Card's Shop, Battle Data, Battle Log and Friend List speak their "
-    "own cursors and readouts. "
-    "Not mapped yet: battle controls, the Profile Card editor, the Booster Shop list "
-    "and the Battle Data success ratio and title.\n"
+    "own cursors and readouts; Battle Data also speaks the success ratio, current title, "
+    "Network Battle and Challenge stats. The Profile Card editor speaks its icon tabs "
+    "and options, Change Sheet list and Background Color picker; its stamp and text "
+    "sub-screens still refuse. When the Booster Shop is open from the album it speaks "
+    "its booster lists, prices and money (mapped from the decompile). "
+    "Not mapped yet: battle controls, the editor's stamp and text sub-screens, "
+    "post-battle screens, and populated Battle Log/Friend List records verified only "
+    "against synthetic RAM.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };
