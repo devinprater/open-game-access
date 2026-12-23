@@ -178,6 +178,37 @@ static void charSelSet(int id, uint32_t phase)
     w32(T_CS + 0x14, 0);
     w32(T_CS + 0x18, 0);
     w32(T_CS + 0x10 - 0x20, phase);
+    // Team Edit (phase 2) is gated on its module's own liveness bytes; the stale anchor
+    // keeps phase 2 on every screen visited afterwards, so the fixture mirrors the module.
+    w8(0x08AB9E00u, phase == 2 ? 1 : 0);   // Team Edit / Customize module live
+    w8(0x08AB9E01u, 0);                    // Customize grid flag off
+    w8(0x08AB9E03u, phase == 2 ? 1 : 0);   // row selector: 1 = row 0 (the character)
+    w8(0x08AB9439u, 0);                    // Booster Album flag off
+}
+
+// ---- Team Edit / Customize / Booster Album + Profile Card child fixtures -----------
+static const uint32_t T_TE_LIVE = 0x08AB9E00u, T_TE_CUST = 0x08AB9E01u, T_TE_ROW = 0x08AB9E03u;
+static const uint32_t T_TE_MASK = 0x08ABA2F8u, T_TE_SAVED = 0x08B22B10u;
+static const uint32_t T_CUST_CC = 0x08AB9F68u, T_CUST_CR = 0x08AB9F6Cu, T_CUST_SLOTS = 0x08AB9B2Cu;
+static const uint32_t T_DEFS_PTR = 0x08AB9B24u, T_DEFS = 0x08982000u;
+static const uint32_t T_ALBUM_LIVE = 0x08AB9439u, T_ALBUM_CAT = 0x08AB943Au, T_ALBUM_BLOCKS = 0x08AB943Cu;
+static const uint32_t T_SHOP_VAR = 0x089ED8E0u, T_SHOP = 0x08980000u;
+static const uint32_t T_BD_TAB = 0x08AB7D44u, T_PLAY = 0x08B1D8F8u, T_POWER = 0x08B1DFF8u, T_MAXPOWER = 0x08B1DFFCu, T_ARSTATS = 0x08B1E000u;
+static const uint32_t T_LOG_VAR = 0x08AB7D4Cu, T_LOG_REC = 0x08B1E010u;
+static const uint32_t T_FRIEND_VAR = 0x08AB8024u, T_FRIEND_REC = 0x08B20590u;
+static const uint32_t T_SCRATCH = 0x08986000u;
+
+/// The live booster table shape: u16 count at +2, u32 entries at +4.
+///   id 0 Normal Health rank1 1pt (0x00010001), id 1 Normal Rush rank1 1pt (0x00011801),
+///   id 2 Power Up 25pts (cat1, 0x00004019), id 3 Ultimate 60pts (cat2, 0x0000803c).
+static void boosterDefsFixture(void)
+{
+    w32(T_DEFS_PTR, T_DEFS);
+    w16(T_DEFS + 2, 4);
+    w32(T_DEFS + 4 + 0 * 4, 0x00010001u);
+    w32(T_DEFS + 4 + 1 * 4, 0x00011801u);
+    w32(T_DEFS + 4 + 2 * 4, 0x00004019u);
+    w32(T_DEFS + 4 + 3 * 4, 0x0000803Cu);
 }
 static void rosterSet(void)
 {
@@ -1028,8 +1059,8 @@ int main(void)
     menuSet(11, 0, 0);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("the battle-records screen (menuId 11) is named too",
-       NSPOKEN == 1 && said("View your battle records."));
+    ok("the battle-records screen (menuId 11) speaks its Battle Data readout",
+       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 0:00:00. Power level 0. Max power level 0."));
 
     // Refusals: a state struct that fails validation is NOT a menu.
     setup();
@@ -1549,6 +1580,336 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("field pause confirm cursor out of range is refused",
        !said("Confirm") && said("No cities yet"));
+
+
+    // ---------------------------------------------------------------- Team Edit boosters
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(23, 2);                         // Team Edit, Future Trunks, row 0
+    boosterDefsFixture();
+    w32(T_TE_MASK, 0x27);                      // locked bits 0,1,2,5 (screen's 4 padlocks)
+    for (int s = 0; s < 9; s++) w16(T_TE_SAVED + 23 * 0x12 + s * 2, 0x8000);
+    w16(T_TE_SAVED + 23 * 0x12 + 4 * 2, 0);    // slot 4 (row1 col1) = Health +1
+    w16(T_TE_SAVED + 23 * 0x12 + 3 * 2, 1);    // slot 3 (row1 col0) = Rush +1
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Team Edit speaks the character and the highlighted row",
+       NSPOKEN == 1 && said("Team Edit. Future Trunks. Row 1 of 2: Future Trunks."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Team Edit echo names the highlighted row", NSPOKEN == 1 && said("Row 1 of 2: Future Trunks."));
+    w8(T_TE_ROW, 0);                           // row 1 = OK
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Team Edit row 2 is OK", NSPOKEN == 1 && said("Team Edit. Future Trunks. Row 2 of 2: OK."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Team Edit lists the nine slots with their booster words",
+       said("5 of 9 slots unlocked, 2 boosters set.") &&
+       said("Row 1 column 1: locked.") &&
+       said("Row 1 column 2: locked.") &&
+       said("Row 2 column 1: Rush up, 1 point.") &&
+       said("Row 2 column 2: Health up, 1 point.") &&
+       said("Row 3 column 3: empty."));
+    // mask unreadable: no locked/empty claim, boosters still read
+    w32(T_TE_MASK, 0xFFFF);
+    w8(T_TE_ROW, 1);
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("an invalid lock mask says Lock state unknown and still names a set booster",
+       said("Lock state unknown, 2 boosters set.") && said("Row 2 column 2: Health up, 1 point.")
+       && !said("locked") && !said("empty"));
+    // ⛔ the stale anchor: phase 2 with the Team Edit module gone must be refused.
+    w8(T_TE_LIVE, 0);
+    w32(T_TE_MASK, 0x27);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("stale phase-2 anchor with the Team Edit module gone is refused",
+       NSPOKEN == 1 && said("Not in story mode.") && !said("Team Edit"));
+    ok("and Ready() is false for the stale phase-2 anchor", !oga::RD());
+    // Album flag set while the anchor still says phase 2: also not Team Edit
+    charSelSet(23, 2);
+    w8(T_ALBUM_LIVE, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("phase 2 with the Booster Album flag set is not Team Edit",
+       !said("Team Edit. Future Trunks.") && said("Booster"));
+
+    // ---------------------------------------------------------------- Customize grid
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(23, 2);
+    w8(T_TE_CUST, 1);
+    boosterDefsFixture();
+    w32(T_TE_MASK, 0x27);
+    for (int i = 0; i < 9; i++) w32(T_CUST_SLOTS + i * 0x4c, 0xFFFFFFFFu);  // empty = -1
+    w32(T_CUST_CC, 1); w32(T_CUST_CR, 1);      // center: mem index col*3+row = 4
+    w32(T_CUST_SLOTS + 4 * 0x4c, 0);           // id 0 = Health up 1 point
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Customize names the cursor slot and its booster",
+       NSPOKEN == 1 && said("Customize. Row 2, column 2: Health up, 1 point."));
+    w32(T_CUST_CC, 0); w32(T_CUST_CR, 0);      // top-left: lock mask bit 0 set
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Customize says locked for a padlocked slot",
+       NSPOKEN == 1 && said("Customize. Row 1, column 1: locked."));
+    w32(T_CUST_CC, 0); w32(T_CUST_CR, 2);      // bottom-left: open, no booster
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Customize says empty for an open slot with no booster",
+       NSPOKEN == 1 && said("Customize. Row 3, column 1: empty."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Customize lists all nine slots row by row",
+       said("Customize, 9 slots.") && said("Row 1, column 1: locked.")
+       && said("Row 2, column 2: Health up, 1 point.") && said("Row 3, column 1: empty."));
+    // frame watch on a cursor move
+    w32(T_CUST_CC, 1); w32(T_CUST_CR, 2);      // row 3 col 2: mem 1*3+2 = 5 (no booster)
+    clear();
+    oga::FR();
+    ok("Customize frame watch announces the first sighting",
+       NSPOKEN == 1 && (said("Customize. Row 3, column 2: empty.") || said("Row 3, column 2: empty.")));
+    w32(T_CUST_CC, 1); w32(T_CUST_CR, 1);
+    clear();
+    oga::FR();
+    ok("Customize frame watch speaks a cursor move", NSPOKEN == 1 && said("Row 2, column 2: Health up, 1 point."));
+    clear();
+    oga::FR();
+    ok("and the same cursor does not repeat", NSPOKEN == 0);
+    // out-of-range cursor refuses
+    w32(T_CUST_CC, 5);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a Customize cursor out of range refuses", NSPOKEN == 1 && said("Customize. Not tracked yet."));
+
+    // ---------------------------------------------------------------- Booster Album
+    setup();
+    oga::AT(&H);
+    rosterSet();
+    charSelSet(23, 2);
+    w8(T_TE_CUST, 1);
+    w8(T_ALBUM_LIVE, 1);
+    boosterDefsFixture();
+    w16(T_ALBUM_CAT, 0);
+    w16(T_ALBUM_BLOCKS + 0x200, 3);            // count
+    w16(T_ALBUM_BLOCKS + 0x202, 1);            // cursor -> id 1 = NO.2 Rush
+    w16(T_ALBUM_BLOCKS + 0 * 2, 0);
+    w16(T_ALBUM_BLOCKS + 1 * 2, 1);
+    w16(T_ALBUM_BLOCKS + 2 * 2, 2);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Booster Album speaks category, position, number and effect",
+       NSPOKEN == 1 && said("Booster Album. Normal Booster, item 2 of 3: NO.2, Rush up, 1 point."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Booster Album echo is item + number + effect",
+       NSPOKEN == 1 && said("Item 2 of 3: NO.2, Rush up, 1 point."));
+    w16(T_ALBUM_BLOCKS + 0x202, 2);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Booster Album names a Power Up booster from the table",
+       NSPOKEN == 1 && said("NO.3, Power Up Booster, 25 points."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Booster Album lists its owned boosters",
+       said("Normal Booster, 3 boosters.") && said("NO.1: Health up, 1 point.")
+       && said("NO.2: Rush up, 1 point.") && said("NO.3: Power Up Booster, 25 points."));
+    // definition table unreadable -> the album's own NO.N label, never a guessed effect
+    w32(T_DEFS_PTR, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Booster Album falls back to the NO.N label when the table is unreadable",
+       NSPOKEN == 1 && said("NO.3, Booster 3.") && !said("Ultimate") && !said("Power Up"));
+    boosterDefsFixture();
+    // Booster Shop tab is an explicit scoped refusal
+    w16(T_ALBUM_CAT, 3);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the Booster Shop tab is a scoped refusal",
+       NSPOKEN == 1 && said("Booster Album. Booster Shop. Not tracked yet."));
+    // frame watch on first sighting + cursor move: leave the album first, as the game
+    // does, so the latch resets and the entry is a fresh sighting.
+    w8(T_ALBUM_LIVE, 0);
+    clear();
+    oga::FR();
+    w8(T_ALBUM_LIVE, 1);
+    w16(T_ALBUM_CAT, 0);
+    w16(T_ALBUM_BLOCKS + 0x202, 0);
+    clear();
+    oga::FR();
+    ok("Booster Album frame watch announces the album on first sighting",
+       NSPOKEN == 1 && said("Booster Album. Normal Booster, item 1 of 3: NO.1, Health up, 1 point."));
+    w16(T_ALBUM_BLOCKS + 0x202, 1);
+    clear();
+    oga::FR();
+    ok("and a cursor move speaks the new booster",
+       NSPOKEN == 1 && said("Item 2 of 3: NO.2, Rush up, 1 point."));
+    clear();
+    oga::FR();
+    ok("and the same album cursor does not repeat", NSPOKEN == 0);
+
+    // ---------------------------------------------------------------- Shop (menuId 9)
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(9, 0, 0);
+    w32(T_SHOP_VAR, T_SHOP);
+    w32(T_SHOP + 0x503C, 0);                   // tab 0 = Stamp: S Size
+    w32(T_SHOP + 0x5048, 1234);                // money
+    w32(T_SHOP + 0, 1);                        // cursor on item 2
+    w32(T_SHOP + 0x1008, 2);                   // count
+    w32(T_SHOP + 8 + 0 * 16, 0);     w32(T_SHOP + 8 + 0 * 16 + 4, 1200);
+    w32(T_SHOP + 8 + 1 * 16, 16);    w32(T_SHOP + 8 + 1 * 16 + 4, 1500);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Shop speaks tab, item number, price and money",
+       NSPOKEN == 1 && said("Shop. Stamp: S Size. Item 2 of 2: NO.17, 1500 zenie. You have 1234 zenie."));
+    clear();
+    oga::CM(oga::Command::MenuPrev);
+    ok("Shop echo is the item and price", NSPOKEN == 1 && said("Item 2 of 2: NO.17, 1500 zenie."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Shop lists its items and money",
+       said("Stamp: S Size, 2 items. You have 1234 zenie.") && said("NO.1: 1200 zenie.")
+       && said("NO.17: 1500 zenie."));
+    w32(T_SHOP + 0x503C, 4);                   // tab 4 = Sheet, empty
+    w32(T_SHOP + 4 * 0x100C + 0x1008, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Shop empty tab speaks its name, no items and money",
+       NSPOKEN == 1 && said("Shop. Sheet. No items. You have 1234 zenie."));
+    // unreadable shop state falls back to the generic screen name
+    w32(T_SHOP_VAR, 0x1234);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Shop with an unreadable state falls back to the screen name",
+       NSPOKEN == 1 && said("Buy materials for creating Profile Cards."));
+
+    // ---------------------------------------------------------------- Battle Data (menuId 11)
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(11, 0, 0);
+    w32(T_BD_TAB, 0);
+    w32(T_PLAY, 3661);                         // 1:01:01
+    w32(T_POWER, 10000);
+    w32(T_MAXPOWER, 10000);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Data Game Info speaks play time and power levels",
+       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 1:01:01. Power level 10000. Max power level 10000."));
+    w32(T_BD_TAB, 1);
+    w16(T_ARSTATS, 10); w16(T_ARSTATS + 2, 7); w16(T_ARSTATS + 4, 3); w16(T_ARSTATS + 6, 5);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Data Another Road speaks battles, victories, ratio and streaks",
+       NSPOKEN == 1 && said("Battle Data. Another Road. Battles 10. Victories 7. Victory ratio 70.00%. Consecutive wins 3. Max consecutive 5."));
+    w32(T_BD_TAB, 2);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Data Network Battle tab is a scoped refusal",
+       NSPOKEN == 1 && said("Battle Data. Network Battle. Not tracked yet."));
+    // frame watch on tab change: leave to the Profile Card menu, then re-enter
+    menuSet(5, 0, 0);
+    clear();
+    oga::FR();
+    menuSet(11, 0, 0);
+    w32(T_BD_TAB, 0);
+    clear();
+    oga::FR();
+    ok("Battle Data frame watch announces the screen on first sighting",
+       NSPOKEN == 1 && said("Battle Data. Game Info. Play time 1:01:01."));
+    w32(T_BD_TAB, 3);
+    clear();
+    oga::FR();
+    ok("Battle Data frame watch speaks a tab change",
+       NSPOKEN == 1 && said("Battle Data. Challenge. Not tracked yet."));
+
+    // ---------------------------------------------------------------- Battle Log (menuId 12)
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(12, 0, 0);
+    w32(T_LOG_VAR, T_SCRATCH);
+    w32(T_SCRATCH, 2);                         // selected row 3
+    w32(T_SCRATCH + 4, 0);
+    for (int i = 0; i < 20; i++) menuPutAscii(T_LOG_REC + i * 0x1E0 + 0x10, "NO DATA");
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Log speaks an empty row", NSPOKEN == 1 && said("Battle Log. Row 3 of 20: no data."));
+    menuPutAscii(T_LOG_REC + 2 * 0x1E0 + 0x10, "VEGETA");
+    w32(T_LOG_REC + 2 * 0x1E0 + 0x1C8, 4200);
+    w16(T_LOG_REC + 2 * 0x1E0 + 0x1D8, 4);
+    w16(T_LOG_REC + 2 * 0x1E0 + 0x1DA, 1);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Log reads a populated record",
+       NSPOKEN == 1 && said("Battle Log. Row 3 of 20: VEGETA. Power level 4200. 4 wins, 1 loss."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Battle Log lists only rows with data", said("Battle Log, 20 rows.") && said("Row 3: VEGETA.") && !said("NO DATA"));
+    // empty list
+    menuPutAscii(T_LOG_REC + 2 * 0x1E0 + 0x10, "NO DATA");
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Battle Log with no records says so", said("No battle records."));
+    // frame watch on a cursor move: leave to the Profile Card menu, then re-enter
+    menuSet(5, 0, 0);
+    clear();
+    oga::FR();
+    menuSet(12, 0, 0);
+    w32(T_SCRATCH, 0);
+    clear();
+    oga::FR();
+    ok("Battle Log frame watch announces the log on first sighting",
+       NSPOKEN == 1 && said("Battle Log. Row 1 of 20: no data."));
+    w32(T_SCRATCH, 1);
+    clear();
+    oga::FR();
+    ok("Battle Log frame watch speaks a cursor move", NSPOKEN == 1 && said("Row 2 of 20: no data."));
+    clear();
+    oga::FR();
+    ok("and the same log cursor does not repeat", NSPOKEN == 0);
+
+    // ---------------------------------------------------------------- Friend List (menuId 13)
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuSet(13, 0, 0);
+    w32(T_FRIEND_VAR, T_SCRATCH);
+    w32(T_SCRATCH, 5);                         // selected row 6
+    w32(T_SCRATCH + 4, 0);
+    for (int i = 0; i < 20; i++) menuPutAscii(T_FRIEND_REC + i * 0x1E0 + 0x10, "NO DATA");
+    menuPutAscii(T_FRIEND_REC + 5 * 0x1E0 + 0x10, "GOKU");
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Friend List reads a saved card's name", NSPOKEN == 1 && said("Friend List. Row 6 of 20: GOKU."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Friend List lists only cards that exist",
+       said("Friend List, 20 rows.") && said("Row 6: GOKU.") && !said("No friend cards."));
+    menuPutAscii(T_FRIEND_REC + 5 * 0x1E0 + 0x10, "NO DATA");
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Friend List with no cards says so", said("No friend cards."));
+    menuSet(5, 0, 0);
+    clear();
+    oga::FR();
+    menuSet(13, 0, 0);
+    w32(T_SCRATCH, 0);
+    clear();
+    oga::FR();
+    ok("Friend List frame watch announces the list on first sighting",
+       NSPOKEN == 1 && said("Friend List. Row 1 of 20: no data."));
+    // unreadable state falls back to the engine screen name
+    w32(T_FRIEND_VAR, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Friend List with an unreadable state falls back to the screen name",
+       NSPOKEN == 1 && said("View the profile cards of your friends and rivals."));
 
     oga::DT();
 

@@ -568,7 +568,7 @@ static bool MenuItemDesc(const MenuSnap& m, int idx, char* out, int cap)
 /// appends the game's description for rows whose label came from the fixed table.
 static void MenuSpeak(const MenuSnap& m, bool screenName, bool withDesc, Priority prio, const char* key)
 {
-    char scr[48], item[200], line[400];
+    char scr[80], item[200], line[400];
     MenuScreenLabel(m.id, scr, sizeof scr);
     if (m.count <= 0) {
         snprintf(line, sizeof line, "%s.", scr);
@@ -597,7 +597,7 @@ static void MenuSpeak(const MenuSnap& m, bool screenName, bool withDesc, Priorit
 /// Every item of the current screen, one line each.
 static void MenuSpeakList(const MenuSnap& m)
 {
-    char scr[48], item[200], line[288];
+    char scr[80], item[200], line[320];
     MenuScreenLabel(m.id, scr, sizeof scr);
     snprintf(line, sizeof line, "%s, %d items.", scr, m.count);
     SayRaw(line, Priority::High, "dbzar-menu", nullptr);
@@ -635,6 +635,14 @@ static bool CharSelRead(uint32_t cur, CharSnap* out)
     if (R32(cur + 4) != 0 || R32(cur + 8) != 0) return false;
     int phase = (int) R32(cur - CS_PHASE_FROM_CURSOR);
     if (phase < 0 || phase > CS_PHASE_MAX) return false;
+    // ⛔ The anchor LINGERS with phase 2 on every screen visited after Team Edit (measured
+    // on Stage Select, the main menu and Profile Card), so phase 2 requires the Team Edit
+    // module's own bytes: live flag 1, Customize grid flag 0, Booster Album flag 0.
+    if (phase == 2) {
+        if (R8(0x08AB9E00u) != 1) return false;
+        if (R8(0x08AB9E01u) != 0) return false;
+        if (R8(0x08AB9439u) != 0) return false;
+    }
     uint32_t w = R32(cur);
     if (phase == 1) {
         int player = (int)(w & 0xFFFFu);
@@ -929,6 +937,721 @@ static void StageSpeakList(const StageSnap& s)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Team Edit / Customize / Booster Album (Another Road) and Profile Card's
+// children (menuIds 9, 11, 12, 13)
+// ---------------------------------------------------------------------------
+// DECOMPILE + LIVE (2026-12-22, ULUS10234 v1.00; docs/research/dbzar-menus-adapter.md,
+// "Fourth pass"). Every address is the runtime value read live in PPSSPP and tied to a
+// decompiled accessor. The relocated data base is 0x08A83B50; rodata/data addresses add
+// to 0x08804000.
+//
+// Team Edit, Customize and Booster Album are ONE module whose state is static:
+//   0x08AB9E00 byte  1 while Team Edit or Customize is up, 0 after leaving (cross)
+//   0x08AB9E01 byte  1 while the Customize booster grid is open
+//   0x08AB9E03 byte  Team Edit row selector: 1 = row 0 (the character), 0 = row 1 (OK)
+//   0x08AB9F68/6C    Customize grid cursor: i32 column, row (0..2)
+//   0x08AB9B2C       Customize grid slots: 9 x 0x4c, index col*3+row; +0 i32 booster id
+//                    (-1 = no booster); +4..+0x11 the decoded info the game stores there
+//   0x08ABA2F8 u32   lock mask: bit (row*3+col) set = slot LOCKED (the padlock icon);
+//                    verified live: 0x27 -> top row x3 + middle-right, matching the screen
+//   0x08AB9B24 ptr   booster definition table: u16 count at +2, u32 entries at +4:
+//                    bits 0..10 points, 11..13 stat (0..7), 14..15 category (0 Normal,
+//                    1 Power Up, 2 Ultimate), 16..19 rank 1..9, 20..23 target, 24..31 flags
+//   0x08B22B10       SAVED per-character boosters: 24 chars x 0x12 bytes (9 u16);
+//                    0x8000 = empty, else id = low 9 bits; index row*3+col
+//   0x08AB9439 byte  1 while the Booster Album is up
+//   0x08AB943A s16   album category 0..3 (3 = Booster Shop)
+//   0x08AB943C       per-category blocks stride 0x206: u16 ids[256] at +0, count u16 at
+//                    +0x200, cursor u16 at +0x202, top u16 at +0x204
+//
+// ⛔ The character-select anchor LINGERS with phase 2 on every screen visited after Team
+// Edit (measured on Stage Select, the main menu and Profile Card), so phase 2 is gated in
+// CharSelRead on the Team Edit module's own byte above. Without it the reader spoke
+// "Team Edit" over the main menu.
+//
+// Profile Card's children run on the engine menu S with count = 0, so they have their own
+// state:
+//   menuId 9  Shop. *0x089ED8E0 -> 0x5064-byte state: tab at +0x503C (0..4), money at
+//             +0x5048; per-tab block stride 0x100C: cursor at +0, count at +0x1008, items
+//             at +8 stride 16 = { u32 item_id, u32 price, u32 ?, f32 alpha }.
+//   menuId 11 Battle Data. Tab at 0x08AB7D44 (0..3). Tab 0 Game Info: play-time seconds
+//             at 0x08B1D8F8, power level 0x08B1DFF8, max power 0x08B1DFFC. Tab 1 Another
+//             Road: u16 battles, victories, consecutive wins, max consecutive at
+//             0x08B1E000..0x08B1E006. Tabs 2/3 are named only. Success ratio (computed by
+//             FUN_0011e45c from stats not isolated) and Current Title are NOT read.
+//   menuId 12 Battle Log. *0x08AB7D4C -> { i32 selected, i32 top }; 20 records at
+//             0x08B1E010 stride 0x1E0: ASCII name at +0x10 ("NO DATA" when empty), power
+//             level u32 at +0x1C8, wins u16 at +0x1D8, losses u16 at +0x1DA (offsets from
+//             FUN_000dc9e4; only the empty-record state was verifiable on a fresh save).
+//   menuId 13 Friend List. *0x08AB8024 -> { i32 selected, i32 top }; 20 records at
+//             0x08B20590 stride 0x1E0, name at +0x10.
+//   menuId 10 (profile card editor) is a graphical editor with icon tabs and no readable
+//   list; it keeps the screen-name-only behaviour (scoped negative).
+
+constexpr uint32_t TE_MODULE_LIVE    = 0x08AB9E00u;
+constexpr uint32_t TE_CUSTOMIZE_ON   = 0x08AB9E01u;
+constexpr uint32_t TE_ROW_FLAG       = 0x08AB9E03u;
+constexpr uint32_t TE_UNLOCK_MASK    = 0x08ABA2F8u;
+constexpr uint32_t TE_SAVED_SLOTS    = 0x08B22B10u;
+constexpr uint32_t TE_SAVED_CHAR_LEN = 0x12u;
+constexpr uint32_t ALBUM_ACTIVE      = 0x08AB9439u;
+constexpr uint32_t ALBUM_CATEGORY    = 0x08AB943Au;
+constexpr uint32_t ALBUM_BLOCKS      = 0x08AB943Cu;
+constexpr uint32_t ALBUM_STRIDE      = 0x206u;
+constexpr uint32_t CUST_CURSOR_COL   = 0x08AB9F68u;
+constexpr uint32_t CUST_CURSOR_ROW   = 0x08AB9F6Cu;
+constexpr uint32_t CUST_SLOTS        = 0x08AB9B2Cu;
+constexpr uint32_t CUST_SLOT_STRIDE  = 0x4Cu;
+constexpr uint32_t BOOSTER_DEFS_PTR  = 0x08AB9B24u;
+
+constexpr uint32_t PC_SHOP_PTR          = 0x089ED8E0u;
+constexpr uint32_t PC_SHOP_TAB          = 0x503Cu;
+constexpr uint32_t PC_SHOP_MONEY        = 0x5048u;
+constexpr uint32_t PC_SHOP_BLOCK_STRIDE = 0x100Cu;
+constexpr uint32_t PC_SHOP_COUNT        = 0x1008u;
+constexpr uint32_t PC_BD_TAB            = 0x08AB7D44u;
+constexpr uint32_t PC_PLAY_TIME         = 0x08B1D8F8u;
+constexpr uint32_t PC_POWER_LEVEL       = 0x08B1DFF8u;
+constexpr uint32_t PC_MAX_POWER         = 0x08B1DFFCu;
+constexpr uint32_t PC_AR_STATS          = 0x08B1E000u;
+constexpr uint32_t PC_LOG_PTR           = 0x08AB7D4Cu;
+constexpr uint32_t PC_LOG_RECORDS       = 0x08B1E010u;
+constexpr uint32_t PC_FRIEND_PTR        = 0x08AB8024u;
+constexpr uint32_t PC_FRIEND_RECORDS    = 0x08B20590u;
+constexpr uint32_t PC_REC_STRIDE        = 0x1E0u;
+constexpr int      PC_RECORD_ROWS       = 20;
+
+static const char* const kBoosterStats[8] = {
+    "Health", "Ki", "Defense", "Rush", "Smash", "Energy Blast", "Chasing ATK", "Special ATK"
+};
+static const char* const kAlbumCategories[4] = {
+    "Normal Booster", "Power Up Booster", "Ultimate Booster", "Booster Shop"
+};
+static const char* const kShopTabs[5] = {
+    "Stamp: S Size", "Stamp: L Size", "Title", "Stamp: M Size", "Sheet"
+};
+static const char* const kBattleDataTabs[4] = {
+    "Game Info", "Another Road", "Network Battle", "Challenge"
+};
+
+static bool TeamEditModuleLive(void) { return R8(TE_MODULE_LIVE) == 1; }
+static bool AlbumLive(void) { return R8(ALBUM_ACTIVE) != 0; }
+static bool CustomizeLive(void) { return TeamEditModuleLive() && R8(TE_CUSTOMIZE_ON) != 0 && !AlbumLive(); }
+static bool TeamEditLive(void) { return TeamEditModuleLive() && R8(TE_CUSTOMIZE_ON) == 0 && !AlbumLive(); }
+
+/// Decode booster `id` from the live definition table into the game's own wording.
+/// Returns false when the table pointer or id cannot be read, so callers fall back to the
+/// album's own "NO.N" label (id + 1).
+static bool BoosterDesc(int id, char* out, int cap)
+{
+    if (out) out[0] = 0;
+    if (id < 0) return false;
+    uint32_t p = R32(BOOSTER_DEFS_PTR);
+    if (!InRam(p, 4)) return false;
+    int cnt = (int) R16(p + 2);
+    if (cnt <= 0 || cnt > 300 || id >= cnt) return false;
+    uint32_t ea = p + 4u + (uint32_t) id * 4u;
+    if (!InRam(ea, 4)) return false;
+    uint32_t v = R32(ea);
+    int cat = (int)((v >> 14) & 3u);
+    int stat = (int)((v >> 11) & 7u);
+    int val = (int)(v & 0x7FFu);
+    const char* pts = (val == 1) ? "point" : "points";
+    if (cat == 0) {
+        if (stat < 0 || stat > 7) return false;
+        if (out) snprintf(out, cap, "%s up, %d %s", kBoosterStats[stat], val, pts);
+        return true;
+    }
+    if (cat == 1) { if (out) snprintf(out, cap, "Power Up Booster, %d %s", val, pts); return true; }
+    if (cat == 2) { if (out) snprintf(out, cap, "Ultimate Booster, %d %s", val, pts); return true; }
+    return false;
+}
+
+static void BoosterLabel(int id, char* out, int cap)
+{
+    if (!BoosterDesc(id, out, cap)) snprintf(out, cap, "Booster %d", id + 1);
+}
+
+static void SlotWords(bool locked, bool lockKnown, int id, char* out, int cap)
+{
+    if (lockKnown && locked) { snprintf(out, cap, "locked"); return; }
+    if (id < 0) { snprintf(out, cap, lockKnown ? "empty" : "unknown"); return; }
+    BoosterLabel(id, out, cap);
+}
+
+// ---- Team Edit (char-select anchor, phase 2, module live) ------------------
+struct TeamSnap { int row; int charId; };
+static bool TeamEditRead(TeamSnap* o)
+{
+    if (!TeamEditLive()) return false;
+    if (!g_anchorCur) { int dummy = 0; MenuLocateFull(&dummy); }
+    CharSnap c;
+    if (!g_anchorCur || !CharSelRead(g_anchorCur, &c) || c.phase != 2) return false;
+    o->row = (R8(TE_ROW_FLAG) != 0) ? 0 : 1;
+    o->charId = c.id;
+    return true;
+}
+
+static bool TeamSlotInfo(int charId, int s, bool* locked, bool* lockKnown, int* id)
+{
+    *locked = false; *lockKnown = false; *id = -1;
+    if (charId < 0 || charId >= 24 || s < 0 || s > 8) return false;
+    uint32_t mask = R32(TE_UNLOCK_MASK);
+    *lockKnown = (mask & ~0x1FFu) == 0;
+    *locked = *lockKnown ? (((mask >> (uint32_t) s) & 1u) != 0) : false;
+    uint32_t a = TE_SAVED_SLOTS + (uint32_t) charId * TE_SAVED_CHAR_LEN + (uint32_t) s * 2u;
+    if (!InRam(a, 2)) return false;
+    uint16_t v = R16(a);
+    *id = (v & 0x8000u) ? -1 : (int)(v & 0x1FFu);
+    return true;
+}
+
+static void TeamEditSpeak(const TeamSnap& t, bool screenName, Priority prio, const char* key)
+{
+    char name[48], label[64], line[240];
+    CharNameWord(t.charId, name, sizeof name);
+    if (t.row == 0) snprintf(label, sizeof label, "%s", name);
+    else snprintf(label, sizeof label, "OK");
+    if (screenName)
+        snprintf(line, sizeof line, "Team Edit. %s. Row %d of 2: %s.", name, t.row + 1, label);
+    else
+        snprintf(line, sizeof line, "Row %d of 2: %s.", t.row + 1, label);
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void TeamEditList(const TeamSnap& t)
+{
+    char line[240], w[100];
+    int unlocked = 0, known = 0, present = 0;
+    for (int s = 0; s < 9; s++) {
+        bool lk = false, lkKnown = false; int id = -1;
+        if (!TeamSlotInfo(t.charId, s, &lk, &lkKnown, &id)) continue;
+        if (lkKnown) { known++; if (!lk) unlocked++; }
+        if (id >= 0) present++;
+    }
+    SayRaw("Team Edit boosters.", Priority::High, "dbzar-menu", nullptr);
+    const char* bs = (present == 1) ? "booster" : "boosters";
+    if (known > 0) snprintf(line, sizeof line, "%d of 9 slots unlocked, %d %s set.", unlocked, present, bs);
+    else           snprintf(line, sizeof line, "Lock state unknown, %d %s set.", present, bs);
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 3; col++) {
+            bool lk = false, lkKnown = false; int id = -1;
+            TeamSlotInfo(t.charId, row * 3 + col, &lk, &lkKnown, &id);
+            SlotWords(lk, lkKnown, id, w, sizeof w);
+            snprintf(line, sizeof line, "Row %d column %d: %s.", row + 1, col + 1, w);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+    }
+}
+
+// ---- Customize booster grid ------------------------------------------------
+struct CustSnap { int col, row, id; bool locked, lockKnown; char words[100]; };
+static bool CustRead(CustSnap* o)
+{
+    if (!CustomizeLive()) return false;
+    int col = RI32(CUST_CURSOR_COL);
+    int row = RI32(CUST_CURSOR_ROW);
+    if (col < 0 || col > 2 || row < 0 || row > 2) return false;
+    uint32_t sa = CUST_SLOTS + (uint32_t)(col * 3 + row) * CUST_SLOT_STRIDE;
+    if (!InRam(sa, 4)) return false;
+    int id = RI32(sa);
+    uint32_t mask = R32(TE_UNLOCK_MASK);
+    bool known = (mask & ~0x1FFu) == 0;
+    o->col = col; o->row = row; o->id = id;
+    o->lockKnown = known;
+    o->locked = known ? (((mask >> (uint32_t)(row * 3 + col)) & 1u) != 0) : false;
+    SlotWords(o->locked, known, id, o->words, sizeof o->words);
+    return true;
+}
+
+static void CustSpeak(const CustSnap& c, bool screenName, Priority prio, const char* key)
+{
+    char line[220];
+    if (screenName) snprintf(line, sizeof line, "Customize. Row %d, column %d: %s.", c.row + 1, c.col + 1, c.words);
+    else            snprintf(line, sizeof line, "Row %d, column %d: %s.", c.row + 1, c.col + 1, c.words);
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void CustList(void)
+{
+    char line[220], w[100];
+    SayRaw("Customize, 9 slots.", Priority::High, "dbzar-menu", nullptr);
+    uint32_t mask = R32(TE_UNLOCK_MASK);
+    bool known = (mask & ~0x1FFu) == 0;
+    for (int col = 0; col < 3; col++) {
+        for (int row = 0; row < 3; row++) {
+            uint32_t sa = CUST_SLOTS + (uint32_t)(col * 3 + row) * CUST_SLOT_STRIDE;
+            int id = InRam(sa, 4) ? RI32(sa) : -1;
+            bool locked = known && (((mask >> (uint32_t)(row * 3 + col)) & 1u) != 0);
+            SlotWords(locked, known, id, w, sizeof w);
+            snprintf(line, sizeof line, "Row %d, column %d: %s.", row + 1, col + 1, w);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+    }
+}
+
+// ---- Booster Album ---------------------------------------------------------
+struct AlbumSnap { int cat, count, cursor, id; bool hasList; char words[100]; };
+static bool AlbumRead(AlbumSnap* o)
+{
+    if (!AlbumLive()) return false;
+    int cat = (int)(int16_t) R16(ALBUM_CATEGORY);
+    if (cat < 0 || cat > 3) return false;
+    o->cat = cat; o->count = 0; o->cursor = 0; o->id = -1; o->hasList = false; o->words[0] = 0;
+    if (cat == 3) return true;               // Booster Shop tab: no list mapped
+    uint32_t b = ALBUM_BLOCKS + (uint32_t) cat * ALBUM_STRIDE;
+    if (!InRam(b, 0x206)) return false;
+    int cnt = (int)(int16_t) R16(b + 0x200);
+    int cur = (int)(int16_t) R16(b + 0x202);
+    if (cnt < 0 || cnt > 256) return false;
+    o->count = cnt;
+    if (cnt == 0) return true;
+    if (cur < 0 || cur >= cnt) return false;
+    o->cursor = cur;
+    o->id = (int)(int16_t) R16(b + (uint32_t) cur * 2u);
+    BoosterLabel(o->id, o->words, sizeof o->words);
+    o->hasList = true;
+    return true;
+}
+
+static void AlbumSpeak(const AlbumSnap& a, bool screenName, Priority prio, const char* key)
+{
+    char line[240];
+    if (a.cat == 3) {
+        snprintf(line, sizeof line, "%sBooster Shop. Not tracked yet.", screenName ? "Booster Album. " : "");
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    if (!a.hasList) {
+        snprintf(line, sizeof line, "%s%s. No boosters.", screenName ? "Booster Album. " : "", kAlbumCategories[a.cat]);
+        SayRaw(line, prio, "dbzar-menu", key);
+        return;
+    }
+    if (screenName)
+        snprintf(line, sizeof line, "Booster Album. %s, item %d of %d: NO.%d, %s.",
+                 kAlbumCategories[a.cat], a.cursor + 1, a.count, a.id + 1, a.words);
+    else
+        snprintf(line, sizeof line, "Item %d of %d: NO.%d, %s.",
+                 a.cursor + 1, a.count, a.id + 1, a.words);
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void AlbumList(const AlbumSnap& a)
+{
+    char line[240], w[100];
+    if (a.cat == 3) { SayRaw("Booster Shop. Not tracked yet.", Priority::High, "dbzar-menu", nullptr); return; }
+    uint32_t b = ALBUM_BLOCKS + (uint32_t) a.cat * ALBUM_STRIDE;
+    if (a.count <= 0) {
+        snprintf(line, sizeof line, "%s. No boosters.", kAlbumCategories[a.cat]);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        return;
+    }
+    snprintf(line, sizeof line, "%s, %d booster%s.", kAlbumCategories[a.cat], a.count, a.count == 1 ? "" : "s");
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int i = 0; i < a.count && i < 256; i++) {
+        int id = (int)(int16_t) R16(b + (uint32_t) i * 2u);
+        BoosterLabel(id, w, sizeof w);
+        snprintf(line, sizeof line, "NO.%d: %s.", id + 1, w);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    }
+}
+
+// ---- Profile Card children state (declared here: the Team Edit frame watch clears it) --
+static int g_annChildId = -1;
+static int g_annChildA = -1, g_annChildB = -1, g_annChildC = -1, g_annChildD = -1;
+
+// ---- Team Edit / Customize / Album frame watch + commands -----------------
+static int g_annTbScreen = 0;   // 0 none, 1 Team Edit, 2 Customize, 3 Booster Album
+static int g_annTbA = -1, g_annTbB = -1, g_annTbC = -1, g_annTbD = -1;
+
+static void TeamBoostResetWatch(void)
+{
+    g_annTbScreen = 0; g_annTbA = g_annTbB = g_annTbC = g_annTbD = -1;
+}
+
+static int TeamBoostScreen(void)
+{
+    if (AlbumLive()) return 3;
+    if (CustomizeLive()) return 2;
+    if (TeamEditLive()) return 1;
+    return 0;
+}
+
+static bool TeamBoostFrameWatch(void)
+{
+    int screen = TeamBoostScreen();
+    if (screen == 0) { TeamBoostResetWatch(); return false; }
+    g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+    g_annChildId = -1;
+    g_annCharLive = false; g_annChar = -2; g_annCharPhase = -1; g_annCharPlayer = -2;
+    g_annStageLive = false;
+    TeamSnap t; CustSnap c; AlbumSnap a;
+    int A = -1, B = -1, C = -1, D = -1;
+    bool ok = false;
+    if (screen == 1) {
+        if (TeamEditRead(&t)) { ok = true; A = t.row; B = t.charId; }
+    } else if (screen == 2) {
+        if (CustRead(&c)) { ok = true; A = c.row; B = c.col; C = c.id; D = (int)(R32(TE_UNLOCK_MASK) & 0x1FFu); }
+    } else {
+        if (AlbumRead(&a)) { ok = true; A = a.cat; B = a.cursor; C = a.count; D = a.id; }
+    }
+    if (!ok) { TeamBoostResetWatch(); return false; }
+    if (g_annTbScreen != screen || A != g_annTbA || B != g_annTbB || C != g_annTbC || D != g_annTbD) {
+        bool screenChanged = (g_annTbScreen != screen);
+        // On Team Edit a different character is a whole new character's screen; on the
+        // Booster Album a different category tab is a new list. Speak the screen name then.
+        if (screen == 1 && g_annTbScreen == 1 && g_annTbB != B) screenChanged = true;
+        if (screen == 3 && g_annTbScreen == 3 && g_annTbA != A) screenChanged = true;
+        g_annTbScreen = screen; g_annTbA = A; g_annTbB = B; g_annTbC = C; g_annTbD = D;
+        char key[48];
+        snprintf(key, sizeof key, "tb%d:%d:%d:%d:%d", screen, A, B, C, D);
+        if (screen == 1) TeamEditSpeak(t, screenChanged, Priority::Normal, screenChanged ? nullptr : key);
+        else if (screen == 2) CustSpeak(c, screenChanged, Priority::Normal, screenChanged ? nullptr : key);
+        else AlbumSpeak(a, screenChanged, Priority::Normal, screenChanged ? nullptr : key);
+    }
+    return true;
+}
+
+static bool TeamBoostCmd(Command cmd)
+{
+    if (FieldIsLive()) return false;
+    int screen = TeamBoostScreen();
+    if (screen == 0) return false;
+    TeamSnap t; CustSnap c; AlbumSnap a;
+    bool ok = false;
+    if (screen == 1) ok = TeamEditRead(&t);
+    else if (screen == 2) ok = CustRead(&c);
+    else ok = AlbumRead(&a);
+    g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+    g_annChildId = -1;
+    g_annCharLive = false; g_annChar = -2; g_annCharPhase = -1; g_annCharPlayer = -2;
+    g_annStageLive = false;
+    if (!ok) {
+        switch (cmd) {
+            case Command::WhereAmI: case Command::Status: case Command::PrevEnemy:
+            case Command::NextUnactedAlly: case Command::MenuNext: case Command::MenuPrev:
+            case Command::MenuLeft: case Command::MenuRight: case Command::NextEnemy: {
+                char line[96];
+                const char* scr = screen == 1 ? "Team Edit" : (screen == 2 ? "Customize" : "Booster Album");
+                snprintf(line, sizeof line, "%s. Not tracked yet.", scr);
+                SayRaw(line, Priority::High, "dbzar-menu", "tb-refuse");
+                TeamBoostResetWatch();
+                return true;
+            }
+            default: return false;
+        }
+    }
+    int A = -1, B = -1, C = -1, D = -1;
+    if (screen == 1) { A = t.row; B = t.charId; }
+    else if (screen == 2) { A = c.row; B = c.col; C = c.id; D = (int)(R32(TE_UNLOCK_MASK) & 0x1FFu); }
+    else { A = a.cat; B = a.cursor; C = a.count; D = a.id; }
+    g_annTbScreen = screen; g_annTbA = A; g_annTbB = B; g_annTbC = C; g_annTbD = D;
+    char key[48];
+    snprintf(key, sizeof key, "tb%d:%d:%d:%d:%d", screen, A, B, C, D);
+    switch (cmd) {
+        case Command::WhereAmI: case Command::Status: case Command::PrevEnemy:
+        case Command::NextUnactedAlly:
+            if (screen == 1) TeamEditSpeak(t, true, Priority::High, key);
+            else if (screen == 2) CustSpeak(c, true, Priority::High, key);
+            else AlbumSpeak(a, true, Priority::High, key);
+            return true;
+        case Command::MenuNext: case Command::MenuPrev: case Command::MenuLeft: case Command::MenuRight:
+            if (screen == 1) TeamEditSpeak(t, false, Priority::Normal, key);
+            else if (screen == 2) CustSpeak(c, false, Priority::Normal, key);
+            else AlbumSpeak(a, false, Priority::Normal, key);
+            return true;
+        case Command::NextEnemy:
+            if (screen == 1) TeamEditList(t);
+            else if (screen == 2) CustList();
+            else AlbumList(a);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// ---- Profile Card children (menuIds 9, 11, 12, 13) -------------------------
+static bool MenuChildApplies(int id) { return id == 9 || id == 11 || id == 12 || id == 13; }
+static void MenuChildResetWatch(void)
+{
+    g_annChildId = -1; g_annChildA = g_annChildB = g_annChildC = g_annChildD = -1;
+}
+
+struct ShopSnap { int tab, cursor, count, itemId, price, money; };
+static bool ShopRead(ShopSnap* o)
+{
+    uint32_t p = R32(PC_SHOP_PTR);
+    if (!InRam(p, 0x5064)) return false;
+    int tab = RI32(p + PC_SHOP_TAB);
+    if (tab < 0 || tab >= 5) return false;
+    uint32_t b = p + (uint32_t) tab * PC_SHOP_BLOCK_STRIDE;
+    if (!InRam(b, PC_SHOP_BLOCK_STRIDE)) return false;
+    int count = RI32(b + PC_SHOP_COUNT);
+    int cursor = RI32(b);
+    if (count < 0 || count > 40) return false;
+    o->tab = tab; o->count = count; o->cursor = 0; o->itemId = -1; o->price = 0;
+    o->money = RI32(p + PC_SHOP_MONEY);
+    if (count == 0) return true;
+    if (cursor < 0 || cursor >= count) return false;
+    uint32_t e = b + 8u + (uint32_t) cursor * 16u;
+    if (!InRam(e, 16)) return false;
+    o->cursor = cursor;
+    o->itemId = RI32(e);
+    o->price = RI32(e + 4);
+    return true;
+}
+
+static void ShopSpeak(const ShopSnap& s, bool screenName, Priority prio, const char* key)
+{
+    char line[260];
+    const char* tab = kShopTabs[s.tab];
+    if (s.count <= 0) {
+        snprintf(line, sizeof line, "%s%s. No items. You have %d zenie.",
+                 screenName ? "Shop. " : "", tab, s.money);
+    } else if (screenName) {
+        snprintf(line, sizeof line, "Shop. %s. Item %d of %d: NO.%d, %d zenie. You have %d zenie.",
+                 tab, s.cursor + 1, s.count, s.itemId + 1, s.price, s.money);
+    } else {
+        snprintf(line, sizeof line, "Item %d of %d: NO.%d, %d zenie.",
+                 s.cursor + 1, s.count, s.itemId + 1, s.price);
+    }
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void ShopList(const ShopSnap& s)
+{
+    uint32_t p = R32(PC_SHOP_PTR);
+    if (!InRam(p, 0x5064)) return;
+    uint32_t b = p + (uint32_t) s.tab * PC_SHOP_BLOCK_STRIDE;
+    char line[240];
+    if (s.count <= 0) {
+        snprintf(line, sizeof line, "%s, no items. You have %d zenie.", kShopTabs[s.tab], s.money);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        return;
+    }
+    snprintf(line, sizeof line, "%s, %d item%s. You have %d zenie.", kShopTabs[s.tab], s.count, s.count == 1 ? "" : "s", s.money);
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int i = 0; i < s.count && i < 40; i++) {
+        uint32_t e = b + 8u + (uint32_t) i * 16u;
+        if (!InRam(e, 16)) break;
+        int id = RI32(e), price = RI32(e + 4);
+        snprintf(line, sizeof line, "NO.%d: %d zenie.", id + 1, price);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    }
+}
+
+struct BattleDataSnap { int tab; uint32_t playTime, power, maxPower; int battles, victories, consec, maxConsec; };
+static bool BattleDataRead(BattleDataSnap* o)
+{
+    int tab = RI32(PC_BD_TAB);
+    if (tab < 0 || tab > 3) return false;
+    o->tab = tab;
+    o->playTime = 0; o->power = 0; o->maxPower = 0;
+    o->battles = o->victories = o->consec = o->maxConsec = 0;
+    if (tab == 0) {
+        o->playTime = R32(PC_PLAY_TIME);
+        o->power = R32(PC_POWER_LEVEL);
+        o->maxPower = R32(PC_MAX_POWER);
+    } else if (tab == 1) {
+        o->battles = (int) R16(PC_AR_STATS);
+        o->victories = (int) R16(PC_AR_STATS + 2);
+        o->consec = (int) R16(PC_AR_STATS + 4);
+        o->maxConsec = (int) R16(PC_AR_STATS + 6);
+    }
+    return true;
+}
+
+static void BattleDataSpeak(const BattleDataSnap& d, bool screenName, Priority prio, const char* key)
+{
+    char line[256];
+    const char* tab = kBattleDataTabs[d.tab];
+    if (d.tab == 0) {
+        uint32_t t = d.playTime;
+        const uint32_t cap = 999u * 3600u + 59u * 60u + 59u;
+        if (t > cap) t = cap;
+        uint32_t h = t / 3600u, m = (t / 60u) % 60u, s = t % 60u;
+        snprintf(line, sizeof line, "%s%s. Play time %u:%02u:%02u. Power level %u. Max power level %u.",
+                 screenName ? "Battle Data. " : "", tab,
+                 (unsigned) h, (unsigned) m, (unsigned) s,
+                 (unsigned) d.power, (unsigned) d.maxPower);
+    } else if (d.tab == 1) {
+        double ratio = d.battles > 0 ? 100.0 * (double) d.victories / (double) d.battles : 0.0;
+        snprintf(line, sizeof line,
+                 "%s%s. Battles %d. Victories %d. Victory ratio %.2f%%. Consecutive wins %d. Max consecutive %d.",
+                 screenName ? "Battle Data. " : "", tab, d.battles, d.victories, ratio,
+                 d.consec, d.maxConsec);
+    } else {
+        snprintf(line, sizeof line, "%s%s. Not tracked yet.", screenName ? "Battle Data. " : "", tab);
+    }
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+struct RecordSnap { int sel, top; char name[16]; bool hasRecord; uint32_t power; int wins, losses; };
+static bool RecordRead(uint32_t ptrVar, uint32_t records, RecordSnap* o)
+{
+    uint32_t p = R32(ptrVar);
+    if (!InRam(p, 8)) return false;
+    int sel = RI32(p), top = RI32(p + 4);
+    if (sel < 0 || sel >= PC_RECORD_ROWS) return false;
+    if (top < 0 || top >= PC_RECORD_ROWS) top = 0;
+    uint32_t rec = records + (uint32_t) sel * PC_REC_STRIDE;
+    if (!InRam(rec, PC_REC_STRIDE)) return false;
+    int n = 0;
+    for (; n < 15; n++) {
+        uint8_t ch = R8(rec + 0x10u + (uint32_t) n);
+        if (ch == 0) break;
+        if (ch < 32 || ch > 126) { n = 0; break; }
+        o->name[n] = (char) ch;
+    }
+    o->name[n] = 0;
+    while (n > 0 && o->name[n - 1] == ' ') o->name[--n] = 0;
+    o->sel = sel; o->top = top;
+    o->hasRecord = n > 0 && strcmp(o->name, "NO DATA") != 0;
+    o->power = R32(rec + 0x1C8u);
+    o->wins = (int) R16(rec + 0x1D8u);
+    o->losses = (int) R16(rec + 0x1DAu);
+    return true;
+}
+
+static void RecordSpeak(bool battleLog, const RecordSnap& r, bool screenName, Priority prio, const char* key)
+{
+    char line[240];
+    const char* scr = battleLog ? "Battle Log" : "Friend List";
+    if (!r.hasRecord) {
+        if (screenName) snprintf(line, sizeof line, "%s. Row %d of %d: no data.", scr, r.sel + 1, PC_RECORD_ROWS);
+        else            snprintf(line, sizeof line, "Row %d of %d: no data.", r.sel + 1, PC_RECORD_ROWS);
+    } else if (battleLog) {
+        const char* ww = (r.wins == 1) ? "win" : "wins";
+        const char* wl = (r.losses == 1) ? "loss" : "losses";
+        if (screenName)
+            snprintf(line, sizeof line, "%s. Row %d of %d: %s. Power level %u. %d %s, %d %s.",
+                     scr, r.sel + 1, PC_RECORD_ROWS, r.name, (unsigned) r.power, r.wins, ww, r.losses, wl);
+        else
+            snprintf(line, sizeof line, "Row %d of %d: %s. Power level %u. %d %s, %d %s.",
+                     r.sel + 1, PC_RECORD_ROWS, r.name, (unsigned) r.power, r.wins, ww, r.losses, wl);
+    } else {
+        if (screenName) snprintf(line, sizeof line, "%s. Row %d of %d: %s.", scr, r.sel + 1, PC_RECORD_ROWS, r.name);
+        else            snprintf(line, sizeof line, "Row %d of %d: %s.", r.sel + 1, PC_RECORD_ROWS, r.name);
+    }
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void RecordListSpeak(bool battleLog, uint32_t records)
+{
+    char line[240];
+    const char* scr = battleLog ? "Battle Log" : "Friend List";
+    int shown = 0;
+    snprintf(line, sizeof line, "%s, %d rows.", scr, PC_RECORD_ROWS);
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int i = 0; i < PC_RECORD_ROWS; i++) {
+        uint32_t rec = records + (uint32_t) i * PC_REC_STRIDE;
+        if (!InRam(rec, 0x20)) break;
+        char nm[16]; int n = 0;
+        for (; n < 15; n++) {
+            uint8_t ch = R8(rec + 0x10u + (uint32_t) n);
+            if (ch == 0) break;
+            if (ch < 32 || ch > 126) { n = 0; break; }
+            nm[n] = (char) ch;
+        }
+        nm[n] = 0;
+        if (n == 0 || strcmp(nm, "NO DATA") == 0) continue;
+        snprintf(line, sizeof line, "Row %d: %s.", i + 1, nm);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        shown++;
+    }
+    if (shown == 0) SayRaw(battleLog ? "No battle records." : "No friend cards.", Priority::High, "dbzar-menu", nullptr);
+}
+
+static bool MenuChildRead(int id, int* A, int* B, int* C, int* D)
+{
+    *A = *B = *C = *D = 0;
+    if (id == 9) {
+        ShopSnap s;
+        if (!ShopRead(&s)) return false;
+        *A = s.tab; *B = s.cursor; *C = s.count; *D = s.itemId;
+        return true;
+    }
+    if (id == 11) {
+        BattleDataSnap d;
+        if (!BattleDataRead(&d)) return false;
+        *A = d.tab;
+        return true;
+    }
+    RecordSnap r;
+    if (id == 12) {
+        if (!RecordRead(PC_LOG_PTR, PC_LOG_RECORDS, &r)) return false;
+        *A = r.sel; *B = r.top; *C = r.hasRecord ? 1 : 0;
+        return true;
+    }
+    if (id == 13) {
+        if (!RecordRead(PC_FRIEND_PTR, PC_FRIEND_RECORDS, &r)) return false;
+        *A = r.sel; *B = r.top; *C = r.hasRecord ? 1 : 0;
+        return true;
+    }
+    return false;
+}
+
+static void MenuChildSpeak(int id, bool screenName, Priority prio, const char* key)
+{
+    if (id == 9) { ShopSnap s; if (ShopRead(&s)) ShopSpeak(s, screenName, prio, key); return; }
+    if (id == 11) { BattleDataSnap d; if (BattleDataRead(&d)) BattleDataSpeak(d, screenName, prio, key); return; }
+    RecordSnap r;
+    if (id == 12 && RecordRead(PC_LOG_PTR, PC_LOG_RECORDS, &r)) { RecordSpeak(true, r, screenName, prio, key); return; }
+    if (id == 13 && RecordRead(PC_FRIEND_PTR, PC_FRIEND_RECORDS, &r)) { RecordSpeak(false, r, screenName, prio, key); return; }
+}
+
+static void MenuChildList(int id)
+{
+    if (id == 9) { ShopSnap s; if (ShopRead(&s)) ShopList(s); return; }
+    if (id == 11) { BattleDataSnap d; if (BattleDataRead(&d)) BattleDataSpeak(d, true, Priority::High, nullptr); return; }
+    if (id == 12) { RecordListSpeak(true, PC_LOG_RECORDS); return; }
+    if (id == 13) { RecordListSpeak(false, PC_FRIEND_RECORDS); return; }
+}
+
+static bool MenuChildFrameWatch(int id)
+{
+    int A = 0, B = 0, C = 0, D = 0;
+    if (!MenuChildRead(id, &A, &B, &C, &D)) { MenuChildResetWatch(); return false; }
+    if (g_annChildId != id || A != g_annChildA || B != g_annChildB || C != g_annChildC || D != g_annChildD) {
+        bool screenChanged = (g_annChildId != id);
+        // A tab change on the Shop or Battle Data is a new page: speak the screen name.
+        if ((id == 9 || id == 11) && g_annChildId == id && A != g_annChildA) screenChanged = true;
+        g_annChildId = id; g_annChildA = A; g_annChildB = B; g_annChildC = C; g_annChildD = D;
+        char key[48];
+        snprintf(key, sizeof key, "pc%d:%d:%d:%d:%d", id, A, B, C, D);
+        MenuChildSpeak(id, screenChanged, Priority::Normal, screenChanged ? nullptr : key);
+    }
+    return true;
+}
+
+static bool MenuChildCmd(int id, Command cmd)
+{
+    int A = 0, B = 0, C = 0, D = 0;
+    bool ok = MenuChildRead(id, &A, &B, &C, &D);
+    // An unreadable child state falls back to the generic engine-menu reader, which still
+    // names the screen from the Profile Card row that opened it. No guess, no dead silence.
+    if (!ok) { MenuChildResetWatch(); return false; }
+    g_annChildId = id; g_annChildA = A; g_annChildB = B; g_annChildC = C; g_annChildD = D;
+    char key[48];
+    snprintf(key, sizeof key, "pc%d:%d:%d:%d:%d", id, A, B, C, D);
+    switch (cmd) {
+        case Command::WhereAmI: case Command::Status: case Command::PrevEnemy:
+        case Command::NextUnactedAlly:
+            MenuChildSpeak(id, true, Priority::High, key);
+            return true;
+        case Command::MenuNext: case Command::MenuPrev: case Command::MenuLeft: case Command::MenuRight:
+            MenuChildSpeak(id, false, Priority::Normal, key);
+            return true;
+        case Command::NextEnemy:
+            MenuChildList(id);
+            return true;
+        default:
+            return false;
+    }
+}
+
 /// Per-frame menu/character-select/stage-map watch. Called from OnFrame when no field is
 /// live. Speaks on CHANGE only, first sighting included, so the player hears where they
 /// landed without a timer.
@@ -941,6 +1664,13 @@ static void MenuOnFrame(void)
         if (g_menuS && MenuValidate(g_menuS, &id)) {
             g_annCharLive = false; g_annChar = -2;
             g_annStageLive = false;
+            if (MenuChildApplies(id)) {
+                if (MenuChildFrameWatch(id)) {
+                    g_annMenuId = id; g_annCount = -1; g_annSel = -1;
+                    return;
+                }
+            }
+            if (g_annChildId != -1) MenuChildResetWatch();
             MenuSnap m;
             m.id = id;
             m.count = (int) R32(g_menuS + MS_COUNT);
@@ -957,6 +1687,7 @@ static void MenuOnFrame(void)
         }
     }
     if (g_annMenuId != -1) { g_annMenuId = -1; g_annCount = -1; g_annSel = -1; }
+    if (g_annChildId != -1) MenuChildResetWatch();
 
     CharSnap c;
     if (!field && CharSelLive(&c)) {
@@ -993,6 +1724,13 @@ static bool MenuCmd(Command cmd)
     if (FieldIsLive()) return false;
     int id = 0;
     if (!MenuLocateFull(&id)) return false;
+    if (MenuChildApplies(id) && MenuChildCmd(id, cmd)) {
+        g_annMenuId = id; g_annCount = -1; g_annSel = -1;
+        g_annCharLive = false; g_annChar = -2;
+        g_annStageLive = false;
+        return true;
+    }
+    if (g_annChildId != -1) MenuChildResetWatch();
     MenuSnap m;
     m.id = id;
     m.count = (int) R32(g_menuS + MS_COUNT);
@@ -1914,7 +2652,9 @@ static void OnFrame(void)
             g_haveRatio[i] = false;
             g_bandLatch[i][0] = g_bandLatch[i][1] = g_bandLatch[i][2] = false;
         }
-        // No field: the frame watch belongs to the menus and character select.
+        // No field: the frame watch belongs to Team Edit/Customize/Booster Album, then the
+        // menus and character select.
+        if (TeamBoostFrameWatch()) return;
         MenuOnFrame();
         return;
     }
@@ -2072,6 +2812,7 @@ static bool Ready(void)
     if (!g_menuS && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
     int id = 0;
     if (MenuLive(&id)) return true;      // a menu (or its submenu) is on screen
+    if (TeamBoostScreen() != 0) return true;   // Team Edit / Customize / Booster Album
     CharSnap cs;
     if (CharSelLive(&cs)) return true;   // character select / partner select / Team Edit
     StageSnap st;
@@ -2086,6 +2827,7 @@ static void Command(Command cmd)
     // exists outside story mode. With a live field nothing here fires, so the field answers
     // below keep their exact old behaviour.
     if (MenuCmd(cmd)) return;
+    if (TeamBoostCmd(cmd)) return;
     if (CharSelCmd(cmd)) return;
     if (StageCmd(cmd)) return;
     switch (cmd) {
@@ -2146,8 +2888,13 @@ const Adapter kDragonBallZAnotherRoad = {
     "and its links. Character select also speaks the partner and Team Edit.\n"
     "Pause menus (battle/training and Another Road's field pause) speak the highlighted "
     "row and its value where the game exposes one. "
-    "Not mapped yet: battle controls, the shop and Booster screens, and "
-    "Chapter Select node names/states.\n"
+    "Team Edit speaks its two rows and its nine booster slots, the Customize booster "
+    "grid speaks the cursor slot and its booster, and the Booster Album speaks the "
+    "selected booster's category, number and effect (read from the game's booster "
+    "table). Profile Card's Shop, Battle Data, Battle Log and Friend List speak their "
+    "own cursors and readouts. "
+    "Not mapped yet: battle controls, the Profile Card editor, the Booster Shop list "
+    "and the Battle Data success ratio and title.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };

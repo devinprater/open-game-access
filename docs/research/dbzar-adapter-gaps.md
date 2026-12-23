@@ -36,9 +36,12 @@ character select. Still open:
 - Chapter select — a graph of chapter/mission nodes (map, not a list); entering one sets
   `AR_CHAPTER`. Needs spoken node names, which nodes are available/cleared, and the selected
   node.
-- Pre-mission Customise / Booster screen (character, form, up to 9 boosters on two pages,
-  partners), Booster Shop, Booster pick after a battle — not reached live; will read
-  through the menu struct if they are engine menus, refused otherwise.
+- Team Edit / Customize / Booster Album are DONE (fifth pass, see dbzar-menus-adapter.md):
+  Team Edit reads its 2 rows (character / OK) and the character's 9 booster slots from the
+  saved table plus the lock mask; Customize reads its 3x3 cursor slot and the booster in it;
+  Booster Album reads category, cursor and the booster effect from the live definition
+  table. Still open there: the Booster Shop tab list (scoped refusal) and Power
+  Up/Ultimate effect wording (speaks category + points).
 - Results / ranking / rewards / "Got a new Booster!" screens.
 - Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
   is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
@@ -50,7 +53,14 @@ character select. Still open:
   what remains on Chapter Select is node names and the availability/cleared flags.
 - Toggle-row VALUES (Options Voice Select, Screen Display, Connection Style) cannot be read
   yet; the reader speaks the row only.
-- Unverified menuIds (7..13, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
+- Profile Card's children (fifth pass): Shop (menuId 9) reads tabs, items, prices and
+  money; Battle Data (11) reads both populated tabs (Game Info play time/power; Another
+  Road battles/victories/ratio/streaks) and refuses Network Battle/Challenge; Battle Log
+  (12) and Friend List (13) read the 20-row list cursor and record names. Still open: the
+  Profile Card editor (menuId 10), Battle Data's Success ratio and Current Title, and
+  Battle Log/Friend List populated-record fields (decomp offsets only; a fresh save only
+  has NO DATA rows).
+- Unverified menuIds (7, 8, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
   the game's item descriptions until a live pass names them.
 
 ### 3. Field mode — the rest of the HUD

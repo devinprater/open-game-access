@@ -486,3 +486,137 @@ Field pause (Another Road field, state 4):
 ```
 
 All checks PASS. The field pause state address was identical before and after a PPSSPP restart.
+
+
+---
+
+# Fifth pass, same day: Team Edit, Customize, Booster Album, and Profile Card's children
+
+All of the below is implemented in `Core/dbzar_adapter.cpp` and covered by the host suite
+(**209 checks, 0 failed**, `scripts/dbzar-adapter-test.sh`). The live checks ran the shipped
+logic ported to Python (`~/dbzmenu/live_verify_pc.py`, `live_verify_tb.py`,
+`live_verify_album.py`) against the running PPSSPP debugger.
+
+Address rule used throughout: the relocated data base is `0x08A83B50`; an ELF addend below
+`0xDC218` is relative to it, a larger addend is relative to `0x08804000`. Every address below
+was confirmed live, not taken from the decompile alone.
+
+## The stale character-select anchor (a real bug fixed here)
+
+After leaving Team Edit (cross on row 0 = Change Char), the anchor at `PLAYER\0\0COM\0` keeps
+**phase 2** on Stage Select, the main menu and Profile Card — measured live. The old
+`CharSelRead` accepted phase 2 with no other gate, so the reader would have said
+"Team Edit. Future Trunks." over the main menu. Phase 2 is now gated on the Team Edit
+module's own bytes:
+
+```
+0x08AB9E00 byte  1 while Team Edit or Customize is up, 0 otherwise (also 0 on Profile Card)
+0x08AB9E01 byte  1 on the Customize booster grid
+0x08AB9439 byte  1 while the Booster Album is up
+```
+
+## Team Edit / Customize / Booster Album (Another Road)
+
+One module, static state:
+
+```
+0x08AB9E00 byte   module live (Team Edit or Customize)
+0x08AB9E01 byte   Customize grid open
+0x08AB9E03 byte   Team Edit row selector: 1 = row 0 (character), 0 = row 1 (OK)
+0x08AB9F68/6C     Customize grid cursor: i32 column, row (0..2), both started at 1 (centre)
+0x08AB9B2C        Customize grid slots: 9 x 0x4c, index col*3+row; +0 i32 booster id (-1 =
+                  none); the decoded booster info follows at +4 (see FUN_00105288)
+0x08ABA2F8 u32    lock mask: bit (row*3+col) set = slot LOCKED (padlock). Live 0x27 = bits
+                  0,1,2,5 = the 4 padlocks on the screen (top row x3 + middle-right).
+0x08AB9B24 ptr    booster definitions: u16 count at +2 (110 live), u32 entries at +4:
+                    bits 0..10 points; 11..13 stat 0..7; 14..15 category
+                    (0 Normal = 72, 1 Power Up = 20, 2 Ultimate = 18); 16..19 rank 1..9;
+                    20..23 target; 24..31 flags. id 0 = stat0 Health rank1 1pt; id 27 =
+                    stat3 Rush rank1; id 63 = stat7 Special ATK rank1.
+0x08B22B10        SAVED per-character boosters: 24 chars x 0x12 bytes (9 u16); 0x8000 =
+                  empty, else id = low 9 bits; index row*3+col (live char 23: all empty
+                  but slot 4 = id 0)
+0x08AB9439 byte   Booster Album live
+0x08AB943A s16    album category 0..3 (3 = Booster Shop)
+0x08AB943C        per-category blocks stride 0x206: u16 ids[256] at +0, count u16 at +0x200,
+                  cursor u16 at +0x202, top u16 at +0x204
+```
+
+- **Team Edit** is the anchor's phase 2 screen. Its selectable rows are `Future Trunks` and
+  `OK` (the nameplates on the left; confirmed by pixel-diff + vision: down moves the gold
+  highlight from the name to OK and changes the prompt bar from Customize/Change Char to
+  Confirm). D-pad up/down wraps a 2-row list. Triangle on row 0 opens Customize; cross on
+  row 0 is Change Char; circle is Return to Stage Select (confirm dialog).
+- **Customize** (triangle) draws the 3x3 booster grid; the centre slot is selected. Cross on
+  a slot opens the **Booster Album** picker; square is Remove. The grid's first-time tutorial
+  is a sequence of King Kai pages dismissed with cross.
+- **Booster Album** has 4 category tabs (Normal Booster, Power Up Booster, Ultimate Booster,
+  Booster Shop) cycled left/right and a list of owned boosters per category (`NO.%d` where
+  the number is id+1). The `Booster Album` category names for 0 and 1 were confirmed on
+  screen; 2 and 3 follow the same loaded string table and the code's `category == 3` shop
+  path (not independently screen-read).
+
+Spoken lines (live output):
+```
+Team Edit. Future Trunks. Row 1 of 2: Future Trunks.
+Team Edit. Future Trunks. Row 2 of 2: OK.
+Row 1 of 2: Future Trunks.   /   Row 2 of 2: OK.
+Team Edit boosters. 5 of 9 slots unlocked, 1 booster set.
+Row 1 column 1: locked. ... Row 2 column 2: Health up, 1 point. ... Row 3 column 3: empty.
+
+Customize. Row 2, column 2: Health up, 1 point.
+Customize. Row 2, column 3: locked.
+Customize. Row 3, column 3: empty.
+
+Booster Album. Normal Booster, item 1 of 3: NO.1, Health up, 1 point.
+Booster Album. Normal Booster, item 2 of 3: NO.28, Rush up, 1 point.
+Booster Album. Normal Booster, item 3 of 3: NO.64, Special ATK up, 1 point.
+Booster Album. Power Up Booster. No boosters.
+Booster Album. Booster Shop. Not tracked yet.
+```
+When the booster definition table or an id is unreadable the label falls back to the album's
+own `Booster N` (id+1), never a guessed effect; an invalid lock mask (bits above 0x1FF) says
+`Lock state unknown` and never claims locked/empty.
+
+## Profile Card children — what is read, what is not
+
+The engine menu `S` is live on each with `count = 0`; each has its own state:
+
+- **menuId 9 Shop** — `*0x089ED8E0` -> 0x5064-byte state: tab at `+0x503C` (0..4), money at
+  `+0x5048`; per-tab block stride `0x100C`: cursor at +0, count at `+0x1008`, items at +8
+  stride 16 = `{u32 item_id, u32 price, ...}`. Tabs in cycle order: Stamp: S Size, Stamp: L
+  Size, Title, Stamp: M Size, Sheet (Sheet is empty on a fresh save). Live: NO.1 1200,
+  NO.17 1500; right -> Stamp: L Size NO.1 1000.
+- **menuId 11 Battle Data** — tab at `0x08AB7D44` (0..3: Game Info, Another Road, Network
+  Battle, Challenge). Game Info: play-time seconds at `0x08B1D8F8`, power level
+  `0x08B1DFF8`, max power `0x08B1DFFC` (live 0:00:00, 10000, 10000). Another Road: u16
+  battles, victories, consecutive wins, max consecutive at `0x08B1E000..0x08B1E006`, ratio
+  = victories / battles. **Not read:** Success ratio on Game Info (computed by
+  `FUN_0011e45c` from stats not isolated) and Current Title; tabs Network Battle and
+  Challenge speak the tab name plus `Not tracked yet.`
+- **menuId 12 Battle Log** — `*0x08AB7D4C` -> `{i32 selected, i32 top}`; 20 records at
+  `0x08B1E010` stride 0x1E0. Name is 7 ASCII bytes at +0x10 (`NO DATA` when empty). Power
+  level u32 at +0x1C8, wins u16 +0x1D8, losses u16 +0x1DA — offsets from `FUN_000dc9e4`;
+  only the empty-record state was observable on a fresh save, so populated records are
+  tested on synthetic RAM, not live. Cursor moves live (row 1 -> 2, `no data`).
+- **menuId 13 Friend List** — `*0x08AB8024` -> `{i32 selected, i32 top}`; 20 records at
+  `0x08B20590` stride 0x1E0, same 7-byte name at +0x10. Cursor moves live.
+- **menuId 10 Profile Card editor** — a graphical editor (icon tabs, dropdowns, stamp tools);
+  no list or cursor mapped. Keeps the screen-name-only behaviour (scoped negative).
+
+Scoped negatives kept: Battle Data ratio/title; Battle Log/Friend List record fields on a
+populated record (decomp offsets only); Booster Shop list; battle controls; Profile Card
+editor.
+
+## Host tests added this pass
+
+47 new checks (209 total): Team Edit row 0 / row 1 / slot list / invalid-mask wording, the
+stale phase-2 anchor refusal with the module gone and with the album flag set, Customize
+cursor in range / locked / empty / list / frame-watch first sighting, move and no-repeat /
+out-of-range refusal, Booster Album category / position / number / effect / echo / list /
+unreadable-table fallback / Booster Shop refusal / frame-watch first sighting, move and
+no-repeat, Shop item/price/money/tab/empty/echo/list/unreadable fallback, Battle Data both
+readable tabs / refusal tabs / frame watch first sighting + tab change, Battle Log and
+Friend List empty and populated rows, list-only-with-data, no-data message, frame watch
+first sighting / move / no-repeat, and the unreadable-state fallback to the engine screen
+name.
