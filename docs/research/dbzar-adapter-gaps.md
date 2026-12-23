@@ -43,7 +43,11 @@ character select. Still open:
   table. Still open there: Power Up/Ultimate effect wording (speaks category + points).
   The Booster Shop list is live-verified in the seventh pass (tabs, ids, prices, money,
   the 999 Unlock slot row at 5000 zenie, album stays category 3 while open).
-- Results / ranking / rewards / "Got a new Booster!" screens (still not reached; the fight was cleared live in the eighth pass but the battle ran long and the post-battle screens were not captured).
+- Results / ranking / rewards screens: the post-battle flow was captured in the ninth pass
+  (YOU WIN!! -> RESULT with RANK letter, TIME/TECH/Health stars and zenie total -> "3 new
+  items are now available in the shop!" -> Stage Select with the cleared node's rank badge).
+  Still open: the RESULT screen's rank, stars and zenie are NOT mapped in RAM yet, and the
+  Booster pick screen has not been seen (it did not appear in a story battle).
 - Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
   is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
   5 value indexes; 5 battle rows and 13 training rows, verified live), and Another
@@ -82,19 +86,20 @@ Not read/said yet:
 - Enemy Senzu counts / whose side an entity belongs to beyond team 0/1 vs 2/3 is partially
   derived; confirm against live play.
 
-### 4. Battle (1v1 Shin Budokai fight)
-Nothing in the adapter yet. An Another Road battle was reached and fought live in the
-eighth pass (Trunks vs Majin Buu, ki counters, "%d dmg" popups, infinity timer, mission
-cleared back to Stage Select) — see dbzar-menus-adapter.md "Eighth pass". Still unmapped:
-the battle overlay's own fighter HP / ki / timer words (the EBOOT statics 0x341e8/0x341f0
-read 0 in battle); a defeat shows a `CONTINUE? Yes/No` prompt whose Yes restarts the
-battle. The post-battle Booster pick / results / ranking screens were not captured. Known from the decompile/training work (dbz-another-road.md §8):
-HUD renderer `FUN_000dbd68`, HP short at `[fighter_ptr+0x14]+0x10`, timer/hits/damage globals
-are in a per-state overlay so EBOOT addresses do not hold in battle. Needed for play:
-- Opponent name and both fighters' health (spoken on change / on request, never every frame).
-- Player ki, blast stock, transformation state; timer when a timed fight.
-- Win/loss and the hand-off back to the field (senzu loss, booster pick).
-- Battle pause menu items.
+### 4. Battle (1v1 Shin Budokai fight) — DONE (ninth pass)
+Read from the "FIX" HUD records at `0x08B24600 + i*0x178` (entry 0 = YOUR fighter, 1 = the
+opponent): name id (`+0x00`, roster index), max HP (`+0x04`), live HP (`+0x08`, negative on a
+KO), display HP (`+0x0C`), ki max (`+0x10`), ki in thousandths (`+0x18`, drawn counter = /1000).
+Timer `0x08B24A70` in 60ths of a second counting down (`-1` = no time limit); HUD suppressed
+flag `0x08B24A68` bit 0; battle mode `0x08B24A7C` (8 = Another Road, 1 = Arcade, 6 = demo);
+HUD module state `0x08B24A6C` (**2 = a battle is live — the gate**, 0 after a battle and on
+Stage Select, where the records otherwise keep stale values). Verified live in BOTH a story
+battle and an Arcade battle. Spoken: WhereAmI/Status = full summary (both fighters, health
+percent, ki stocks, timer), NextEnemy = opponent, PrevEnemy = your fighter; frame watch
+announces the matchup, below-half/critical for each side, and knockouts. Details and evidence:
+dbzar-menus-adapter.md "Ninth pass".
+Still open: the RESULT screen's rank/stars/zenie words, and a "Booster pick" screen (not seen
+in a story battle). The battle pause rows are already read (third pass).
 
 ### 5. App integration, docs, release
 The iOS app lists only WhereAmI / Status / DumpState for `dbzar`; the target ring and city

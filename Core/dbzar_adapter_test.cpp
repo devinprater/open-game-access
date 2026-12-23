@@ -468,6 +468,36 @@ static void setup(void)
     clear();
 }
 
+// ---- 1v1 battle HUD fixtures (live-verified 2026-12-23) ---------------------
+// The two 0x178-byte HUD records at 0x08B24600, the hide/timer/mode words beside
+// them, and the battle context pointer that is the liveness gate.
+static const uint32_t T_BTL_HUD = 0x08B24600u, T_BTL_HUD_STRIDE = 0x178u;
+static const uint32_t T_BTL_HIDE = 0x08B24A68u, T_BTL_STATE = 0x08B24A6Cu;
+static const uint32_t T_BTL_TIMER = 0x08B24A70u, T_BTL_MODE = 0x08B24A7Cu;
+static const uint32_t T_BTL_CTX = 0x08B2310Cu;
+static void battleSet(int i, int id, int hp, int maxhp, int ki)
+{
+    uint32_t b = T_BTL_HUD + (uint32_t) i * T_BTL_HUD_STRIDE;
+    w16(b + 0x00, (uint16_t) id);
+    w32(b + 0x04, (uint32_t) maxhp);
+    w32(b + 0x08, (uint32_t) hp);
+    w32(b + 0x0C, (uint32_t) hp);
+    w32(b + 0x10, 7000u);
+    w32(b + 0x18, (uint32_t) ki);
+}
+/// A live Another Road battle: your fighter (id 19 Majin Buu) vs the opponent (23 Future Trunks).
+static void battleFixture(int id0, int hp0, int max0, int ki0,
+                          int id1, int hp1, int max1, int ki1, int timer)
+{
+    battleSet(0, id0, hp0, max0, ki0);
+    battleSet(1, id1, hp1, max1, ki1);
+    w32(T_BTL_HIDE, 0);
+    w32(T_BTL_STATE, 2);
+    w32(T_BTL_TIMER, (uint32_t) timer);
+    w32(T_BTL_MODE, 8);
+    w32(T_BTL_CTX, 0x08AB3320u);
+}
+
 int main(void)
 {
     printf("Another Road (DBZ Shin Budokai 2) adapter tests\n");
@@ -2260,6 +2290,155 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("Friend List with an unreadable state falls back to the screen name",
        NSPOKEN == 1 && said("View the profile cards of your friends and rivals."));
+
+    // ---------------------------------------------------------------- 1v1 battle HUD
+    // Live map: two 0x178-byte HUD records at 0x08B24600 (entry 0 = your fighter,
+    // entry 1 = opponent), timer at 0x08B24A70 (-1 = no limit), mode 8, and the battle
+    // context pointer at 0x08B2310C as the liveness gate.
+    setup();
+    rosterSet();
+    oga::AT(&H);
+    battleFixture(19, 2800, 4500, 3012, 23, 2700, 3000, 0, -1);
+    ok("Ready() is true during a battle", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("battle WhereAmI speaks both fighters by name with health and ki",
+       NSPOKEN == 4 && said("Battle.") &&
+       said("You: Majin Buu, 62 percent health, ki 3.") &&
+       said("Opponent: Future Trunks, 90 percent health, ki 0."));
+    ok("battle WhereAmI says there is no time limit when the timer is -1",
+       SPOKEN_LAST_HAS("No time limit."));
+    ok("the battle lines come in order: header, you, opponent, timer",
+       saidAt("Battle.") == 0 && saidAt("You: Majin Buu") == 1 &&
+       saidAt("Opponent: Future Trunks") == 2 && saidAt("No time limit.") == 3);
+
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("battle NextEnemy reads the opponent only",
+       NSPOKEN == 1 && said("Opponent: Future Trunks, 90 percent health, ki 0."));
+    clear();
+    oga::CM(oga::Command::PrevEnemy);
+    ok("battle PrevEnemy reads your fighter only",
+       NSPOKEN == 1 && said("You: Majin Buu, 62 percent health, ki 3."));
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("battle Status gives the whole summary",
+       NSPOKEN == 4 && said("You: Majin Buu") && said("Opponent: Future Trunks"));
+
+    // the timer: 60ths of a second counting down; the seconds part is v / 60 like the HUD
+    battleFixture(19, 2800, 4500, 3012, 23, 2700, 3000, 0, 3600);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("a timed battle speaks the seconds left", NSPOKEN == 4 && SPOKEN_LAST_HAS("60 seconds left."));
+    battleFixture(19, 2800, 4500, 3012, 23, 2700, 3000, 0, 3500);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("a partial second truncates like the HUD (3500 -> 58 seconds)", SPOKEN_LAST_HAS("58 seconds left."));
+
+    // ⛔ THE LIVENESS GATE: the HUD records keep a finished battle's HP and the mode word
+    // keeps 8 (measured on Stage Select after a won battle), so only the HUD module's own
+    // state word may say whether a battle is live.
+    battleFixture(19, 4400, 4500, 3907, 23, -500, 3000, 689, -1);
+    w32(T_BTL_STATE, 0);                           // measured on Stage Select after the win
+    ok("stale battle HUD records with the module gone are not ready", !oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a stale battle record speaks nothing about the battle",
+       NSPOKEN == 1 && said("Not in story mode.") && !said("percent"));
+    w32(T_BTL_STATE, 1);                           // a transition state is not a battle
+    ok("a HUD module state other than 2 is refused", !oga::RD());
+    w32(T_BTL_STATE, 2);
+    // the arcade demo battle: HUD records live, no story context, mode 6
+    battleFixture(8, 1853, 3000, 1559, 5, 2375, 3000, 274, -1);
+    w32(T_BTL_CTX, 0);
+    w32(T_BTL_MODE, 6);
+    ok("a battle without the story context is still read (arcade)", oga::RD());
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("the arcade opponent is read by name",
+       NSPOKEN == 1 && said("Opponent: Krillin, 79 percent health, ki 0."));
+    w32(T_BTL_STATE, 0);
+    ok("the arcade demo's own state (module 0) is refused", !oga::RD());
+    battleFixture(19, 2800, 4500, 3012, 23, 2700, 3000, 0, -1);
+    battleSet(0, 19, 6000, 5000, 0);               // HP above max is not a fighter record
+    ok("HP above the max is refused", !oga::RD());
+    battleSet(0, 19, 2800, 4500, 3012);
+    battleSet(1, 24, 2700, 3000, 0);               // 24 is the roster's Random, not a HUD name
+    ok("a name id outside the roster is refused", !oga::RD());
+    battleSet(1, 23, 2700, 3000, 8000);            // ki above its max
+    ok("ki above its max is refused", !oga::RD());
+    battleSet(1, 23, 2700, 3000, 0);
+
+    // ---- frame watch: matchup, bands, knockout --------------------------------
+    // A fresh attach resets the watch latches, as leaving the battle does.
+    setup();
+    rosterSet();
+    oga::AT(&H);
+    battleFixture(19, 2700, 4500, 0, 23, 3000, 3000, 0, -1);   // you at 60%
+    clear();
+    oga::FR();
+    ok("frame watch announces the matchup on first sighting",
+       NSPOKEN == 1 && said("Battle. Majin Buu against Future Trunks."));
+    clear();
+    oga::FR();
+    ok("the same battle state does not repeat", NSPOKEN == 0);
+    w32(T_BTL_HUD + 0x08, 2025u);                 // 45% — below half
+    clear();
+    oga::FR();
+    ok("crossing below half speaks once", NSPOKEN == 1 && said("You are below half."));
+    clear();
+    oga::FR();
+    ok("hovering below half does not repeat", NSPOKEN == 0);
+    w32(T_BTL_HUD + 0x08, 900u);                  // 20% — critical
+    clear();
+    oga::FR();
+    ok("crossing critical speaks", NSPOKEN == 1 && said("You are critical."));
+    w32(T_BTL_HUD + 0x08, 2550u);                 // 56.7% — past 50% + 5 re-arms the band
+    clear();
+    oga::FR();
+    ok("recovering is not an event", NSPOKEN == 0);
+    w32(T_BTL_HUD + 0x08, 2300u);                 // 51.1% — still above the re-arm margin
+    clear();
+    oga::FR();
+    w32(T_BTL_HUD + 0x08, 2200u);                 // 48.9% — below half again
+    clear();
+    oga::FR();
+    ok("a re-crossing after recovery speaks again", NSPOKEN == 1 && said("You are below half."));
+    w32(T_BTL_HUD + 0x178 + 0x08, 1400u);         // opponent 46.7%
+    clear();
+    oga::FR();
+    ok("the opponent's band is spoken as the opponent's",
+       NSPOKEN == 1 && said("Opponent is below half."));
+    // knockout: hp <= 0 speaks the down line, not a band
+    w32(T_BTL_HUD + 0x178 + 0x08, (uint32_t) -500);
+    clear();
+    oga::FR();
+    ok("an opponent knockout speaks one down line and no band",
+       NSPOKEN == 1 && said("Opponent is down.") && !said("critical"));
+    clear();
+    oga::FR();
+    ok("the knockout does not repeat", NSPOKEN == 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("after a knockout WhereAmI reports the knockout",
+       NSPOKEN == 1 && said("Opponent is down."));
+    // the other side
+    w32(T_BTL_HUD + 0x08, (uint32_t) -23);
+    w32(T_BTL_HUD + 0x178 + 0x08, 2700u);
+    clear();
+    oga::FR();
+    ok("a knockout on your side speaks 'You are down.'",
+       NSPOKEN == 1 && said("You are down."));
+    // leaving the battle: silent, and the latches reset for the next fight
+    w32(T_BTL_STATE, 0);
+    clear();
+    oga::FR();
+    ok("no frame-watch speech once the HUD module is gone", NSPOKEN == 0);
+    battleFixture(19, 2700, 4500, 0, 23, 3000, 3000, 0, -1);
+    clear();
+    oga::FR();
+    ok("the next battle announces its matchup again",
+       NSPOKEN == 1 && said("Battle. Majin Buu against Future Trunks."));
 
     oga::DT();
 

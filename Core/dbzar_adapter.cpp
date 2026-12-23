@@ -57,8 +57,10 @@
  * 2 Team Edit, 3 Game Settings refused). Another Road's Stage Select map is read from the
  * node index 0x089B51D6 and the chapter record behind 0x089B4B18, gated on the map
  * module's own pointers. Pause menus (battle/training and Another Road's field pause)
- * are mapped in their own section below. The shop/Booster screens, results and battle
- * controls are NOT mapped — see the notes in the registry entry and the doc.
+ * are mapped in their own section below, and so is the 1v1 battle's HUD (BattleRead below:
+ * both fighters' health and ki, the timer, knockouts). The shop/Booster screens and the
+ * post-battle RESULT screen's rank/stars are NOT mapped — see the notes in the registry
+ * entry and the doc.
  *
  * READ-ONLY. This adapter reads memory and speaks. It never writes RAM and never moves the
  * player; the proximity and team checks it uses are the game's own.
@@ -2891,6 +2893,237 @@ static bool PauseCmd(Command cmd)
 }
 
 // ---------------------------------------------------------------------------
+// the 1v1 battle HUD (verified live 2026-12-23)
+// ---------------------------------------------------------------------------
+// The battle runs inside EBOOT itself (the overlay modules are not resident), and the
+// HUD's fighter records are two 0x178-byte entries the game refills every frame from the
+// fighter objects (FUN_0006b7a4 -> the FIX HUD records). Every address below was read
+// live during a real Another Road battle (chapter 1, node 2): HP dropped as damage
+// landed, and the ki counter matched floor(+0x18 / 1000) against the on-screen digits.
+//
+//   HUD(i) = 0x08B24600 + i * 0x178      i = 0 = YOUR fighter, 1 = the opponent
+//     +0x00 u16 name id (roster index; the HUD's own name sprite table uses the roster order)
+//     +0x04 i32 max HP
+//     +0x08 i32 HP — live; goes NEGATIVE on a KO (the KO test is hp <= 0)
+//     +0x0C i32 lagging display HP (the bar's drain animation)
+//     +0x10 i32 ki max (7000 = seven stocks)
+//     +0x18 i32 ki in thousandths; the drawn counter is ki / 1000 (3 shown at 3012)
+//   0x08B24A68 u32  bit 0 = the HUD is suppressed (battle pause, KO prompt, results)
+//   0x08B24A6C i32  the FIX HUD module's state word: 2 while it is resident, 0 after
+//   0x08B24A70 i32  battle timer in 60ths of a second, counting DOWN (measured: -105
+//                   in 1.75 s of an Arcade fight; the HUD's seconds part is v/60);
+//                   -1 = no time limit (draws the infinity sprite)
+//   0x08B24A7C i32  battle mode — 8 in Another Road's 1v1 battle, 6 in the arcade demo
+//   0x08B2310C ptr  Another Road's battle context; 0 outside a story battle
+//
+// ⛔ THE LIVENESS GATE IS THE MODULE STATE WORD, NOT THE HP, THE MODE AND NOT THE
+// CONTEXT POINTER. Measured after a won battle: back on Stage Select the mode word still
+// read 8 and the two HUD records still held the last battle's HP and ki (4400 and -500),
+// so a reader gated on those would speak a dead battle over the chapter map — and the
+// state word was 0 there. The context pointer is story-only: in the arcade demo battle
+// the HUD records updated live (Android #18 vs Krillin) with the pointer 0 and the mode
+// word 6, so gating on it would refuse every non-story fight. 0x08B24A6C is the game's
+// own "is the HUD module up" flag (FUN_00099d20 registers the [FIX] tasks only when it
+// reads 2), it was 2 during the story battle and 0 on Stage Select, on the results
+// screens and in the arcade demo. The records' own sanity (name id < 24, 0 < max HP <=
+// 30000, HP <= max HP, 0 <= ki <= ki max) is the second gate, the way FIELD_LIVE was
+// for the field.
+constexpr uint32_t BTL_HUD_BASE     = 0x08B24600u;
+constexpr uint32_t BTL_HUD_STRIDE   = 0x178u;
+constexpr uint32_t BTL_NAMEID       = 0x00u;
+constexpr uint32_t BTL_MAXHP        = 0x04u;
+constexpr uint32_t BTL_HP           = 0x08u;
+constexpr uint32_t BTL_KIMAX        = 0x10u;
+constexpr uint32_t BTL_KI           = 0x18u;
+constexpr uint32_t BTL_HIDE_HUD     = 0x08B24A68u;
+constexpr uint32_t BTL_HUD_STATE    = 0x08B24A6Cu;
+constexpr int      BTL_HUD_READY    = 2;      // the FIX HUD module is resident
+constexpr uint32_t BTL_TIMER        = 0x08B24A70u;
+constexpr uint32_t BTL_MODE         = 0x08B24A7Cu;
+constexpr uint32_t BTL_CTX          = 0x08B2310Cu;
+constexpr int      BTL_MODE_AR      = 8;
+
+struct BattleSnap {
+    bool live;
+    bool hudVisible;
+    int  id[2];
+    int  hp[2], maxHp[2], ki[2];
+    int  timer;                 // -1 = no time limit
+    bool playerDown, oppDown;
+    char name[2][32];
+};
+
+static int BattlePct(const BattleSnap& b, int i)
+{
+    if (b.maxHp[i] <= 0) return 0;
+    long p = ((long) b.hp[i] * 100 + b.maxHp[i] / 2) / b.maxHp[i];
+    if (p < 0) p = 0;
+    if (p > 100) p = 100;
+    return (int) p;
+}
+static int BattleKiStocks(const BattleSnap& b, int i)
+{
+    int s = b.ki[i] / 1000;
+    if (s < 0) s = 0;
+    if (s > 9) s = 9;
+    return s;
+}
+
+static bool BattleRead(BattleSnap* o)
+{
+    memset(o, 0, sizeof *o);
+    o->timer = -1;
+    if (RI32(BTL_HUD_STATE) != BTL_HUD_READY) return false;
+    for (int i = 0; i < 2; i++) {
+        uint32_t b = BTL_HUD_BASE + (uint32_t) i * BTL_HUD_STRIDE;
+        int id    = (int) R16(b + BTL_NAMEID);
+        int maxHp = RI32(b + BTL_MAXHP);
+        int hp    = RI32(b + BTL_HP);
+        int kimax = RI32(b + BTL_KIMAX);
+        int ki    = RI32(b + BTL_KI);
+        if (id < 0 || id >= ROSTER_COUNT) return false;
+        if (maxHp <= 0 || maxHp > 30000) return false;
+        if (hp > maxHp) return false;                 // <= 0 is a KO; above max is not a fighter
+        if (kimax <= 0 || kimax > 100000) return false;
+        if (ki < 0 || ki > kimax) return false;
+        o->id[i] = id; o->maxHp[i] = maxHp; o->hp[i] = hp; o->ki[i] = ki;
+        if (!RosterName(id, o->name[i], (int) sizeof o->name[i]))
+            snprintf(o->name[i], sizeof o->name[i], "Fighter %d", i + 1);
+    }
+    o->timer = RI32(BTL_TIMER);
+    o->hudVisible = (R32(BTL_HIDE_HUD) & 1u) == 0;
+    o->playerDown = o->hp[0] <= 0;
+    o->oppDown    = o->hp[1] <= 0;
+    o->live = true;
+    return true;
+}
+
+static void BattleSideLine(const BattleSnap& b, int i, const char* who, char* out, int cap)
+{
+    snprintf(out, cap, "%s: %s, %d percent health, ki %d.",
+             who, b.name[i], BattlePct(b, i), BattleKiStocks(b, i));
+}
+
+/// which: 0 = your fighter only, 1 = the opponent only, -1 = the whole battle.
+static void BattleSpeak(const BattleSnap& b, int which, Priority prio, const char* key)
+{
+    char line[224];
+    if (b.playerDown && b.oppDown) { SayRaw("Battle over.", prio, "dbzar-battle", key); return; }
+    if (b.playerDown)              { SayRaw("You are down.", prio, "dbzar-battle", key); return; }
+    if (b.oppDown)                 { SayRaw("Opponent is down.", prio, "dbzar-battle", key); return; }
+    if (which == 0 || which == 1) {
+        BattleSideLine(b, which, which == 0 ? "You" : "Opponent", line, sizeof line);
+        SayRaw(line, prio, "dbzar-battle", key);
+        return;
+    }
+    SayRaw("Battle.", prio, "dbzar-battle", key);
+    BattleSideLine(b, 0, "You", line, sizeof line);
+    SayRaw(line, prio, "dbzar-battle", nullptr);
+    BattleSideLine(b, 1, "Opponent", line, sizeof line);
+    SayRaw(line, prio, "dbzar-battle", nullptr);
+    if (b.timer < 0) {
+        SayRaw("No time limit.", prio, "dbzar-battle", nullptr);
+    } else {
+        int secs = b.timer / 60;              // the HUD's own seconds part (5034 -> 83)
+        snprintf(line, sizeof line, "%d seconds left.", secs);
+        SayRaw(line, prio, "dbzar-battle", nullptr);
+    }
+}
+
+// ---- battle frame watch ----------------------------------------------------
+// The bands are THIS reader's choice, not the game's: a fight has no health bands of its
+// own, so the two lines a player needs to hear are "half" and "critical" for each side.
+// They latch like the field's city bands (re-arm only five points above the band), and
+// every latch resets when the battle ends so the next fight announces from its own state.
+static bool  g_btlAnnounced = false;
+static float g_btlLastRatio[2] = {0, 0};
+static bool  g_btlHaveRatio[2] = {false, false};
+static bool  g_btlBandLatch[2][2] = {{false, false}, {false, false}};
+static bool  g_btlDownSaid[2] = {false, false};
+
+static void BattleResetWatch(void)
+{
+    g_btlAnnounced = false;
+    for (int i = 0; i < 2; i++) {
+        g_btlHaveRatio[i] = false;
+        g_btlBandLatch[i][0] = g_btlBandLatch[i][1] = false;
+        g_btlDownSaid[i] = false;
+    }
+}
+
+static bool BattleFrameWatch(void)
+{
+    BattleSnap b;
+    if (!BattleRead(&b)) { BattleResetWatch(); return false; }
+    char line[192];
+    if (!g_btlAnnounced) {
+        g_btlAnnounced = true;
+        snprintf(line, sizeof line, "Battle. %s against %s.", b.name[0], b.name[1]);
+        SayRaw(line, Priority::Normal, "dbzar-battle", nullptr);
+    }
+    static const float kBands[2] = { 0.5f, 0.25f };
+    static const char* kWords[2] = { "below half", "critical" };
+    for (int i = 0; i < 2; i++) {
+        if (b.maxHp[i] <= 0) continue;
+        float r = (float) b.hp[i] / (float) b.maxHp[i];
+        if (b.hp[i] <= 0) {
+            // A KO is not a band crossing: latch the bands and let the down line speak.
+            g_btlBandLatch[i][0] = g_btlBandLatch[i][1] = true;
+            g_btlLastRatio[i] = 0.0f; g_btlHaveRatio[i] = true;
+            if (!g_btlDownSaid[i]) {
+                g_btlDownSaid[i] = true;
+                SayRaw(i == 0 ? "You are down." : "Opponent is down.", Priority::Normal, "dbzar-battle", nullptr);
+            }
+            continue;
+        }
+        if (!g_btlHaveRatio[i]) {
+            g_btlLastRatio[i] = r; g_btlHaveRatio[i] = true;
+            for (int k = 0; k < 2; k++) g_btlBandLatch[i][k] = (r < kBands[k]);
+            continue;
+        }
+        float was = g_btlLastRatio[i];
+        g_btlLastRatio[i] = r;
+        if (r > was) {
+            for (int k = 0; k < 2; k++) if (r >= kBands[k] + 0.05f) g_btlBandLatch[i][k] = false;
+            continue;
+        }
+        if (r == was) continue;
+        int crossed = -1;
+        for (int k = 0; k < 2; k++) {
+            if (r < kBands[k]) {
+                if (!g_btlBandLatch[i][k]) crossed = k;
+                g_btlBandLatch[i][k] = true;
+            }
+        }
+        if (crossed < 0) continue;
+        snprintf(line, sizeof line, "%s %s.", i == 0 ? "You are" : "Opponent is", kWords[crossed]);
+        SayRaw(line, Priority::Normal, "dbzar-battle", nullptr);
+    }
+    return true;
+}
+
+static bool BattleCmd(Command cmd)
+{
+    BattleSnap b;
+    if (!BattleRead(&b)) return false;
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status:
+        case Command::NextUnactedAlly:
+            BattleSpeak(b, -1, Priority::High, nullptr);
+            return true;
+        case Command::NextEnemy:
+            BattleSpeak(b, 1, Priority::High, nullptr);
+            return true;
+        case Command::PrevEnemy:
+            BattleSpeak(b, 0, Priority::High, nullptr);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // city reads
 // ---------------------------------------------------------------------------
 struct CityInfo {
@@ -3342,6 +3575,7 @@ static void OnFrame(void)
 {
     if (!g_host) return;
     if (PauseFrameWatch()) return;
+    if (BattleFrameWatch()) return;
     if (!FieldIsLive()) {
         // Leaving a live field clears the per-city memory so the next entry announces from
         // the real state instead of comparing against a stale one.
@@ -3504,6 +3738,10 @@ static bool Ready(void)
         PauseSnap p{};
         if (PauseLive(&p)) return true;
     }
+    {
+        BattleSnap b{};
+        if (BattleRead(&b)) return true;
+    }
     if (FieldIsLive()) { CityInfo c; return ReadCity(0, &c); }
     // Let a UI that polls Ready before on_frame still make scan progress (one bounded slice).
     if (!g_menuS && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
@@ -3520,6 +3758,7 @@ static bool Ready(void)
 static void Command(Command cmd)
 {
     if (PauseCmd(cmd)) return;
+    if (BattleCmd(cmd)) return;
     // MENUS AND CHARACTER SELECT COME FIRST: the main menu is where a player starts, and it
     // exists outside story mode. With a live field nothing here fires, so the field answers
     // below keep their exact old behaviour.
@@ -3600,7 +3839,12 @@ const Adapter kDragonBallZAnotherRoad = {
     "its booster list, prices, money and Unlock slot row (live-verified). "
     "Battle Log and Friend List read a saved record's name, power level and (Battle Log) "
     "win/loss counts, and treat a record with no presence word as no data. "
-    "Not mapped yet: battle controls (1v1 fight health and ki) and post-battle screens.\n"
+    "Battle (1v1): Where AmI or Status reads the fight — your fighter and the opponent "
+    "by name with health percent and ki stocks, and the timer (or no time limit); Next "
+    "Enemy reads the opponent, Previous Enemy reads your fighter. The frame watch announces "
+    "the matchup when a battle starts, each side crossing below half and critical, and a "
+    "knockout (you are down / opponent is down). Not mapped yet: the results screen rank "
+    "and stars, and the battle pause row values (the pause rows themselves are read).\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };

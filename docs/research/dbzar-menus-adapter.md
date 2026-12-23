@@ -931,3 +931,124 @@ adapter work (no battle reader is wired yet).
 - Post-battle Booster pick / results / ranking screens: still not reached in screenshot.
 - Editor stages 8..16 and the Arrange Title / Delete Title rows: still scoped refusals.
 - Stamp names: the game draws stamp art, not names; the reader speaks category + number.
+
+# Ninth pass, same day: the 1v1 battle HUD mapped live, a battle WON, results + post-battle flow captured
+
+Shipped in `Core/dbzar_adapter.cpp` (BattleRead / BattleSpeak / BattleFrameWatch / BattleCmd),
+covered by the host suite (**280 checks, 0 failed**; test-strength PASS). All live reads ran in
+the running PPSSPP instance (ULUS10234, debugger port 12345) through `~/dbzmenu/live.py`.
+
+## Where the battle state lives (and why the eighth pass read zeroes)
+
+The battle runs from EBOOT itself — `OVL_BATTLE_APP.ELF` is **not resident** during a story
+battle (searching live RAM for its strings, e.g. `PTC_WALL.sequence` and `.ovl_battle_app`,
+returns nothing). The HUD is EBOOT's own **"FIX" HUD module**, found by its runtime task names:
+the heap task list at battle time holds `[FIX] GAUGEDRAW`, `[FIX] DRAW`, `[FIX] MAIN`,
+`[FIX] TRAINING`, `[PLY] …`, `[AR] MAIN` — and each task struct carries its code pointer at
+`+0x20` (e.g. `[FIX] GAUGEDRAW` → `0x0889ef10` = `FUN_0009af10`, the timer-digit drawer). From
+that decompile (`FUN_00099d20` registers the tasks only when `0x0a0f1c == 2`, `FUN_0006b7a4`
+fills the HUD records from the fighter objects, `FUN_0009af10` reads the timer) the whole HUD
+map fell out in one pass:
+
+```
+HUD(i) = 0x08B24600 + i * 0x178       i = 0 = YOUR fighter, 1 = the opponent
+  +0x00 u16 name id     roster index (FUN_0009df7c: param * 0x18 + 0x32b28 sprite table;
+                        live: 19 "Majin Buu" left, 23 "Future Trunks" right)
+  +0x04 i32 max HP
+  +0x08 i32 HP          LIVE; goes NEGATIVE on a KO (the KO test is hp <= 0)
+  +0x0C i32 display HP  (the bar's drain animation, lags +0x08)
+  +0x10 i32 ki max      (7000 = seven stocks)
+  +0x18 i32 ki          thousandths; the drawn counter is ki / 1000
+0x08B24A68 u32  bit 0 = the HUD is suppressed (pre-fight intro, battle pause, KO prompt,
+                results). Flips 1 -> 0 when the round actually starts (Arcade measured).
+0x08B24A6C i32  the FIX HUD module state: 2 while it is resident, 0 after a battle ends
+                (FUN_00099d20 registers the [FIX] tasks only when it reads 2)
+0x08B24A70 i32  battle timer in 60ths of a second, counting DOWN; -1 = no time limit
+                (the HUD draws the infinity sprite). Arcade measured: -105 in 1.75 s,
+                and the drawn "83.71" matched 5034 -> 5034/60 = 83 s.
+0x08B24A7C i32  battle mode: 8 = Another Road 1v1, 1 = Arcade 1v1, 6 = the arcade demo
+0x08B2310C ptr  the battle context (0 outside a battle; a story battle and a real Arcade
+                battle both had it non-zero — the attract demo had 0)
+```
+
+**Live evidence.** During an Another Road battle (chapter 1, the node 2 fight) the records fell
+as damage landed — 4500 → 4155 → 3697 → 932 → 498 for Majin Buu, 3000 → 2913 → 2751 for Future
+Trunks — and the on-screen ki digits matched `ki / 1000` (3012 → "3", 4198 → "4", 2232 → "2").
+The timer read −1 while the HUD showed ∞. In an Arcade fight the same records read Goku
+3000/3000 ki 3 vs Piccolo 3000/3000 ki 3, with `timer 5400` → the HUD's "90" and the countdown
+confirmed tick by tick.
+
+**Authoritative copies (for reference):** the fighter objects behind `0x08B230FC` (array of two
+pointers, `+0x38` → object) hold the floats `FUN_0006b7a4` reads: `+0x4DC` HP, `+0x4E0` max HP,
+`+0x4E4` display HP, `+0x4EC` ki, `+0x4F0` ki max. The HUD records above are their integer
+mirrors, refilled every frame, which is why writing `+0x08` does not stick (the game overwrote
+it from the float within a frame). Writing the float did lower the bar, and the game heals a
+KO'd-but-not-finished fighter back up at ~70/s — so do not read a momentary low value as a
+win.
+
+## ⛔ THE LIVENESS GATE IS THE MODULE STATE WORD (0x08B24A6C == 2)
+
+Not the HP, not the mode word, and not the context pointer:
+
+- **After a won battle, back on Stage Select**, the mode word still read 8 and both HUD records
+  still held the last battle's HP and ki (4400 and −500). A reader gated on those speaks a dead
+  battle over the chapter map. `0x08B24A6C` was 0 there, and 0 on the results/new-items screens.
+- **The context pointer is story-only.** In the arcade demo battle (Android #18 vs Krillin) the
+  HUD records updated live with `0x08B2310C == 0` and mode 6 — gating on the pointer refuses
+  every non-story fight. The module state word stays 2 in both real battle modes (story and
+  Arcade).
+- The record sanity checks (name id < 24, 0 < max HP ≤ 30000, HP ≤ max HP, 0 ≤ ki ≤ ki max)
+  are the second gate, as `FIELD_LIVE` was for the field.
+
+## ⛔ WHO IS "YOU": entry 0, NOT the side the screen calls the player
+
+Idle test (no input, Arcade/story): **entry 0 lost all HP and the CONTINUE? prompt appeared
+while entry 1 stayed at full**. On a win the opposite — entry 1 went negative and the screen
+showed `YOU WIN!!` with entry 0's character in the victory pose. So entry 0 is the human's
+fighter in both modes (and in the story fight that character was Majin Buu, id 19, against
+Future Trunks — the HUD's left side is the player's).
+
+## Winning, and the post-battle flow (first capture)
+
+Lowering the opponent's HP float and keeping the player's HP topped up while mashing attack
+won the fight. The flow after the KO was:
+
+1. `YOU WIN!!` (victory pose, no HUD) — `0x08B24A6C` goes 0, records freeze.
+2. **RESULT screen**: winner portrait crowned (Majin Buu) and loser greyed (Trunks), **RANK A**,
+   star rows **TIME 4 / TECH 2 / Health 7**, `+Zenie 0`, **Total 455**. (Live screenshot; the
+   rank/stars/zenie words are NOT mapped in RAM yet.)
+3. **"3 new items are now available in the shop! [X] OK"** — a shop-unlock notice, dismissed
+   with Cross.
+4. Back on **Stage Select**: the cleared node carries the **A** rank badge; the story continues
+   (chapter 1 cutscene). A cleared mission had set the progress table (node 0x03, next 0x01).
+5. On **defeat** the same prompt as before: `CONTINUE? Yes / No`, with entry 0's HP negative and
+   the HUD hidden (`0x08B24A68` bit 0 set).
+
+## What the adapter now says (battle)
+
+- `WhereAmI` / `Status` (and `NextUnactedAlly`): `Battle.` → `You: <name>, N percent health,
+  ki K.` → `Opponent: <name>, N percent health, ki K.` → `No time limit.` or
+  `N seconds left.` (`timer / 60`, the HUD's own seconds part).
+- `NextEnemy` reads the opponent only; `PrevEnemy` reads your fighter only.
+- Frame watch: `Battle. <you> against <opponent>.` on first sighting; each side crossing below
+  half and critical (the reader's own two bands — a fight has none in the game) once per fall,
+  re-armed five points above the band; `You are down.` / `Opponent is down.` on a KO. All
+  latches reset when the HUD module goes away, so the next fight announces from its own state.
+- Host tests: 32 new checks covering the gate (stale records, wrong module state, HP above max,
+  unknown name id, ki above max), both battle modes, the timer, band latching and the KOs.
+
+## Still open after this pass
+
+- **Results screen** (RESULT / RANK letter / TIME-TECH-Health stars / zenie total): seen live,
+  not mapped in RAM. Next step: freeze or re-fight to the RESULT screen and diff its module
+  (the `[AR] RESULT PROC` / `[BTL] RSLT CHARA` tasks are in the task list then).
+- **Editor stages 8..16 and Arrange Title / Delete Title**: still scoped refusals. The editor's
+  own prompt strings live UTF-16 in `data_sys_us.afs` at 0x1D5B5xx (`Edit stamp position.`,
+  `Select edit mode.`, `Change Title`, `Select Title`, `Delete Title`, `Overwrite old profile
+  card?`, `Changes will be lost. OK?`), which names the remaining screens; reaching them needs
+  the title rows entered and the stage word read.
+- **Battle pause row values**: the pause rows are read (third pass); no values exist in battle
+  mode (training only).
+- The arcade attract demo (mode 6, module state 0) is refused by design; it is not a playable
+  fight.
+
