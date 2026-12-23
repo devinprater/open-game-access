@@ -918,6 +918,9 @@ adapter work (no battle reader is wired yet).
   results / ranking screens were not captured (the battle was still running when this pass
   stopped; the next pass should win with the HP word or grab the result screen right after
   a KO).
+- On DEFEAT the game shows `CONTINUE?` with `Yes` / `No`; cross on Yes restarted the
+  same battle with fresh health and ki (Trunks vs Majin Buu again). That prompt is the
+  battle failure flow, not a results screen.
 - A "Prologue Complete" interstitial screen was also observed and skipped with cross during
   the Chapter 1 intro flow.
 

@@ -87,8 +87,8 @@ Nothing in the adapter yet. An Another Road battle was reached and fought live i
 eighth pass (Trunks vs Majin Buu, ki counters, "%d dmg" popups, infinity timer, mission
 cleared back to Stage Select) — see dbzar-menus-adapter.md "Eighth pass". Still unmapped:
 the battle overlay's own fighter HP / ki / timer words (the EBOOT statics 0x341e8/0x341f0
-read 0 in battle), and the post-battle Booster pick / results / ranking screens were not
-captured. Known from the decompile/training work (dbz-another-road.md §8):
+read 0 in battle); a defeat shows a `CONTINUE? Yes/No` prompt whose Yes restarts the
+battle. The post-battle Booster pick / results / ranking screens were not captured. Known from the decompile/training work (dbz-another-road.md §8):
 HUD renderer `FUN_000dbd68`, HP short at `[fighter_ptr+0x14]+0x10`, timer/hits/damage globals
 are in a per-state overlay so EBOOT addresses do not hold in battle. Needed for play:
 - Opponent name and both fighters' health (spoken on change / on request, never every frame).
