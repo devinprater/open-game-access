@@ -40,8 +40,9 @@ character select. Still open:
   Team Edit reads its 2 rows (character / OK) and the character's 9 booster slots from the
   saved table plus the lock mask; Customize reads its 3x3 cursor slot and the booster in it;
   Booster Album reads category, cursor and the booster effect from the live definition
-  table. Still open there: Power Up/Ultimate effect wording (speaks category + points);
-  the Booster Shop list is mapped from decomp in the sixth pass but not live-verified.
+  table. Still open there: Power Up/Ultimate effect wording (speaks category + points).
+  The Booster Shop list is live-verified in the seventh pass (tabs, ids, prices, money,
+  the 999 Unlock slot row at 5000 zenie, album stays category 3 while open).
 - Results / ranking / rewards / "Got a new Booster!" screens.
 - Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
   is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
@@ -56,12 +57,14 @@ character select. Still open:
 - Profile Card's children: Shop (menuId 9) reads tabs, items, prices and money; Battle
   Data (11) now reads Game Info play time/power/success ratio/current title, Another Road,
   Network Battle and Challenge; Battle Log (12) and Friend List (13) read the 20-row list
-  cursor and record names. The Profile Card editor (menuId 10) now reads its icon-tab menu
-  (tab + option labels), Change Sheet list and Background Color picker; its stamp and text
-  sub-screens refuse. The Booster Shop (album category 3) is mapped from decomp (lists,
-  tab, money, price = points*100) but not live-verified; Battle Log/Friend List populated
-  records still use decomp offsets only (no save with records; synthetic RAM plant did not
-  complete). Album categories 2/3 names and post-battle screens remain open.
+  cursor and record names; on a RAM-planted record both lists read a saved card/record
+  live (presence word in the first four u32, power +0x1C8, Battle Log wins/losses;
+  Friend List shows power only). The Profile Card editor (menuId 10) reads its icon-tab
+  menu (tab + option labels), Change Sheet list and Background Color picker; stage 2
+  (Arrange Stamp) was reached live as a stamp selector (S/M/L categories, Remaining N
+  Stamps) but no cursor variable is mapped yet, and the stamp/comment sub-screens still
+  refuse. The Booster Shop (album category 3) is live-verified in the seventh pass; the
+  album's four category names are screen-read. Post-battle screens remain open.
 - Unverified menuIds (7, 8, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
   the game's item descriptions until a live pass names them.
 

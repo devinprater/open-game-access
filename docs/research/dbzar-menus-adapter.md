@@ -717,3 +717,102 @@ live confirmation of item ids, prices and the shop tab names.
 - Post-battle Booster pick / results / ranking screens: not reached (needs an Another Road
   battle win).
 
+---
+
+# Seventh pass, same day: Booster Shop, album category names, populated records live-verified
+
+Shipped in `Core/dbzar_adapter.cpp`, covered by the host suite (**232 checks, 0 failed**;
+`test-strength-check.py` PASS). All live checks ran in one PPSSPP instance (ULUS10234),
+screenshots DPI-captured from that pid.
+
+## Route used (needed for any future live pass)
+
+Main menu -> Another Road -> Chapter Select (Chapter 1) -> Stage Select chapter 1 ->
+node 2 (Dabura) cross -> Team Edit -> cross on "Begin Field Play?" (cross = Yes) ->
+overworld field -> Start -> field pause state 4 (0x08A8A6C4: cursor at +0, width 0x88,
+height 0x48, state at +0x18 = 4) -> down to row 2 "Set Boosters" -> cross -> Team Edit
+module (0x08AB9E00 = 1) -> triangle on row 0 opens Customize (0x08AB9E01 = 1) ->
+18 King Kai tutorial pages dismissed with cross -> cross on the centre slot opens the
+Booster Album (0x08AB9439 = 1).
+
+Field confirm prompt (state 7): cursor at +0x04, 0 = Yes, 1 = No (default). Cross with
+cursor 1 returns to the pause menu; up then cross returns to Stage Select.
+
+## Booster Album category names (all four screen-read)
+
+Album state `0x08AB943A` s16, pressing right steps 0 -> 1 -> 2 -> 3. The tab arc is
+staggered, so the highlighted name was read from a screenshot of each state:
+- 0 Normal Booster (owned list on a fresh save: NO.1, NO.28, NO.64)
+- 1 Power Up Booster (empty on a fresh save)
+- 2 Ultimate Booster (empty on a fresh save)
+- 3 Booster Shop (its own screen)
+`kAlbumCategories` already matched this order; the names are no longer inferred.
+
+## Booster Shop live state (album category 3, opened with cross)
+
+State at 0x08AB8C64:
+- Open (fresh save, 0 zenie): exit flag 0, has-any-booster 0x630 = 1, money +0x620 = 0,
+  tab +0x61C = 0.
+- While the shop is open 0x08AB9439 stays **1** and album category 0x08AB943A stays **3**.
+- Tab blocks (stride 0x208, ids at +0, count +0x200, cursor +0x204, top +0x206):
+  - tab 0: count 9, ids 0, 9, 18, 27, 36, 45, 54, 63, 999
+  - tab 1: count 1, ids 999
+  - tab 2: count 1, ids 999
+- Right cycles tab 0 -> 1 -> 2 -> 0 (wraps); left goes back to 0.
+- Down moved cursor +0x204 0 -> 1 -> 2 -> 3 and the selected id 0 -> 9 -> 18 -> 27;
+  walking to the bottom reached cursor 8 = id 999.
+- Screen text: header `Booster Shop`, zenie `ZENIE000000000`, tabs Normal Booster
+  (tab 0), Power Up Booster (tab 1), Ultimate Booster (tab 2); rows `NO.1` .. `NO.64`
+  each `100`, last row `Unlock slot` `5000`. Tab 1 and tab 2 show only `Unlock slot`
+  (the 999 row).
+- Patching +0x620 to 123456 drew `ZENIE000123456` and read back 123456.
+- Circle closed the shop: exit flag returned to 0, blocks cleared, album live stayed 1
+  and category stayed 3. A second circle closed the album (0x08AB9439 = 0); the module
+  (0x08AB9E00) was still live in Customize.
+
+So 999 is not an empty sentinel: the game appends it to every category and draws it as
+a buyable `Unlock slot` row at a fixed 5000 zenie. The reader speaks that row with its
+fixed price; every other row's price is points * 100 (points from the booster table at
+0x08AB9B24).
+
+## Battle Log and Friend List populated records (RAM-planted, live)
+
+Record layout 0x1E0 bytes: name +0x10, power +0x1C8 (u32), wins +0x1D8 (u16),
+losses +0x1DA (u16); pointers at 0x08AB7D4C (Battle Log, records 0x08B1E010) and
+0x08AB8024 (Friend List, records 0x08B20590).
+- Battle Log row with name VEGETA, power 1234567, wins 12, losses 3 and its first four
+  u32 all zero drew `VEGETA` with dashes for power/WIN/LOSE.
+- Setting the first u32 to 1 (the `FUN_0011fea0` presence word) made the same row draw
+  1234567, 12WIN, 3LOSE.
+- Friend List row with name GOKU and power 98765, first word zero: the list drew `GOKU`
+  but the detail panel stayed empty. With the first word set to 1 the panel showed
+  `Power Level 98765`. The Friend List screen does not draw wins/losses.
+
+Reader change: a record counts as present only when any of its first four u32 is
+nonzero; the Friend List line now includes `Power level %u`; Battle Log keeps
+wins/losses.
+
+## Profile Card editor: stage 2 reached live
+
+From the editor tab menu (stage 1, tab 0 Stamps, option 0 Arrange Stamp) cross enters
+stage 2. The screen is the stamp selector: S/M/L category icons at top left (S
+highlighted), `Remaining 8 Stamps`, prompt `Please select stamp.`, bottom bar
+`Change Category` (left/right), `Select` (up/down), L/R Skip, cross Confirm, circle Back.
+Left/right changed the highlighted category, up/down changed the selection. A live diff
+of the module (0x92ebb00, 0x4000 bytes), 0x08AB7400..0x08AB8000 and
+0x089BD8C0..0x089BD940 found no scalar cursor: the visible change is a palette block at
+0x089BD900..0x089BD91F plus a per-press animation counter at 0x08AB7688/0x08AB768C. No
+reader is wired for stage 2; it still refuses.
+
+Still scoped refusals: editor stages 3 (Erase Stamp), 4 (Edit Stamp) and 7 (Edit
+Comments) were not reached live (cross on option 1 Erase Stamp from a returned stage 1
+did not enter a new stage in that run).
+
+## Still open after this pass
+
+- Post-battle Booster pick / results / ranking screens: not reached (needs an Another
+  Road battle win; entering a stage node in this session started a battle that ended in
+  Time Up / Clear Condition Failed).
+- Profile Card editor stages 2/3/4/7 state and speech (stage 2 screen and entry are
+  verified; no cursor variable is mapped yet).
+- Battle controls.

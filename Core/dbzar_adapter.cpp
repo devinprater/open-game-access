@@ -961,7 +961,8 @@ static void StageSpeakList(const StageSnap& s)
 //   0x08B22B10       SAVED per-character boosters: 24 chars x 0x12 bytes (9 u16);
 //                    0x8000 = empty, else id = low 9 bits; index row*3+col
 //   0x08AB9439 byte  1 while the Booster Album is up
-//   0x08AB943A s16   album category 0..3 (3 = Booster Shop)
+//   0x08AB943A s16   album category 0..3 (Normal, Power Up, Ultimate, Booster Shop;
+//                    all four labels confirmed on screen, Seventh pass)
 //   0x08AB943C       per-category blocks stride 0x206: u16 ids[256] at +0, count u16 at
 //                    +0x200, cursor u16 at +0x202, top u16 at +0x204
 //
@@ -986,16 +987,19 @@ static void StageSpeakList(const StageSnap& s)
 //   menuId 12 Battle Log. *0x08AB7D4C -> { i32 selected, i32 top }; 20 records at
 //             0x08B1E010 stride 0x1E0: ASCII name at +0x10 ("NO DATA" when empty), power
 //             level u32 at +0x1C8, wins u16 at +0x1D8, losses u16 at +0x1DA (offsets from
-//             FUN_000dc9e4; only the empty-record state was verifiable on a fresh save).
+//             FUN_000dc9e4). Live-verified in the emulator with a RAM-planted record: a
+//             record whose first four u32 are all zero draws the name with dashes for
+//             every stat; any nonzero word makes the stats draw.
 //   menuId 13 Friend List. *0x08AB8024 -> { i32 selected, i32 top }; 20 records at
-//             0x08B20590 stride 0x1E0, name at +0x10.
+//             0x08B20590 stride 0x1E0, name at +0x10, power level u32 at +0x1C8 drawn in
+//             the detail panel (live-verified with a RAM-planted card).
 //   menuId 10 Profile Card editor. Module pointer at 0x08B44ED8, stage at +0x04; stage 1
 //             is the icon-tab menu (tab 0x089BD8C8, option 0x089BD8CC) whose labels were
 //             read on screen; stage 5 is Change Sheet (list pointer 0x08AB75A4); stage 6
 //             is the Background Color picker (0x08AB7594). Other stages keep a refusal.
 //   menuId 9  Shop's Booster Shop is separate: album category 3 + [BOOSTER SHOP] state at
-//             0x08AB8C64 (3 blocks stride 0x208, tab +0x61C, money +0x620), mapped from
-//             decomp FUN_000fbcd4/000fc050/000fd120 (not live-verified on the album path).
+//             0x08AB8C64 (3 blocks stride 0x208, tab +0x61C, money +0x620), live-verified Seventh pass
+//             from album category 3; decomp FUN_000fbcd4/000fc050/000fd120.
 
 constexpr uint32_t TE_MODULE_LIVE    = 0x08AB9E00u;
 constexpr uint32_t TE_CUSTOMIZE_ON   = 0x08AB9E01u;
@@ -1063,7 +1067,7 @@ constexpr uint32_t EDIT_COLOR_STATE     = 0x08AB7594u;
 
 // [BOOSTER SHOP] (FUN_000fbcd4): 0x35114 + relocated base 0x08A83B50 = 0x08AB8C64.
 //   0x08AB8C64 byte  exit flag (1 = leaving back to the album)
-//   +0x04           3 blocks stride 0x208: u16 ids[256] at +0 (999 = empty row),
+//   +0x04           3 blocks stride 0x208: u16 ids[256] at +0 (999 = Unlock slot row),
 //                   i32 count at +0x200, s16 cursor at +0x204, s16 top at +0x206
 //   +0x61C i32 tab 0..2, +0x620 i32 money (zenie), +0x630 has-any-booster flag
 constexpr uint32_t BSHOP_BASE           = 0x08AB8C64u;
@@ -1074,6 +1078,11 @@ constexpr uint32_t BSHOP_CURSOR         = 0x204u;
 constexpr uint32_t BSHOP_TOP            = 0x206u;
 constexpr uint32_t BSHOP_TAB            = 0x61Cu;
 constexpr uint32_t BSHOP_MONEY          = 0x620u;
+// The appended 999 row is not a blank sentinel: the screen shows it as "Unlock slot",
+// fixed at 5000 zenie (live-verified Seventh pass). Every other row is a booster whose
+// price is points * 100.
+constexpr int      BSHOP_UNLOCK_ID    = 999;
+constexpr int      BSHOP_UNLOCK_PRICE = 5000;
 
 static const char* const kBoosterStats[8] = {
     "Health", "Ki", "Defense", "Rush", "Smash", "Energy Blast", "Chasing ATK", "Special ATK"
@@ -1251,6 +1260,7 @@ static void CustList(void)
 static bool BoosterPrice(int id, int* out)
 {
     if (id < 0) return false;
+    if (id == BSHOP_UNLOCK_ID) { *out = BSHOP_UNLOCK_PRICE; return true; }
     uint32_t p = R32(BOOSTER_DEFS_PTR);
     if (!InRam(p, 4)) return false;
     int cnt = (int) R16(p + 2);
@@ -1280,10 +1290,11 @@ static bool BShopRead(BShopSnap* o)
     if (cur < 0 || cur >= cnt) return false;
     int id = (int)(int16_t) R16(blk + (uint32_t) cur * 2u);
     o->tab = tab; o->cursor = cur; o->count = cnt; o->id = id; o->money = RI32(b + BSHOP_MONEY);
-    o->hasItem = (id != 999 && id >= 0);
+    o->hasItem = (id >= 0);                        // 999 is the buyable "Unlock slot" row
     o->price = 0; o->priceKnown = false; o->words[0] = 0;
     if (o->hasItem) {
-        BoosterLabel(id, o->words, sizeof o->words);
+        if (id == BSHOP_UNLOCK_ID) snprintf(o->words, sizeof o->words, "Unlock slot");
+        else BoosterLabel(id, o->words, sizeof o->words);
         o->priceKnown = BoosterPrice(id, &o->price);
     }
     return true;
@@ -1330,20 +1341,25 @@ static void AlbumSpeak(const AlbumSnap& a, bool screenName, Priority prio, const
         if (!s.hasItem) {
             snprintf(line, sizeof line, "%sBooster Shop. Category %d of 3, row %d of %d: empty.",
                      pre, s.tab + 1, s.cursor + 1, s.count);
-        } else if (screenName) {
-            if (s.priceKnown)
-                snprintf(line, sizeof line, "Booster Album. Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s, %d zenie. You have %d zenie.",
-                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words, s.price, s.money);
-            else
-                snprintf(line, sizeof line, "Booster Album. Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s. You have %d zenie.",
-                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words, s.money);
         } else {
-            if (s.priceKnown)
-                snprintf(line, sizeof line, "Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s, %d zenie.",
-                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words, s.price);
-            else
-                snprintf(line, sizeof line, "Booster Shop. Category %d of 3, item %d of %d: NO.%d, %s.",
-                         s.tab + 1, s.cursor + 1, s.count, s.id + 1, s.words);
+            char item[140];
+            if (s.id == BSHOP_UNLOCK_ID) snprintf(item, sizeof item, "%s", s.words);
+            else                          snprintf(item, sizeof item, "NO.%d, %s", s.id + 1, s.words);
+            if (screenName) {
+                if (s.priceKnown)
+                    snprintf(line, sizeof line, "Booster Album. Booster Shop. Category %d of 3, item %d of %d: %s, %d zenie. You have %d zenie.",
+                             s.tab + 1, s.cursor + 1, s.count, item, s.price, s.money);
+                else
+                    snprintf(line, sizeof line, "Booster Album. Booster Shop. Category %d of 3, item %d of %d: %s. You have %d zenie.",
+                             s.tab + 1, s.cursor + 1, s.count, item, s.money);
+            } else {
+                if (s.priceKnown)
+                    snprintf(line, sizeof line, "Booster Shop. Category %d of 3, item %d of %d: %s, %d zenie.",
+                             s.tab + 1, s.cursor + 1, s.count, item, s.price);
+                else
+                    snprintf(line, sizeof line, "Booster Shop. Category %d of 3, item %d of %d: %s.",
+                             s.tab + 1, s.cursor + 1, s.count, item);
+            }
         }
         SayRaw(line, prio, "dbzar-menu", key);
         return;
@@ -1378,7 +1394,12 @@ static void AlbumList(const AlbumSnap& a)
         uint32_t blk = BSHOP_BASE + BSHOP_LIST0 + (uint32_t) s.tab * BSHOP_TAB_STRIDE;
         for (int i = 0; i < s.count && i < 257; i++) {
             int id = (int)(int16_t) R16(blk + (uint32_t) i * 2u);
-            if (id == 999 || id < 0) continue;
+            if (id < 0) continue;
+            if (id == BSHOP_UNLOCK_ID) {
+                snprintf(line, sizeof line, "Unlock slot: %d zenie.", BSHOP_UNLOCK_PRICE);
+                SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+                continue;
+            }
             BoosterLabel(id, w, sizeof w);
             int price = 0;
             if (BoosterPrice(id, &price))
@@ -1877,7 +1898,7 @@ static void BattleDataSpeak(const BattleDataSnap& d, bool screenName, Priority p
     SayRaw(line, prio, "dbzar-menu", key);
 }
 
-struct RecordSnap { int sel, top; char name[16]; bool hasRecord; uint32_t power; int wins, losses; };
+struct RecordSnap { int sel, top; char name[16]; bool present; bool hasRecord; uint32_t power; int wins, losses; };
 static bool RecordRead(uint32_t ptrVar, uint32_t records, RecordSnap* o)
 {
     uint32_t p = R32(ptrVar);
@@ -1897,7 +1918,10 @@ static bool RecordRead(uint32_t ptrVar, uint32_t records, RecordSnap* o)
     o->name[n] = 0;
     while (n > 0 && o->name[n - 1] == ' ') o->name[--n] = 0;
     o->sel = sel; o->top = top;
-    o->hasRecord = n > 0 && strcmp(o->name, "NO DATA") != 0;
+    // FUN_0011fea0: any of the record's first four u32 nonzero = a saved record; without
+    // it the row draws the name but dashes for every stat (live-verified Seventh pass).
+    o->present = R32(rec) != 0 || R32(rec + 4u) != 0 || R32(rec + 8u) != 0 || R32(rec + 0xCu) != 0;
+    o->hasRecord = n > 0 && strcmp(o->name, "NO DATA") != 0 && o->present;
     o->power = R32(rec + 0x1C8u);
     o->wins = (int) R16(rec + 0x1D8u);
     o->losses = (int) R16(rec + 0x1DAu);
@@ -1921,8 +1945,8 @@ static void RecordSpeak(bool battleLog, const RecordSnap& r, bool screenName, Pr
             snprintf(line, sizeof line, "Row %d of %d: %s. Power level %u. %d %s, %d %s.",
                      r.sel + 1, PC_RECORD_ROWS, r.name, (unsigned) r.power, r.wins, ww, r.losses, wl);
     } else {
-        if (screenName) snprintf(line, sizeof line, "%s. Row %d of %d: %s.", scr, r.sel + 1, PC_RECORD_ROWS, r.name);
-        else            snprintf(line, sizeof line, "Row %d of %d: %s.", r.sel + 1, PC_RECORD_ROWS, r.name);
+        if (screenName) snprintf(line, sizeof line, "%s. Row %d of %d: %s. Power level %u.", scr, r.sel + 1, PC_RECORD_ROWS, r.name, (unsigned) r.power);
+        else            snprintf(line, sizeof line, "Row %d of %d: %s. Power level %u.", r.sel + 1, PC_RECORD_ROWS, r.name, (unsigned) r.power);
     }
     SayRaw(line, prio, "dbzar-menu", key);
 }
@@ -1946,6 +1970,7 @@ static void RecordListSpeak(bool battleLog, uint32_t records)
         }
         nm[n] = 0;
         if (n == 0 || strcmp(nm, "NO DATA") == 0) continue;
+        if (R32(rec) == 0 && R32(rec + 4u) == 0 && R32(rec + 8u) == 0 && R32(rec + 0xCu) == 0) continue;
         snprintf(line, sizeof line, "Row %d: %s.", i + 1, nm);
         SayRaw(line, Priority::High, "dbzar-menu", nullptr);
         shown++;
@@ -3299,10 +3324,11 @@ const Adapter kDragonBallZAnotherRoad = {
     "Network Battle and Challenge stats. The Profile Card editor speaks its icon tabs "
     "and options, Change Sheet list and Background Color picker; its stamp and text "
     "sub-screens still refuse. When the Booster Shop is open from the album it speaks "
-    "its booster lists, prices and money (mapped from the decompile). "
-    "Not mapped yet: battle controls, the editor's stamp and text sub-screens, "
-    "post-battle screens, and populated Battle Log/Friend List records verified only "
-    "against synthetic RAM.\n"
+    "its booster list, prices, money and Unlock slot row (live-verified). "
+    "Battle Log and Friend List read a saved record's name, power level and (Battle Log) "
+    "win/loss counts, and treat a record with no presence word as no data. "
+    "Not mapped yet: battle controls, the editor's stamp and text sub-screens, and "
+    "post-battle screens.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };

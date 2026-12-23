@@ -1780,8 +1780,8 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("the Booster Shop tab is a scoped refusal",
        NSPOKEN == 1 && said("Booster Album. Booster Shop. Not tracked yet."));
-    // The album's category-3 shop state (decomp-mapped): 2 rows, first is NO.1 (100 zenie),
-    // second is the 999 sentinel (empty row).
+    // The album's category-3 shop state (live-verified): 2 rows, first is NO.1 (100 zenie),
+    // second is the 999 Unlock slot row (fixed 5000 zenie).
     w8(T_BSHOP + 0, 0);
     w32(T_BSHOP + 0x61C, 0);
     w32(T_BSHOP + 0x620, 500);
@@ -1800,22 +1800,23 @@ int main(void)
     w16(T_BSHOP + 4 + 0x204, 1);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Booster Shop sentinel row is spoken as empty",
-       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 1 of 3, row 2 of 2: empty."));
+    ok("Booster Shop unlock row is spoken with its fixed price",
+       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 1 of 3, item 2 of 2: Unlock slot, 5000 zenie. You have 500 zenie."));
     w32(T_BSHOP + 0x61C, 1);
     w32(T_BSHOP + 4 + 0x208 + 0x200, 1);
     w16(T_BSHOP + 4 + 0x208 + 0x204, 0);
     w16(T_BSHOP + 4 + 0x208, 999);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Booster Shop reads its tab and an empty category",
-       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 2 of 3, row 1 of 1: empty."));
+    ok("Booster Shop reads its tab and the unlock row of an empty category",
+       NSPOKEN == 1 && said("Booster Album. Booster Shop. Category 2 of 3, item 1 of 1: Unlock slot, 5000 zenie. You have 500 zenie."));
     w32(T_BSHOP + 0x61C, 0);
     w16(T_BSHOP + 4 + 0x204, 0);
     clear();
     oga::CM(oga::Command::NextEnemy);
-    ok("Booster Shop lists items with prices and skips the sentinel",
-       said("Booster Shop, category 1 of 3, 2 rows. You have 500 zenie.") && said("NO.1: Health up, 1 point, 100 zenie."));
+    ok("Booster Shop lists items with prices and the unlock row",
+       said("Booster Shop, category 1 of 3, 2 rows. You have 500 zenie.") && said("NO.1: Health up, 1 point, 100 zenie.")
+       && said("Unlock slot: 5000 zenie."));
     // frame watch on first sighting + cursor move: leave the album first, as the game
     // does, so the latch resets and the entry is a fresh sighting.
     w8(T_ALBUM_LIVE, 0);
@@ -2037,6 +2038,7 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("Battle Log speaks an empty row", NSPOKEN == 1 && said("Battle Log. Row 3 of 20: no data."));
     menuPutAscii(T_LOG_REC + 2 * 0x1E0 + 0x10, "VEGETA");
+    w32(T_LOG_REC + 2 * 0x1E0, 1);
     w32(T_LOG_REC + 2 * 0x1E0 + 0x1C8, 4200);
     w16(T_LOG_REC + 2 * 0x1E0 + 0x1D8, 4);
     w16(T_LOG_REC + 2 * 0x1E0 + 0x1DA, 1);
@@ -2044,6 +2046,13 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("Battle Log reads a populated record",
        NSPOKEN == 1 && said("Battle Log. Row 3 of 20: VEGETA. Power level 4200. 4 wins, 1 loss."));
+    // the screen draws a name without the record-presence words but dashes for every stat
+    w32(T_LOG_REC + 2 * 0x1E0, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Battle Log row without the presence word is no data",
+       NSPOKEN == 1 && said("Battle Log. Row 3 of 20: no data."));
+    w32(T_LOG_REC + 2 * 0x1E0, 1);
     clear();
     oga::CM(oga::Command::NextEnemy);
     ok("Battle Log lists only rows with data", said("Battle Log, 20 rows.") && said("Row 3: VEGETA.") && !said("NO DATA"));
@@ -2080,9 +2089,18 @@ int main(void)
     w32(T_SCRATCH + 4, 0);
     for (int i = 0; i < 20; i++) menuPutAscii(T_FRIEND_REC + i * 0x1E0 + 0x10, "NO DATA");
     menuPutAscii(T_FRIEND_REC + 5 * 0x1E0 + 0x10, "GOKU");
+    w32(T_FRIEND_REC + 5 * 0x1E0, 1);
+    w32(T_FRIEND_REC + 5 * 0x1E0 + 0x1C8, 98765);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Friend List reads a saved card's name", NSPOKEN == 1 && said("Friend List. Row 6 of 20: GOKU."));
+    ok("Friend List reads a saved card's name and power level",
+       NSPOKEN == 1 && said("Friend List. Row 6 of 20: GOKU. Power level 98765."));
+    w32(T_FRIEND_REC + 5 * 0x1E0, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Friend List row without the presence word is no data",
+       NSPOKEN == 1 && said("Friend List. Row 6 of 20: no data."));
+    w32(T_FRIEND_REC + 5 * 0x1E0, 1);
     clear();
     oga::CM(oga::Command::NextEnemy);
     ok("Friend List lists only cards that exist",
