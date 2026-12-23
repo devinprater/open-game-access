@@ -995,8 +995,12 @@ static void StageSpeakList(const StageSnap& s)
 //             the detail panel (live-verified with a RAM-planted card).
 //   menuId 10 Profile Card editor. Module pointer at 0x08B44ED8, stage at +0x04; stage 1
 //             is the icon-tab menu (tab 0x089BD8C8, option 0x089BD8CC) whose labels were
-//             read on screen; stage 5 is Change Sheet (list pointer 0x08AB75A4); stage 6
-//             is the Background Color picker (0x08AB7594). Other stages keep a refusal.
+//             read on screen; stage 2 is Arrange Stamp (list block pointer 0x08AB7670);
+//             stage 3 Erase Stamp (selected record 0x08AB75A8); stage 4 Edit Stamp
+//             (mode 0x08AB75B0, placed record 0x08AB75B4); stage 5 Change Sheet (list
+//             pointer 0x08AB75A4); stage 6 Background Color (0x08AB7594); stage 7 Edit
+//             Comments (PSP on-screen keyboard, widget 0x08ABCBBC). Stages 8..16 keep a
+//             refusal.
 //   menuId 9  Shop's Booster Shop is separate: album category 3 + [BOOSTER SHOP] state at
 //             0x08AB8C64 (3 blocks stride 0x208, tab +0x61C, money +0x620), live-verified Seventh pass
 //             from album category 3; decomp FUN_000fbcd4/000fc050/000fd120.
@@ -1064,6 +1068,53 @@ constexpr uint32_t EDIT_TAB_COUNT_OFF   = 0xBCu;
 constexpr uint32_t EDIT_SHEET_PTR       = 0x08AB75A4u;
 constexpr uint32_t EDIT_SHEET_COUNT     = 0x808u;
 constexpr uint32_t EDIT_COLOR_STATE     = 0x08AB7594u;
+// Profile Card editor sub-screens live-verified in the EIGHTH pass (see
+// docs/research/dbzar-menus-adapter.md, "Eighth pass"). Relocated statics are static + 0x08A83B50.
+//   Stage 2 Arrange Stamp: block pointer at 0x08AB7670 (static 0x33b20), 0x1834 bytes:
+//     +0x1824 i32 category cursor 0..2 (S, M, L); +0x1828/+0x182c counters; +0x1830 preview.
+//     per category at cat*0x80c: +0 i32 selected, +4 i32 top, +8 entries stride 8
+//     { u32 stamp number, f32 alpha }, +0x808 i32 count.
+//     Max stamps per category (rodata 0x089BD820, static 0x1b9820 + 0x08804000): 8, 5, 3
+//     (the screen's own "Remaining N Stamps" = max - placed, FUN_000c6804/FUN_000c6818).
+//   Placed stamps: the table pointer is the module field at +0x500; cat 0 has 8 slots at
+//     +0x08, cat 1 has 5 at +0x68, cat 2 has 3 at +0xa4, stride 0xC; record
+//     { i32 state (nonzero = occupied), ptr stamp_obj, ptr slot_info }. Placing from
+//     stage 2 fills the LAST free slot (FUN_000c6894).
+//   Stage 3 Erase Stamp: selected placed RECORD pointer at 0x08AB75A8 (static 0x33a58);
+//     slot_info (record + 8): +0xc category, +0xd stamp number.
+//   Stage 4 Edit Stamp: 0x08AB75AC (static 0x33a5c) 1 = placing a new stamp / 0 = editing
+//     an existing one; 0x08AB75B0 (static 0x33a60) edit MODE 0..5 (left/right on the mode
+//     select screen; the screen's own banner texts read live: 0 Move, 1 Rotate, 2 Scale,
+//     3 Label order, 4 Transparency, 5 Invert); 0x08AB75B4 (static 0x33a64) placed record.
+//     slot_info: +0 s16 x, +2 s16 y, +4 u32 (transparency = byte +7), +8 s16 rotation
+//     0..359, +0xb s8 scale, +0xe byte invert flags (bit 0 horizontal, bit 4 vertical).
+//   Stage 7 Edit Comments: the PSP on-screen keyboard, opened over "Edit Card Comments.";
+//     widget pointer 0x08ABCBBC (static 0x3906c), state words 0x08ABCBC0.., text UTF-16 at
+//     widget + 0x74.
+constexpr uint32_t EDIT_STAMP_BLOCK_VAR = 0x08AB7670u;
+constexpr uint32_t EDIT_STAMP_BLOCK_LEN = 0x1834u;
+constexpr uint32_t EDIT_STAMP_CAT_OFF   = 0x1824u;
+constexpr uint32_t EDIT_STAMP_CAT_STRIDE= 0x80Cu;
+constexpr uint32_t EDIT_STAMP_SEL       = 0x00u;
+constexpr uint32_t EDIT_STAMP_TOP       = 0x04u;
+constexpr uint32_t EDIT_STAMP_ENTRIES   = 0x08u;
+constexpr uint32_t EDIT_STAMP_ENTRY_LEN = 8u;
+constexpr uint32_t EDIT_STAMP_COUNT     = 0x808u;
+constexpr uint32_t EDIT_ERASE_SEL_VAR   = 0x08AB75A8u;
+constexpr uint32_t EDIT_PLACE_FLAG      = 0x08AB75ACu;
+constexpr uint32_t EDIT_MODE_VAR        = 0x08AB75B0u;
+constexpr uint32_t EDIT_RECORD_VAR      = 0x08AB75B4u;
+constexpr uint32_t EDIT_COMMENT_VAR     = 0x08ABCBBCu;
+constexpr uint32_t EDIT_COMMENT_STATE   = 0x08ABCBC0u;   // words: mode, arg, active, result
+constexpr uint32_t EDIT_COMMENT_TEXT    = 0x74u;
+constexpr uint32_t EDIT_COMMENT_MAXTEXT = 128u;
+static const int kEditStampPlacedOff[3]   = { 0x08, 0x68, 0xA4 };
+static const int kEditStampPlacedCount[3] = { 8, 5, 3 };
+static const int kEditStampMaxStamps[3]   = { 8, 5, 3 };
+static const char* const kEditStampCatShort[3] = { "S", "M", "L" };
+static const char* const kEditStampModeName[6] = {
+    "Move", "Rotate", "Scale", "Label order", "Transparency", "Invert"
+};
 
 // [BOOSTER SHOP] (FUN_000fbcd4): 0x35114 + relocated base 0x08A83B50 = 0x08AB8C64.
 //   0x08AB8C64 byte  exit flag (1 = leaving back to the album)
@@ -1466,12 +1517,26 @@ struct EditSnap {
     bool menuReady; int tab, opt, optCount;
     bool sheetReady; int sheetSel, sheetCount;
     bool colorReady; int colorCh, colorR, colorG, colorB;
+    // Stage 2 Arrange Stamp
+    bool stampReady; int stampCat, stampSel, stampTop, stampCount, stampId, stampRemaining;
+    // Stage 3 Erase Stamp
+    bool eraseReady; int eraseIndex, eraseTotal, eraseCat, eraseStamp;
+    // Stage 4 Edit Stamp
+    bool modeReady; int editMode, placeNew, editCat, editStamp;
+    int editX, editY, editRot, editScale, editAlpha, editFlags;
+    // Stage 7 Edit Comments
+    bool commentReady; int commentState; bool commentHasText; char comment[96];
 };
 static bool EditRead(EditSnap* o)
 {
     o->stage = 0; o->menuReady = false; o->tab = -1; o->opt = -1; o->optCount = 0;
     o->sheetReady = false; o->sheetSel = 0; o->sheetCount = 0;
     o->colorReady = false; o->colorCh = o->colorR = o->colorG = o->colorB = 0;
+    o->stampReady = false; o->stampCat = 0; o->stampSel = o->stampTop = o->stampCount = 0; o->stampId = -1; o->stampRemaining = 0;
+    o->eraseReady = false; o->eraseIndex = o->eraseTotal = 0; o->eraseCat = -1; o->eraseStamp = -1;
+    o->modeReady = false; o->editMode = 0; o->placeNew = 0; o->editCat = -1; o->editStamp = -1;
+    o->editX = o->editY = o->editRot = o->editScale = o->editAlpha = o->editFlags = 0;
+    o->commentReady = false; o->commentState = 0; o->commentHasText = false; o->comment[0] = 0;
     uint32_t m = R32(EDIT_MODULE_PTR);
     if (!InRam(m, 8)) return false;
     int stage = RI32(m + EDIT_STAGE_OFF);
@@ -1485,6 +1550,81 @@ static bool EditRead(EditSnap* o)
         if (cnt > 0 && (opt < 0 || opt >= cnt)) return false;
         if (cnt == 0) opt = 0;
         o->tab = tab; o->opt = opt; o->optCount = cnt; o->menuReady = true;
+        return true;
+    }
+    if (stage == 2) {
+        uint32_t blk = R32(EDIT_STAMP_BLOCK_VAR);
+        if (!InRam(blk, EDIT_STAMP_BLOCK_LEN)) return false;
+        int cat = RI32(blk + EDIT_STAMP_CAT_OFF);
+        if (cat < 0 || cat > 2) return false;
+        uint32_t cb = blk + (uint32_t) cat * EDIT_STAMP_CAT_STRIDE;
+        int sel = RI32(cb + EDIT_STAMP_SEL), top = RI32(cb + EDIT_STAMP_TOP);
+        int cnt = RI32(cb + EDIT_STAMP_COUNT);
+        if (cnt < 0 || cnt > 256) return false;
+        if (cnt > 0 && (sel < 0 || sel >= cnt)) return false;
+        if (cnt == 0) sel = 0;
+        if (top < 0 || top > cnt) top = 0;
+        int id = cnt > 0 ? (int) R32(cb + EDIT_STAMP_ENTRIES + (uint32_t) sel * EDIT_STAMP_ENTRY_LEN) : -1;
+        if (id < 0 || id > 0xFFFF) id = -1;
+        // "Remaining" = the category's max (8/5/3) minus its occupied placed slots.
+        int used = 0;
+        uint32_t lists = R32(m + 0x500);
+        if (InRam(lists, 0xE0)) {
+            for (int i = 0; i < kEditStampPlacedCount[cat]; i++)
+                if (R32(lists + (uint32_t)(kEditStampPlacedOff[cat] + i * 0xC)) != 0) used++;
+        }
+        int rem = kEditStampMaxStamps[cat] - used;
+        if (rem < 0) rem = 0;
+        o->stampReady = true; o->stampCat = cat; o->stampSel = sel; o->stampTop = top;
+        o->stampCount = cnt; o->stampId = id; o->stampRemaining = rem;
+        return true;
+    }
+    if (stage == 3) {
+        uint32_t lists = R32(m + 0x500);
+        uint32_t selRec = R32(EDIT_ERASE_SEL_VAR);
+        int idx = -1, total = 0;
+        if (InRam(lists, 0xE0)) {
+            for (int c = 0; c < 3; c++) {
+                for (int i = 0; i < kEditStampPlacedCount[c]; i++) {
+                    uint32_t rec = lists + (uint32_t)(kEditStampPlacedOff[c] + i * 0xC);
+                    if (R32(rec) == 0) continue;
+                    if (rec == selRec) idx = total;
+                    total++;
+                }
+            }
+        }
+        o->eraseReady = true; o->eraseTotal = total;
+        if (idx < 0 || total <= 0) { o->eraseIndex = 0; o->eraseCat = -1; o->eraseStamp = -1; return true; }
+        uint32_t info = R32(selRec + 8);
+        if (!InRam(info, 0x10)) return false;
+        int scat = (int)(int8_t) R8(info + 0xC);
+        int sidx = (int) R8(info + 0xD);
+        if (scat < 0 || scat > 2) return false;
+        o->eraseIndex = idx; o->eraseCat = scat; o->eraseStamp = sidx;
+        return true;
+    }
+    if (stage == 4) {
+        int mode = RI32(EDIT_MODE_VAR);
+        if (mode < 0 || mode > 5) return false;
+        int placeNew = RI32(EDIT_PLACE_FLAG) ? 1 : 0;
+        uint32_t rec = R32(EDIT_RECORD_VAR);
+        if (!InRam(rec, 0x10)) return false;
+        uint32_t info = R32(rec + 8);
+        if (!InRam(info, 0x10)) return false;
+        int cat = (int)(int8_t) R8(info + 0xC);
+        int sidx = (int) R8(info + 0xD);
+        if (cat < 0 || cat > 2) return false;
+        int x = (int16_t) R16(info + 0), y = (int16_t) R16(info + 2);
+        int alpha = (int) R8(info + 7);
+        int rot = (int16_t) R16(info + 8);
+        int scale = (int)(int8_t) R8(info + 0xB);
+        int flags = (int) R8(info + 0xE);
+        if (x < -0x400 || x > 0x400 || y < -0x400 || y > 0x400) return false;
+        if (rot < -360 || rot > 360) return false;
+        o->modeReady = true; o->editMode = mode; o->placeNew = placeNew;
+        o->editCat = cat; o->editStamp = sidx;
+        o->editX = x; o->editY = y; o->editRot = rot; o->editScale = scale;
+        o->editAlpha = alpha; o->editFlags = flags;
         return true;
     }
     if (stage == 5) {
@@ -1505,6 +1645,23 @@ static bool EditRead(EditSnap* o)
         o->colorReady = true; o->colorCh = ch; o->colorR = r; o->colorG = g; o->colorB = b;
         return true;
     }
+    if (stage == 7) {
+        uint32_t w = R32(EDIT_COMMENT_VAR);
+        if (!InRam(w, 0x474)) return false;
+        int state = RI32(EDIT_COMMENT_STATE + 8);
+        if (state < 0 || state > 3) return false;
+        int out = 0;
+        for (uint32_t k = 0; k < EDIT_COMMENT_MAXTEXT && out < (int) sizeof(o->comment) - 1; k++) {
+            uint16_t ch = R16(w + EDIT_COMMENT_TEXT + k * 2u);
+            if (ch == 0) break;
+            if (ch < 0x20 || ch > 0x7E) ch = ' ';
+            o->comment[out++] = (char) ch;
+        }
+        while (out > 0 && o->comment[out - 1] == ' ') out--;
+        o->comment[out] = 0;
+        o->commentReady = true; o->commentState = state; o->commentHasText = (out > 0);
+        return true;
+    }
     return true;
 }
 
@@ -1512,10 +1669,18 @@ static const char* EditChannelName(int ch)
 {
     return ch == 0 ? "red" : (ch == 1 ? "green" : "blue");
 }
+static const char* EditInvertWords(int flags)
+{
+    bool h = (flags & 0x01) != 0, v = (flags & 0x10) != 0;
+    if (h && v) return "horizontal and vertical";
+    if (h) return "horizontal";
+    if (v) return "vertical";
+    return "none";
+}
 
 static void EditSpeak(const EditSnap& e, bool screenName, Priority prio, const char* key)
 {
-    char line[260];
+    char line[300];
     if (e.stage == 1 && e.menuReady) {
         const char* tab = kEditTabNames[e.tab];
         if (e.optCount <= 0) {
@@ -1526,6 +1691,39 @@ static void EditSpeak(const EditSnap& e, bool screenName, Priority prio, const c
             if (screenName) snprintf(line, sizeof line, "Profile Card editor. %s, row %d of %d: %s.", tab, e.opt + 1, e.optCount, opt);
             else            snprintf(line, sizeof line, "Row %d of %d: %s.", e.opt + 1, e.optCount, opt);
         }
+    } else if (e.stage == 2 && e.stampReady) {
+        const char* cat = kEditStampCatShort[e.stampCat];
+        if (e.stampCount <= 0 || e.stampId < 0) {
+            if (screenName) snprintf(line, sizeof line, "Profile Card editor. Arrange Stamp. Category %s, no stamps. Remaining %d stamps.", cat, e.stampRemaining);
+            else            snprintf(line, sizeof line, "Category %s, no stamps. Remaining %d stamps.", cat, e.stampRemaining);
+        } else if (screenName) {
+            snprintf(line, sizeof line, "Profile Card editor. Arrange Stamp. Category %s, stamp %d of %d: NO.%d. Remaining %d stamps.",
+                     cat, e.stampSel + 1, e.stampCount, e.stampId + 1, e.stampRemaining);
+        } else {
+            snprintf(line, sizeof line, "Category %s, stamp %d of %d: NO.%d. Remaining %d stamps.",
+                     cat, e.stampSel + 1, e.stampCount, e.stampId + 1, e.stampRemaining);
+        }
+    } else if (e.stage == 3 && e.eraseReady) {
+        if (e.eraseTotal <= 0) {
+            snprintf(line, sizeof line, "%sErase Stamp. No stamps to erase.", screenName ? "Profile Card editor. " : "");
+        } else if (e.eraseCat < 0) {
+            snprintf(line, sizeof line, "%sErase Stamp. No stamp selected.", screenName ? "Profile Card editor. " : "");
+        } else if (screenName) {
+            snprintf(line, sizeof line, "Profile Card editor. Erase Stamp. Stamp %d of %d: category %s, stamp %d.",
+                     e.eraseIndex + 1, e.eraseTotal, kEditStampCatShort[e.eraseCat], e.eraseStamp + 1);
+        } else {
+            snprintf(line, sizeof line, "Stamp %d of %d: category %s, stamp %d.",
+                     e.eraseIndex + 1, e.eraseTotal, kEditStampCatShort[e.eraseCat], e.eraseStamp + 1);
+        }
+    } else if (e.stage == 4 && e.modeReady) {
+        if (screenName)
+            snprintf(line, sizeof line, "Profile Card editor. Edit Stamp%s. Mode: %s. Category %s, stamp %d. x %d, y %d, rotation %d, scale %d, transparency %d, invert %s.",
+                     e.placeNew ? " (new stamp)" : "", kEditStampModeName[e.editMode],
+                     kEditStampCatShort[e.editCat], e.editStamp + 1,
+                     e.editX, e.editY, e.editRot, e.editScale, e.editAlpha, EditInvertWords(e.editFlags));
+        else
+            snprintf(line, sizeof line, "Mode: %s. x %d, y %d, rotation %d, scale %d, transparency %d, invert %s.",
+                     kEditStampModeName[e.editMode], e.editX, e.editY, e.editRot, e.editScale, e.editAlpha, EditInvertWords(e.editFlags));
     } else if (e.stage == 5 && e.sheetReady) {
         if (e.sheetCount <= 0) {
             snprintf(line, sizeof line, "%sChange Sheet. No sheets.", screenName ? "Profile Card editor. " : "");
@@ -1541,6 +1739,13 @@ static void EditSpeak(const EditSnap& e, bool screenName, Priority prio, const c
         else
             snprintf(line, sizeof line, "Red %d, green %d, blue %d. Editing %s.",
                      e.colorR, e.colorG, e.colorB, EditChannelName(e.colorCh));
+    } else if (e.stage == 7 && e.commentReady) {
+        if (e.commentHasText)
+            snprintf(line, sizeof line, "%sEdit Comments. On-screen keyboard. Text: %s",
+                     screenName ? "Profile Card editor. " : "", e.comment);
+        else
+            snprintf(line, sizeof line, "%sEdit Comments. On-screen keyboard, empty.",
+                     screenName ? "Profile Card editor. " : "");
     } else {
         const char* st = EditStageName(e.stage);
         if (st && screenName) snprintf(line, sizeof line, "Profile Card editor. %s. Not tracked yet.", st);
@@ -1552,7 +1757,7 @@ static void EditSpeak(const EditSnap& e, bool screenName, Priority prio, const c
 
 static void EditList(const EditSnap& e)
 {
-    char line[260];
+    char line[300];
     if (e.stage == 1 && e.menuReady) {
         SayRaw("Profile Card editor, 5 tabs.", Priority::High, "dbzar-menu", nullptr);
         for (int t = 0; t < 5; t++) {
@@ -1565,6 +1770,61 @@ static void EditList(const EditSnap& e)
                 SayRaw(line, Priority::High, "dbzar-menu", nullptr);
             }
         }
+    } else if (e.stage == 2 && e.stampReady) {
+        SayRaw("Arrange Stamp, 3 categories.", Priority::High, "dbzar-menu", nullptr);
+        uint32_t blk = R32(EDIT_STAMP_BLOCK_VAR);
+        for (int c = 0; c < 3; c++) {
+            uint32_t cb = blk + (uint32_t) c * EDIT_STAMP_CAT_STRIDE;
+            int cnt = InRam(cb, EDIT_STAMP_CAT_STRIDE) ? RI32(cb + EDIT_STAMP_COUNT) : 0;
+            int sel = (c == e.stampCat && e.stampReady) ? e.stampSel : 0;
+            int rem = kEditStampMaxStamps[c];
+            uint32_t lists = R32(R32(EDIT_MODULE_PTR) + 0x500);
+            if (InRam(lists, 0xE0)) {
+                int used = 0;
+                for (int i = 0; i < kEditStampPlacedCount[c]; i++)
+                    if (R32(lists + (uint32_t)(kEditStampPlacedOff[c] + i * 0xC)) != 0) used++;
+                rem = kEditStampMaxStamps[c] - used;
+                if (rem < 0) rem = 0;
+            }
+            if (cnt <= 0)
+                snprintf(line, sizeof line, "Category %s: no stamps, remaining %d.", kEditStampCatShort[c], rem);
+            else
+                snprintf(line, sizeof line, "Category %s: %d stamps, remaining %d, selected %d%s.",
+                         kEditStampCatShort[c], cnt, rem, sel + 1, c == e.stampCat ? " of this category" : "");
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+    } else if (e.stage == 3 && e.eraseReady) {
+        if (e.eraseTotal <= 0)
+            SayRaw("Erase Stamp. No stamps to erase.", Priority::High, "dbzar-menu", nullptr);
+        else {
+            snprintf(line, sizeof line, "Erase Stamp, %d stamp%s.", e.eraseTotal, e.eraseTotal == 1 ? "" : "s");
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+            uint32_t lists = R32(R32(EDIT_MODULE_PTR) + 0x500);
+            if (InRam(lists, 0xE0)) {
+                int n = 0;
+                for (int c = 0; c < 3; c++) {
+                    for (int i = 0; i < kEditStampPlacedCount[c]; i++) {
+                        uint32_t rec = lists + (uint32_t)(kEditStampPlacedOff[c] + i * 0xC);
+                        if (R32(rec) == 0) continue;
+                        uint32_t info = R32(rec + 8);
+                        int scat = InRam(info, 0x10) ? (int)(int8_t) R8(info + 0xC) : -1;
+                        int sidx = InRam(info, 0x10) ? (int) R8(info + 0xD) : 0;
+                        if (scat < 0 || scat > 2) scat = 0;
+                        snprintf(line, sizeof line, "Stamp %d%s: category %s, stamp %d.",
+                                 n + 1, n == e.eraseIndex ? ", selected" : "", kEditStampCatShort[scat], sidx + 1);
+                        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+                        n++;
+                    }
+                }
+            }
+        }
+    } else if (e.stage == 4 && e.modeReady) {
+        SayRaw("Edit Stamp, 6 modes.", Priority::High, "dbzar-menu", nullptr);
+        for (int md = 0; md < 6; md++) {
+            snprintf(line, sizeof line, "Mode %d%s: %s.", md + 1, md == e.editMode ? ", selected" : "", kEditStampModeName[md]);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+        EditSpeak(e, true, Priority::High, nullptr);
     } else if (e.stage == 5 && e.sheetReady) {
         snprintf(line, sizeof line, "Change Sheet, %d sheet%s.", e.sheetCount, e.sheetCount == 1 ? "" : "s");
         SayRaw(line, Priority::High, "dbzar-menu", nullptr);
@@ -2001,8 +2261,17 @@ static bool MenuChildRead(int id, int* A, int* B, int* C, int* D)
         *A = e.stage;
         *B = e.menuReady ? e.tab : 0;
         *C = e.menuReady ? e.opt : 0;
-        if (e.stage == 5) *D = e.sheetSel * 300 + e.sheetCount + 1;
+        if (e.stage == 2 && e.stampReady) {
+            *B = e.stampCat; *C = e.stampSel; *D = e.stampCount * 1000 + e.stampTop;
+        } else if (e.stage == 3 && e.eraseReady) {
+            *B = e.eraseIndex; *C = e.eraseTotal;
+            *D = e.eraseCat >= 0 ? e.eraseCat * 512 + e.eraseStamp + 1 : 0;
+        } else if (e.stage == 4 && e.modeReady) {
+            *B = e.editMode; *C = e.editCat * 512 + e.editStamp + 1;
+            *D = (e.editX + 0x400) * 2048 + (e.editY + 0x400);
+        } else if (e.stage == 5) *D = e.sheetSel * 300 + e.sheetCount + 1;
         else if (e.stage == 6) *D = e.colorCh * 1000000 + e.colorR * 10000 + e.colorG * 100 + e.colorB + 1;
+        else if (e.stage == 7 && e.commentReady) { *B = e.commentState; *C = e.commentHasText ? 1 : 0; }
         return true;
     }
     RecordSnap r;
@@ -3323,12 +3592,15 @@ const Adapter kDragonBallZAnotherRoad = {
     "own cursors and readouts; Battle Data also speaks the success ratio, current title, "
     "Network Battle and Challenge stats. The Profile Card editor speaks its icon tabs "
     "and options, Change Sheet list and Background Color picker; its stamp and text "
-    "sub-screens still refuse. When the Booster Shop is open from the album it speaks "
+    "sub-screens: Arrange Stamp speaks the size category, the selected stamp and the "
+    "remaining count; Erase Stamp speaks the selected placed stamp; Edit Stamp speaks "
+    "the edit mode and the stamp's position, rotation, scale, transparency and invert "
+    "flags; Edit Comments reports the on-screen keyboard and any comment text. "
+    "When the Booster Shop is open from the album it speaks "
     "its booster list, prices, money and Unlock slot row (live-verified). "
     "Battle Log and Friend List read a saved record's name, power level and (Battle Log) "
     "win/loss counts, and treat a record with no presence word as no data. "
-    "Not mapped yet: battle controls, the editor's stamp and text sub-screens, and "
-    "post-battle screens.\n"
+    "Not mapped yet: battle controls (1v1 fight health and ki) and post-battle screens.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };

@@ -12,7 +12,7 @@ live docs it links.
   bands from `FUN_0001a90c`), and the target ring (enemies, then cities, then allies).
 - Field radar: `CueSnapshotFill` with bearing from a measured heading, distance, target kind;
   the host synth and audio proof are written up in `dbzar-field-cue.md`.
-- Host suite `scripts/dbzar-adapter-test.sh` passes (64 checks).
+- Host suite `scripts/dbzar-adapter-test.sh` passes (248 checks).
 - Live reverse-engineering scripts in `scripts/psp-ar-*.mjs` cover: the main-menu / submenu
   screen anchor and `menuId`, character-select cursor (`PLAYER\0\0COM\0` + 0x10), the story
   text containers (`#MSG` parse, `psp-ar-story-reader.mjs`), chapter select as a graph, and
@@ -43,7 +43,7 @@ character select. Still open:
   table. Still open there: Power Up/Ultimate effect wording (speaks category + points).
   The Booster Shop list is live-verified in the seventh pass (tabs, ids, prices, money,
   the 999 Unlock slot row at 5000 zenie, album stays category 3 while open).
-- Results / ranking / rewards / "Got a new Booster!" screens.
+- Results / ranking / rewards / "Got a new Booster!" screens (still not reached; the fight was cleared live in the eighth pass but the battle ran long and the post-battle screens were not captured).
 - Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
   is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
   5 value indexes; 5 battle rows and 13 training rows, verified live), and Another
@@ -60,11 +60,13 @@ character select. Still open:
   cursor and record names; on a RAM-planted record both lists read a saved card/record
   live (presence word in the first four u32, power +0x1C8, Battle Log wins/losses;
   Friend List shows power only). The Profile Card editor (menuId 10) reads its icon-tab
-  menu (tab + option labels), Change Sheet list and Background Color picker; stage 2
-  (Arrange Stamp) was reached live as a stamp selector (S/M/L categories, Remaining N
-  Stamps) but no cursor variable is mapped yet, and the stamp/comment sub-screens still
-  refuse. The Booster Shop (album category 3) is live-verified in the seventh pass; the
-  album's four category names are screen-read. Post-battle screens remain open.
+  menu (tab + option labels), Change Sheet list and Background Color picker; Arrange
+  Stamp (stage 2), Erase Stamp (stage 3), Edit Stamp (stage 4) and Edit Comments (stage 7,
+  PSP on-screen keyboard) are live-verified in the eighth pass (list block 0x08AB7670,
+  placed table off module+0x500, edit mode 0x08AB75B0, comment widget 0x08ABCBBC). Stages
+  8..16 and the title rows still refuse. The Booster Shop (album category 3) is
+  live-verified in the seventh pass; the album's four category names are screen-read.
+  Post-battle screens remain open.
 - Unverified menuIds (7, 8, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
   the game's item descriptions until a live pass names them.
 
@@ -81,7 +83,12 @@ Not read/said yet:
   derived; confirm against live play.
 
 ### 4. Battle (1v1 Shin Budokai fight)
-Nothing in the adapter. Known from the decompile/training work (dbz-another-road.md §8):
+Nothing in the adapter yet. An Another Road battle was reached and fought live in the
+eighth pass (Trunks vs Majin Buu, ki counters, "%d dmg" popups, infinity timer, mission
+cleared back to Stage Select) — see dbzar-menus-adapter.md "Eighth pass". Still unmapped:
+the battle overlay's own fighter HP / ki / timer words (the EBOOT statics 0x341e8/0x341f0
+read 0 in battle), and the post-battle Booster pick / results / ranking screens were not
+captured. Known from the decompile/training work (dbz-another-road.md §8):
 HUD renderer `FUN_000dbd68`, HP short at `[fighter_ptr+0x14]+0x10`, timer/hits/damage globals
 are in a per-state overlay so EBOOT addresses do not hold in battle. Needed for play:
 - Opponent name and both fighters' health (spoken on change / on request, never every frame).

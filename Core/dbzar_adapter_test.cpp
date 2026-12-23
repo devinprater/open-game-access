@@ -211,6 +211,13 @@ static const uint32_t T_EDIT_VAR = 0x08B44ED8u, T_EDIT_MODULE = 0x089E8000u;
 static const uint32_t T_EDIT_TAB = 0x089BD8C8u, T_EDIT_OPT = 0x089BD8CCu;
 static const uint32_t T_EDIT_SHEET_PTR = 0x08AB75A4u, T_EDIT_SHEET = 0x089EC000u;
 static const uint32_t T_EDIT_COLOR = 0x08AB7594u;
+// Editor sub-screen fixtures (eighth pass; addresses are the live relocated statics).
+static const uint32_t T_EDIT_STAMP_BLOCK = 0x08AB7670u, T_EDIT_STAMP = 0x089F0000u;
+static const uint32_t T_EDIT_LIST = 0x089F2000u, T_EDIT_SLOT = 0x089F3000u, T_EDIT_SLOT2 = 0x089F3400u;
+static const uint32_t T_EDIT_ERASE_SEL = 0x08AB75A8u, T_EDIT_PLACE = 0x08AB75ACu;
+static const uint32_t T_EDIT_MODE = 0x08AB75B0u, T_EDIT_REC = 0x08AB75B4u, T_EDIT_EDITREC = 0x089F3300u;
+static const uint32_t T_EDIT_COMMENT_VAR = 0x08ABCBBCu, T_EDIT_COMMENT = 0x089F5000u;
+static const uint32_t T_EDIT_COMMENT_STATE = 0x08ABCBC0u;
 // Booster Shop (album category 3) fixtures.
 static const uint32_t T_BSHOP = 0x08AB8C64u;
 static const uint32_t T_BD_MODE = 0x089E0000u;
@@ -1894,12 +1901,141 @@ int main(void)
     oga::CM(oga::Command::WhereAmI);
     ok("Profile Card editor Background Color speaks RGB and the edited channel",
        NSPOKEN == 1 && said("Profile Card editor. Background Color. Red 128, green 64, blue 255. Editing green."));
-    // Remaining sub-screens keep honest refusals
+    // ---- editor sub-screens (eighth pass, live-verified shapes) ----
+    // Stage 2 Arrange Stamp: list block pointer at 0x08AB7670 (static 0x33b20);
+    // +0x1824 category, per category at cat*0x80c: sel/top/entries{id,alpha}/count at +0x808.
     w32(T_EDIT_MODULE + 4, 2);
+    w32(T_EDIT_STAMP_BLOCK, T_EDIT_STAMP);
+    w32(T_EDIT_MODULE + 0x500, T_EDIT_LIST);
+    w32(T_EDIT_STAMP + 0x1824, 0);                 // category S
+    w32(T_EDIT_STAMP + 0 * 0x80c + 0, 1);          // selected
+    w32(T_EDIT_STAMP + 0 * 0x80c + 4, 0);          // top
+    w32(T_EDIT_STAMP + 0 * 0x80c + 0x808, 3);      // three owned stamps
+    w32(T_EDIT_STAMP + 0 * 0x80c + 8 + 0 * 8, 5);
+    w32(T_EDIT_STAMP + 0 * 0x80c + 8 + 1 * 8, 9);
+    w32(T_EDIT_STAMP + 0 * 0x80c + 8 + 2 * 8, 18);
     clear();
     oga::CM(oga::Command::WhereAmI);
-    ok("Arrange Stamp sub-screen is a scoped refusal",
-       NSPOKEN == 1 && said("Profile Card editor. Arrange Stamp. Not tracked yet."));
+    ok("Arrange Stamp speaks category, stamp position and remaining count",
+       NSPOKEN == 1 && said("Profile Card editor. Arrange Stamp. Category S, stamp 2 of 3: NO.10. Remaining 8 stamps."));
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Arrange Stamp echo names category and stamp",
+       NSPOKEN == 1 && said("Category S, stamp 2 of 3: NO.10. Remaining 8 stamps."));
+    // a placed stamp lowers the remaining count (the live screen's "Remaining N Stamps")
+    w32(T_EDIT_LIST + 0x08 + 7 * 0xC, 2);          // cat 0 slot 7 occupied (last free slot, FUN_000c6894)
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Arrange Stamp remaining drops with a placed stamp",
+       NSPOKEN == 1 && said("Profile Card editor. Arrange Stamp. Category S, stamp 2 of 3: NO.10. Remaining 7 stamps."));
+    // category M (1) has its own list and max 5; L (2) has max 3
+    w32(T_EDIT_STAMP + 0x1824, 1);
+    w32(T_EDIT_STAMP + 1 * 0x80c + 0, 0);
+    w32(T_EDIT_STAMP + 1 * 0x80c + 0x808, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Arrange Stamp reads another category with its own max",
+       NSPOKEN == 1 && said("Profile Card editor. Arrange Stamp. Category M, no stamps. Remaining 5 stamps."));
+    w32(T_EDIT_STAMP + 0x1824, 2);
+    w32(T_EDIT_STAMP + 2 * 0x80c + 0, 0);
+    w32(T_EDIT_STAMP + 2 * 0x80c + 0x808, 0);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Arrange Stamp category L echo",
+       NSPOKEN == 1 && said("Category L, no stamps. Remaining 3 stamps."));
+    w32(T_EDIT_STAMP + 0x1824, 0);
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Arrange Stamp lists all three categories",
+       said("Arrange Stamp, 3 categories.")
+       && said("Category S: 3 stamps, remaining 7, selected 2 of this category.")
+       && said("Category M: no stamps, remaining 5.")
+       && said("Category L: no stamps, remaining 3."));
+    // Stage 3 Erase Stamp: selected placed record at 0x08AB75A8, slot info +0xc cat, +0xd index.
+    w32(T_EDIT_MODULE + 4, 3);
+    w32(T_EDIT_LIST + 0x68 + 0 * 0xC, 2);          // cat 1 slot 0 occupied
+    w32(T_EDIT_LIST + 0x68 + 8, T_EDIT_SLOT2);
+    w8(T_EDIT_SLOT2 + 0xC, 1); w8(T_EDIT_SLOT2 + 0xD, 3);   // category M, stamp 4
+    w32(T_EDIT_LIST + 0x08 + 7 * 0xC + 8, T_EDIT_SLOT);
+    w8(T_EDIT_SLOT + 0xC, 0); w8(T_EDIT_SLOT + 0xD, 5);     // category S, stamp 6
+    w32(T_EDIT_ERASE_SEL, T_EDIT_LIST + 0x08 + 7 * 0xC);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Erase Stamp names the selected placed stamp",
+       NSPOKEN == 1 && said("Profile Card editor. Erase Stamp. Stamp 1 of 2: category S, stamp 6."));
+    w32(T_EDIT_ERASE_SEL, T_EDIT_LIST + 0x68);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Erase Stamp follows the cursor to the second placed stamp",
+       NSPOKEN == 1 && said("Profile Card editor. Erase Stamp. Stamp 2 of 2: category M, stamp 4."));
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Erase Stamp lists the placed stamps and marks the selected one",
+       said("Erase Stamp, 2 stamps.") && said("Stamp 1: category S, stamp 6.")
+       && said("Stamp 2, selected: category M, stamp 4."));
+    w32(T_EDIT_ERASE_SEL, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Erase Stamp with no selection names no stamp",
+       NSPOKEN == 1 && said("Profile Card editor. Erase Stamp. No stamp selected."));
+    // Stage 4 Edit Stamp: mode 0x08AB75B0, placing flag 0x08AB75AC, record 0x08AB75B4.
+    w32(T_EDIT_MODULE + 4, 4);
+    w32(T_EDIT_PLACE, 1);
+    w32(T_EDIT_MODE, 2);                           // Scale
+    w32(T_EDIT_REC, T_EDIT_EDITREC);
+    w32(T_EDIT_EDITREC + 0, 2);
+    w32(T_EDIT_EDITREC + 8, T_EDIT_SLOT);
+    w16(T_EDIT_SLOT + 0, 4);                       // x
+    w16(T_EDIT_SLOT + 2, 0xFFFC);                  // y = -4
+    w8(T_EDIT_SLOT + 7, 254);                      // transparency
+    w16(T_EDIT_SLOT + 8, 2);                       // rotation 2
+    w8(T_EDIT_SLOT + 0xB, 4);                      // scale 4
+    w8(T_EDIT_SLOT + 0xE, 0x01);                   // horizontal invert
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Edit Stamp speaks the mode and the stamp's properties",
+       NSPOKEN == 1 && said("Profile Card editor. Edit Stamp (new stamp). Mode: Scale. Category S, stamp 6. x 4, y -4, rotation 2, scale 4, transparency 254, invert horizontal."));
+    // mode change alone is a frame-watch event (left/right on the mode select screen)
+    w32(T_EDIT_MODE, 5);                           // Invert
+    w8(T_EDIT_SLOT + 0xE, 0x11);                   // horizontal and vertical
+    clear();
+    oga::FR();
+    ok("Edit Stamp frame watch speaks a mode change",
+       NSPOKEN == 1 && said("Mode: Invert. x 4, y -4, rotation 2, scale 4, transparency 254, invert horizontal and vertical."));
+    clear();
+    oga::FR();
+    ok("and the same edit mode does not repeat", NSPOKEN == 0);
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("Edit Stamp lists the six modes and marks the current one",
+       said("Edit Stamp, 6 modes.") && said("Mode 1: Move.") && said("Mode 4: Label order.")
+       && said("Mode 6, selected: Invert."));
+    w32(T_EDIT_MODE, 2); w8(T_EDIT_SLOT + 0xE, 0x00);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Edit Stamp echo reads the stamp properties",
+       NSPOKEN == 1 && said("Mode: Scale. x 4, y -4, rotation 2, scale 4, transparency 254, invert none."));
+    // Stage 7 Edit Comments: PSP on-screen keyboard, widget at 0x08ABCBBC, text at +0x74.
+    w32(T_EDIT_MODULE + 4, 7);
+    w32(T_EDIT_COMMENT_VAR, T_EDIT_COMMENT);
+    w32(T_EDIT_COMMENT_STATE + 8, 2);
+    w32(T_EDIT_COMMENT + 0x74, 0);
+    w32(T_EDIT_COMMENT + 0x78, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Edit Comments reports the empty on-screen keyboard",
+       NSPOKEN == 1 && said("Profile Card editor. Edit Comments. On-screen keyboard, empty."));
+    {
+        const char* t = "Hello!";
+        uint32_t a = T_EDIT_COMMENT + 0x74;
+        for (; *t; t++, a += 2) { w8(a, (uint8_t) *t); w8(a + 1, 0); }
+        w8(a, 0); w8(a + 1, 0);
+    }
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("Edit Comments reads the comment text from the keyboard widget",
+       NSPOKEN == 1 && said("Edit Comments. On-screen keyboard. Text: Hello!"));
+    // Remaining sub-screens keep honest refusals
     w32(T_EDIT_MODULE + 4, 8);
     clear();
     oga::CM(oga::Command::WhereAmI);

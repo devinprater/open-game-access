@@ -816,3 +816,115 @@ did not enter a new stage in that run).
 - Profile Card editor stages 2/3/4/7 state and speech (stage 2 screen and entry are
   verified; no cursor variable is mapped yet).
 - Battle controls.
+
+# Eighth pass, same day: editor sub-screens (Arrange Stamp, Erase Stamp, Edit Stamp, Edit Comments) live-verified
+
+Shipped in `Core/dbzar_adapter.cpp`, covered by the host suite (**248 checks, 0 failed**).
+All live checks ran in one PPSSPP instance (ULUS10234, debugger port 12345), driven through
+`/home/devin/dbzmenu/live.py` (read + `input.buttons.send/press` + `memory.write`).
+
+## The rule that unlocked the editor: the stamp lists are EMPTY on a fresh save
+
+The seventh pass reached Arrange Stamp and found no scalar cursor, because on a fresh save
+the save owns no stamps: the per-category lists are length 0, so up/down cannot move
+anything. The state block is built on entry by `FUN_000cb8e4` from the 2-bit "owned"
+bitmap at `0x08B1DBE4` (`FUN_0011ec70(cat, idx)` returns 2 = owned). Planting
+`0xAAAAAAAA` into the cat-0 words (`memory.write`, restored afterwards) filled the S list
+with 32 stamps on re-entry, and the cursor then moved exactly as the decompile says.
+
+## Route used
+
+Main menu -> Profile Card -> Card Collection (menuId 10) -> editor stage 1 (tab 0 Stamps,
+option 0 Arrange Stamp) -> cross -> stage 2. With a stamp selected, cross PLACES it and
+enters stage 4 (placing branch). From stage 1, option 1 (Erase Stamp) cross -> stage 3
+(**only once a placed stamp exists** — with none, cross does nothing and stays in stage 1;
+that is why the seventh pass could not enter stage 3). Tab 2 Comments, option 0 Edit
+Comments cross -> stage 7.
+
+## Editor state (all addresses read live, statics are + 0x08A83B50)
+
+```
+module pointer 0x08B44ED8 -> module; stage at +0x04
+placed-stamp table: pointer at module + 0x500 (0x08B44ED8 target + 0x500)
+  cat 0 (S): 8 slots at +0x08; cat 1 (M): 5 slots at +0x68; cat 2 (L): 3 slots at +0xa4
+  slot stride 0xC; record { i32 state (nonzero = occupied; 2 after placing), ptr stamp_obj,
+  ptr slot_info }. FUN_000c6894 fills the LAST free slot (live: cat 0 slot 7).
+  slot_info is 0x10 bytes: +0 s16 x, +2 s16 y, +4 u32 (transparency = byte +7),
+  +8 s16 rotation 0..359, +0xb s8 scale, +0xc u8 category, +0xd u8 stamp index,
+  +0xe u8 invert flags (bit 0 horizontal, bit 4 vertical).
+max stamps per category: 0x089BD820 (rodata static 0x1b9820): 8, 5, 3
+  ("Remaining N Stamps" = max - occupied placed slots, FUN_000c6804 / FUN_000c6818)
+```
+
+### Stage 2 Arrange Stamp
+- block pointer **0x08AB7670** (static 0x33b20, 0x1834 bytes):
+  - `+0x1824` i32 category cursor 0..2 (live: right 0->1->2, left 2->1; S, M, L icons)
+  - `+0x1828` frame counter, `+0x182c` delay counter, `+0x1830` preview handle
+  - per category at `cat*0x80c`: `+0` i32 selected, `+4` i32 top, `+8` entries stride 8
+    `{ u32 stamp index, f32 alpha }`, `+0x808` i32 count
+- Live: with 32 owned S stamps, down moved sel 0->1->2 and up 2->1; right switched to M
+  (whose list was empty so down did nothing). The "Remaining 8 Stamps" text matches
+  max(S)=8 minus 0 placed.
+
+### Stage 3 Erase Stamp
+- `0x08AB75A8` (static 0x33a58) = pointer to the SELECTED placed record.
+- Live: reached with one placed stamp (record `0x08c288ac` = list + 0x5c = cat 0 slot 7);
+  screen prompt "Select stamp to erase."; with one stamp left/right do nothing (L/R skip in
+  `FUN_000ca1b8` walks via `FUN_000c6a74`/`FUN_000c6adc`).
+
+### Stage 4 Edit Stamp
+- `0x08AB75AC` (static 0x33a5c): 1 = placing a new stamp (from stage 2), 0 = editing an
+  existing one; `0x08AB75B0` (static 0x33a60): edit MODE 0..5; `0x08AB75B4` (static
+  0x33a64): the placed record.
+- Mode select screen: "Select edit mode.", left/right cycles 0..5 (wraps), cross enters
+  the mode; the screen's own banner texts, read live from screenshots:
+  | mode | banner text | slot field | live change |
+  |---|---|---|---|
+  | 0 | Edit stamp position. | +0 s16 x, +2 s16 y | up+right: x 0->3, y 0->-2; square resets 0,0 |
+  | 1 | Rotate stamp. | +8 s16 | right: 0->1->2->3; left 3->2 (0..359 wrap) |
+  | 2 | Scale stamp. | +0xb s8 | up x2: 0->4 (step 2; range -90..100) |
+  | 3 | Edit stamp label order. | none (reorders the placed table: draw order) | — |
+  | 4 | Change transparency. | +7 u8 (high byte of word +4) | left: 255->254 |
+  | 5 | Invert stamp. | +0xe flags byte | right: +1 (H), up/down: +0x10 (V) |
+- Live: entered by placing a stamp from stage 2 (33a5c=1); cross in a mode opens the mode
+  select, circle backs out, circle again leaves to stage 1.
+
+### Stage 7 Edit Comments
+- The game opens the **PSP on-screen keyboard** over "Edit Card Comments." (PPSSPP's
+  emulated OSK; `sceUtility` text dialog). Widget pointer **0x08ABCBBC** (static 0x3906c);
+  state words at 0x08ABCBC0.. (0x39070/74/78/7c; live `+8` = 2 while open, result word
+  -1); text buffer UTF-16 at widget + 0x74 (empty on a fresh card). Start closes the OSK
+  and returns to editor stage 1.
+
+## Battle (1v1) and post-battle — what this pass observed live
+
+Reached an Another Road battle live and fought it; this is the first live battle for the
+adapter work (no battle reader is wired yet).
+
+- Field entry: Stage Select node 2 (Dabura) -> Team Edit (down to row 2 OK, cross ->
+  "Begin Field Play?" cross = Yes) -> field (king kai dialogue, cross to advance to
+  "Mission" popup "Don't let any city's health fall below 70%!" cross to dismiss) ->
+  hold `up` + `cross` (dash) toward the alert city; the player flew from (2383,141) to
+  the world edge (-2712,-1608) and the field tore down (`FIELD_LIVE` 0 -> battle).
+  Movement: `up` (or `input.buttons.send` held) moves; buttons.send pulses of ~0.3 s with
+  `input.buttons.press` do not move the flight.
+- Battle HUD live: "Majin Buu" vs "Trunks", hp bars, ki counters (0..6), timer shows the
+  infinity symbol for this mission, floating "%d dmg." popups (460 dmg seen).
+- After the fight the mission counted as CLEARED: progress table ch0 node 1 = 0x03, nodes
+  2/3 = 0x03 / 0x01, selection moved to node 3; the game returned to Stage Select.
+- NOT mapped: the fighter HP/KI addresses (the EBOOT `FUN_000dbd68` statics 0x341e8/
+  0x341f0 read 0 in battle — the battle runs from an overlay, and two RAM candidate scans
+  over double-deref chains produced only table noise), and the post-battle Booster pick /
+  results / ranking screens were not captured (the battle was still running when this pass
+  stopped; the next pass should win with the HP word or grab the result screen right after
+  a KO).
+- A "Prologue Complete" interstitial screen was also observed and skipped with cross during
+  the Chapter 1 intro flow.
+
+## Still open after this pass
+
+- Battle controls: fighter HP, ki, timer, win/loss hand-off (needs the battle overlay's own
+  data base; the EBOOT statics read 0 in battle).
+- Post-battle Booster pick / results / ranking screens: still not reached in screenshot.
+- Editor stages 8..16 and the Arrange Title / Delete Title rows: still scoped refusals.
+- Stamp names: the game draws stamp art, not names; the reader speaks category + number.
