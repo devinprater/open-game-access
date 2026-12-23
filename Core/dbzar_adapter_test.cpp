@@ -259,6 +259,63 @@ static void stageSetNodeState(int node, uint8_t state)
     w8(T_AR_PROGRESS + T_AR_PROGRESS_NODE0 + (uint32_t) node * 2u, state);
 }
 
+// ---- pause fixtures (live-verified layouts) --------------------------------
+static const uint32_t T_PAUSE = 0x08B44D20u;
+static const uint32_t T_PAUSE_ACTIVE = 0x08B248F4u;
+static const uint32_t T_PAUSE_MODE = 0x08B44E24u;
+static const uint32_t T_PAUSE_DISPLAY = 0x08B24A80u;
+static const uint32_t T_PAUSE_TASK_MAIN = 0x08960000u;
+static const uint32_t T_PAUSE_TASK_DRAW = 0x08960020u;
+static const uint32_t T_PAUSE_PAGE = 0x08970000u;
+static const uint32_t T_PAUSE_ROWS = 0x08971000u;
+static const uint32_t T_FPAUSE = 0x08A8A6C4u;
+
+static void pauseClear(void)
+{
+    for (uint32_t i = 0; i < 0x40; i += 4) w32(T_PAUSE + i, 0);
+    for (uint32_t i = 0; i < 0x20; i += 4) w32(T_PAUSE_PAGE + i, 0);
+    for (uint32_t i = 0; i < 16u * 12u; i += 4) w32(T_PAUSE_ROWS + i, 0);
+    for (uint32_t i = 0; i < 0x20; i += 4) w32(T_FPAUSE + i, 0);
+    w32(T_PAUSE_ACTIVE, 0); w32(T_PAUSE_MODE, 0); w32(T_PAUSE_DISPLAY, 0);
+    w8(T_PAUSE_TASK_MAIN, 0); w8(T_PAUSE_TASK_DRAW, 0);
+}
+static void pauseFixture(bool battle, int sel)
+{
+    pauseClear();
+    menuPutAscii(T_PAUSE_TASK_MAIN, "[PAUSE] MAIN");
+    menuPutAscii(T_PAUSE_TASK_DRAW, "[PAUSE] DRAW");
+    w32(T_PAUSE + 0x00, T_PAUSE_TASK_MAIN);
+    w32(T_PAUSE + 0x04, T_PAUSE_TASK_DRAW);
+    w32(T_PAUSE + 0x08, T_PAUSE_PAGE);
+    w16(T_PAUSE + 0x0E, 1);
+    w16(T_PAUSE + 0x10, (uint16_t) sel);
+    w32(T_PAUSE_ACTIVE, 1);
+    w32(T_PAUSE_MODE, battle ? 1u : 3u);
+    static const int train[13] = {1,6,7,8,9,10,11,21,20,5,12,4,3};
+    static const int bt[5] = {0,21,20,4,3};
+    int n = battle ? 5 : 13;
+    const int* ids = battle ? bt : train;
+    w32(T_PAUSE_PAGE + 0, T_PAUSE_ROWS);
+    w32(T_PAUSE_PAGE + 4, 0);
+    w32(T_PAUSE_PAGE + 8, (uint32_t) n);
+    for (int i = 0; i < n; i++) {
+        w32(T_PAUSE_ROWS + (uint32_t) i * 12 + 0, (uint32_t) ids[i]);
+        w32(T_PAUSE_ROWS + (uint32_t) i * 12 + 4, 0xFFFFFFFFu);
+        w32(T_PAUSE_ROWS + (uint32_t) i * 12 + 8, 0);
+    }
+}
+static void fieldPauseFixture(int sel, uint32_t state)
+{
+    pauseClear();
+    w32(T_FPAUSE + 0x00, (uint32_t) sel);
+    w32(T_FPAUSE + 0x04, 0);
+    w32(T_FPAUSE + 0x08, 0x88u);
+    w32(T_FPAUSE + 0x0C, 0x48u);
+    w32(T_FPAUSE + 0x18, state);
+    w8(AR_MODE, 1);
+    w32(FIELD_LIVE, 0x09AF1760u);
+}
+
 /// An Options fixture (menuId 6): 6 rows, the live-verified text ids and descriptions.
 static void setupOptions(int sel)
 {
@@ -1288,6 +1345,210 @@ int main(void)
     ok("with a live field the field answers, not Stage Select",
        said("One city left, 90 percent.") && !said("Stage Select"));
 
+
+    // ===================================================== 15. PAUSE MENUS
+    // Training pause: live static struct, task-name signature, row page and values.
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    ok("Ready() is true on the training pause menu", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("training pause names row 1 of 13 (Continue)",
+       NSPOKEN == 1 && said("Pause, row 1 of 13: Continue."));
+    w16(T_PAUSE + 0x10, 1);
+    w16(T_PAUSE + 0x20, 4);                          // COM Action = Match
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("COM Action speaks its live value (Match)",
+       NSPOKEN == 1 && said("Pause, row 2 of 13: COM Action. Match."));
+    w16(T_PAUSE + 0x10, 2);
+    w16(T_PAUSE + 0x22, 1);                          // COM Level = Weak
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("COM Level speaks Weak from its own value slot",
+       NSPOKEN == 1 && said("Pause, row 3 of 13: COM Level. Weak."));
+    w16(T_PAUSE + 0x10, 3);
+    w16(T_PAUSE + 0x24, 2);                          // Def. Ki Blast Wv = Deflect-Back
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Def. Ki Blast Wv speaks Deflect-Back",
+       NSPOKEN == 1 && said("Pause, row 4 of 13: Def. Ki Blast Wv. Deflect-Back."));
+    w16(T_PAUSE + 0x10, 4);
+    w16(T_PAUSE + 0x26, 1);                          // Counterattack = On
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Counterattack speaks On",
+       NSPOKEN == 1 && said("Pause, row 5 of 13: Counterattack. On."));
+    w16(T_PAUSE + 0x10, 5);
+    w16(T_PAUSE + 0x28, 1);                          // Break-fall = On
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Break-fall reads its own slot (On)",
+       NSPOKEN == 1 && said("Pause, row 6 of 13: Break-fall. On."));
+    w16(T_PAUSE + 0x10, 6);
+    w32(T_PAUSE_DISPLAY, 3);                         // Display = No Display
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Display reads its separate index word (No Display)",
+       NSPOKEN == 1 && said("Pause, row 7 of 13: Display. No Display."));
+    w16(T_PAUSE + 0x10, 12);                         // Main Menu, no value row
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("Main Menu is row 13 of 13 with no value appended",
+       NSPOKEN == 1 && said("Pause, row 13 of 13: Main Menu."));
+
+    // Battle pause: same widget, different row page (5 rows, no values).
+    setup();
+    oga::AT(&H);
+    pauseFixture(true, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("battle pause names row 1 of 5 (Continue Battle)",
+       NSPOKEN == 1 && said("Pause, row 1 of 5: Continue Battle."));
+    w16(T_PAUSE + 0x10, 4);
+    w16(T_PAUSE + 0x20, 4);                          // must NOT be spoken in mode 1
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("battle pause names Main Menu and speaks no training value",
+       NSPOKEN == 1 && said("Pause, row 5 of 5: Main Menu.") && !said("Match") && !said("Guard"));
+
+    // A row label id that is not in the verified map: honest positional fallback.
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    w16(T_PAUSE + 0x10, 1);                          // COM Action row (has a value)
+    w32(T_PAUSE_ROWS + 12, 99);                      // its label id is unmapped
+    w16(T_PAUSE + 0x20, 2);                          // Guard 2 is still readable
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("unknown row label speaks row N of M and still speaks a readable value",
+       NSPOKEN == 1 && said("Pause, row 2 of 13. Guard 2."));
+
+    // Frame watch: first sighting, cursor move, no repeat.
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    clear();
+    oga::FR();
+    ok("the frame watch announces the pause menu on first sighting",
+       NSPOKEN == 1 && said("Pause, row 1 of 13: Continue."));
+    clear();
+    oga::FR();
+    ok("the same pause state does not repeat", NSPOKEN == 0);
+    w16(T_PAUSE + 0x10, 1);
+    clear();
+    oga::FR();
+    ok("a cursor move speaks the new pause row and value",
+       NSPOKEN == 1 && said("Row 2 of 13: COM Action. Do Nothing."));
+    clear();
+    oga::FR();
+    ok("and it is once per change, not per frame", NSPOKEN == 0);
+
+    // Field pause: separate AR field struct, gate on state 4 + dimensions.
+    setup();
+    oga::AT(&H);
+    fieldPauseFixture(0, 4);
+    ok("Ready() is true on Another Road's field pause", oga::RD());
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("field pause names row 1 of 3 (Resume Game)",
+       NSPOKEN == 1 && said("Field pause, row 1 of 3: Resume Game."));
+    w32(T_FPAUSE + 0x00, 2);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("field pause names Return to Stage Select at row 3",
+       NSPOKEN == 1 && said("Field pause, row 3 of 3: Return to Stage Select."));
+    // Frame watch while the FIELD IS LIVE (the pause watch runs before the field logic).
+    setup();
+    oga::AT(&H);
+    fieldPauseFixture(1, 4);
+    clear();
+    oga::FR();
+    ok("the frame watch announces the field pause while field mode is live",
+       NSPOKEN == 1 && said("Field pause, row 2 of 3: Set Boosters."));
+    clear();
+    oga::FR();
+    ok("the same field pause state does not repeat", NSPOKEN == 0);
+    w32(T_FPAUSE + 0x00, 2);
+    clear();
+    oga::FR();
+    ok("a field pause cursor move speaks the new row",
+       NSPOKEN == 1 && said("Row 3 of 3: Return to Stage Select."));
+
+    // State 7 is the 2-row confirmation prompt; labels not verified on screen -> positional.
+    setup();
+    oga::AT(&H);
+    fieldPauseFixture(0, 7);
+    w32(T_FPAUSE + 0x04, 1);                         // confirm cursor on row 2
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("the field pause confirm prompt speaks Confirm row 2 of 2 without inventing labels",
+       NSPOKEN == 1 && said("Confirm, row 2 of 2."));
+
+    // Refusals: every gate must fail closed.
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    w32(T_PAUSE_ACTIVE, 0);
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("pause active flag clear -> refused (Not in story mode)",
+       NSPOKEN == 1 && said("Not in story mode.") && !said("Pause"));
+    ok("and Ready() is false with the active flag clear", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    w8(T_PAUSE_TASK_MAIN, 'X');
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("a task-name signature mismatch refuses the pause struct",
+       NSPOKEN == 1 && said("Not in story mode.") && !said("Pause"));
+
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    w16(T_PAUSE + 0x0E, 2);                          // transition phase, not fully open
+    ok("a pause transition phase is refused", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    w32(T_PAUSE_PAGE + 8, 33);                       // impossible row count
+    ok("an implausible pause row count is refused", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    pauseFixture(false, 0);
+    w16(T_PAUSE + 0x10, 13);                         // cursor == count
+    ok("a pause cursor past the row count is refused", !oga::RD());
+
+    setup();
+    oga::AT(&H);
+    fieldPauseFixture(0, 5);                         // opening transition of field pause
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("field pause in a transition state is refused and the field answers instead",
+       !said("Field pause") && said("No cities yet"));
+
+    setup();
+    oga::AT(&H);
+    fieldPauseFixture(0, 4);
+    w32(T_FPAUSE + 0x08, 0);                         // dimensions incomplete
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("field pause needs its fully-open panel dimensions (falls back to the field)",
+       !said("Field pause") && said("No cities yet"));
+
+    setup();
+    oga::AT(&H);
+    fieldPauseFixture(0, 7);
+    w32(T_FPAUSE + 0x04, 2);                         // confirm cursor out of range
+    clear();
+    oga::CM(oga::Command::WhereAmI);
+    ok("field pause confirm cursor out of range is refused",
+       !said("Confirm") && said("No cities yet"));
 
     oga::DT();
 

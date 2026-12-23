@@ -40,9 +40,12 @@ character select. Still open:
   partners), Booster Shop, Booster pick after a battle — not reached live; will read
   through the menu struct if they are engine menus, refused otherwise.
 - Results / ranking / rewards / "Got a new Booster!" screens.
-- Pause menus (field and battle): the Training pause menu was checked live and does NOT use
-  the engine menu struct; its widget cursor was found (`widget+0x10`, 10 rows) but the
-  widget has no static pointer and its labels are sprites — see dbzar-menus-adapter.md.
+- Pause menus are DONE (third pass, see dbzar-menus-adapter.md): battle/training pause
+  is read from its static state struct 0x08B44D20 (row page descriptor + cursor +
+  5 value indexes; 5 battle rows and 13 training rows, verified live), and Another
+  Road’s field pause from its own static struct 0x08A8A6C4 (3 rows, state 4 gate).
+  Labels are sprite blocks (no RAM strings), so verified on-screen labels are mapped with
+  a row N of M fallback; the field confirm prompt is positional too.
   Stage Select, partner select and Team Edit are now DONE (see dbzar-menus-adapter.md);
   what remains on Chapter Select is node names and the availability/cleared flags.
 - Toggle-row VALUES (Options Voice Select, Screen Display, Connection Style) cannot be read

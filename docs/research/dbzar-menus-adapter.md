@@ -400,3 +400,89 @@ count byte at 0x08B1D8FC was 1, up/down on Chapter Select left the chapter at 0,
 screenshots confirm the Chapter Select title is the sprite text "Chapter 1" with no proper
 chapter names in the message tables. Details and the relocation derivation are in the
 Stage Select section above.
+
+
+---
+
+# Third pass, same day: pause menus mapped (battle/training and Another Road field)
+
+Pause screens do NOT use the engine menu struct `S` (checked live: the holder pair is absent).
+They are two separate static state machines, both found by decompile and confirmed live.
+Implemented in `Core/dbzar_adapter.cpp` and covered by the host suite (162 checks, 0 failed).
+
+## Battle / training pause — static state `0x08B44D20`
+
+- **Locator.** Static `0x0c11d0` + relocated data base `0x08A83B50` (the same relocation
+  delta as `AR_PROGRESS_TABLE`), verified across PPSSPP restarts. It is not heap: the earlier
+  "heap, per boot" guess was wrong; the only pointers to it are CPU-stack locals.
+- **Struct fields read.**
+  - `+0x00` task ptr `"[PAUSE] MAIN"`, `+0x04` task ptr `"[PAUSE] DRAW"` — content signature.
+  - `+0x08` row-page descriptor ptr; `+0x0E` u16 phase (`1` = menu fully open; transitions
+    0/2/3/4/5 are refused); `+0x10` u16 row cursor.
+  - `+0x20` five u16 value indexes for rows 1..5 (training value pages only, modes 3 and 7).
+- **Row page descriptor.** `+0x00` = pointer to 12-byte row entries `{label_id, action, arg}`,
+  `+0x08` = row count. Two live pages were read:
+  - battle pause (mode 1, Arcade live): `0x089BC39C`, 5 rows, labels `0,21,20,4,3`
+    (Continue Battle / Assign buttons / Camera Angle / Check Command List / Main Menu).
+  - training pause (mode 3, Training live): `0x089BC3EC`, 13 rows, labels
+    `1,6,7,8,9,10,11,21,20,5,12,4,3`
+    (Continue / COM Action / COM Level / Def. Ki Blast Wv / Counterattack / Break-fall /
+    Display / Assign buttons / Camera Angle / Change Character / Reset Position /
+    Check Command List / Main Menu).
+  - Row 2 (COM Level) is skipped by the game's own cursor when COM Action value < 3
+    (`FUN_000a2bd0`), so the cursor simply never lands on it in that state.
+- **Labels are sprite blocks.** `FUN_0009f394` / `FUN_0009f204` draw row labels as pre-rendered
+  sprite rects (`DAT_001b84d8 + label_id*6`); no label string exists in RAM in either encoding.
+  The spoken label map is the on-screen text verified row by row. An unknown label id speaks
+  `row N of M` and still speaks a readable value.
+- **Values (training modes 3/7 only; battle mode 1 is plain).** Read from the struct word as
+  above; Display (row 6) reads its index from static `0x08B24A80` (`0x0a0f30`). Value words are
+  the verified on-screen sprite text:
+  - COM Action: Do Nothing, Guard 1, Guard 2, Practice, Match
+  - COM Level: Very Weak, Weak, Average, Strong, Very Strong, Z
+  - Def. Ki Blast Wv: Do Nothing, Deflect, Deflect-Back
+  - Counterattack: Off, On
+  - Break-fall: Off, On
+  - Display: Status & Command, Status, Command, No Display
+- **Gate (fail-closed):** active flag `0x08B248F4` == 1, both task-name strings match,
+  phase == 1, page/row pointers in RAM, count 1..32, cursor < count.
+
+## Another Road field pause — static state `0x08A8A6C4`
+
+A different module (`FUN_000204cc` / `FUN_0001ffe4`), not the battle pause widget.
+
+- **Struct fields read.** `+0x00` i32 row cursor (0..2), `+0x04` i32 confirm cursor,
+  `+0x08` panel width (`0x88` fully open), `+0x0C` height (`0x48`), `+0x18` state
+  (`4` = 3-row pause active; `5/6` transitions; `7` = 2-row confirm prompt; `0` closed).
+- **Rows (on-screen text):** Resume Game / Set Boosters / Return to Stage Select.
+- **State 7 confirm prompt:** two rows with sprite labels not verified on screen, so it is
+  spoken positionally as `Confirm, row N of 2` (no invented Yes/No wording).
+- **Gate:** `FieldIsLive()` (AR_MODE plus the field live pointer), state == 4 with width
+  `0x88` and height `0x48` and cursor 0..2, OR state == 7 with confirm cursor 0..1.
+- The pause frame watch runs before the field logic, so the pause is announced while
+  `FieldIsLive()` is true; when closed, field commands and city logic resume.
+
+## Live evidence (2026-12-22, this pass)
+
+Port of the shipped logic (`~/dbzmenu/live_pause_check.py`) run against the live debugger:
+
+```
+Training pause (Training battle, mode 3):
+  Pause, row 1 of 13: Continue.
+  Pause, row 2 of 13: COM Action. Do Nothing.
+  Pause, row 2 of 13: COM Action. Match.        (after right x4)
+  Pause, row 3 of 13: COM Level. Weak.          (enabled at Match)
+  Pause, row 13 of 13: Main Menu.
+
+Battle pause (Arcade, mode 1):
+  Pause, row 1 of 5: Continue Battle.
+  Pause, row 2 of 5: Assign buttons.
+  Pause, row 5 of 5: Main Menu.
+
+Field pause (Another Road field, state 4):
+  Field pause, row 1 of 3: Resume Game.
+  Field pause, row 2 of 3: Set Boosters.
+  Field pause, row 3 of 3: Return to Stage Select.
+```
+
+All checks PASS. The field pause state address was identical before and after a PPSSPP restart.

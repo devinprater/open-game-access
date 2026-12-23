@@ -56,7 +56,8 @@
  * is read from its own "PLAYER\0\0COM\0" anchor with the phase word (0 player, 1 partner,
  * 2 Team Edit, 3 Game Settings refused). Another Road's Stage Select map is read from the
  * node index 0x089B51D6 and the chapter record behind 0x089B4B18, gated on the map
- * module's own pointers. Pause menus, the shop/Booster screens, results and battle
+ * module's own pointers. Pause menus (battle/training and Another Road's field pause)
+ * are mapped in their own section below. The shop/Booster screens, results and battle
  * controls are NOT mapped — see the notes in the registry entry and the doc.
  *
  * READ-ONLY. This adapter reads memory and speaks. It never writes RAM and never moves the
@@ -253,8 +254,9 @@ static int BucketPct(int pct) { return (pct / 5) * 5; }
 // select, 3 on Game Settings — that is what the live gate uses.
 //
 // WHAT IS NOT MAPPED (honest negatives, see docs/research/dbzar-menus-adapter.md):
-//   - Pause menus (field and battle) do NOT use S: checked live on the
-//     Training pause menu, the menu holder is absent. Left for a later pass.
+//   - Pause menus do NOT use S: checked live on the Training pause menu, the menu
+//     holder is absent. They have their own static state structs and are read by the
+//     pause section below (0x08B44D20 battle/training, 0x08A8A6C4 Another Road field).
 //   - Chapter Select is a graph with no list cursor (see
 //     dbzar-chapter-select-map.md); not reached in this pass.
 //   - Customise / Booster Shop / results screens were not reached; they will
@@ -1101,6 +1103,359 @@ static bool StageCmd(Command cmd)
 }
 
 // ---------------------------------------------------------------------------
+// Pause menus (battle/training row page and Another Road's field pause)
+// ---------------------------------------------------------------------------
+// DECOMPILE + LIVE (2026-12-22, ULUS10234; docs/research/dbzar-menus-adapter.md):
+//
+// 1) BATTLE / TRAINING PAUSE. The game's pause module keeps a static state struct at
+//    0x08B44D20 (ELF static 0x0c11d0 + relocated data delta 0x27FB50; the same delta as
+//    AR_PROGRESS_TABLE). Fields used here, all read live:
+//      +0x00 task ptr "[PAUSE] MAIN", +0x04 task ptr "[PAUSE] DRAW"  (liveness signature)
+//      +0x08 pointer to the current ROW PAGE descriptor
+//      +0x0E u16 phase: 1 = menu fully open (0/2/3/4/5 are transitions -> refused)
+//      +0x10 u16 ROW cursor
+//      +0x20 5 shorts = value index for rows 1..5 in training value pages (modes 3 and 7)
+//    The row page descriptor: +0x00 pointer to 12-byte row entries,
+//      each entry = { u32 label_id, u32 action, u32 arg }; +0x08 u32 row COUNT.
+//    Label ids index a PRE-RENDERED SPRITE atlas (FUN_0009f394: DAT_001b84d8 + id*6),
+//    so the words are not in RAM; the map below is the on-screen text verified live
+//    for the training pause (13 rows: Continue .. Main Menu) and the battle pause
+//    (5 rows: Continue Battle .. Main Menu). An id not in the map speaks "row N of M".
+//    The training page's rows 1..5 and row 6 (Display) carry values; the value words
+//    are verified on-screen sprite text; the value index comes from the struct (rows
+//    1..5) or the Display index word at 0x08B24A80 (static 0x0a0f30). Only modes 3
+//    and 7 use the value page (FUN_000a2bd0 / FUN_0009f394); the battle pause (mode 1)
+//    is a plain 5-row menu with no values.
+//    Gate: active flag 0x08B248F4 (static 0x0a0da4) == 1, both task-name strings
+//    match, phase == 1, page/row pointers in RAM, count 1..32, cursor < count.
+//
+// 2) FIELD PAUSE (Another Road overworld). A DIFFERENT module, not the 0x08B44D20
+//    widget: the AR field code (FUN_000204cc / FUN_0001ffe4) keeps its pause state at
+//    0x08A8A6C4 (static 0x0006b74):
+//      +0x00 i32 row cursor (0..2)
+//      +0x04 i32 confirm-row cursor (used only in state 7)
+//      +0x08 i32 panel width (0x88 when fully open), +0x0C height (0x48)
+//      +0x18 i32 state: 4 = 3-row pause menu active; 5/6 = transitions;
+//              7 = 2-row confirm prompt; 0 = closed
+//    Rows (on-screen text): Resume Game / Set Boosters / Return to Stage Select.
+//    State 7 is the 2-row confirmation prompt; its two sprite labels were not
+//    verified on screen, so it speaks "Confirm, row N of 2" (no invented words).
+//    Gate: FieldIsLive(), state == 4 with width 0x88 + height 0x48 and cursor 0..2,
+//    OR state == 7 with confirm cursor 0..1.
+//
+// READ-ONLY: reads memory and speaks; never writes RAM or moves the cursor.
+constexpr uint32_t PAUSE_STATE      = 0x08B44D20u;  // static 0x0c11d0 + relocation
+constexpr uint32_t PAUSE_ACTIVE     = 0x08B248F4u;  // static 0x0a0da4
+constexpr uint32_t PAUSE_MODE       = 0x08B44E24u;  // static 0x0c12d4: 3/7 training value page, 1 battle
+constexpr uint32_t PAUSE_DISPLAY_VAL= 0x08B24A80u;  // static 0x0a0f30 (row 6 Display index)
+constexpr uint32_t PAUSE_PHASE      = 0x0Eu;
+constexpr uint32_t PAUSE_CURSOR     = 0x10u;
+constexpr uint32_t PAUSE_PAGE       = 0x08u;
+constexpr uint32_t PAUSE_VALUES     = 0x20u;
+constexpr int      PAUSE_COUNT_MAX  = 32;
+
+constexpr uint32_t FPAUSE_STATE     = 0x08A8A6C4u;  // static 0x0006b74
+constexpr uint32_t FPAUSE_CURSOR    = 0x00u;
+constexpr uint32_t FPAUSE_CONFIRM_CURSOR = 0x04u;
+constexpr uint32_t FPAUSE_WIDTH     = 0x08u;
+constexpr uint32_t FPAUSE_HEIGHT    = 0x0Cu;
+constexpr uint32_t FPAUSE_PHASE     = 0x18u;
+constexpr int      FPAUSE_ROWS      = 3;
+
+enum PauseKind { PauseKindNone = 0, PauseKindRows = 1, PauseKindField = 2, PauseKindFieldConfirm = 3 };
+
+struct PauseSnap {
+    int kind;
+    int row;
+    int count;
+    bool hasLabel;
+    char label[48];
+    bool hasValue;
+    int valueIndex;
+    int valueCount;
+    char value[32];
+};
+
+static const char* PauseLabelForId(int id)
+{
+    switch (id) {
+        case 0:  return "Continue Battle";
+        case 1:  return "Continue";
+        case 3:  return "Main Menu";
+        case 4:  return "Check Command List";
+        case 5:  return "Change Character";
+        case 6:  return "COM Action";
+        case 7:  return "COM Level";
+        case 8:  return "Def. Ki Blast Wv";
+        case 9:  return "Counterattack";
+        case 10: return "Break-fall";
+        case 11: return "Display";
+        case 12: return "Reset Position";
+        case 20: return "Camera Angle";
+        case 21: return "Assign buttons";
+        default: return nullptr;
+    }
+}
+
+static const char* const kFieldPauseLabels[FPAUSE_ROWS] = {
+    "Resume Game", "Set Boosters", "Return to Stage Select"
+};
+
+static const char* const kPauseValsComAction[5]  = { "Do Nothing", "Guard 1", "Guard 2", "Practice", "Match" };
+static const char* const kPauseValsComLevel[6]   = { "Very Weak", "Weak", "Average", "Strong", "Very Strong", "Z" };
+static const char* const kPauseValsDefKi[3]      = { "Do Nothing", "Deflect", "Deflect-Back" };
+static const char* const kPauseValsOffOn[2]      = { "Off", "On" };
+static const char* const kPauseValsDisplay[4]    = { "Status & Command", "Status", "Command", "No Display" };
+
+static int PauseValueCount(int row)
+{
+    switch (row) {
+        case 1: return 5;
+        case 2: return 6;
+        case 3: return 3;
+        case 4: return 2;
+        case 5: return 2;
+        case 6: return 4;
+        default: return 0;
+    }
+}
+
+static const char* PauseValueText(int row, int idx)
+{
+    if (idx < 0) return nullptr;
+    switch (row) {
+        case 1: return idx < 5 ? kPauseValsComAction[idx] : nullptr;
+        case 2: return idx < 6 ? kPauseValsComLevel[idx]  : nullptr;
+        case 3: return idx < 3 ? kPauseValsDefKi[idx]     : nullptr;
+        case 4: return idx < 2 ? kPauseValsOffOn[idx]     : nullptr;
+        case 5: return idx < 2 ? kPauseValsOffOn[idx]     : nullptr;
+        case 6: return idx < 4 ? kPauseValsDisplay[idx]   : nullptr;
+        default: return nullptr;
+    }
+}
+
+static bool PauseNameAt(uint32_t p, const char* want)
+{
+    if (!want || !InRam(p, 16)) return false;
+    size_t n = strlen(want);
+    if (n + 1 > 16) return false;
+    for (size_t i = 0; i < n; i++)
+        if (R8(p + (uint32_t) i) != (uint8_t) want[i]) return false;
+    return R8(p + (uint32_t) n) == 0;
+}
+
+static void PauseFillLabel(PauseSnap* out, int labelId)
+{
+    const char* lab = PauseLabelForId(labelId);
+    if (lab) { out->hasLabel = true; snprintf(out->label, sizeof out->label, "%s", lab); }
+    else     { out->hasLabel = false; out->label[0] = 0; }
+}
+
+static void PauseFillValues(uint32_t W, int row, PauseSnap* out)
+{
+    out->hasValue = false; out->valueIndex = -1; out->valueCount = 0; out->value[0] = 0;
+    int mode = (int) R32(PAUSE_MODE);
+    if (mode != 3 && mode != 7) return;      // only the training value pages have values
+    int vc = PauseValueCount(row);
+    if (vc <= 0) return;
+    int vi;
+    if (row >= 1 && row <= 5)
+        vi = (int) R16(W + PAUSE_VALUES + (uint32_t)(row - 1) * 2u);
+    else if (row == 6)
+        vi = (int) R32(PAUSE_DISPLAY_VAL);
+    else
+        return;
+    if (vi < 0 || vi >= vc) return;          // unknown value index: do not say a wrong one
+    const char* vt = PauseValueText(row, vi);
+    out->hasValue = true;
+    out->valueIndex = vi;
+    out->valueCount = vc;
+    if (vt) snprintf(out->value, sizeof out->value, "%s", vt);
+    else    snprintf(out->value, sizeof out->value, "value %d of %d", vi + 1, vc);
+}
+
+static bool PauseRowsRead(PauseSnap* out)
+{
+    if (R32(PAUSE_ACTIVE) != 1u) return false;
+    uint32_t W = PAUSE_STATE;
+    if (!InRam(W, 0x40)) return false;
+    if (!PauseNameAt(R32(W + 0x00), "[PAUSE] MAIN")) return false;
+    if (!PauseNameAt(R32(W + 0x04), "[PAUSE] DRAW")) return false;
+    if (R16(W + PAUSE_PHASE) != 1) return false;
+    uint32_t P = R32(W + PAUSE_PAGE);
+    if (!InRam(P, 0x20)) return false;
+    uint32_t rows = R32(P);
+    int count = (int) R32(P + 8);
+    if (count < 1 || count > PAUSE_COUNT_MAX) return false;
+    if (!InRam(rows, (uint32_t) count * 12u)) return false;
+    int sel = (int) R16(W + PAUSE_CURSOR);
+    if (sel < 0 || sel >= count) return false;
+    PauseSnap s{};
+    s.kind = PauseKindRows; s.row = sel; s.count = count;
+    PauseFillLabel(&s, (int) R32(rows + (uint32_t) sel * 12u));
+    PauseFillValues(W, sel, &s);
+    *out = s;
+    return true;
+}
+
+static bool FieldPauseRead(PauseSnap* out)
+{
+    if (!FieldIsLive()) return false;
+    uint32_t A = FPAUSE_STATE;
+    if (!InRam(A, 0x20)) return false;
+    int state = (int) R32(A + FPAUSE_PHASE);
+    if (state == 4) {
+        if (R32(A + FPAUSE_WIDTH) != 0x88u || R32(A + FPAUSE_HEIGHT) != 0x48u) return false;
+        int sel = (int) R32(A + FPAUSE_CURSOR);
+        if (sel < 0 || sel >= FPAUSE_ROWS) return false;
+        PauseSnap s{};
+        s.kind = PauseKindField; s.row = sel; s.count = FPAUSE_ROWS;
+        s.hasLabel = true; snprintf(s.label, sizeof s.label, "%s", kFieldPauseLabels[sel]);
+        *out = s;
+        return true;
+    }
+    if (state == 7) {
+        int sel = (int) R32(A + FPAUSE_CONFIRM_CURSOR);
+        if (sel < 0 || sel >= 2) return false;
+        PauseSnap s{};
+        s.kind = PauseKindFieldConfirm; s.row = sel; s.count = 2;
+        s.hasLabel = false; s.label[0] = 0;
+        *out = s;
+        return true;
+    }
+    return false;
+}
+
+static bool PauseLive(PauseSnap* out)
+{
+    PauseSnap s{};
+    if (FieldPauseRead(&s)) { *out = s; return true; }
+    if (PauseRowsRead(&s))  { *out = s; return true; }
+    return false;
+}
+
+static void PauseSpeak(const PauseSnap& p, bool screenName, Priority prio, const char* key)
+{
+    char base[160], line[224];
+    const char* scr = (p.kind == PauseKindField) ? "Field pause"
+                    : (p.kind == PauseKindFieldConfirm) ? "Confirm"
+                    : "Pause";
+    if (p.hasLabel) {
+        if (screenName) snprintf(base, sizeof base, "%s, row %d of %d: %s", scr, p.row + 1, p.count, p.label);
+        else            snprintf(base, sizeof base, "Row %d of %d: %s", p.row + 1, p.count, p.label);
+    } else {
+        if (screenName) snprintf(base, sizeof base, "%s, row %d of %d", scr, p.row + 1, p.count);
+        else            snprintf(base, sizeof base, "Row %d of %d", p.row + 1, p.count);
+    }
+    if (p.hasValue) snprintf(line, sizeof line, "%s. %s.", base, p.value);
+    else            snprintf(line, sizeof line, "%s.", base);
+    SayRaw(line, prio, "dbzar-menu", key);
+}
+
+static void PauseSpeakList(const PauseSnap& cur)
+{
+    char line[224], base[160];
+    if (cur.kind == PauseKindField) {
+        snprintf(line, sizeof line, "Field pause, %d rows.", cur.count);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        for (int i = 0; i < FPAUSE_ROWS; i++) {
+            snprintf(line, sizeof line, "Row %d: %s.", i + 1, kFieldPauseLabels[i]);
+            SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+        }
+        return;
+    }
+    if (cur.kind == PauseKindFieldConfirm) { PauseSpeak(cur, true, Priority::High, nullptr); return; }
+    uint32_t W = PAUSE_STATE;
+    uint32_t P = R32(W + PAUSE_PAGE);
+    uint32_t rows = R32(P);
+    int count = cur.count;
+    if (count < 1 || count > PAUSE_COUNT_MAX || !InRam(rows, (uint32_t) count * 12u)) {
+        PauseSpeak(cur, true, Priority::High, nullptr);
+        return;
+    }
+    snprintf(line, sizeof line, "Pause, %d rows.", count);
+    SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    for (int i = 0; i < count; i++) {
+        PauseSnap s{};
+        s.kind = PauseKindRows; s.row = i; s.count = count;
+        PauseFillLabel(&s, (int) R32(rows + (uint32_t) i * 12u));
+        PauseFillValues(W, i, &s);
+        if (s.hasLabel) snprintf(base, sizeof base, "Row %d of %d: %s", i + 1, count, s.label);
+        else            snprintf(base, sizeof base, "Row %d of %d", i + 1, count);
+        if (s.hasValue) snprintf(line, sizeof line, "%s. %s.", base, s.value);
+        else            snprintf(line, sizeof line, "%s.", base);
+        SayRaw(line, Priority::High, "dbzar-menu", nullptr);
+    }
+}
+
+static bool  g_annPauseLive = false;
+static int   g_annPauseKind = -1;
+static int   g_annPauseRow = -1;
+static int   g_annPauseCount = -1;
+static int   g_annPauseVal = -1;
+
+static void PauseResetWatch(void)
+{
+    g_annPauseLive = false; g_annPauseKind = -1; g_annPauseRow = -1;
+    g_annPauseCount = -1; g_annPauseVal = -1;
+}
+
+static bool PauseFrameWatch(void)
+{
+    PauseSnap p{};
+    if (PauseLive(&p)) {
+        g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+        g_annCharLive = false; g_annChar = -2; g_annCharPhase = -1; g_annCharPlayer = -2;
+        g_annStageLive = false;
+        int val = p.hasValue ? p.valueIndex : -1;
+        if (!g_annPauseLive || p.kind != g_annPauseKind || p.row != g_annPauseRow ||
+            p.count != g_annPauseCount || val != g_annPauseVal) {
+            bool first = !g_annPauseLive;
+            g_annPauseLive = true; g_annPauseKind = p.kind; g_annPauseRow = p.row;
+            g_annPauseCount = p.count; g_annPauseVal = val;
+            char key[40];
+            snprintf(key, sizeof key, "p%d:%d:%d:%d", p.kind, p.row, p.count, val);
+            PauseSpeak(p, first, Priority::Normal, key);
+        }
+        return true;
+    }
+    PauseResetWatch();
+    return false;
+}
+
+static bool PauseCmd(Command cmd)
+{
+    PauseSnap p{};
+    if (!PauseLive(&p)) return false;
+    g_annPauseLive = true; g_annPauseKind = p.kind; g_annPauseRow = p.row;
+    g_annPauseCount = p.count; g_annPauseVal = p.hasValue ? p.valueIndex : -1;
+    g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
+    g_annCharLive = false; g_annChar = -2;
+    g_annStageLive = false;
+    char key[40];
+    snprintf(key, sizeof key, "p%d:%d:%d:%d", p.kind, p.row, p.count, g_annPauseVal);
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status:
+        case Command::PrevEnemy:
+        case Command::NextUnactedAlly:
+            PauseSpeak(p, true, Priority::High, key);
+            return true;
+        case Command::MenuNext:
+        case Command::MenuPrev:
+        case Command::MenuLeft:
+        case Command::MenuRight:
+            PauseSpeak(p, false, Priority::Normal, key);
+            return true;
+        case Command::NextEnemy:
+            PauseSpeakList(p);
+            return true;
+        default:
+            return false;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // city reads
 // ---------------------------------------------------------------------------
 struct CityInfo {
@@ -1551,6 +1906,7 @@ static void CmdDump(void)
 static void OnFrame(void)
 {
     if (!g_host) return;
+    if (PauseFrameWatch()) return;
     if (!FieldIsLive()) {
         // Leaving a live field clears the per-city memory so the next entry announces from
         // the real state instead of comparing against a stale one.
@@ -1689,6 +2045,7 @@ static bool Attach(const Host* host)
     g_ringKind = KindEnemy; g_ringIndex = 0;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
+    PauseResetWatch();
     return true;   // the game-id check already happened in the registry
 }
 
@@ -1698,6 +2055,7 @@ static void Detach(void)
     for (int i = 0; i < CITY_COUNT; i++) g_haveRatio[i] = false;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
+    PauseResetWatch();
 }
 
 /// "Ready" means story mode is up AND the city array is readable. Nothing here speaks a
@@ -1705,6 +2063,10 @@ static void Detach(void)
 static bool Ready(void)
 {
     if (!g_host) return false;
+    {
+        PauseSnap p{};
+        if (PauseLive(&p)) return true;
+    }
     if (FieldIsLive()) { CityInfo c; return ReadCity(0, &c); }
     // Let a UI that polls Ready before on_frame still make scan progress (one bounded slice).
     if (!g_menuS && g_host->now_ms >= g_scanWaitUntil) MenuScanStep(g_host->now_ms);
@@ -1719,6 +2081,7 @@ static bool Ready(void)
 
 static void Command(Command cmd)
 {
+    if (PauseCmd(cmd)) return;
     // MENUS AND CHARACTER SELECT COME FIRST: the main menu is where a player starts, and it
     // exists outside story mode. With a live field nothing here fires, so the field answers
     // below keep their exact old behaviour.
@@ -1781,7 +2144,9 @@ const Adapter kDragonBallZAnotherRoad = {
     "highlighted character.\n"
     "Another Road's chapter map (Stage Select) speaks the chapter, the selected node "
     "and its links. Character select also speaks the partner and Team Edit.\n"
-    "Not mapped yet: battle controls, pause menus, the shop and Booster screens, and "
+    "Pause menus (battle/training and Another Road's field pause) speak the highlighted "
+    "row and its value where the game exposes one. "
+    "Not mapped yet: battle controls, the shop and Booster screens, and "
     "Chapter Select node names/states.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
