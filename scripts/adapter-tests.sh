@@ -9,6 +9,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TESTS=(
   dbz-adapter-test.sh
   dbzar-adapter-test.sh
+  dbztt-adapter-test.sh
   gba-adapter-test.sh
   dissidia-adapter-test.sh
   dissidia012-adapter-test.sh

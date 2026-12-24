@@ -556,11 +556,11 @@ for struct in registered:
             if len(literals) >= 3 and literals[2].startswith("ULUS"):
                 expected_psp.add(struct)
             break
-if len(expected_psp) == 5:
-    ok("the shared registry carries all 5 ULUS PSP adapters (%s)"
+if len(expected_psp) == 6:
+    ok("the shared registry carries all 6 ULUS PSP adapters (%s)"
        % ", ".join(sorted(expected_psp)))
 else:
-    bad("the shared registry carries all 5 ULUS PSP adapters",
+    bad("the shared registry carries all 6 ULUS PSP adapters",
         "registry's PSP set is %s" % sorted(expected_psp))
 if ("bool AdapterNoteSpoken(const char* s)" in registry
         and "void AdapterSpeechReset(void)" in registry

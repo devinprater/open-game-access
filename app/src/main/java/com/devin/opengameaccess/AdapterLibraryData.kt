@@ -164,6 +164,15 @@ object AdapterLibraryData {
             console = "",
             commands = listOf(),
         ),
+        AdapterGameInfo(
+            id = "dbztt",
+            name = "Dragon Ball Z: Tenkaichi Tag Team",
+            code = "ULUS10537",
+            coverage = "Battle health and gauges, the field position, and screen changes",
+            notes = "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This first version reads the screen phase, the four tag-team fighter slots' health and gauges, the battle's max damage and hits, and the field position. Where Am I says which phase you are in: Battle with each populated fighter's health percent, Field, Menu, or Not in a battle. Status gives each fighter's health and gauge numbers and the battle's max damage and hits, or the field position. Changes between battle, field, menu and no battle are announced once when they happen.\nNot read yet: fighter names (slots are numbered one to four), which pair is your team, menu rows and cursors, and story dialogue. The four menu keys answer that menu rows are not tracked yet.",
+            console = "psp",
+            commands = listOf(0, 40, 6),
+        ),
     )
 }
 

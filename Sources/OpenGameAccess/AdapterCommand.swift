@@ -428,6 +428,13 @@ enum AdapterCommand: Int32, CaseIterable {
             // menuState is host-programmatic, as with the original Dissidia.
             return [.whereAmI, .menuState]
 
+        case "dbztt":
+            // Dragon Ball Z: Tenkaichi Tag Team. The foundation reader answers
+            // where you are (battle, field, menu, or not in a battle), the
+            // battle/field status, and the debug dump. Its four menu commands
+            // only refuse ("not tracked yet"), so no menu buttons are shown.
+            return [.whereAmI, .status, .dumpState]
+
         default:
             return []
         }

@@ -89,6 +89,7 @@ dbz_adapter.cpp
 dissidia_adapter.cpp
 dissidia012_adapter.cpp
 dbzar_adapter.cpp
+dbztt_adapter.cpp
 dq9_adapter.cpp
 mku_adapter.cpp
 khbbs_adapter.cpp

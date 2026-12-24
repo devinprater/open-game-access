@@ -84,6 +84,12 @@ extern const Adapter kKingdomHeartsBirthBySleep;
 // lui/addiu immediates in the decompile are not the runtime bases.
 extern const Adapter kDragonBallZAnotherRoad;
 
+// Implemented in dbztt_adapter.cpp — Dragon Ball Z: Tenkaichi Tag Team (PSP,
+// ULUS10537). Foundation reader: build fingerprint, screen phase detection, the
+// four tag-team fighter slots' health and gauges, battle stats and the field
+// position. Status and the measured map: docs/design/dbztt-memory.md.
+extern const Adapter kDbztt;
+
 // Implemented in alttp_adapter.cpp — The Legend of Zelda: A Link to the Past
 // (SNES, USA 1.0). Keyed on "crc:777aac2f" because a 1991 cartridge has no
 // usable four-letter game code; the SNES core writes that id from the ROM
@@ -146,6 +152,7 @@ static const Adapter* const kAdapters[] = {
     &kMortalKombatTrilogy,
     &kChronoCross,
     &kSonyPlayStation2,
+    &kDbztt,
 };
 
 const Adapter* const* all_adapters(int* count)
