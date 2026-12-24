@@ -12,7 +12,7 @@ live docs it links.
   bands from `FUN_0001a90c`), and the target ring (enemies, then cities, then allies).
 - Field radar: `CueSnapshotFill` with bearing from a measured heading, distance, target kind;
   the host synth and audio proof are written up in `dbzar-field-cue.md`.
-- Host suite `scripts/dbzar-adapter-test.sh` passes (404 checks).
+- Host suite `scripts/dbzar-adapter-test.sh` passes (423 checks).
 - Live reverse-engineering scripts in `scripts/psp-ar-*.mjs` cover: the main-menu / submenu
   screen anchor and `menuId`, character-select cursor (`PLAYER\0\0COM\0` + 0x10), the story
   text containers (`#MSG` parse, `psp-ar-story-reader.mjs`), chapter select as a graph, and
@@ -20,21 +20,18 @@ live docs it links.
 
 ## What a blind player still cannot do
 
-### 1. Cutscenes / story dialogue — fallback SHIPPED (2026-12-24); auto line tracking still open
-The game's story text is readable from RAM containers (`dbzar-story-status.md`), and the
-adapter now reads it: while a story scene is loaded (`0x08AB7C0C` points at its `#MSG`
-container; measured `0x08BA2340`, 27 lines `MSG_AR_001_04_000..026`), it announces
-"Story scene." plus the first readable line, and Next/Previous item step through the scene's
-lines from the live container; the re-read key repeats the current line, WhereAmI/Status give
-the position and current line, and a zero-count, non-story or missing container is refused
-("Story text not readable." / no story speech). Lines are spoken plain — speaker names are not
-mapped. Host suite: 404 checks. Live proof on a cutscene RAM dump:
-`scripts/dbzar-story-proof.cpp` (the real adapter reading the real container).
-Still open: WHICH LINE THE GAME ITSELF IS SHOWING. A read breakpoint on the container's
-text-pointer array fires per line and the index is in a register, with the name resolved by
-`FUN_000d9c54` from VM context (`[ctx+0x20]+*([ctx+0x2c])`), but the VM context is transient
-and no stable RAM word points at the current line. Next: the script VM wait state (script
-pointer + PC), not another scan.
+### 1. Cutscenes / story dialogue — DONE (2026-12-24, live line tracking)
+The adapter reads the active story scene's `#MSG` container (`0x08AB7C0C`, validated) and the
+game's own line counter (`0x08B4B6AC` -> heap word; live values 0,1,21,22,23 matching the
+dialogue boxes, 27 after the last line, reset to 0 on re-entry). It announces "Story scene."
+once per scene and speaks each new line automatically as the player advances the cutscene;
+re-read repeats the current line, WhereAmI/Status give "Story scene, line N of M." plus the
+line, Next/Previous preview adjacent lines, empty/control lines are skipped, and past-end or
+field/battle screens are refused/gated. If the counter is unreadable or out of range it falls
+back to the reader's own line position. Speaker names are not mapped (plain lines). Live proof
+on two cutscene RAM dumps (line 21 and 22): `scripts/dbzar-story-proof.cpp`; host suite 423
+checks. Scope: observed on chapter 1 scene 001_04 including a scene re-entry; a second scene
+was not reachable in this save (chapter 2 locked), covered by the range guard + fallback.
 
 ### 2. Menus — MOSTLY DONE (2026-12-22; second pass: partner select, Team Edit, Stage Select)
 The C++ adapter now reads the engine menu state struct `S` (located per boot by its unique

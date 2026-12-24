@@ -3352,6 +3352,110 @@ int main(void)
     }
 
 
+    // ---- STORY LIVE LINE TRACKING (the game's own line counter) --------------------------
+    // The static pointer word 0x08B4B6AC points at the current scene's line index word
+    // (live: 0x09AF0080). These fixtures put the counter at a scratch word and move it to
+    // simulate the game advancing.
+    {
+        const uint32_t T_LINE_PTR = 0x08B4B6ACu;
+        const uint32_t T_LINE_VAR = 0x08907F00u;
+        setup(); oga::AT(&H);
+        storyContainer(4);
+        storyLineAscii(0, "MSG_AR_001_06_000", "Line zero.");
+        storyLineAscii(1, "MSG_AR_001_06_001", "Line one.");
+        storyLineAscii(2, "MSG_AR_001_06_002", "Line two.");
+        storyLineAscii(3, "MSG_AR_001_06_003", "Line three.");
+        w32(T_LINE_PTR, T_LINE_VAR);
+        w32(T_LINE_VAR, 2);
+        clear(); oga::FR();
+        ok("a live line counter makes the scene announce the CURRENT line",
+           NSPOKEN == 2 && said("Story scene.") && said("Line two.") && !said("Line zero."));
+        oga::FR();
+        ok("the same live line is not re-announced every frame", NSPOKEN == 2);
+        w32(T_LINE_VAR, 3); clear(); oga::FR();
+        ok("advancing the game's line counter speaks the next line automatically",
+           NSPOKEN == 1 && said("Line three.") && !said("Story scene."));
+        w32(T_LINE_VAR, 1); clear(); oga::FR();
+        ok("a changed live line speaks automatically without a header repeat",
+           NSPOKEN == 1 && said("Line one."));
+        clear(); oga::CM(oga::Command::NextUnactedAlly);
+        ok("re-read repeats the tracked line", NSPOKEN == 1 && said("Line one."));
+        clear(); oga::CM(oga::Command::WhereAmI);
+        ok("WhereAmI reports the tracked position and line",
+           saidAt("Story scene, line 2 of 4.") >= 0 && said("Line one."));
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("Next item previews the next line without moving the live counter",
+           NSPOKEN == 1 && said("Line two.") && r32(nullptr, T_LINE_VAR) == 1);
+        clear(); oga::CM(oga::Command::MenuPrev);
+        ok("Previous item previews the previous line", NSPOKEN == 1 && said("Line one."));
+        clear(); oga::CM(oga::Command::DumpState);
+        ok("DumpState logs the tracked line and auto flag",
+           logged("DBZAR story base=0x08900000 count=4 index=1 readable=1 auto=1 live=1"));
+
+        w32(T_LINE_VAR, 99); clear(); oga::FR();
+        ok("a counter that goes out of range mid-scene speaks nothing", NSPOKEN == 0);
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("after losing the counter the reader still steps its own position",
+           NSPOKEN == 1 && said("Line two."));
+    }
+    {
+        const uint32_t T_LINE_PTR = 0x08B4B6ACu;
+        const uint32_t T_LINE_VAR = 0x08907F00u;
+        setup(); oga::AT(&H);
+        storyContainer(3);
+        static const uint16_t dots[] = { 0x2026, 0x2026 };
+        storyLineUnits(0, "MSG_AR_001_07_000", dots, 2);
+        storyLineAscii(1, "MSG_AR_001_07_001", "Spoken after dots.");
+        storyLineAscii(2, "MSG_AR_001_07_002", "Last tracked line.");
+        w32(T_LINE_PTR, T_LINE_VAR);
+        w32(T_LINE_VAR, 0);
+        clear(); oga::FR();
+        ok("a tracked empty/control line is skipped (header only)",
+           NSPOKEN == 1 && said("Story scene."));
+        w32(T_LINE_VAR, 1); clear(); oga::FR();
+        ok("the next tracked line speaks after the skipped one",
+           NSPOKEN == 1 && said("Spoken after dots."));
+        w32(T_LINE_VAR, 3); clear(); oga::FR();   // == count: past the last line
+        ok("a past-the-end counter speaks nothing", NSPOKEN == 0);
+        clear(); oga::CM(oga::Command::Status);
+        ok("a past-the-end counter refuses instead of reading a stale line",
+           NSPOKEN == 1 && said("End of story scene.") && !said("Last tracked line."));
+    }
+    {
+        const uint32_t T_LINE_PTR = 0x08B4B6ACu;
+        const uint32_t T_LINE_VAR = 0x08907F00u;
+        setup(); oga::AT(&H);
+        storyContainer(3);
+        storyLineAscii(0, "MSG_AR_001_08_000", "First fallback.");
+        storyLineAscii(1, "MSG_AR_001_08_001", "Second fallback.");
+        storyLineAscii(2, "MSG_AR_001_08_002", "Third fallback.");
+        w32(T_LINE_PTR, T_LINE_VAR);
+        w32(T_LINE_VAR, 99);
+        clear(); oga::FR();
+        ok("an out-of-range counter at scene start falls back to the first line",
+           NSPOKEN == 2 && said("Story scene.") && said("First fallback."));
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("the fallback reader steps forward normally", NSPOKEN == 1 && said("Second fallback."));
+    }
+    {
+        // re-entering the scene with the counter reset to 0 announces line 0 again
+        const uint32_t T_LINE_PTR = 0x08B4B6ACu;
+        const uint32_t T_LINE_VAR = 0x08907F00u;
+        setup(); oga::AT(&H);
+        storyContainer(2);
+        storyLineAscii(0, "MSG_AR_001_09_000", "Zero after reset.");
+        storyLineAscii(1, "MSG_AR_001_09_001", "One after reset.");
+        w32(T_LINE_PTR, T_LINE_VAR);
+        w32(T_LINE_VAR, 1);
+        clear(); oga::FR();
+        ok("first run announces the counter's line", NSPOKEN == 2 && said("One after reset."));
+        w32(T_STORY_PTR, 0); clear(); oga::FR();
+        w32(T_STORY_PTR, ST_CONT); w32(T_LINE_VAR, 0); clear(); oga::FR();
+        ok("re-entry with the counter reset to 0 announces line 0",
+           NSPOKEN == 2 && said("Story scene.") && said("Zero after reset."));
+    }
+
+
     oga::DT();
 
     printf("\n%d checks, %d failed\n", NCHECK, NFAIL);

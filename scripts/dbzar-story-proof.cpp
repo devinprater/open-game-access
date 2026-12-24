@@ -52,18 +52,14 @@ int main(int argc, char** argv)
     expect(oga::kDragonBallZAnotherRoad.attach(&H), "attach");
     expect(oga::kDragonBallZAnotherRoad.ready(), "ready on a live cutscene dump");
 
-    printf("-- on_frame (entering the scene) --\n");
+    printf("-- on_frame (entering the scene: should speak the line on screen at dump time) --\n");
     oga::kDragonBallZAnotherRoad.on_frame();
-    printf("-- Next item x3 --\n");
-    oga::kDragonBallZAnotherRoad.command(oga::Command::MenuNext);
-    oga::kDragonBallZAnotherRoad.command(oga::Command::MenuNext);
-    oga::kDragonBallZAnotherRoad.command(oga::Command::MenuNext);
+    printf("-- on_frame again (same line: must not repeat) --\n");
+    oga::kDragonBallZAnotherRoad.on_frame();
     printf("-- WhereAmI --\n");
     oga::kDragonBallZAnotherRoad.command(oga::Command::WhereAmI);
     printf("-- re-read --\n");
     oga::kDragonBallZAnotherRoad.command(oga::Command::NextUnactedAlly);
-    printf("-- Previous item --\n");
-    oga::kDragonBallZAnotherRoad.command(oga::Command::MenuPrev);
     printf("-- DumpState --\n");
     oga::kDragonBallZAnotherRoad.command(oga::Command::DumpState);
 

@@ -134,3 +134,17 @@ document exists so the next attempt starts from the API map above instead of red
 - EBOOT source for offline disassembly: `~/dbz-elf/PSP_GAME/SYSDIR/EBOOT.BIN.dec`
   (vaddr + 0x74 = file offset). `~/psp-out/EBOOT.dec` is a DIFFERENT title's dump and must
   not be used for DBZAR addresses.
+
+
+## The story line counter — the live-tracking source (measured 2026-12-24)
+
+- `0x08B4B6AC` (static `0x0C7B5C` + relocation `0x08A83B50`) is a static pointer word; while
+  chapter 1 scene `001_04` ran its value was `0x09AF0080`, and `R32(0x09AF0080)` was the
+  current line index (0 at start and re-entry, 1, 21, 22, 23 ... matching the on-screen
+  dialogue boxes; 27 = container count after the last line; reset to 0 on Stage Select
+  re-entry). The read-breakpoint index `s1` agreed with this word at lines 21/22.
+- In the engine these statics are the script/task register-bank base pointers
+  (`0x0C7B58..0x0C7B6C`, set around `0x1458F0` and read by the VM). Read the pointer, check it
+  is in RAM, read the word, accept it only inside `0..count`; otherwise fall back.
+- Proof: `scripts/dbzar-story-proof.cpp` runs the real adapter on live RAM dumps;
+  dumpA (counter 21) speaks line 21's on-screen text, dumpB (counter 22) speaks line 22's.

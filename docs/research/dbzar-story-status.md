@@ -66,35 +66,53 @@ parses it directly.
 
 ## Open — and this is where it was parked
 
-### 1. "Which line is showing right now" — breakpoint probe executed; adapter ships its own position
+### 1. "Which line is showing right now" — SOLVED via the story line counter (2026-12-24)
 
-**Still open as an automatic signal, but the breakpoint lead is now MEASURED** (2026-12-24):
+Two pinned words in RAM give the whole reader:
 
-- A READ data breakpoint on the container's text-pointer array (`container + 0x18`,
-  `size = count * 4`, `type:"read"`) **does fire** — once per line advance, when the engine
-  fetches the line's text pointer. At the halt `s3` = container base, `s0` = the line's name
-  string, `s1` = the entry INDEX (e.g. 14), `s4` = index * 4, PC inside `FUN_000d9c54`.
-- The call chain is the script VM: `FUN_000d9c54(name, NULL)` <- `FUN_000cf870` (a VM string
-  opcode) <- the VM dispatch at RAM `0x08949C20`. The name comes from the VM context:
-  `name = [ctx + 0x20] + *([ctx + 0x2C])` (`ctx` was heap, e.g. `0x09AEC040`; string pool
-  `0x08BA13E4`). After resolving, the opcode calls `FUN_00136C04(0, 0, textPtr)` to queue the
-  text for drawing.
-- **Why it still cannot drive the adapter**: an adapter cannot set a debugger breakpoint; the
-  VM context is transient (it advances past the operand within a frame — read between lines it
-  is idle, `+0x2C` zeroed); and full-RAM scans found NO word outside the container pointing at
-  the current line's name or text. The two-slot cache the opcode writes
-  (`0x08AB7B14` index, `0x08AB7B20` slots) holds **text render objects**, not a line index.
-- **What the adapter ships instead** (2026-12-24): the active story container pointer
-  `0x08AB7C0C` (static `0x33FBC` + relocation `0x08A83B50`) is live-verified — it equals the
-  container base (`0x08BA2340`, 27 entries `MSG_AR_001_04_000..026`) while a cutscene's dialogue
-  is on screen and reads 0 in field play, battles, menus and after the scene unloads. The
-  adapter validates the container (`!MSG`, count, both pointer arrays, every name as
-  `MSG_AR_<digits>_<digits>_<digits>`), announces "Story scene." plus the first readable line
-  on a scene change, and keeps its **own line position** for the reader keys: Next/Previous
-  item step, the re-read key repeats the current line, WhereAmI/Status give position and line.
-  The game's own advance button is NOT echoed, so the reader never claims the screen shows its
-  line. Proof on a live cutscene RAM dump: `scripts/dbzar-story-proof.cpp` (the real adapter,
-  real container, 27 lines).
+| what | address | live evidence |
+|---|---|---|
+| active story `#MSG` container | `0x08AB7C0C` (static `0x33FBC` + `0x08A83B50`) | = container base `0x08BA2340` (27 entries `MSG_AR_001_04_000..026`) while dialogue is on screen; 0 in field play, battles, menus and after unload |
+| story line counter pointer | `0x08B4B6AC` (static `0x0C7B5C` + `0x08A83B50`) | its value was `0x09AF0080`, and `R32(value)` = the current line index |
+
+**Line-counter measurements (live, PPSSPP/ULUS10234):**
+- `R32(R32(0x08B4B6AC))` read **0** at scene start and on a Stage Select re-entry, **1, 21, 22, 23** for the
+  dialogue boxes on screen (transcribed and matched to the container entries), stepped with each
+  advance, read **27** (= container count) after the last line, and reset to **0** when the scene was
+  re-entered.
+- The two live RAM dumps `dumpA` (screen line 21) and `dumpB` (screen line 22) contain counter values
+  21 and 22; the real adapter run against each dump speaks the line that was on screen at dump time
+  (`scripts/dbzar-story-proof.cpp`).
+- The index word sits behind a static pointer, so a raw scan for a word equal to the index misses it;
+  diffing two settled dumps for words that changed `N -> N+1` found it in one pass.
+
+**What the adapter does:** validates the container (`!MSG`, count, arrays, every name as
+`MSG_AR_<digits>_<digits>_<digits>`), gates on `InAnotherRoad() && !FieldIsLive() && BTL_HUD_STATE != 2`,
+reads the line counter each frame (pointer in RAM and `0 <= idx <= count`) and:
+- announces "Story scene." once per scene and speaks the current line;
+- speaks each new line automatically as the player advances the cutscene (dedup key scene+index);
+  empty/control lines (`……`) are skipped; `idx == count` (past end) is silent and commands refuse
+  with "End of story scene.";
+- re-read repeats the current line; WhereAmI/Status give "Story scene, line N of M." + the line;
+  Next/Previous item preview adjacent lines without moving the game counter;
+- if the counter is unreadable or out of range it falls back to the reader's own position
+  ("Story scene." + line 1, stepped by the reader keys), so a counter that does not apply to some
+  future scene cannot produce a wrong line;
+- speaker names are NOT mapped: the container carries no speaker field and no portrait map is pinned,
+  so lines are plain text.
+
+**Scope of the proof:** all of the above was observed on chapter 1 scene `001_04` (27 lines),
+including a full scene exit and re-entry from Stage Select. A second story scene/container was not
+reachable in this save (only chapter 1 is unlocked), so the guard-and-fallback path is the protection
+if another scene's script does not use this counter. Host suite: 423 checks.
+
+**History — the read-data-breakpoint lead, measured:** a READ data breakpoint on the container's
+text-pointer array (`container + 0x18`, `size = count * 4`, `type:"read"`) fires once per line
+advance. At the halt `s3` = container, `s0` = the line's name, `s1` = entry index, `s4` = index * 4.
+The caller is the script VM string opcode `FUN_000cf870` -> `FUN_000d9c54(name, NULL)` (dispatch at
+`0x08949C20`); the name is `[ctx+0x20] + *([ctx+0x2c])` with transient heap ctx (e.g. `0x09AEC040`).
+That breakpoint cannot be set by an adapter, but it proved the per-line lookup and led to the
+persistent counter above.
 
 ⛔ Do **not** hook `FUN_000d9bdc`. Do **not** chase `0x8AB7C10`.
 
