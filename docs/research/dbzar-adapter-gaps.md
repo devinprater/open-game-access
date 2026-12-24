@@ -4,6 +4,22 @@ This is the working gap map for the Another Road adapter (`Core/dbzar_adapter.cp
 `ULUS10234`). It exists to be checked and amended, not trusted: read the current code and the
 live docs it links.
 
+## Status at v0.6.9 (2026-12-24)
+
+- 1. Cutscenes / story dialogue: DONE; live-verified on one chapter-1 scene and its re-entry.
+- 2. Menus: MOSTLY DONE; menus, character/partner select, Stage Select, Team Edit, Customize,
+  Booster Album, Booster Shop, Profile Card children, pause menus and the result panel are
+  live-verified. Open: Chapter Select node names/flags, Booster pick screen, toggle and volume
+  values, "+Zenie" row, unverified menuIds.
+- 3. Field mode HUD: MOSTLY DONE; city names, field health, countdown, Clear/Mission text and
+  the Senzu counters are live-verified (nonzero Senzu and a falling health band are host-tested
+  only). Open: enemy-to-city attribution, Dragon Balls and other mission objects, mission
+  completion state.
+- 4. Battle (1v1): DONE; live-verified in a story battle and an Arcade battle. Open: intros,
+  guard-breaks, counters, ring-out bounds, in-fight distance.
+- 5. App integration and release: DONE; the full command set is on iOS and Android and v0.6.9
+  shipped from this tag. OPEN: on-device speech and cue check (no phone has run it).
+
 ## What already works (measured)
 
 - Field-mode reader: 5 cities (id, x/z, health, max health, radius), 37 entity slots with
@@ -141,7 +157,7 @@ The battle pause rows are already read (third pass). Result record: 0x08AB48C0, 
 == 0x22, Total +0x08, rank 1..5 +0x0C, stars Health/TIME/TECH +0x24/+0x25/+0x26, before +0x28,
 award +0x2C (tenth pass, dbzar-menus-adapter.md); "+Zenie" row unmapped, Booster pick not seen.
 
-### 5. App integration, docs, release — WIRED (2026-12-24); release still open
+### 5. App integration, docs, release — DONE (2026-12-24, v0.6.9); on-device check OPEN
 iOS `AdapterCommand.supported("dbzar")` and the generated Android `AdapterLibraryData` now
 expose every query the adapter answers: Where Am I, Next/Previous item, Previous/Next value,
 Status, Next/Previous enemy, Next waiting ally and Copy state to log. The pad echoes already
@@ -152,7 +168,9 @@ snapshot (`poke_cue_snapshot_field`, including heading-live and elevation). `Gam
 and titles were already present; only the supported sets and the adapter library text were
 stale. The README row and the adapter's own coverage/notes were rewritten to drop the
 "Not mapped yet" claim for menus and battle.
-Still open: the release build (APK/IPA, tag, GitHub release) and on-device speech/cue testing.
+RELEASED as v0.6.9 (2026-12-24): the tag built the Android APK and the iOS device IPA in CI
+and attached both to the GitHub release. The remaining gap is on-device speech/cue testing
+(no phone has run this reader yet) and the Android TalkBack pass.
 
 ## Ground rules that keep biting on this title
 
