@@ -823,6 +823,21 @@ else:
         "section 9's staging/CMake wiring is missing from "
         "android-apply-overlay.sh")
 
+# Reused frontends must not keep a stale translation-unit list: section 9
+# reconciles the anchored OGA_DS_GLUE block on every run and verifies that
+# its ds-glue entries equal the staged list written by the staging loop.
+if ("OGA_DS_GLUE_BEGIN" in overlay_sh and "OGA_DS_GLUE_END" in overlay_sh
+        and "reconciled" in overlay_sh
+        and ".oga-tus.list" in overlay_sh
+        and "do not match the staged list" in overlay_sh
+        and "if grep -q 'OGA_DS_GLUE'" not in overlay_sh):
+    ok("section 9 reconciles the anchored OGA_DS_GLUE block and checks it against the staged TU list")
+else:
+    bad("section 9 reconciles the anchored OGA_DS_GLUE block and checks it against the staged TU list",
+        "android-apply-overlay.sh must replace an existing OGA_DS_GLUE block "
+        "(anchors OGA_DS_GLUE_BEGIN/OGA_DS_GLUE_END) and verify its ds-glue "
+        "entries against the staged list")
+
 if ("not in the Android build yet" not in games_screen
         and "Nintendo DS games run in this Android build" in games_screen
         and "Load this game" in games_screen):
