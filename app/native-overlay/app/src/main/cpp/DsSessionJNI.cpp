@@ -478,11 +478,11 @@ extern "C" JNIEXPORT jboolean JNICALL
 Java_me_magnum_melonds_accessibility_DsAccessibilityScript_nativeDsCuePoll(
     JNIEnv *env, jobject /*self*/, jintArray ints, jfloatArray floats) {
   if (!ints || !floats) return JNI_FALSE;
-  if (env->GetArrayLength(ints) < 7 || env->GetArrayLength(floats) < 8) {
+  if (env->GetArrayLength(ints) < 8 || env->GetArrayLength(floats) < 8) {
     return JNI_FALSE;
   }
   int state = 0, field = 0, kind = 0, heading_live = 0, health_bits = 0;
-  int guard_active = 0, guard_beat = 0;
+  int guard_active = 0, guard_beat = 0, elevation = 0;
   float dist = 0.0f, bearing = 0.0f, field_dist = 0.0f;
   float foe_hz = 0.0f, foe_pan = 0.0f, own_hz = 0.0f, own_pan = 0.0f;
   float guard_frac = 0.0f;
@@ -493,16 +493,16 @@ Java_me_magnum_melonds_accessibility_DsAccessibilityScript_nativeDsCuePoll(
   if (selected) {
     state = poke_cue_snapshot(core, &dist);
     field = poke_cue_snapshot_field(core, &kind, &bearing, &field_dist,
-                                    &heading_live);
+                                    &heading_live, &elevation);
     health_bits = poke_cue_health(core, &foe_hz, &foe_pan, &own_hz, &own_pan);
     guard_active = poke_cue_guard(core, &guard_frac, &guard_beat);
   }
 
-  const jint iv[7] = {state, field, kind, heading_live, health_bits,
-                      guard_active, guard_beat};
+  const jint iv[8] = {state, field, kind, heading_live, health_bits,
+                      guard_active, guard_beat, elevation};
   const jfloat fv[8] = {dist, field_dist, bearing, foe_hz,
                         foe_pan, own_hz, own_pan, guard_frac};
-  env->SetIntArrayRegion(ints, 0, 7, iv);
+  env->SetIntArrayRegion(ints, 0, 8, iv);
   env->SetFloatArrayRegion(floats, 0, 8, fv);
   return selected ? JNI_TRUE : JNI_FALSE;
 }

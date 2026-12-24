@@ -96,6 +96,7 @@ constexpr uint32_t ENT_ACTIVE = 0xD1u;        // byte
 
 constexpr uint32_t CITY_ID     = 0x00u;       // u16
 constexpr uint32_t CITY_X      = 0x10u;       // float
+constexpr uint32_t CITY_Y      = 0x14u;       // float altitude (cities ~45, flight ~497)
 constexpr uint32_t CITY_Z      = 0x18u;       // float
 constexpr uint32_t CITY_CUR    = 0x20u;       // i32 current health
 constexpr uint32_t CITY_MAX    = 0x24u;       // i32 max health
@@ -196,6 +197,10 @@ static bool  g_haveRatio[CITY_COUNT] = {false};
 /// repaired city that falls again is a new event and speaks.
 static bool  g_bandLatch[CITY_COUNT][3] = {};
 constexpr float kBandRearm = 0.05f;   // five points: the family's margin, and BucketPct's grain
+/// Elevation deadband in world units. A live chapter-1 field read the player and enemy at
+/// y=497 and the cities at y=45-46, so a 450-unit gap is well outside it while same-altitude
+/// entities read equal; 20 units keeps tiny vertical jitter from flipping the cue.
+constexpr float kAltDeadband = 20.0f;
 /// Player-side field health bands (entity +0x5C/+0x60), same latch + re-arm shape as cities.
 /// The game's own city bands 80/50/30 are used: the mission texts speak of health falling
 /// below a percentage, and 80/50/30 is the ladder the game's HUD code acts on.
@@ -357,6 +362,14 @@ constexpr uint32_t MS_SEL       = 0x998u;
 constexpr uint32_t MS_ITEM0     = 0x214u;
 constexpr uint32_t MS_ITEM_STRIDE = 0x78u;
 constexpr uint32_t MS_ITEM_TEXTID = 0x2Eu;
+/// Toggle-row widgets (LIVE 2026-12-24): item i +0x24 is the widget type (1 = two-value
+/// toggle, 4/5 = sound sliders, 7 = disabled/plain row), +0x38 the current value index,
+/// and +0x3c the value count (2 for every toggle row: Voice Select, Gauge Display,
+/// Display Priority, Accept Battle). The value words are sprite text; their labels were
+/// read off the live screens (see docs/research/dbzar-budokai3-inspired.md).
+constexpr uint32_t MS_ITEM_TYPE   = 0x24u;
+constexpr uint32_t MS_ITEM_VALUE  = 0x38u;
+constexpr uint32_t MS_ITEM_VCOUNT = 0x3Cu;
 constexpr uint32_t MS_MSG       = 0xA80u;
 constexpr uint32_t MSG_MAGIC    = 0x47534D21u;  // "!MSG" bytes '!','M','S','G' little-endian
 
@@ -431,6 +444,8 @@ static int      g_annStageNode = -1;
 constexpr uint32_t kMenuScanPerFrame = 0x80000u;   // 512 KiB of words per frame while scanning
 constexpr uint32_t kMenuScanRetryMs  = 600u;       // after a full pass with no menu, wait this long
 
+static void MenuToggleReset(void);   // defined with the toggle-row value helpers below
+
 /// Forget every menu / character-select cache and announcement latch (attach/detach).
 static void MenuReset(void)
 {
@@ -439,6 +454,7 @@ static void MenuReset(void)
     g_annMenuId = -1; g_annCount = -1; g_annSel = -1;
     g_annChar = -2; g_annCharPhase = -1; g_annCharPlayer = -2; g_annCharLive = false;
     g_annStageLive = false; g_annStageCh = -1; g_annStageNode = -1;
+    MenuToggleReset();
 }
 
 /// Decode a NUL-terminated UTF-16LE string from RAM to ASCII speech. Newlines and
@@ -644,6 +660,84 @@ static bool MenuItemDesc(const MenuSnap& m, int idx, char* out, int cap)
     int tid = MenuItemTextId(m, idx);
     if (tid < 0) return false;
     return MenuMsgText(g_menuS, tid, out, cap);
+}
+
+// ---- toggle-row values (Budokai Access's "COM Level: Weak" pattern, 2026-12-24) --------
+// Every value below was verified on screen in PPSSPP (vision transcription, then checked
+// against the descriptor's value index while pressing left/right):
+//   Options (6) row 5 Voice Select    : 0 Japanese, 1 English   (default 1 English)
+//   Screen Display (18) row 0 Gauge   : 0 OFF,      1 ON        (default ON)
+//   Screen Display (18) row 1 Priority: 0 Front,    1 Behind    (default Front)
+//   Connection Style (20) row 0 Accept: 0 ON,       1 OFF       (default OFF)
+// If the row's widget is not type 1/count 2 or the index is out of range we stay silent
+// about the value rather than guess; an unknown screen with a toggle row falls back to
+// the existing row-only speech.
+struct MenuToggleRow { int menuId, row; const char* label; const char* v[2]; };
+static const MenuToggleRow kMenuToggleRows[] = {
+    { 6,  5, "Voice Select",     { "Japanese", "English" } },
+    { 18, 0, "Gauge Display",    { "Off", "On" } },
+    { 18, 1, "Display Priority", { "Front", "Behind" } },
+    { 20, 0, "Accept Battle",    { "On", "Off" } },
+};
+static const MenuToggleRow* MenuToggleRowFor(int menuId, int row)
+{
+    for (size_t i = 0; i < sizeof(kMenuToggleRows) / sizeof(kMenuToggleRows[0]); i++) {
+        if (kMenuToggleRows[i].menuId == menuId && kMenuToggleRows[i].row == row)
+            return &kMenuToggleRows[i];
+    }
+    return nullptr;
+}
+/// Read the value index of a two-value toggle row. False unless the descriptor says
+/// type 1 + count 2 and the index is 0 or 1 (a changed widget shape is a refusal).
+static bool MenuToggleRead(const MenuSnap& m, int* outIdx, const MenuToggleRow** outRow)
+{
+    if (m.sel < 0 || m.sel >= m.count || m.count > 32) return false;
+    const MenuToggleRow* row = MenuToggleRowFor(m.id, m.sel);
+    if (!row) return false;
+    uint32_t b = g_menuS + MS_ITEM0 + (uint32_t) m.sel * MS_ITEM_STRIDE;
+    if (!InRam(b, MS_ITEM_STRIDE)) return false;
+    int type = (int) R32(b + MS_ITEM_TYPE);
+    int cnt  = (int) R32(b + MS_ITEM_VCOUNT);
+    int idx  = (int) R32(b + MS_ITEM_VALUE);
+    if (type != 1 || cnt != 2) return false;
+    if (idx < 0 || idx > 1) return false;
+    if (outIdx) *outIdx = idx;
+    if (outRow) *outRow = row;
+    return true;
+}
+
+// The last toggle value announced for the current menu row. Primed silently when a row
+// gains focus; a value change (from the game's own left/right handling) then speaks once.
+static int  g_togMenu = -1, g_togRow = -1, g_togVal = -1;
+static void MenuToggleReset(void) { g_togMenu = -1; g_togRow = -1; g_togVal = -1; }
+static void MenuTogglePrime(const MenuSnap& m)
+{
+    int idx = 0; const MenuToggleRow* row = nullptr;
+    if (MenuToggleRead(m, &idx, &row)) {
+        g_togMenu = m.id; g_togRow = m.sel; g_togVal = idx;
+    } else {
+        g_togMenu = -1; g_togRow = -1; g_togVal = -1;
+    }
+}
+/// Speak "<row>: <value>." only when the value index differs from the latched one.
+/// `forceKey` lets the caller pass a dedup key; null builds one including the value.
+static bool MenuToggleSpeakChange(const MenuSnap& m, Priority prio, const char* key)
+{
+    int idx = 0; const MenuToggleRow* row = nullptr;
+    if (!MenuToggleRead(m, &idx, &row)) return false;
+    bool sameRow = (g_togMenu == m.id && g_togRow == m.sel && g_togVal >= 0);
+    if (!sameRow) {
+        // First sighting of this row (or a fresh menu): prime silently, never chatter.
+        g_togMenu = m.id; g_togRow = m.sel; g_togVal = idx;
+        return true;
+    }
+    if (idx == g_togVal) return true;
+    g_togVal = idx;
+    char line[160], kbuf[40];
+    snprintf(line, sizeof line, "%s: %s.", row->label, row->v[idx]);
+    if (!key) { snprintf(kbuf, sizeof kbuf, "m%d:tv%d:%d", m.id, m.sel, idx); key = kbuf; }
+    SayRaw(line, prio, "dbzar-menu", key);
+    return true;
 }
 
 /// Speak the currently selected item. `screenName` prefixes the screen name; `withDesc`
@@ -2468,15 +2562,20 @@ static void MenuOnFrame(void)
             if (m.id != g_annMenuId || m.count != g_annCount || m.sel != g_annSel) {
                 bool screenChanged = (m.id != g_annMenuId);
                 g_annMenuId = m.id; g_annCount = m.count; g_annSel = m.sel;
+                MenuTogglePrime(m);
                 char key[32];
                 snprintf(key, sizeof key, "m%d:%d:%d", m.id, m.count, m.sel);
                 MenuSpeak(m, screenChanged, false, Priority::Normal,
                           screenChanged ? nullptr : key);
+            } else {
+                // Same cursor, same screen: a toggle value may have changed under left/right.
+                MenuToggleSpeakChange(m, Priority::Normal, nullptr);
             }
             return;
         }
     }
     if (g_annMenuId != -1) { g_annMenuId = -1; g_annCount = -1; g_annSel = -1; }
+    MenuToggleReset();
     if (g_annChildId != -1) MenuChildResetWatch();
 
     CharSnap c;
@@ -2538,12 +2637,20 @@ static bool MenuCmd(Command cmd)
         case Command::Status:
         case Command::PrevEnemy:
         case Command::NextUnactedAlly:        // the re-read key: screen + item + description
+            MenuTogglePrime(m);
             MenuSpeak(m, true, true, Priority::High, key);
+            return true;
+        case Command::MenuLeft:
+        case Command::MenuRight:
+            // A toggle row speaks row:value (only when the value actually changed);
+            // the frame watch is primed here too, so command-before-frame ordering
+            // still yields exactly one value line.
+            if (MenuToggleSpeakChange(m, Priority::Normal, nullptr)) return true;
+            MenuSpeak(m, false, false, Priority::Normal, key);
             return true;
         case Command::MenuNext:
         case Command::MenuPrev:
-        case Command::MenuLeft:
-        case Command::MenuRight:
+            MenuTogglePrime(m);
             MenuSpeak(m, false, false, Priority::Normal, key);
             return true;
         case Command::NextEnemy:              // the item list
@@ -3166,10 +3273,19 @@ static float g_btlLastRatio[2] = {0, 0};
 static bool  g_btlHaveRatio[2] = {false, false};
 static bool  g_btlBandLatch[2][2] = {{false, false}, {false, false}};
 static bool  g_btlDownSaid[2] = {false, false};
+// Battle clock crossing zero. The HUD timer at 0x08B24A70 counts DOWN in 60ths of a
+// second (pause_battle.bin read 3646 = 60.7 s left; measured -1 = no time limit). A
+// "Time up" line is honest ONLY on the positive-to-zero crossing; -1 stays silent.
+static bool  g_btlTimerPrimed = false;
+static bool  g_btlTimeUpSaid = false;
+static int   g_btlTimerPrev = 0;
 
 static void BattleResetWatch(void)
 {
     g_btlAnnounced = false;
+    g_btlTimerPrimed = false;
+    g_btlTimeUpSaid = false;
+    g_btlTimerPrev = 0;
     for (int i = 0; i < 2; i++) {
         g_btlHaveRatio[i] = false;
         g_btlBandLatch[i][0] = g_btlBandLatch[i][1] = false;
@@ -3186,6 +3302,21 @@ static bool BattleFrameWatch(void)
         g_btlAnnounced = true;
         snprintf(line, sizeof line, "Battle. %s against %s.", b.name[0], b.name[1]);
         SayRaw(line, Priority::Normal, "dbzar-battle", nullptr);
+    }
+    // Battle clock: speak "Time up." once on a positive -> zero crossing. A fresh battle
+    // primes the previous value silently, and no-time-limit (-1) never counts as zero.
+    if (!g_btlTimerPrimed) {
+        g_btlTimerPrimed = true;
+        g_btlTimerPrev = b.timer;
+        if (b.timer != -1 && b.timer <= 0) g_btlTimeUpSaid = true;
+    } else {
+        if (b.timer != -1 && b.timer > 0) g_btlTimeUpSaid = false;   // re-arm if restored
+        if (!g_btlTimeUpSaid && g_btlTimerPrev > 0 &&
+            b.timer != -1 && b.timer <= 0) {
+            g_btlTimeUpSaid = true;
+            SayRaw("Time up.", Priority::Normal, "dbzar-battle", nullptr);
+        }
+        g_btlTimerPrev = b.timer;
     }
     static const float kBands[2] = { 0.5f, 0.25f };
     static const char* kWords[2] = { "below half", "critical" };
@@ -3622,7 +3753,7 @@ static void EntLabel(int slot, int charId, int enemyOrdinal, int allyOrdinal, ch
 struct CityInfo {
     int   slot;        // 0..4
     bool  present;     // id != 0
-    float x, z;
+    float x, y, z;
     int   cur, max, pct;
     int   nameId;      // city +0x04, index into MSG_AR_CITY
 };
@@ -3641,6 +3772,7 @@ static bool ReadCity(int i, CityInfo* out)
     uint16_t id = R16(b + CITY_ID);
     out->present = (id != 0xFFFF) && (RI32(b + CITY_MAX) > 0);
     out->x = RF32(b + CITY_X);
+    out->y = RF32(b + CITY_Y);
     out->z = RF32(b + CITY_Z);
     out->cur = RI32(b + CITY_CUR);
     out->max = RI32(b + CITY_MAX);
@@ -3687,6 +3819,16 @@ static bool PlayerPos(float* x, float* z)
     return EntityAt(s, x, nullptr, z, nullptr);
 }
 
+/// Same as PlayerPos, plus the player's ALTITUDE (entity +0x04). The cue needs all
+/// three components: Another Road is 3D flight, and without y a city 450 units below
+/// reads exactly like one at eye level.
+static bool PlayerPos3(float* x, float* y, float* z)
+{
+    int s = PlayerSlot();
+    if (s < 0) return false;
+    return EntityAt(s, x, y, z, nullptr);
+}
+
 /// Count live entities on each side. -1 slots are skipped, so an empty map reads 0/0
 /// rather than 37. Sides by slot range: 0..2 player side, 3..0x24 enemy side.
 static void CountSides(int* players, int* enemies)
@@ -3717,7 +3859,7 @@ static int CollectCities(CityInfo* out)
 struct Target {
     int   kind;
     int   slot;
-    float x, z;
+    float x, y, z;
     char  label[64];
 };
 
@@ -3739,7 +3881,7 @@ static int CollectTargets(int kind, Target* out, int cap)
     bool havePlayer = PlayerPos(&px, &pz);
 
     // Gather slot, distance, and the two label halves, then order.
-    struct Raw { int slot; float x, z, d; int pct; int nameId; int charId; };
+    struct Raw { int slot; float x, y, z, d; int pct; int nameId; int charId; };
     Raw raw[ENT_COUNT];
     int n = 0;
     int pslot = (kind == KindAlly) ? PlayerSlot() : -1;
@@ -3752,7 +3894,7 @@ static int CollectTargets(int kind, Target* out, int cap)
             bool enemySide = (i >= FIELD_SIDE_PLAYER_SLOTS);
             if (kind == KindEnemy && !enemySide) continue;
             if (kind == KindAlly && (enemySide || i == pslot)) continue;
-            raw[n].slot = i; raw[n].x = x; raw[n].z = z;
+            raw[n].slot = i; raw[n].x = x; raw[n].y = y; raw[n].z = z;
             raw[n].nameId = -1;
             {
                 int cur = 0, mx = 0, cid = 0;
@@ -3767,7 +3909,7 @@ static int CollectTargets(int kind, Target* out, int cap)
         int nc = CollectCities(cities);
         for (int i = 0; i < nc; i++) {
             if (!cities[i].present) continue;
-            raw[n].slot = cities[i].slot; raw[n].x = cities[i].x; raw[n].z = cities[i].z;
+            raw[n].slot = cities[i].slot; raw[n].x = cities[i].x; raw[n].y = cities[i].y; raw[n].z = cities[i].z;
             raw[n].pct = cities[i].pct; raw[n].nameId = cities[i].nameId; raw[n].charId = 0;
             raw[n].d = havePlayer
                      ? sqrtf((cities[i].x - px) * (cities[i].x - px) + (cities[i].z - pz) * (cities[i].z - pz))
@@ -3790,7 +3932,7 @@ static int CollectTargets(int kind, Target* out, int cap)
     }
 
     for (int i = 0; i < n && i < cap; i++) {
-        out[i].kind = kind; out[i].slot = raw[i].slot; out[i].x = raw[i].x; out[i].z = raw[i].z;
+        out[i].kind = kind; out[i].slot = raw[i].slot; out[i].x = raw[i].x; out[i].y = raw[i].y; out[i].z = raw[i].z;
         char base[48];
         if (kind == KindCity) {
             CityLabel(raw[i].slot, raw[i].nameId, base, sizeof base);
@@ -4376,8 +4518,8 @@ static bool CueSnapshotFill(CueSnapshot* out)
     *out = CueSnapshot{};
     if (!g_host || !FieldIsLive()) return false;
 
-    float px = 0, pz = 0;
-    if (!PlayerPos(&px, &pz)) return false;          // no player row: nothing honest to cue
+    float px = 0, py = 0, pz = 0;
+    if (!PlayerPos3(&px, &py, &pz)) return false;    // no player row: nothing honest to cue
 
     // The tracked position is also what keeps the heading fresh, so the cue and the spoken
     // answers share one derivation instead of drifting apart.
@@ -4392,17 +4534,17 @@ static bool CueSnapshotFill(CueSnapshot* out)
         // No selection: fall back to the NEAREST ENEMY. That is the player's instruction --
         // the radar should keep pointing at the thing that ends the stage when they have
         // not picked anything themselves.
-        float best = 0; int bestSlot = -1; float bx = 0, bz = 0;
+        float best = 0; int bestSlot = -1; float bx = 0, by = 0, bz = 0;
         for (int i = 0; i < ENT_COUNT; i++) {
             int team = 0;
             float x, y, z;
             if (!EntityAt(i, &x, &y, &z, &team)) continue;
             if (i < FIELD_SIDE_PLAYER_SLOTS) continue;      // sides are slot ranges
             float d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
-            if (bestSlot < 0 || d2 < best) { best = d2; bestSlot = i; bx = x; bz = z; }
+            if (bestSlot < 0 || d2 < best) { best = d2; bestSlot = i; bx = x; by = y; bz = z; }
         }
         if (bestSlot < 0) return false;              // nothing to point at: stay silent
-        t.kind = KindEnemy; t.slot = bestSlot; t.x = bx; t.z = bz;
+        t.kind = KindEnemy; t.slot = bestSlot; t.x = bx; t.y = by; t.z = bz;
     }
 
     float dist = sqrtf((t.x - px) * (t.x - px) + (t.z - pz) * (t.z - pz));
@@ -4412,6 +4554,12 @@ static bool CueSnapshotFill(CueSnapshot* out)
     out->dist   = dist;
     out->kind   = t.kind;
     out->heading_live = g_headingLive;
+    // Elevation: another axis the bearing does not carry. Deadband so level flight reads
+    // as level; outside it the sign is the whole message (Budokai's up/down chirp).
+    {
+        float dy = t.y - py;
+        out->elevation = (dy > kAltDeadband) ? 1 : (dy < -kAltDeadband ? -1 : 0);
+    }
 
     float rel = BearingTo(px, pz, t.x, t.z) - g_headingDeg;
     while (rel < 0) rel += 360.0f;
@@ -4435,6 +4583,7 @@ static bool Attach(const Host* host)
     g_ringKind = KindEnemy; g_ringIndex = 0;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
+    BattleResetWatch();
     PauseResetWatch();
     return true;   // the game-id check already happened in the registry
 }
@@ -4450,6 +4599,7 @@ static void Detach(void)
     g_timerLatch = 0; g_timerPrimed = false;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
+    BattleResetWatch();
     PauseResetWatch();
 }
 
@@ -4533,13 +4683,15 @@ const Adapter kDragonBallZAnotherRoad = {
     dbzar::Ready,
     dbzar::Detach,
     dbzar::CueSnapshotFill,   // the field-mode radar: bearing + distance + what it points at
-    "Story-mode field radar, city health, your health, timer and mission text",
+    "Story-mode field radar with altitude and ahead/behind pitch, city health, your health, timer and mission text, toggle values, battle Time up",
     "Spoken: Where Am I reads your chapter, the number of cities, their "
     "average health and the enemy count. The city list reads each city's "
     "health, worst first, and the status query says how many cities are "
     "critical or below half. The target ring names the city, enemy or ally "
     "at the top of the ring and gives its distance and clock direction "
-    "relative to your direction of travel.\n"
+    "relative to your direction of travel. The beacon also brightens and raises its pitch when the "
+    "target is ahead and lowers it behind, and a soft chirp slides up for a target above and down "
+    "for one below.\n"
     "Controls: Next and Previous item step the target ring. Next Enemy "
     "reads the city list, Previous Enemy reads your status, and Next "
     "Waiting Ally re-reads the current target.\n"
@@ -4552,6 +4704,10 @@ const Adapter kDragonBallZAnotherRoad = {
     "game's own slot-to-mission table. Senzu Bean counts for your side and the enemy side are "
     "read from the field HUD's own counters; "
     "the enemy-attacking-city pair is not stored by the game.\n"
+    "Menu toggle values: on the Options, Screen Display and Connection Style screens, pressing "
+    "left or right on a toggle row speaks the row and its new value (Voice Select: English; "
+    "Gauge Display: On; Display Priority: Front; Accept Battle: Off). Sound volume sliders are "
+    "not spoken yet.\n"
     "Menus: the reader follows the game's menu screens (main menu, Arcade, "
     "Z Trial, Profile Card, Options and its submenus, and any other screen the "
     "engine's menu struct drives). On a menu it speaks the screen, the highlighted "
@@ -4581,7 +4737,10 @@ const Adapter kDragonBallZAnotherRoad = {
     "by name with health percent and ki stocks, and the timer (or no time limit); Next "
     "Enemy reads the opponent, Previous Enemy reads your fighter. The frame watch announces "
     "the matchup when a battle starts, each side crossing below half and critical, and a "
-    "knockout (you are down / opponent is down). Not mapped yet: the results screen rank "
+    "knockout (you are down / opponent is down), and Time up when the battle clock reaches zero "
+    "(a no-time-limit clock stays silent). Not detected yet: Ready/Fight intro calls, guard "
+    "breaks, counters, ring-out bounds and in-fight distance (fighter positions are not mapped). "
+    "Not mapped yet: the results screen rank "
     "and stars, and the battle pause row values (the pause rows themselves are read).\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",

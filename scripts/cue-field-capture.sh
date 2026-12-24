@@ -56,14 +56,20 @@ static const double kRate = 32768.0;
 struct Voice {
     double freq = 900, gain = 0, pulseHz = 0, duty = 0.5, pan = 0;
     double phase = 0, pulsePhase = 0;
+    // Altitude chirp: a periodic glide from freq to sweepHz, resting after sweepSec.
+    double sweepHz = 0, sweepSec = 0, sweepPeriod = 1.4, sweepPos = 0;
 };
 
 static Voice g_beacon;
+static Voice g_alt;
 
 // ---- the encoder, mirroring CueSynth.updateFieldBeacon ----
 static const double FIELD_FAR = 2500, FIELD_NEAR = 60;
 static const double FIELD_SLOW = 1.2, FIELD_FAST = 9;
 static const double FIELD_ENEMY_HZ = 520, FIELD_CITY_HZ = 780, FIELD_ALLY_HZ = 1120;
+static const double FIELD_PITCH_SHIFT = 0.10, FIELD_BRIGHT_SHIFT = 0.20;
+static const double FIELD_CHIRP_LOW_HZ = 1500, FIELD_CHIRP_HIGH_HZ = 2100;
+static const double FIELD_CHIRP_SECS = 0.14, FIELD_CHIRP_PERIOD = 1.4, FIELD_CHIRP_GAIN = 0.09;
 
 static double normalizedBearing(double deg) {
     double d = deg;
@@ -73,30 +79,58 @@ static double normalizedBearing(double deg) {
 }
 
 // Returns the pan it applied, for the log.
-static double updateFieldBeacon(int kind, double bearingDeg, double distance, bool headingLive) {
-    if (kind == 0) { g_beacon.gain = 0; g_beacon.pan = 0; return 0; }
-    switch (kind) {
-        case 1:  g_beacon.freq = FIELD_ENEMY_HZ; break;
-        case 2:  g_beacon.freq = FIELD_CITY_HZ;  break;
-        default: g_beacon.freq = FIELD_ALLY_HZ;  break;
+static double updateFieldBeacon(int kind, double bearingDeg, double distance, bool headingLive,
+                                int elevation) {
+    if (kind == 0) {
+        g_beacon.gain = 0; g_beacon.pan = 0;
+        g_alt.gain = 0; g_alt.sweepHz = 0;
+        return 0;
     }
+    double baseHz = kind == 1 ? FIELD_ENEMY_HZ : (kind == 2 ? FIELD_CITY_HZ : FIELD_ALLY_HZ);
+    double liveBearing = headingLive ? normalizedBearing(bearingDeg) : 0.0;
+    double ahead = cos(liveBearing * M_PI / 180.0);
+    g_beacon.freq = baseHz * (1.0 + FIELD_PITCH_SHIFT * ahead);
     double bearing = headingLive ? bearingDeg : 180.0;
     double radians = bearing * M_PI / 180.0;
     g_beacon.pan = sin(radians);
 
     double d = distance < FIELD_NEAR ? FIELD_NEAR : (distance > FIELD_FAR ? FIELD_FAR : distance);
     double t = (d - FIELD_NEAR) / (FIELD_FAR - FIELD_NEAR);
-    // BOTH ARMS ANNOTATED in Swift; here they are doubles, so the same arithmetic.
-    double behind = (fabs(normalizedBearing(bearingDeg)) > 90.0) ? 0.35 : 1.0;
+    double behind = (headingLive && fabs(liveBearing) > 90.0) ? 0.35 : 1.0;
     g_beacon.pulseHz = (FIELD_FAST + (FIELD_SLOW - FIELD_FAST) * t) * behind;
     g_beacon.duty = 0.5;
-    g_beacon.gain = 0.18 + 0.12 * (1 - t);
+    g_beacon.gain = (0.18 + 0.12 * (1 - t)) * (1.0 + FIELD_BRIGHT_SHIFT * ahead);
+
+    if (elevation > 0) {
+        g_alt.freq = FIELD_CHIRP_LOW_HZ; g_alt.sweepHz = FIELD_CHIRP_HIGH_HZ; g_alt.gain = FIELD_CHIRP_GAIN;
+    } else if (elevation < 0) {
+        g_alt.freq = FIELD_CHIRP_HIGH_HZ; g_alt.sweepHz = FIELD_CHIRP_LOW_HZ; g_alt.gain = FIELD_CHIRP_GAIN;
+    } else {
+        g_alt.sweepHz = 0; g_alt.gain = 0;
+    }
+    if (g_alt.gain > 0) {
+        g_alt.pan = 0; g_alt.pulseHz = 0; g_alt.duty = 1;
+        g_alt.sweepSec = FIELD_CHIRP_SECS; g_alt.sweepPeriod = FIELD_CHIRP_PERIOD;
+    }
     return g_beacon.pan;
 }
 
 static std::vector<std::string> g_spoken;
 static void onSpeech(const char* text, bool, void*) {
     if (text && *text) { g_spoken.push_back(std::string(text)); printf("SPEAK: %s\n", text); }
+}
+// The adapter's own DumpState log line carries its field liveness pointer; that is the
+// arrival test the drive uses (Ready() is true on menus too, which stopped the old drive at
+// Stage Select and rendered an empty cue).
+static unsigned g_fieldLive = 0;
+static int g_arMode = 0;
+static void onLogLine(const char* line, void*) {
+    if (!line) return;
+    const char* p = strstr(line, "fieldlive=0x");
+    if (!p) return;
+    unsigned v = 0; int mode = 0;
+    if (sscanf(line, "DBZAR mode=%d", &mode) == 1) g_arMode = mode;
+    if (sscanf(p, "fieldlive=0x%X", &v) == 1) g_fieldLive = v;
 }
 
 // ---- reach the FIELD from boot, with NO savestate -------------------------------------------
@@ -171,9 +205,10 @@ static bool stepToField(PokeCore* core) {
             // ⛔ LOG PROGRESS AND FLUSH. A drive whose output is only visible at exit cannot be
             // told apart from a hang, and this core paces frames from its own thread, so wall time
             // is not frames. Every line here is evidence of where the run actually is.
+            if (g_frames % 60 == 0) (void) poke_command(core, (int) oga::Command::DumpState);
             if (++g_frames % 600 == 0) {
-                printf("  frame %ld  adapter_ready=%d\n", g_frames,
-                       poke_adapter_ready(core) ? 1 : 0);
+                printf("  frame %ld  adapter_ready=%d  fieldlive=0x%08X\n", g_frames,
+                       poke_adapter_ready(core) ? 1 : 0, g_fieldLive);
                 fflush(stdout);
                 if (frameDir && *frameDir) {
                     // Dump only when the screen actually CHANGED, so the image set is a record of
@@ -241,45 +276,49 @@ static bool stepToField(PokeCore* core) {
     for (int i = 0; i < 10; i++) { if (!tap(POKE_BTN_UP, 6, 42)) return false; }
     if (!tap(POKE_BTN_A, 8, 240)) return false;                       // ~4 s
 
-    // The story chain (cutscene -> character select -> Team Edit -> field) swallows presses; an
-    // event holding input needs START then CROSS to hand control back. Retry against the reader's
-    // OWN field gate rather than a press count: poke_adapter_ready is false outside the field.
-    for (int n = 0; n < 40; n++) {
-        if (poke_adapter_ready(core)) return true;
-        if (n % 5 == 4) { if (!tap(POKE_BTN_START, 8, 96)) return false; }
-        if (!tap(POKE_BTN_A, 8, 156)) return false;                   // ~2.6 s
-    }
-
-    // ⛔ A DRIVE THAT PRESSES ONE BUTTON THROUGH A FROZEN SCREEN IS NOT DRIVING. Measured on this
-    // game: the screen animates to about frame 5400, then holds bit-identical for 100+ seconds
-    // while CROSS and START keep firing -- a still frame that ignores your button is waiting on a
-    // DIFFERENT button, and no repetition count fixes that. So when CROSS changes nothing, sweep
-    // every button and press the one that moves the screen. The reader's own field gate, not a
-    // press count, decides when we have arrived.
-    if (!run(120)) return false;
-    while (g_frames < 140000) {
-        if (poke_adapter_ready(core)) return true;
+    // The story chain (cutscene -> character select -> Team Edit -> field) needs CURSOR moves and
+    // confirms, not one button through a frozen screen: the proven route from cue-field-drive.sh,
+    // chosen by the game's own mode byte the DumpState log reports. Arrival is the adapter's own
+    // FIELD_LIVE pointer (Ready() is true on menus too, which is what stopped the old drive at
+    // Stage Select and rendered an empty cue).
+    static const int kEnterMode[] = {
+        POKE_BTN_B, POKE_BTN_A, POKE_BTN_A, POKE_BTN_START, POKE_BTN_A };
+    static const int kInMode[] = {
+        POKE_BTN_A, POKE_BTN_A, POKE_BTN_DOWN,     POKE_BTN_A,
+        POKE_BTN_RIGHT, POKE_BTN_A, POKE_BTN_UP,   POKE_BTN_A,
+        POKE_BTN_LEFT, POKE_BTN_A, POKE_BTN_START, POKE_BTN_A,
+        POKE_BTN_X, POKE_BTN_A };
+    const int kEnterLen = (int)(sizeof(kEnterMode) / sizeof(kEnterMode[0]));
+    const int kInLen    = (int)(sizeof(kInMode) / sizeof(kInMode[0]));
+    long presses = 0;
+    int stuck = 0;
+    while (!g_fieldLive && g_frames < 140000) {
+        int btn = (g_arMode == 0) ? kEnterMode[presses % kEnterLen]
+                                  : kInMode[presses % kInLen];
         unsigned long h0 = frameHash(core);
-        poke_tap_button(core, POKE_BTN_A, 8);
-        if (!run(200)) return false;
-        if (frameHash(core) != h0) continue;                  // CROSS did something; keep going
-
-        printf("  [frame %ld] CROSS did nothing -- sweeping\n", g_frames);
-        fflush(stdout);
-        for (int b = 0; b < POKE_BTN_COUNT && g_frames < 140000; b++) {
-            if (b == POKE_BTN_A) continue;
-            if (poke_adapter_ready(core)) return true;
-            unsigned long a0 = frameHash(core);
-            poke_tap_button(core, b, 8);
-            if (!run(140)) return false;
-            if (frameHash(core) != a0) {
-                printf("  [frame %ld] %s MOVED the screen\n", g_frames, kBtnName[b]);
-                fflush(stdout);
-                break;
+        if (!tap(btn, 6, 50)) return false;
+        presses++;
+        if (frameHash(core) == h0) {
+            stuck++;
+            if (stuck == 7) {
+                // A frozen screen is usually a dialog waiting for its own button: try BACK then START.
+                if (!tap(POKE_BTN_B, 8, 90)) return false;
+                if (!tap(POKE_BTN_START, 8, 90)) return false;
+                if (!tap(POKE_BTN_B, 8, 90)) return false;
+                stuck = 0;
             }
+        } else {
+            stuck = 0;
+        }
+        if (presses % 20 == 0) {
+            printf("  press %4ld frame %6ld mode=%d fieldlive=0x%08X\n",
+                   presses, g_frames, g_arMode, g_fieldLive);
+            fflush(stdout);
         }
     }
-    return poke_adapter_ready(core);
+    printf("drive: %ld presses, %ld frames -> %s\n", presses, g_frames,
+           g_fieldLive ? "FIELD LIVE" : "NOT in the field");
+    return g_fieldLive != 0;
 }
 
 int main(int argc, char** argv) {
@@ -300,6 +339,7 @@ int main(int argc, char** argv) {
     if (!poke_load_rom(core, image, "")) { fprintf(stderr, "load_rom failed\n"); return 1; }
     poke_set_audio_enabled(core, true);
     poke_set_speech_callback(core, onSpeech, nullptr);
+    poke_set_log_callback(core, onLogLine, nullptr);
     printf("assets: %s\n", getenv("PPSSPP_ASSETS") ? getenv("PPSSPP_ASSETS") : "(default)");
     if (!poke_start(core)) { fprintf(stderr, "start failed\n"); return 1; }
     printf("game code: %s   adapter: %s\n",
@@ -331,10 +371,10 @@ int main(int argc, char** argv) {
     if (!poke_adapter_ready(core)) {
         // ⛔ ASK THE ADAPTER, DO NOT GUESS. The state is proven good at the PSP level, so print what
         // the ADAPTER reads on this very core: its own dump command, and the field snapshot's code.
-        int k0 = -1, live0 = -1; float b0 = -1, d0 = -1;
-        int rc = poke_cue_snapshot_field(core, &k0, &b0, &d0, &live0);
-        printf("diagnostic: cue_snapshot rc=%d kind=%d bearing=%.1f dist=%.1f live=%d\n",
-               rc, k0, b0, d0, live0);
+        int k0 = -1, live0 = -1, e0 = 0; float b0 = -1, d0 = -1;
+        int rc = poke_cue_snapshot_field(core, &k0, &b0, &d0, &live0, &e0);
+        printf("diagnostic: cue_snapshot rc=%d kind=%d bearing=%.1f dist=%.1f live=%d elev=%d\n",
+               rc, k0, b0, d0, live0, e0);
         printf("diagnostic: DumpState command returned %d\n",
                (int) poke_command(core, (int) oga::Command::DumpState));
         fflush(stdout);
@@ -387,25 +427,42 @@ int main(int argc, char** argv) {
     {
         int engagedAt = -1;
         for (int step = 0; step <= 4 && engagedAt < 0; step++) {
-            int k = 0, lv = 0; float b = 0, d = 0;
-            int rc = poke_cue_snapshot_field(core, &k, &b, &d, &lv);
-            printf("ring step %d: snapshot rc=%d kind=%d bearing=%.1f dist=%.1f live=%d\n",
-                   step, rc, k, b, d, lv);
+            int k = 0, lv = 0, elv = 0; float b = 0, d = 0;
+            int rc = poke_cue_snapshot_field(core, &k, &b, &d, &lv, &elv);
+            printf("ring step %d: snapshot rc=%d kind=%d bearing=%.1f dist=%.1f live=%d elev=%d\n",
+                   step, rc, k, b, d, lv, elv);
             if (rc != 0 && k != 0) { engagedAt = step; break; }
             (void) poke_command(core, (int) oga::Command::MenuNext);
             for (int i = 0; i < 10; i++) poke_frame(core);
         }
         printf("ring engaged at step %d%s\n", engagedAt,
                engagedAt < 0 ? "  (NOTHING TO CUE -- the render below is silence, by design)" : "");
+        // DBZ_RING_STEPS=N moves the ring N more steps before rendering, so a capture can
+        // choose a city (below the player) or an ally for the altitude chirp proof.
+        const char* rsEnv = getenv("DBZ_RING_STEPS");
+        int extra = rsEnv ? atoi(rsEnv) : 0;
+        for (int s = 0; s < extra; s++) {
+            (void) poke_command(core, (int) oga::Command::MenuNext);
+            for (int i = 0; i < 10; i++) poke_frame(core);
+        }
+        if (extra > 0) {
+            int k = 0, lv = 0, elv = 0; float b = 0, d = 0;
+            int rc = poke_cue_snapshot_field(core, &k, &b, &d, &lv, &elv);
+            printf("after %d extra ring steps: rc=%d kind=%d elevation=%d\n", extra, rc, k, elv);
+        }
         fflush(stdout);
     }
     printf("spoken so far: %d lines\n", (int) g_spoken.size());
 
     std::vector<int16_t> pcm;
+    std::vector<int16_t> solo;      // cue only, for the Goertzel checks
+    FILE* trace = fopen(getenv("DBZ_CUE_TRACE") ? getenv("DBZ_CUE_TRACE") : "/tmp/cue-trace.csv", "w");
+    if (trace) fprintf(trace, "t,kind,bearing,dist,live,elevation,freq,gain,pan,pulseHz,chirpHz\n");
     const int kFrameSamples = 546;
     int frames = (int)(seconds * 60);
     std::vector<int16_t> buf(kFrameSamples * 2);
     int lastKind = -999;
+    int lastDirStep = -1;
     long peaks = 0;                 // envelope rises, for the rate check
     double g_env = 0.0;             // one-pole envelope, see the counter below
     const double kEnvAlpha25Hz = 1.0 - exp(-2.0 * M_PI * 25.0 / kRate);
@@ -415,23 +472,51 @@ int main(int argc, char** argv) {
 
     for (int f = 0; f < frames; f++) {
         // ⛔ THE CUE MUST BE DRIVEN, NOT JUST PLAYED. A held-still capture is one steady pitch and
-        // proves nothing about steering. Fly a slow circle on the analog stick so the bearing to
-        // the target sweeps and the pulse rate changes as the distance closes and opens.
-        double ang = 2.0 * M_PI * (double) f / (60.0 * 6.0);   // one full turn every 6 s
-        poke_set_analog(core, (float) cos(ang), (float) sin(ang));
+        // proves nothing about steering. The field answers the D-PAD (measured live: the analog
+        // stick left the bearing frozen at one angle while the d-pad flew), so hold each cardinal
+        // for 0.75 s: the heading sweeps 360 degrees and the bearing crosses ahead and behind.
+        int dirStep = (f / 45) % 4;
+        if (f == 0 || dirStep != lastDirStep) {
+            poke_set_button(core, POKE_BTN_UP, false);
+            poke_set_button(core, POKE_BTN_RIGHT, false);
+            poke_set_button(core, POKE_BTN_DOWN, false);
+            poke_set_button(core, POKE_BTN_LEFT, false);
+            int btn = dirStep == 0 ? POKE_BTN_UP : dirStep == 1 ? POKE_BTN_RIGHT
+                    : dirStep == 2 ? POKE_BTN_DOWN : POKE_BTN_LEFT;
+            poke_set_button(core, btn, true);
+            lastDirStep = dirStep;
+        }
         if (!poke_frame(core)) break;
 
-        int kind = 0, live = 0;
+        int kind = 0, live = 0, elev = 0;
         float bearing = 0, dist = 0;
-        int rc = poke_cue_snapshot_field(core, &kind, &bearing, &dist, &live);
-        double pan = (rc != 0) ? updateFieldBeacon(kind, bearing, dist, live != 0) : 0.0;
-        if (rc == 0) updateFieldBeacon(0, 0, 0, false);
+        int rc = poke_cue_snapshot_field(core, &kind, &bearing, &dist, &live, &elev);
+        // DBZ_CUE_BEARING=1 sweeps the bearing 0/90/180/270 every 1.5 s through the same
+        // encoder over REAL field audio. The field's own steering left the bearing frozen in
+        // a scripted capture (measured), so this isolates the ahead/behind encoding; the live
+        // snapshot's own bearing and elevation are recorded separately in the trace.
+        static const bool bearingSweep = getenv("DBZ_CUE_BEARING") != nullptr;
+        float encBearing = bearing;
+        int encLive = live;
+        if (bearingSweep) {
+            encBearing = (float)(((f / 90) % 4) * 90);
+            encLive = 1;
+            bearing = encBearing; live = encLive;
+        }
+        double pan = (rc != 0) ? updateFieldBeacon(kind, encBearing, dist, encLive != 0, elev) : 0.0;
+        if (rc == 0) updateFieldBeacon(0, 0, 0, false, 0);
 
         if (rc != 0) { sumPan += pan; nPan++; if (!firstFreq) firstFreq = g_beacon.freq; lastFreq = g_beacon.freq; }
+        if (trace) fprintf(trace, "%.4f,%d,%.1f,%.1f,%d,%d,%.1f,%.3f,%+.3f,%.3f,%.0f\n",
+                           f / 60.0, kind, bearing, dist, live, elev, g_beacon.freq,
+                           g_beacon.gain, g_beacon.pan, g_beacon.pulseHz,
+                           g_alt.gain > 0 ? g_alt.sweepHz : 0.0);
 
         if (kind != lastKind) {
-            printf("t=%.2fs  kind=%d bearing=%.1f dist=%.1f live=%d -> %.0f Hz pan=%+.2f pulse=%.2fHz gain=%.2f\n",
-                   f / 60.0, kind, bearing, dist, live, g_beacon.freq, g_beacon.pan, g_beacon.pulseHz, g_beacon.gain);
+            printf("t=%.2fs  kind=%d bearing=%.1f dist=%.1f live=%d elev=%d -> %.0f Hz pan=%+.2f pulse=%.2fHz gain=%.2f chirp=%s\n",
+                   f / 60.0, kind, bearing, dist, live, elev, g_beacon.freq, g_beacon.pan,
+                   g_beacon.pulseHz, g_beacon.gain,
+                   g_alt.gain > 0 ? (g_alt.sweepHz > g_alt.freq ? "up" : "down") : "level");
             lastKind = kind;
         }
 
@@ -463,10 +548,39 @@ int main(int argc, char** argv) {
             v.phase += v.freq / kRate;
             if (v.phase >= 1) v.phase -= 1;
 
+            // Altitude chirp voice (mirrors CueSynth.voiceSample's sweep branch).
+            double beaconMixL = mixL, beaconMixR = mixR;
+            {
+                Voice& av = g_alt;
+                double aenv = 0.0, afreq = av.freq;
+                if (av.sweepHz > 0 && av.gain > 0) {
+                    double sw = av.sweepSec * kRate; if (sw < 1) sw = 1;
+                    double per = av.sweepPeriod * kRate; if (per < sw) per = sw;
+                    if (av.sweepPos < sw) {
+                        double frac = av.sweepPos / sw;
+                        afreq = av.freq + (av.sweepHz - av.freq) * frac;
+                        aenv = sin(frac * M_PI);
+                    } else aenv = 0.0;
+                    av.sweepPos += 1;
+                    if (av.sweepPos >= per) { av.sweepPos = 0; av.phase = 0; }
+                }
+                if (aenv > 0) {
+                    double asamp = sin(av.phase * 2 * M_PI) * av.gain * aenv;
+                    double angle = (av.pan + 1) * M_PI / 4;
+                    mixL += asamp * cos(angle); mixR += asamp * sin(angle);
+                }
+                if (av.sweepHz > 0) {
+                    av.phase += afreq / kRate;
+                    if (av.phase >= 1) av.phase -= 1;
+                }
+            }
+
             // 0.3535534 == 0.5 * 0.7071068, the equal-power centre gain with headroom.
             double k = 0.3535534;
             int addL = (int)((mixL * k) * 32767);
             int addR = (int)((mixR * k) * 32767);
+            solo.push_back((int16_t)addL);
+            solo.push_back((int16_t)addR);
             int l = buf[i * 2] + addL, r = buf[i * 2 + 1] + addR;
             if (l > 32767) l = 32767; if (l < -32768) l = -32768;
             if (r > 32767) r = 32767; if (r < -32768) r = -32768;
@@ -476,7 +590,7 @@ int main(int argc, char** argv) {
             // is crossed twice per cycle: the first render reported 143.6 "pulses" per second for a
             // cue whose rate is 1.2-9 Hz, which is the 780 Hz city timbre being counted. One-pole
             // envelope at ~25 Hz leaves only the pulse shape, and the count is then the pulse rate.
-            double amp = fabs(mixL) + fabs(mixR);
+            double amp = fabs(beaconMixL) + fabs(beaconMixR);
             g_env += (amp - g_env) * kEnvAlpha25Hz;
             int loud = g_env > 0.05 ? 1 : 0;
             if (loud && !lastLoud) peaks++;
@@ -485,6 +599,7 @@ int main(int argc, char** argv) {
         pcm.insert(pcm.end(), buf.begin(), buf.begin() + got * 2);
     }
 
+    if (trace) fclose(trace);
     printf("\nkind seen: %d   freq walked %.0f -> %.0f Hz\n", lastKind, firstFreq, lastFreq);
     printf("mean pan over %d cued frames: %+.3f\n", nPan, nPan ? sumPan / nPan : 0.0);
     printf("cue pulse rises counted: %ld over %.1f s  (%.2f per second)\n",
@@ -511,6 +626,26 @@ int main(int argc, char** argv) {
     fclose(fp);
     printf("wrote %s: %u frames, %.1f s\n", outwav, (unsigned)(pcm.size() / 2),
            (double)(pcm.size() / 2) / kRate);
+    // Cue-only render beside the mixed one: Goertzel over this measures the ENCODING without
+    // the game's music in the way; the mixed file is what proves audibility over gameplay.
+    {
+        char soloPath[600];
+        snprintf(soloPath, sizeof soloPath, "%s.solo.wav", outwav);
+        FILE* sf = fopen(soloPath, "wb");
+        if (sf) {
+            uint32_t sBytes = (uint32_t)(solo.size() * 2);
+            uint32_t riff = 36 + sBytes;
+            fwrite("RIFF", 1, 4, sf); fwrite(&riff, 4, 1, sf); fwrite("WAVE", 1, 4, sf);
+            fwrite("fmt ", 1, 4, sf); uint32_t fmtSz = 16; fwrite(&fmtSz, 4, 1, sf);
+            uint16_t pcmFmt = 1; fwrite(&pcmFmt, 2, 1, sf);
+            fwrite(&ch, 2, 1, sf); fwrite(&rate, 4, 1, sf);
+            fwrite(&byteRate, 4, 1, sf); fwrite(&blockAlign, 2, 1, sf); fwrite(&bits, 2, 1, sf);
+            fwrite("data", 1, 4, sf); fwrite(&sBytes, 4, 1, sf);
+            fwrite(solo.data(), 2, solo.size(), sf);
+            fclose(sf);
+            printf("wrote %s: %u frames (cue only)\n", soloPath, (unsigned)(solo.size() / 2));
+        }
+    }
     return 0;
 }
 EOF
@@ -571,7 +706,10 @@ for f in $PPSPP_GLUE; do
   o="$OUT/host-obj/g_$(basename "$f" .cpp).o"
   rm -f "$o"; $CXX -c "$ROOT/Core/$f" -o "$o" || fail=1; n=$((n+1))
 done
-for f in dbzar_adapter.cpp adapters.cpp announce.cpp pokecore.cpp; do
+# ⛔ alttp_adapter.cpp is rebuilt here too: the cached Vendor/hostobj/alttp_adapter.o on this
+# host was stale and defined the wrong adapter symbol, so adapters.cpp's kZeldaLinkToThePast
+# came up undefined at link. --allow-multiple-definition keeps the rebuild first in line.
+for f in dbzar_adapter.cpp alttp_adapter.cpp alttp_text.cpp alttp_names.cpp alttp_rooms.cpp alttp_graph.cpp alttp_dungeon_graph.cpp adapters.cpp announce.cpp pokecore.cpp; do
   o="$OUT/host-obj/g_$(basename "$f" .cpp).o"
   rm -f "$o"; $CXX -c "$ROOT/Core/$f" -o "$o" || fail=1; n=$((n+1))
 done
@@ -618,7 +756,7 @@ DUPLICATE_OK="-Wl,--allow-multiple-definition"
 rm -f "$OUT/host-obj/proof-main.o" "$OUT/host-obj/capture-main.o"
 g++ -O1 -g $DUPLICATE_OK "$CUE_DIR/cue-field-capture.o" "$OUT"/host-obj/*.o $NDS_OBJS \
   -o "$CUE_DIR/cue-field-capture" \
-  -lz -lpthread -ldl -lm \
+  -lz -lpthread -ldl -lm -lGLESv2 -lEGL \
   "$FFMPEG_HOST"/lib/libavformat.a "$FFMPEG_HOST"/lib/libavcodec.a \
   "$FFMPEG_HOST"/lib/libswresample.a "$FFMPEG_HOST"/lib/libswscale.a \
   "$FFMPEG_HOST"/lib/libavutil.a > "$CUE_DIR/link.log" 2>&1 \

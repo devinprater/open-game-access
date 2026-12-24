@@ -303,6 +303,21 @@ struct CueSnapshot {
     /// lasts. Never for scripted movement. The synth owns both fixed recipes.
     bool  footstep;
     bool  wall_bump;
+
+    // ---- TRAILING ADDITIONS (altitude cue, Another Road, 2026-12-24) ----
+    /// Target elevation relative to the player: -1 = the target is BELOW, 0 = level
+    /// (or not filled), +1 = the target is ABOVE. Valid only when field is set and
+    /// kind != 0; value-initialises to 0, so an adapter that does not fill it
+    /// reports "level" and the host stays silent about altitude. Budokai 3 Access's
+    /// distance hum carries the same distinction as a soft chirp sliding up (above)
+    /// or down (below); the host synth owns that recipe.
+    int   elevation;
+
+    /// True when bearing_deg was measured from a heading that is still FRESH,
+    /// false when the player has stood still past the heading window. The same
+    /// value as heading_live; a trailing alias so the ahead/behind pitch rule can
+    /// be read separately from the pan rule without touching older fields.
+    bool  bearing_live;
 };
 
 /// Birth by Sleep's HUD gauge-cue mode — the per-game setting the apps'

@@ -322,9 +322,12 @@ int poke_cue_snapshot(PokeCore *core, float *dist);
  *                 may no longer be where they are facing. The host must not steer by a
  *                 stale heading; it should soften the cue or say so.
  *   *dist         distance to the target, world units.
+ *   *elevation    target altitude relative to the player: -1 = below, 0 = level,
+ *                 +1 = above. Trailing out-param so the field signature stays one
+ *                 function; callers that do not care may pass NULL.
  */
 int poke_cue_snapshot_field(PokeCore *core, int *kind, float *bearing_deg, float *dist,
-                            int *heading_live);
+                            int *heading_live, int *elevation);
 
 /* One-shot health-cue events for the sound-first beep family
  * (docs/design/cue-synth.md, "One-shot event fields"): the per-frame

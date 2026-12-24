@@ -142,9 +142,13 @@ below — the gate was corrected to refuse phase 3 and to speak phase 2 as Team 
   `S` automatically IF they are engine menus (menu rows 7..13, 17, 19, 21..23 are dynamic
   screens in the descriptor table that look shop/list-like); if they are not, the reader
   refuses (no `S`, no anchor). Unverified either way — stated as open, not claimed.
-- **Toggle rows** (Options "Voice Select", Screen Display rows, Connection Style rows):
-  the reader speaks the row, but cannot read the current *value*: the option texts are
-  not in the loaded #MSG container and the value index is not located.
+- **Toggle rows — RESOLVED 2026-12-24** (see `dbzar-budokai3-inspired.md`): the item
+  descriptor's `+0x24` is the widget type (1 = two-value toggle), `+0x38` the value index
+  and `+0x3C` the value count. Verified live: Options row 5 Voice Select (0 Japanese,
+  1 English), Screen Display row 0 Gauge Display (0 Off, 1 On) and row 1 Display
+  Priority (0 Front, 1 Behind), Connection Style row 0 Accept Battle (0 On, 1 Off).
+  Left/right on a toggle row now speaks `<row>: <value>.` when the index changes. Sound
+  volume sliders (type 4/5, 8 levels) are still unspoken.
 
 ## Host tests (synthetic RAM) — 100 checks, all passing
 
@@ -165,7 +169,7 @@ bound fails the count gate while the 16-slot case still passes.
   they drive `S` (the reader already handles them if so — only their screen names and
   whether their item text ids are loaded is unknown).
 - Locate pause-menu selection (Training pause verified as not `S`).
-- Toggle-row values (see above).
+- Toggle-row values are DONE (above); Sound volume sliders are still open.
 - Chapter Select node selection.
 
 ---

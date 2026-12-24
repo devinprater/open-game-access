@@ -683,10 +683,11 @@ final class GameSession: ObservableObject {
         var bearing: Float = 0
         var fdist: Float = 0
         var live: Int32 = 0
-        if poke_cue_snapshot_field(core, &kind, &bearing, &fdist, &live) != 0 {
+        var elev: Int32 = 0
+        if poke_cue_snapshot_field(core, &kind, &bearing, &fdist, &live, &elev) != 0 {
             CueSynth.shared.silenceLockBeacon()
             CueSynth.shared.updateFieldBeacon(kind: kind, bearingDegrees: bearing, distance: fdist,
-                                               headingLive: live != 0, enabled: on)
+                                               headingLive: live != 0, elevation: elev, enabled: on)
             return
         }
 

@@ -275,12 +275,13 @@ object DsAccessibilityScript
         val guardActive: Boolean,
         val guardFrac: Float,
         val guardBeat: Boolean,
+        val elevation: Int,
     )
 
     // The poll's scratch arrays, reused across frames: the session
     // confines cuePoll to its frame thread, the same confinement the
     // native surface's other calls already assume.
-    private val cueInts = IntArray(7)
+    private val cueInts = IntArray(8)
     private val cueFloats = FloatArray(8)
 
     /**
@@ -312,6 +313,7 @@ object DsAccessibilityScript
             guardActive = cueInts[5] != 0,
             guardFrac = cueFloats[7],
             guardBeat = cueInts[6] != 0,
+            elevation = cueInts[7],
         )
     }
 }

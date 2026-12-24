@@ -65,6 +65,18 @@ final class CueVoice {
     fileprivate var phase: Double = 0
     fileprivate var pulsePhase: Double = 0
     fileprivate var partialPhase: Double = 0
+
+    // ---- altitude chirp state (Another Road's free-flight altitude cue) ----
+    /// When sweepHz != 0 the voice renders a short periodic GLIDE from `frequency`
+    /// to `sweepHz` over `sweepSeconds`, then rests until `sweepPeriod` elapses.
+    /// The altitude cue sets it once per poll: rising (target above) or falling
+    /// (below); a level target leaves sweepHz at 0 so the voice is a plain tone
+    /// (and gain 0 silences it). Rises and falls are the distinction Budokai 3
+    /// Access's distance hum carries.
+    var sweepHz: Float = 0
+    var sweepSeconds: Double = 0
+    var sweepPeriod: Double = 1.4
+    fileprivate var sweepPos: Double = 0
 }
 
 /// The cue mixer. Owns a fixed pool of voices — no allocation on the audio path, which is
@@ -144,6 +156,22 @@ final class CueSynth {
     private static let fieldCityHz: Float = 780
     private static let fieldAllyHz: Float = 1120
 
+    /// Ahead/behind pitch (Budokai's guide beep): measured bearing 0 = straight ahead,
+    /// 180 = behind. A +/-10% pitch shift keeps the three timbres separated -- the
+    /// lowest ally tone is 1008 Hz and the highest city tone 858 Hz -- while making
+    /// ahead vs behind audible without clock directions. Gain brightens ahead a little.
+    private static let fieldPitchShift: Float = 0.10
+    private static let fieldBrightShift: Float = 0.20
+
+    /// Altitude chirp: a soft glide every 1.4 s, UP for a target above and DOWN for
+    /// below. Its band (1500-2100 Hz) sits above the ally timbre's shifted ceiling
+    /// (1232 Hz), so the altitude cue cannot be mistaken for a target identity.
+    private static let fieldChirpLowHz: Float = 1500
+    private static let fieldChirpHighHz: Float = 2100
+    private static let fieldChirpSeconds: Double = 0.14
+    private static let fieldChirpPeriod: Double = 1.4
+    private static let fieldChirpGain: Float = 0.09
+
     /// The FIELD beacon: a mode with no lock mechanic, where the player must STEER.
     ///
     /// ⛔ PAN CARRIES THE BEARING HERE, AND THAT IS THE ONE PLACE THE CENTRED RULE IS
@@ -159,18 +187,30 @@ final class CueSynth {
     /// the cue keeps its distance information but drops the pan to centre, so it never sends
     /// the player confidently the wrong way.
     func updateFieldBeacon(kind: Int32, bearingDegrees: Float, distance: Float,
-                           headingLive: Bool, enabled: Bool) {
+                           headingLive: Bool, elevation: Int32 = 0, enabled: Bool) {
         let v = voices[Family.beacon.rawValue]
+        let alt = altitudeVoice
         guard enabled, kind != 0 else {
             v.gain = 0
             v.pan = 0
+            alt.gain = 0
+            alt.sweepHz = 0
             return
         }
+        let baseHz: Float
         switch kind {
-        case 1:  v.frequency = Self.fieldEnemyHz
-        case 2:  v.frequency = Self.fieldCityHz
-        default: v.frequency = Self.fieldAllyHz
+        case 1:  baseHz = Self.fieldEnemyHz
+        case 2:  baseHz = Self.fieldCityHz
+        default: baseHz = Self.fieldAllyHz
         }
+
+        // Ahead/behind: the measured bearing (0 = straight ahead, 180 = behind) shifts
+        // pitch and brightness, so the player can turn until it centres without needing
+        // clock directions. A STALE heading has no trustworthy bearing: neutral pitch,
+        // no behind throttling, and the pan centres (the original stale rule).
+        let liveBearing: Float = headingLive ? normalizedBearing(bearingDegrees) : 0
+        let ahead: Float = cosf(liveBearing * Float.pi / 180)   // +1 ahead, -1 behind
+        v.frequency = baseHz * (1 + Self.fieldPitchShift * ahead)
 
         // Pan: the bearing mapped onto the full circle. +90 degrees (right) is +1.
         // A stale heading centres the cue rather than lying about the direction.
@@ -186,13 +226,35 @@ final class CueSynth {
         // ⛔ BOTH ARMS ANNOTATED: an unannotated `0.35 : 1.0` infers Double and promotes the
         // whole expression, which swiftc rejects against the Float property. The gate caught
         // this one; it would not have been visible by reading.
-        let behind: Float = abs(normalizedBearing(bearingDegrees)) > 90 ? 0.35 : 1.0
+        let behind: Float = headingLive && abs(liveBearing) > 90 ? 0.35 : 1.0
         v.pulseHz = (Self.fieldFastHz + (Self.fieldSlowHz - Self.fieldFastHz) * t) * behind
         v.dutyCycle = 0.5
 
         // A gain floor, so a distant target is never silent — silence has to mean "no
-        // target", or the player cannot tell the two apart.
-        v.gain = 0.18 + 0.12 * (1 - t)
+        // target", or the player cannot tell the two apart. Ahead brightens a little.
+        v.gain = (0.18 + 0.12 * (1 - t)) * (1 + Self.fieldBrightShift * ahead)
+
+        // Altitude: a soft chirp sliding UP when the target is above and DOWN when
+        // below; level is silent. elevation is -1/0/+1 from the adapter's snapshot.
+        if elevation > 0 {
+            alt.frequency = Self.fieldChirpLowHz
+            alt.sweepHz = Self.fieldChirpHighHz
+            alt.gain = Self.fieldChirpGain
+        } else if elevation < 0 {
+            alt.frequency = Self.fieldChirpHighHz
+            alt.sweepHz = Self.fieldChirpLowHz
+            alt.gain = Self.fieldChirpGain
+        } else {
+            alt.sweepHz = 0
+            alt.gain = 0
+        }
+        if alt.gain > 0 {
+            alt.pan = 0
+            alt.pulseHz = 0
+            alt.dutyCycle = 1
+            alt.sweepSeconds = Self.fieldChirpSeconds
+            alt.sweepPeriod = Self.fieldChirpPeriod
+        }
     }
 
     /// Signed bearing in -180..180, so "behind" is expressible.
@@ -209,6 +271,8 @@ final class CueSynth {
     /// 3 EX core. Silence for 0 and 1 — a battle with no lock has nothing to point at.
     func updateBeacon(state: Int32, distance: Float, enabled: Bool) {
         let v = voices[Family.beacon.rawValue]
+        altitudeVoice.gain = 0
+        altitudeVoice.sweepHz = 0
         guard enabled, state == 2 || state == 3 || state == 4 else {
             v.gain = 0
             return
@@ -250,6 +314,9 @@ final class CueSynth {
     private let walkStopVoice = CueVoice()
     private let footstepVoice = CueVoice()
     private let wallBumpVoice = CueVoice()
+    /// The free-flight altitude chirp (another Road): a periodic glide, rising for a
+    /// target above and falling for one below, riding Family.beacon's level.
+    private let altitudeVoice = CueVoice()
 
     /// The recipes, from the design doc. Durations are the audible shape: a
     /// 35 ms bright tick for the foe, a 55 ms duller thud for the player, and
@@ -441,19 +508,28 @@ final class CueSynth {
     /// Clear the beacon when a LOCK-ON cue takes over from a field cue. WHY: both cues share
     /// the one beacon voice (one voice per FAMILY), so a field cue's pan would otherwise
     /// persist into a battle cue and pan a sound that is supposed to be centred.
-    func silenceLockBeacon() { voices[Family.beacon.rawValue].pan = 0 }
+    func silenceLockBeacon() {
+        voices[Family.beacon.rawValue].pan = 0
+        altitudeVoice.gain = 0
+        altitudeVoice.sweepHz = 0
+    }
 
     /// And the reverse: clear the pan when a field cue takes over from a lock cue.
-    func silenceFieldBeacon() { voices[Family.beacon.rawValue].pan = 0 }
+    func silenceFieldBeacon() {
+        voices[Family.beacon.rawValue].pan = 0
+        altitudeVoice.gain = 0
+        altitudeVoice.sweepHz = 0
+    }
 
     /// Silence every family. Used when the game stops.
     func silenceAll() {
         for v in voices { v.gain = 0 }
         for v in [foeHitVoice, ownHitVoice, focusCueVoice, dlinkCueVoice, guardBeatVoice,
-                  walkStopVoice, footstepVoice, wallBumpVoice] {
+                  walkStopVoice, footstepVoice, wallBumpVoice, altitudeVoice] {
             v.gain = 0
             v.shotLeft = 0
         }
+        altitudeVoice.sweepHz = 0
     }
 
     // ---- The render side ----------------------------------------------------------------
@@ -470,7 +546,20 @@ final class CueSynth {
     /// ever touches the voice again.
     private func voiceSample(_ v: CueVoice, gain g: Float, sr: Double) -> Float {
         var env: Float = 1
-        if v.shotLeft > 0 {
+        var freq = v.frequency
+        if v.sweepHz > 0 {
+            let sweepSamples = max(1.0, v.sweepSeconds * sr)
+            let periodSamples = max(sweepSamples, v.sweepPeriod * sr)
+            if v.sweepPos < sweepSamples {
+                let frac = Float(v.sweepPos / sweepSamples)
+                freq = v.frequency + (v.sweepHz - v.frequency) * frac
+                env = sinf(frac * Float.pi)             // zero at both ends: no click
+            } else {
+                env = 0
+            }
+            v.sweepPos += 1
+            if v.sweepPos >= periodSamples { v.sweepPos = 0; v.phase = 0 }
+        } else if v.shotLeft > 0 {
             let frac = Float(v.shotLeft / v.shotTotal)            // 1 at start, 0 at end
             let attack = Float(min(1.0, (v.shotTotal - v.shotLeft) / (sr * 0.001)))
             env = attack * powf(frac, v.shotCurve)
@@ -501,7 +590,7 @@ final class CueSynth {
             v.partialPhase += Double(v.frequency) * 2 / sr
             if v.partialPhase >= 1 { v.partialPhase -= 1 }
         }
-        v.phase += Double(v.frequency) / sr
+        v.phase += Double(freq) / sr
         if v.phase >= 1 { v.phase -= 1 }
         return s
     }
@@ -518,6 +607,7 @@ final class CueSynth {
             (focusCueVoice, .beacon), (dlinkCueVoice, .beacon),
             (guardBeatVoice, .tick), (walkStopVoice, .tick),
             (footstepVoice, .tick), (wallBumpVoice, .tick),
+            (altitudeVoice, .beacon),
         ]
         var anyAudible = false
         for v in voices where v.gain > 0 { anyAudible = true }

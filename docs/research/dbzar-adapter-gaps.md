@@ -126,6 +126,10 @@ battle and an Arcade battle. Spoken: WhereAmI/Status = full summary (both fighte
 percent, ki stocks, timer), NextEnemy = opponent, PrevEnemy = your fighter; frame watch
 announces the matchup, below-half/critical for each side, and knockouts. Details and evidence:
 dbzar-menus-adapter.md "Ninth pass".
+Battle clock: "Time up." is spoken once when the countdown crosses zero (2026-12-24).
+Scoped negatives from the Budokai 3 Access pass: Ready/Fight intro calls, guard-break and
+counter events, ring-out bounds and in-fight distance are NOT detected; the mapped battle
+state holds no positions or such flags (see `dbzar-budokai3-inspired.md`).
 Still open: the "+Zenie" row field (the adapter speaks the battle award, Total = before + award).
 The battle pause rows are already read (third pass). Result record: 0x08AB48C0, state +0x04
 == 0x22, Total +0x08, rank 1..5 +0x0C, stars Health/TIME/TECH +0x24/+0x25/+0x26, before +0x28,

@@ -462,7 +462,7 @@ object PspGameSession {
         if (poll.field) {
             PspCueSynth.silenceLockBeacon()
             PspCueSynth.updateFieldBeacon(
-                poll.kind, poll.bearing, poll.fieldDist, poll.headingLive, on,
+                poll.kind, poll.bearing, poll.fieldDist, poll.headingLive, poll.elevation, on,
             )
         } else {
             PspCueSynth.silenceFieldBeacon()

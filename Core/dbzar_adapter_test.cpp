@@ -167,6 +167,15 @@ static void menuItemText(int idx, int textId)
     w16(b + 0x2a, (uint16_t) idx);
     w16(b + 0x2e, (uint16_t)(int16_t) textId);
 }
+/// Toggle-row descriptor fields (live 2026-12-24): +0x24 widget type (1 toggle),
+/// +0x38 current value index, +0x3c value count.
+static void menuToggleItem(int row, int type, int idx, int count)
+{
+    uint32_t b = T_S + 0x214 + (uint32_t) row * 0x78;
+    w32(b + 0x24, (uint32_t) type);
+    w32(b + 0x38, (uint32_t) idx);
+    w32(b + 0x3c, (uint32_t) count);
+}
 static void menuClearState(void)
 {
     for (uint32_t a = T_S; a < T_S + 0xAA0; a += 4) w32(a, 0);
@@ -1045,6 +1054,71 @@ int main(void)
     ok("after standing still past the window the heading is NOT live",
        oga::CUE(&csStale) && !csStale.heading_live);
 
+    // ---- altitude cue (trailing CueSnapshot.elevation, 2026-12-24) ----
+    // Above / below / level / deadband edge / city altitude. The deadband is checked from
+    // both sides so a mutation changing 20 to any small number is caught.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(3, 1, 400.f, 0.f);
+    wf(ENT_BASE + 0 * ENT_STRIDE + 0x04, 100.0f);   // player altitude
+    wf(ENT_BASE + 3 * ENT_STRIDE + 0x04, 400.0f);   // target above by 300
+    {
+        oga::CueSnapshot ce{};
+        ok("cue: a target 300 units above reads elevation +1",
+           oga::CUE(&ce) && ce.field && ce.elevation == 1);
+    }
+    wf(ENT_BASE + 3 * ENT_STRIDE + 0x04, 100.0f + 21.0f);   // just outside the 20-unit deadband
+    {
+        oga::CueSnapshot ce{};
+        ok("cue: 21 units above is still above (deadband edge, both sides)",
+           oga::CUE(&ce) && ce.elevation == 1);
+    }
+    wf(ENT_BASE + 3 * ENT_STRIDE + 0x04, 100.0f + 19.0f);   // just inside the deadband
+    {
+        oga::CueSnapshot ce{};
+        ok("cue: 19 units above reads level",
+           oga::CUE(&ce) && ce.elevation == 0);
+    }
+    wf(ENT_BASE + 3 * ENT_STRIDE + 0x04, 100.0f - 21.0f);   // just below
+    {
+        oga::CueSnapshot ce{};
+        ok("cue: 21 units below reads elevation -1",
+           oga::CUE(&ce) && ce.elevation == -1);
+    }
+    wf(ENT_BASE + 3 * ENT_STRIDE + 0x04, 100.0f);
+    {
+        oga::CueSnapshot ce{};
+        ok("cue: equal altitude reads level (0)",
+           oga::CUE(&ce) && ce.elevation == 0);
+    }
+    // City altitude comes from city +0x14 (live: cities 45-46, flight 497).
+    CitySet(0, 0x0001, 900, 1000, 500.f, 0.f);
+    wf(CITY_BASE + 0 * CITY_STRIDE + 0x14, 45.0f);
+    wf(ENT_BASE + 0 * ENT_STRIDE + 0x04, 497.0f);
+    {
+        // Select the city kind so the ring points at the city, not the enemy.
+        bool onCity = false;
+        for (int step = 0; step < 4 && !onCity; step++) {
+            clear();
+            oga::CM(oga::Command::MenuNext);
+            onCity = said("City");
+        }
+        oga::CueSnapshot ce{};
+        ok("cue: the ring reaches the city for the altitude check", onCity);
+        ok("cue: a city at y=45 under a player at y=497 reads elevation -1",
+           oga::CUE(&ce) && ce.kind == 2 && ce.elevation == -1);
+    }
+    // Refusal: a value left in the struct is cleared on refusal (value-init + early return).
+    {
+        oga::CueSnapshot ce{};
+        ce.elevation = 1;
+        EntitySet(0, -1, 0.f, 0.f);   // no player row
+        ok("cue: with no player row the elevation is cleared to level on refusal",
+           !oga::CUE(&ce) && ce.elevation == 0);
+    }
+
     // ⛔ With no player row the cue must REFUSE rather than invent a direction.
     setup();
     oga::AT(&H);
@@ -1231,6 +1305,134 @@ int main(void)
     clear();
     oga::CM(oga::Command::MenuNext);
     ok("Options' sixth row is the Voice Select toggle", said("Item 6 of 6: Voice Select."));
+
+    // ---- toggle-row values (Budokai Access pattern, live-verified 2026-12-24) ----
+    // Options row 5 Voice Select: 0 Japanese / 1 English. The value speaks only on a
+    // CHANGE, so a clamped left/right press at the end of the range stays quiet.
+    setup();
+    oga::AT(&H);
+    setupOptions(5);
+    menuToggleItem(5, 1, 1, 2);                      // default English
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();           // scan locates the menu and primes the latch
+    ok("a toggle row with a known value stays quiet on first sighting",
+       NSPOKEN == 1 && said("Options, item 6 of 6: Voice Select.") && !said("English"));
+    clear();
+    oga::FR();
+    ok("a steady toggle value does not speak again", NSPOKEN == 0);
+    w32(T_S + 0x214 + 5 * 0x78 + 0x38, 0);           // the game processed left: Japanese
+    clear();
+    oga::CM(oga::Command::MenuLeft);
+    ok("changing Voice Select to Japanese speaks row: value",
+       NSPOKEN == 1 && said("Voice Select: Japanese."));
+    clear();
+    oga::CM(oga::Command::MenuLeft);                 // clamped: still 0
+    ok("a clamped left/right press does not repeat the same value", NSPOKEN == 0);
+    w32(T_S + 0x214 + 5 * 0x78 + 0x38, 1);
+    clear();
+    oga::CM(oga::Command::MenuRight);
+    ok("changing Voice Select back to English speaks row: value",
+       NSPOKEN == 1 && said("Voice Select: English."));
+
+    // Command-before-frame ordering: the command sees the OLD value (same as latched),
+    // then the frame watch sees the game's new value and speaks it exactly once.
+    clear();
+    oga::CM(oga::Command::MenuLeft);                 // memory still 1: no speech
+    ok("a left press read before the game updates stays silent", NSPOKEN == 0);
+    w32(T_S + 0x214 + 5 * 0x78 + 0x38, 0);
+    clear();
+    oga::FR();
+    ok("the frame watch speaks the changed toggle value once",
+       NSPOKEN == 1 && said("Voice Select: Japanese."));
+    clear();
+    oga::FR();
+    ok("and the frame watch does not repeat it", NSPOKEN == 0);
+
+    // Screen Display menuId 18: row 0 Gauge Display 0 OFF / 1 ON; row 1 Display
+    // Priority 0 Front / 1 Behind. Row 2 Camera Angle is a plain row (no value).
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuMsgContainer(3);
+    menuMsg(0, "MSG_MN_OPT_SL_6", "Enable/disable the gauge display during battle.");
+    menuMsg(1, "MSG_MN_OPT_SL_7", "Set whether the gauge is in front or behind");
+    menuMsg(2, "MSG_MN_OPT_SL_5", "You can change the camera view.");
+    menuSet(18, 3, 0);
+    menuItemText(0, 0); menuItemText(1, 1); menuItemText(2, 2);
+    menuToggleItem(0, 1, 1, 2);                      // ON
+    menuToggleItem(1, 1, 0, 2);                      // Front
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();
+    clear();
+    w32(T_S + 0x214 + 0 * 0x78 + 0x38, 0);
+    oga::CM(oga::Command::MenuLeft);
+    ok("Gauge Display: Off speaks when its value changes",
+       NSPOKEN == 1 && said("Gauge Display: Off."));
+    w32(T_S + 0x998, 1);                             // move to Display Priority
+    clear();
+    oga::FR();
+    ok("moving to Display Priority speaks the row, not the value",
+       NSPOKEN == 1 && said("Item 2 of 3: Set whether the gauge is in front or behind."));
+    w32(T_S + 0x214 + 1 * 0x78 + 0x38, 1);
+    clear();
+    oga::CM(oga::Command::MenuRight);
+    ok("Display Priority: Behind speaks when its value changes",
+       NSPOKEN == 1 && said("Display Priority: Behind."));
+    w32(T_S + 0x214 + 1 * 0x78 + 0x38, 0);
+    clear();
+    oga::FR();
+    ok("Display Priority back to Front speaks",
+       NSPOKEN == 1 && said("Display Priority: Front."));
+
+    // Connection Style menuId 20 row 0 Accept Battle: 0 ON / 1 OFF.
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuMsgContainer(1);
+    menuMsg(0, "MSG_MN_OPT_SL_9", "Select whether games can be interrupted by challengers.");
+    menuSet(20, 6, 0);
+    menuItemText(0, 0);
+    menuToggleItem(0, 1, 0, 2);                      // ON
+    clear();
+    for (int i = 0; i < 6; i++) oga::FR();
+    clear();
+    w32(T_S + 0x214 + 0 * 0x78 + 0x38, 1);
+    oga::CM(oga::Command::MenuRight);
+    ok("Accept Battle: Off speaks when its value changes",
+       NSPOKEN == 1 && said("Accept Battle: Off."));
+    w32(T_S + 0x214 + 0 * 0x78 + 0x38, 0);
+    clear();
+    oga::FR();
+    ok("Accept Battle back to On speaks",
+       NSPOKEN == 1 && said("Accept Battle: On."));
+
+    // Refusals: a malformed widget (count 3, index 2) or an unknown toggle row falls back
+    // to the row-only line and never invents a value.
+    setup();
+    oga::AT(&H);
+    setupOptions(5);
+    menuToggleItem(5, 1, 1, 3);                      // count 3 is not a known toggle shape
+    clear();
+    oga::CM(oga::Command::MenuLeft);
+    ok("a toggle row with an unexpected value count speaks only the row",
+       NSPOKEN == 1 && said("Item 6 of 6: Voice Select.") && !said("English"));
+    menuToggleItem(5, 1, 2, 2);                      // index out of range
+    clear();
+    oga::CM(oga::Command::MenuLeft);
+    ok("an out-of-range toggle index speaks only the row",
+       NSPOKEN == 1 && said("Item 6 of 6: Voice Select.") && !said("Japanese"));
+    setup();
+    oga::AT(&H);
+    menuClearState();
+    menuMsgContainer(1);
+    menuMsg(0, "MSG_X_ROW", "Some other toggle.");
+    menuSet(18, 3, 2);                               // row 2 has no toggle table entry
+    menuItemText(2, 0);
+    menuToggleItem(2, 1, 0, 2);
+    clear();
+    oga::CM(oga::Command::MenuLeft);
+    ok("an unmapped toggle row speaks the row without guessing a value",
+       NSPOKEN == 1 && said("Item 3 of 3: Some other toggle.") && !said("Off"));
 
     // A screen the reader has NOT verified: no invented screen name, the game's own text
     // for the item, and a positional fallback when the id has no text.
@@ -2588,6 +2790,53 @@ int main(void)
     oga::FR();
     ok("the next battle announces its matchup again",
        NSPOKEN == 1 && said("Battle. Majin Buu against Future Trunks."));
+
+    // ---- battle clock: Time up on the positive-to-zero crossing (2026-12-24) ----
+    setup();
+    rosterSet();
+    oga::AT(&H);
+    battleFixture(19, 2700, 4500, 0, 23, 3000, 3000, 0, 3600);
+    clear();
+    oga::FR();
+    ok("a battle with time left announces only the matchup",
+       NSPOKEN == 1 && said("Battle. Majin Buu against Future Trunks.") && !said("Time up"));
+    w32(T_BTL_TIMER, 0);
+    clear();
+    oga::FR();
+    ok("the battle clock reaching zero speaks Time up once",
+       NSPOKEN == 1 && said("Time up."));
+    clear();
+    oga::FR();
+    ok("Time up does not repeat on the next frames", NSPOKEN == 0);
+    w32(T_BTL_TIMER, 1800);                        // time restored: re-arm the crossing
+    clear();
+    oga::FR();
+    ok("restoring time is not an event", NSPOKEN == 0);
+    w32(T_BTL_TIMER, 0);
+    clear();
+    oga::FR();
+    ok("a second crossing speaks Time up again", NSPOKEN == 1 && said("Time up."));
+    // No-time-limit (-1) is not a zero crossing: -1 -> 0 must stay silent.
+    setup();
+    rosterSet();
+    oga::AT(&H);
+    battleFixture(19, 2700, 4500, 0, 23, 3000, 3000, 0, -1);
+    clear();
+    oga::FR();
+    w32(T_BTL_TIMER, 0);
+    clear();
+    oga::FR();
+    ok("no-time-limit (-1) never counts as Time up on a 0 read",
+       !said("Time up."));
+    // Ending the battle resets the clock latch for the next fight.
+    w32(T_BTL_STATE, 0);
+    clear();
+    oga::FR();
+    battleFixture(19, 2700, 4500, 0, 23, 3000, 3000, 0, 0);
+    clear();
+    oga::FR();
+    ok("a fresh battle already at zero does not speak Time up",
+       !said("Time up."));
 
     // ---------------------------------------------------------------- post-battle RESULT screen
     // Live map (tenth pass): record at 0x08AB48C0 — state 0x22, Total at +0x08, rank index at

@@ -1492,12 +1492,13 @@ int poke_cue_snapshot(PokeCore* core, float* dist)
 }
 
 int poke_cue_snapshot_field(PokeCore* core, int* kind, float* bearing_deg, float* dist,
-                             int* heading_live)
+                             int* heading_live, int* elevation)
 {
     if (kind) *kind = 0;
     if (bearing_deg) *bearing_deg = 0.0f;
     if (dist) *dist = 0.0f;
     if (heading_live) *heading_live = 0;
+    if (elevation) *elevation = 0;
     /* Same rule as poke_cue_snapshot: never attach here. This is polled every frame. */
     const oga::CueSnapshot* snap = CueSnap(core);
     if (!snap) return 0;
@@ -1507,6 +1508,7 @@ int poke_cue_snapshot_field(PokeCore* core, int* kind, float* bearing_deg, float
     if (bearing_deg) *bearing_deg = s.bearing_deg;
     if (dist) *dist = s.dist;
     if (heading_live) *heading_live = s.heading_live ? 1 : 0;
+    if (elevation) *elevation = s.elevation;
     return 1;
 }
 

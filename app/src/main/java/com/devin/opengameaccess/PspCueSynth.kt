@@ -69,6 +69,13 @@ object PspCueSynth {
         var phase: Double = 0.0
         var pulsePhase: Double = 0.0
         var partialPhase: Double = 0.0
+        // Altitude chirp: when sweepHz != 0 the voice renders a short periodic
+        // glide from frequency to sweepHz, then rests until sweepPeriod elapses.
+        // Rising = target above, falling = target below; level leaves gain at 0.
+        var sweepHz: Float = 0f
+        var sweepSeconds: Double = 0.0
+        var sweepPeriod: Double = 1.4
+        var sweepPos: Double = 0.0
     }
 
     private val beaconVoice = Voice()
@@ -81,6 +88,7 @@ object PspCueSynth {
     private val walkStopVoice = Voice()
     private val footstepVoice = Voice()
     private val wallBumpVoice = Voice()
+    private val altitudeVoice = Voice()
 
     /** Per-family level, 0 to 1 (beacon, health; meter/tick slots kept for parity). */
     private val levels = floatArrayOf(1f, 1f, 1f, 1f)
@@ -112,6 +120,18 @@ object PspCueSynth {
     private const val FIELD_ENEMY_HZ = 520f
     private const val FIELD_CITY_HZ = 780f
     private const val FIELD_ALLY_HZ = 1120f
+    // Ahead/behind pitch (the iOS synth's numbers): +/-10% keeps the three
+    // timbres separated while making ahead vs behind audible; ahead gains a
+    // little brightness. A stale heading is neutral.
+    private const val FIELD_PITCH_SHIFT = 0.10f
+    private const val FIELD_BRIGHT_SHIFT = 0.20f
+    // Altitude chirp: soft glide every 1.4 s, up for above / down for below,
+    // in a band above the shifted ally ceiling (1232 Hz).
+    private const val FIELD_CHIRP_LOW_HZ = 1500f
+    private const val FIELD_CHIRP_HIGH_HZ = 2100f
+    private const val FIELD_CHIRP_SECONDS = 0.14
+    private const val FIELD_CHIRP_PERIOD = 1.4
+    private const val FIELD_CHIRP_GAIN = 0.09f
 
     /**
      * The lock-on beacon from one poll. [state] is the host's beacon
@@ -122,6 +142,8 @@ object PspCueSynth {
      */
     fun updateBeacon(state: Int, distance: Float, enabled: Boolean) {
         val v = beaconVoice
+        altitudeVoice.gain = 0f
+        altitudeVoice.sweepHz = 0f
         if (!enabled || (state != 2 && state != 3 && state != 4)) {
             v.gain = 0f
             return
@@ -146,28 +168,58 @@ object PspCueSynth {
      * still carries distance and front/back.
      */
     fun updateFieldBeacon(kind: Int, bearingDegrees: Float, distance: Float,
-                          headingLive: Boolean, enabled: Boolean) {
+                          headingLive: Boolean, elevation: Int, enabled: Boolean) {
         val v = beaconVoice
+        val alt = altitudeVoice
         if (!enabled || kind == 0) {
             v.gain = 0f
             v.pan = 0f
+            alt.gain = 0f
+            alt.sweepHz = 0f
             return
         }
-        v.frequency = when (kind) {
+        val baseHz = when (kind) {
             1 -> FIELD_ENEMY_HZ
             2 -> FIELD_CITY_HZ
             else -> FIELD_ALLY_HZ
         }
+        // Ahead/behind: measured bearing 0 = straight ahead, 180 = behind.
+        // Stale heading has no trustworthy bearing: neutral pitch/rate.
+        val liveBearing = if (headingLive) normalizedBearing(bearingDegrees) else 0f
+        val ahead = cos(liveBearing * Math.PI.toFloat() / 180f)
+        v.frequency = baseHz * (1f + FIELD_PITCH_SHIFT * ahead)
+
         val bearing = if (headingLive) bearingDegrees else 180f
         val radians = bearing * Math.PI.toFloat() / 180f
         v.pan = sin(radians)
 
         val d = distance.coerceIn(FIELD_NEAR_UNITS, FIELD_FAR_UNITS)
         val t = (d - FIELD_NEAR_UNITS) / (FIELD_FAR_UNITS - FIELD_NEAR_UNITS)
-        val behind: Float = if (kotlin.math.abs(normalizedBearing(bearingDegrees)) > 90f) 0.35f else 1.0f
+        val behind: Float = if (headingLive && kotlin.math.abs(liveBearing) > 90f) 0.35f else 1.0f
         v.pulseHz = (FIELD_FAST_HZ + (FIELD_SLOW_HZ - FIELD_FAST_HZ) * t) * behind
         v.dutyCycle = 0.5f
-        v.gain = 0.18f + 0.12f * (1f - t)
+        v.gain = (0.18f + 0.12f * (1f - t)) * (1f + FIELD_BRIGHT_SHIFT * ahead)
+
+        // Altitude: rising chirp for above, falling for below, silence for level.
+        if (elevation > 0) {
+            alt.frequency = FIELD_CHIRP_LOW_HZ
+            alt.sweepHz = FIELD_CHIRP_HIGH_HZ
+            alt.gain = FIELD_CHIRP_GAIN
+        } else if (elevation < 0) {
+            alt.frequency = FIELD_CHIRP_HIGH_HZ
+            alt.sweepHz = FIELD_CHIRP_LOW_HZ
+            alt.gain = FIELD_CHIRP_GAIN
+        } else {
+            alt.sweepHz = 0f
+            alt.gain = 0f
+        }
+        if (alt.gain > 0f) {
+            alt.pan = 0f
+            alt.pulseHz = 0f
+            alt.dutyCycle = 1f
+            alt.sweepSeconds = FIELD_CHIRP_SECONDS
+            alt.sweepPeriod = FIELD_CHIRP_PERIOD
+        }
     }
 
     /** Signed bearing in -180..180, so "behind" is expressible. */
@@ -181,10 +233,14 @@ object PspCueSynth {
     /** The two beacon modes share one voice; a takeover clears the other's pan. */
     fun silenceLockBeacon() {
         beaconVoice.pan = 0f
+        altitudeVoice.gain = 0f
+        altitudeVoice.sweepHz = 0f
     }
 
     fun silenceFieldBeacon() {
         beaconVoice.pan = 0f
+        altitudeVoice.gain = 0f
+        altitudeVoice.sweepHz = 0f
     }
 
     // ---- the one-shot family: health beeps and gauge-full earcons -------------
@@ -351,10 +407,11 @@ object PspCueSynth {
         beaconVoice.gain = 0f
         guardVoice.gain = 0f
         for (v in arrayOf(foeHitVoice, ownHitVoice, focusCueVoice, dlinkCueVoice, guardBeatVoice,
-                walkStopVoice, footstepVoice, wallBumpVoice)) {
+                walkStopVoice, footstepVoice, wallBumpVoice, altitudeVoice)) {
             v.gain = 0f
             v.shotLeft = 0.0
         }
+        altitudeVoice.sweepHz = 0f
     }
 
     // ---- the render side --------------------------------------------------------
@@ -369,7 +426,20 @@ object PspCueSynth {
      */
     private fun voiceSample(v: Voice, g: Float): Float {
         var env = 1.0
-        if (v.shotLeft > 0) {
+        var freq = v.frequency
+        if (v.sweepHz > 0f) {
+            val sweepSamples = maxOf(1.0, v.sweepSeconds * SAMPLE_RATE)
+            val periodSamples = maxOf(sweepSamples, v.sweepPeriod * SAMPLE_RATE)
+            if (v.sweepPos < sweepSamples) {
+                val frac = (v.sweepPos / sweepSamples).toFloat()
+                freq = v.frequency + (v.sweepHz - v.frequency) * frac
+                env = sin(frac * Math.PI.toFloat()).toDouble()   // zero at both ends: no click
+            } else {
+                env = 0.0
+            }
+            v.sweepPos += 1
+            if (v.sweepPos >= periodSamples) { v.sweepPos = 0.0; v.phase = 0.0 }
+        } else if (v.shotLeft > 0) {
             val frac = v.shotLeft / v.shotTotal // 1 at start, 0 at end
             val attack = min(1.0, (v.shotTotal - v.shotLeft) / (SAMPLE_RATE * 0.001))
             env = attack * frac.pow(v.shotCurve.toDouble())
@@ -404,7 +474,7 @@ object PspCueSynth {
             v.partialPhase += v.frequency * 2.0 / SAMPLE_RATE
             if (v.partialPhase >= 1) v.partialPhase -= 1
         }
-        v.phase += v.frequency / SAMPLE_RATE
+        v.phase += freq / SAMPLE_RATE
         if (v.phase >= 1) v.phase -= 1
         return s.toFloat()
     }
@@ -422,6 +492,7 @@ object PspCueSynth {
             focusCueVoice to FAMILY_BEACON, dlinkCueVoice to FAMILY_BEACON,
             guardBeatVoice to FAMILY_TICK, walkStopVoice to FAMILY_TICK,
             footstepVoice to FAMILY_TICK, wallBumpVoice to FAMILY_TICK,
+            altitudeVoice to FAMILY_BEACON,
         )
         var anyAudible = beaconVoice.gain > 0 || guardVoice.gain > 0
         if (!anyAudible) {
