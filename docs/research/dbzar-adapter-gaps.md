@@ -141,11 +141,18 @@ The battle pause rows are already read (third pass). Result record: 0x08AB48C0, 
 == 0x22, Total +0x08, rank 1..5 +0x0C, stars Health/TIME/TECH +0x24/+0x25/+0x26, before +0x28,
 award +0x2C (tenth pass, dbzar-menus-adapter.md); "+Zenie" row unmapped, Booster pick not seen.
 
-### 5. App integration, docs, release
-The iOS app lists only WhereAmI / Status / DumpState for `dbzar`; the target ring and city
-list ride the generic Next/Prev keys. New readers need commands wired in `AdapterCommand.swift`
-and Android `GameSettings.kt` / session code, the game settings entry verified, and the
-release built and published (skills `oga-release`, `mac-ios-build-host`).
+### 5. App integration, docs, release — WIRED (2026-12-24); release still open
+iOS `AdapterCommand.supported("dbzar")` and the generated Android `AdapterLibraryData` now
+expose every query the adapter answers: Where Am I, Next/Previous item, Previous/Next value,
+Status, Next/Previous enemy, Next waiting ally and Copy state to log. The pad echoes already
+reached these commands; the buttons are the keyboard/switch equivalent. Both platforms list
+`dbzar` under the battle-cues setting, and the PSP session already polls the field cue
+snapshot (`poke_cue_snapshot_field`, including heading-live and elevation). `GameSettings.kt`,
+`PspGameSession.kt` and the launcher labels needed no further change — the command constants
+and titles were already present; only the supported sets and the adapter library text were
+stale. The README row and the adapter's own coverage/notes were rewritten to drop the
+"Not mapped yet" claim for menus and battle.
+Still open: the release build (APK/IPA, tag, GitHub release) and on-device speech/cue testing.
 
 ## Ground rules that keep biting on this title
 

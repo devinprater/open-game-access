@@ -409,13 +409,17 @@ enum AdapterCommand: Int32, CaseIterable {
                     .nextEnemy, .prevEnemy, .enemies, .guide, .objective, .dumpState]
 
         case "dbzar":
-            // Dragon Ball Z: Shin Budokai — Another Road. Where Am I and the
-            // debug dump are real, and Status reads the field summary
-            // (chapter, city count and average health, enemy count) — the
-            // same readout the core also answers on previous-enemy. The
-            // target ring and the city list ride the host-forwarded menu
-            // and enemy keys, so they are not buttons here.
-            return [.whereAmI, .status, .dumpState]
+            // Dragon Ball Z: Shin Budokai — Another Road. Every query the reader
+            // answers is here: Where Am I and Status read the current screen
+            // (field summary, menu row, story line, battle summary, pause row or
+            // result); the item and value keys step the field target ring and
+            // preview story lines, or move a tracked menu; Next Enemy reads the
+            // city list, menu item list or battle opponent, Previous Enemy reads
+            // your status or your fighter, and Next Waiting Ally re-reads the
+            // current target or line. The pad echoes reach the same commands, so
+            // these buttons are the keyboard/switch equivalent too.
+            return [.whereAmI, .menuNext, .menuPrev, .menuLeft, .menuRight,
+                    .status, .nextEnemy, .prevEnemy, .nextUnactedAlly, .dumpState]
 
         case "dissidia012":
             // Dissidia 012: title, setup and main menus speak automatically;

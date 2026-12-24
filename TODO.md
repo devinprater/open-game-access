@@ -259,14 +259,16 @@
   diff RAM while moving the P2 cursor (it is not 0x08C1B3B0), find its holder,
   gate it like the other two tables, and speak the opponent on entry. Then
   re-check the fight ids against that selection.
-- [ ] **Another Road's MENUS and battle controls are not mapped (open; recorded 2026-10-21).**
-  The field-mode reader above speaks the story map, not the front end. `Core/dbzar_adapter.cpp`
-  says it in its own notes: "Not mapped yet: the game's menus and battle controls." Its
-  Next/Previous commands step the field target ring, so they are not menu navigation either.
-  Next: find the front-end cursor and screen state the way MKU's was found, with a live RAM
-  diff across D-pad moves and PPSSPP screenshots to name each row; then prove pause and the
-  battle HUD the same way. Add commands and synthetic-RAM tests only after a live run matches
-  the spoken row. ⛔ Do not list Another Road as a menu reader until then.
+- [x] **Another Road's menus, pause, cutscene dialogue and 1v1 battle reader (done 2026-12-24; was open 2026-10-21).**
+  The front-end menus (main, Arcade, Z Trial, Profile Card and its children, Options and
+  submenus, toggle values), character/partner select, Stage Select, Team Edit / Customize /
+  Booster Album, battle and field pause menus, the post-battle result panel, story cutscene
+  dialogue (live line tracking) and the 1v1 battle HUD are read from the game's own
+  structures and host-tested; see `docs/research/dbzar-adapter-gaps.md` and
+  `docs/research/dbzar-menus-adapter.md`. The app wiring exposes the same commands on iOS and
+  Android. Still open: Chapter Select node names/flags, the Booster pick screen, sound-volume
+  slider values, and battle intros/guard-breaks/counters/ring-out/in-fight distance; the release
+  build and on-device check are the next card.
 
 - [x] **Dissidia first-battle vertical slice:** host-verified with synthetic RAM built from the validated layout (same rule as the other adapter tests: no PSP boot on this host). `dissidia-adapter-test.sh` now covers the YES/NO dialog confirm branch (YES speaks) and cancel branch (NO speaks) on both dialog systems, dialog nav re-reading RAM, the title -> Play Plan -> Bonus Day path, and the first accessible battle screen (self + foe speech). 56 checks pass locally; live-RAM re-proof is now unblocked (real PSP core landed — see below) but not yet run.
 - [x] **Reconcile pending Windows-only work:** 0 untracked scripts and 0 untracked docs (2026-09-27). Update 2026-10-03: the Windows tree and the WSL mirror are retired — `~/oga-work` is the only tree (see `docs/where-things-run.md`); the sync/stage scripts were removed and `scripts/git-hooks/pre-commit` is the ROM guard. The 85 Windows-only files were all obsolete one-shot commit/sync helpers whose payloads the repo had superseded (verified by content diff); deleted. The adapter-contribution guide and announcement-queue proposals are tracked under `docs/proposals/` (the latter sketches the C queue API behind the policy in `docs/design/announcement-queue.md`). The Chrono Trigger DS notes were removed (SNES version instead; git history keeps them). The Dissidia battle-audio spec is tracked at `docs/proposals/dissidia-battle-audio.md` (in-battle cues, speech for menus/queries only). The `reverse-engineering/ctds/` dir holds SNES ChronoAccess research (live WRAM verification) and is tracked. (Chrono Trigger DS research dropped — SNES version instead.)

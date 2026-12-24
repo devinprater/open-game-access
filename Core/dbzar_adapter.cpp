@@ -5090,7 +5090,7 @@ const Adapter kDragonBallZAnotherRoad = {
     dbzar::Ready,
     dbzar::Detach,
     dbzar::CueSnapshotFill,   // the field-mode radar: bearing + distance + what it points at
-    "Story-mode field radar with altitude and ahead/behind pitch, city health, your health, timer and mission text, toggle values, battle Time up",
+    "Field radar with altitude and ahead/behind cue, city and field health, mission text, Senzu Beans and timer; menus, character select, pause, team and booster screens, cutscene dialogue, 1v1 battle and results",
     "Spoken: Where Am I reads your chapter, the number of cities, their "
     "average health and the enemy count. The city list reads each city's "
     "health, worst first, and the status query says how many cities are "
@@ -5099,9 +5099,11 @@ const Adapter kDragonBallZAnotherRoad = {
     "relative to your direction of travel. The beacon also brightens and raises its pitch when the "
     "target is ahead and lowers it behind, and a soft chirp slides up for a target above and down "
     "for one below.\n"
-    "Controls: Next and Previous item step the target ring. Next Enemy "
-    "reads the city list, Previous Enemy reads your status, and Next "
-    "Waiting Ally re-reads the current target.\n"
+    "Controls: Next and Previous item step the target ring, preview story lines, "
+    "or move a tracked menu row; Previous and Next value change an options toggle. "
+    "Next Enemy reads the city list, menu item list or battle opponent; Previous "
+    "Enemy reads your status or your fighter; Next Waiting Ally re-reads the current "
+    "target or story line.\n"
     "Field health: your side's field health (which carries between fights and refills near "
     "a city) is spoken on request and announced when it falls through 80, 50 or 30 percent; "
     "the enemy target also carries its health. The mission countdown timer is spoken on "
@@ -5152,10 +5154,12 @@ const Adapter kDragonBallZAnotherRoad = {
     "Enemy reads the opponent, Previous Enemy reads your fighter. The frame watch announces "
     "the matchup when a battle starts, each side crossing below half and critical, and a "
     "knockout (you are down / opponent is down), and Time up when the battle clock reaches zero "
-    "(a no-time-limit clock stays silent). Not detected yet: Ready/Fight intro calls, guard "
-    "breaks, counters, ring-out bounds and in-fight distance (fighter positions are not mapped). "
-    "Not mapped yet: the results screen rank "
-    "and stars, and the battle pause row values (the pause rows themselves are read).\n"
+    "(a no-time-limit clock stays silent). After a fight the result panel speaks its rank letter, "
+    "the Time, Tech and Health stars, and the zenie total with this battle's award; the victory "
+    "splash says \"Victory screen.\"\n"
+    "Still open: Ready/Fight intro calls, guard breaks, counters, ring-out bounds and in-fight "
+    "distance in battle (fighter positions are not mapped); Chapter Select node names and "
+    "availability flags; the Booster pick screen; and the sound volume slider values.\n"
     "Supported version: Dragon Ball Z: Shin Budokai - Another Road, USA "
     "(ULUS10234).",
 };

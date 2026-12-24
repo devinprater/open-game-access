@@ -1417,8 +1417,7 @@ private fun PspStateGroup(session: PspGameSession, say: (String) -> Unit) {
  * carried into AdapterLibraryData by the library generator), titled as
  * iOS titles them, and nothing else — a command an adapter does not
  * support is not invented here, and one it does is not dropped. A game
- * with no adapter, or an adapter whose supported set is empty (DBZ:
- * Another Road speaks on its own and answers the pad echoes), renders
+ * with no adapter, or an adapter whose supported set is empty, renders
  * no group at all.
  *
  * A refused command speaks the refusal — iOS's two lines, chosen the
