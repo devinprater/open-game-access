@@ -94,18 +94,23 @@ Done and live-verified:
   `limit*60 - tick` the HUD timer uses (matched the printed timer at 36 s, 11 s and Time Up).
   Spoken on request and at 30 / 10 / 5 s and time up.
 - Clear Condition and Mission text from the loaded MSG_AR_CLEAR / MSG_AR_MISSION containers,
-  for chapter index 0 only (CLEAR_00 / MISSION_01_00 matched the chapter-1 stage).
+  selected the game's way: field slot 0x08A85160 -> 38-byte slot->mission-id table
+  0x089B1ACF -> mission id (CLEAR[id], MISSION[id+1]_[step], step at 0x08A85164). Live at
+  slot 1 -> id 0 (CLEAR_00 / MISSION_01_00); nonzero ids host-tested.
+- Senzu Bean counters: both sides read from the HUD plate (0x08A8ADE0, word 0 = entity slot)
+  and entity +0x68 (loaded from stage record +0x1D8, decremented on defeat, moved by the
+  "Give <name> a Senzu Bean?" transfer). Live chapter-1 field: both 0, HUD `Left / 0`.
 - Sides fixed: the game splits by entity SLOT range (0..2 player, 3..0x24 enemy), not by
   `team >= 2`; live Dabura is slot 3, team 1, and the old code counted him as a player.
 
 Still open / scoped negatives:
-- Senzu Beans remaining — NOT FOUND under the decompile + AR state/container/entity search;
-  the HUD showed `Left / 0` for both sides in chapter 1. The ally read speaks
-  "Senzu count not tracked yet."
+- (Senzu Beans remaining — LOCATED 2026-12-24: entity +0x68 via the HUD plate; see above. The
+  earlier NOT FOUND note was superseded.) A live field with a nonzero count was not reached
+  (chapter 1 only); the nonzero case is decompile + stage data.
 - WHICH enemy is attacking WHICH city — not stored; entity +0x80 bit 0 is only a transient
   in-range bit cleared every tick.
-- Clear/Mission index mapping beyond chapter index 0 — unverified (7-index AR_CHAPTER vs 24
-  clear strings / 72 mission entries); refused rather than guessed.
+- Clear/Mission index mapping beyond mission id 0 — closed 2026-12-24 by the field-slot
+  selector (see above); nonzero ids host-tested only.
 - Dragon Balls / other mission objects for the mission types that use them.
 - Mission completion state (the 0x089B3BD3/0x089B3C23 38-byte map tables are a lead).
 

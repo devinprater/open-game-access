@@ -81,16 +81,19 @@ number the game itself does not act on.
   is `entity + 0x80` bit 0, cleared for every live entity each tick by `FUN_0001adf4` and set
   while in range — a transient bit, not a pair. Naming the attacker needs a new instrument, not
   a different address.
-- **The mission text and its completion state.** ✅ The STRINGS are read now (2026-12-23):
-  `MSG_AR_CLEAR` / `MSG_AR_MISSION` from the loaded containers, live-verified for chapter
-  index 0 only (`Clear condition: Defeat Dabura in a limited time!`,
-  `Mission: Don't let any city's health fall below 70%!`). The active-mission INDEX mapping
-  for later chapters and the pass/fail state are still open; the 38-byte tables at
-  `0x089B3BD3` / `0x089B3C23` map 38 slots to ids 0..24 with `0xff` holes.
-- **Senzu Beans** (how many times an enemy can still be beaten). NOT FOUND: searched the
-  decompiled field module/HUD functions, the `!FLD` stage container, the AR state at mission
-  start and Time Up, and the entity fields; the HUD showed `Left / 0` for both sides in
-  chapter 1. The reader says "Senzu count not tracked yet." on an ally read.
+- **The mission text and its completion state.** ✅ The STRINGS are read (2026-12-23) and the
+  SELECTION is mapped (2026-12-24): `FUN_00015f40`/`00015efc` use the field slot
+  (`0x08A85160`) -> 38-byte slot->mission-id table (`0x089B1ACF`) -> mission id ->
+  `MSG_AR_CLEAR[id]` / `MSG_AR_MISSION[id+1]_[step]` (step at `0x08A85164`). Live at slot 1 ->
+  id 0 (`Clear condition: Defeat Dabura in a limited time!`,
+  `Mission: Don't let any city's health fall below 70%!`). Ids > 0 host-tested only; the
+  pass/fail state is still open. (The 38-byte table at `0x089B3BD3` is a second copy of the
+  slot table; `0x089B3C23` is the event-variant table from `FUN_00021ecc`, not a stage map.)
+- **Senzu Beans** ✅ FOUND (2026-12-24): entity `+0x68` of the entity named by the side's HUD
+  plate (`0x08A8ADE0 + side*0xC`, word 0 = slot); the HUD box draws row `count` of a 72x120
+  sheet via `FUN_0001cc50`/`FUN_0001c928`. Loaded from stage record `+0x1D8` (AFS `!FLD`
+  record `+0x20`), decremented on defeat, moved by the "Give <name> a Senzu Bean?" transfer.
+  Live chapter-1 field: both sides 0, matching the HUD's `Left / 0`; later stages carry 1..3.
 - **City names, field health, timer — SOLVED (2026-12-23).** `city +0x04` is the MSG_AR_CITY
   name id (live 1/0/2 = South Village / City A / City B); `entity +0x5C/+0x60` are int field
   health (FUN_0001964c); the countdown is `limit*60 - tick` with `tick` at AR state 0x08A8A6E0

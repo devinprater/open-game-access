@@ -183,6 +183,13 @@ static const uint32_t T_AR_CITY_PTR = 0x08A8B408u;
 static const uint32_t T_AR_MISSION_PTR = 0x08A8B4F4u;
 static const uint32_t T_AR_CLEAR_PTR = 0x08A8B4FCu;
 static const uint32_t T_AR_CITY = 0x089A0000u, T_AR_MISSION = 0x089A2000u, T_AR_CLEAR = 0x089A4000u;
+/// Senzu plates (two 0xC-byte structs at 0x08A8ADE0) and the mission-slot selector
+/// (slot 0x08A85160, step 0x08A85164, 38-byte slot->mission-id table 0x089B1ACF).
+static const uint32_t T_AR_SIDE_PLATE = 0x08A8ADE0u;
+static const uint32_t T_AR_MISSION_SLOT = 0x08A85160u;
+static const uint32_t T_AR_MISSION_STEP = 0x08A85164u;
+static const uint32_t T_AR_SLOT_TABLE = 0x089B1ACFu;
+static const uint32_t ENT_SENZU = 0x68u;
 
 static void arMsgContainer(uint32_t c, uint32_t ptrAddr,
                            const char* const* names, const char* const* texts, int n)
@@ -211,16 +218,35 @@ static void arCityFixture(void)
 }
 static void arMissionFixture(void)
 {
-    static const char* names[3] = { "MSG_AR_MISSION_01_00", "MSG_AR_MISSION_01_01", "MSG_AR_MISSION_01_02" };
+    static const char* names[6] = {
+        "MSG_AR_MISSION_01_00", "MSG_AR_MISSION_01_01", "MSG_AR_MISSION_01_02",
+        "MSG_AR_MISSION_02_00", "MSG_AR_MISSION_02_01", "MSG_AR_MISSION_02_02" };
     // The real container strings are printf templates: quoted, with a newline and "%%".
-    static const char* texts[3] = { "\"Don't let any city's\nhealth fall below 70%%!\"", "Mission 01", "Mission 02" };
-    arMsgContainer(T_AR_MISSION, T_AR_MISSION_PTR, names, texts, 3);
+    static const char* texts[6] = {
+        "\"Don't let any city's\nhealth fall below 70%%!\"", "Mission 01", "Mission 02",
+        "\"Second mission\nrule.\"", "\"Variant one\nrule.\"", "Mission 04" };
+    arMsgContainer(T_AR_MISSION, T_AR_MISSION_PTR, names, texts, 6);
 }
 static void arClearFixture(void)
 {
-    static const char* names[1] = { "MSG_AR_CLEAR_00" };
-    static const char* texts[1] = { "\"Defeat Dabura in a\nlimited time!\"" };
-    arMsgContainer(T_AR_CLEAR, T_AR_CLEAR_PTR, names, texts, 1);
+    static const char* names[2] = { "MSG_AR_CLEAR_00", "MSG_AR_CLEAR_01" };
+    static const char* texts[2] = { "\"Defeat Dabura in a\nlimited time!\"", "\"Defeat the second boss!\"" };
+    arMsgContainer(T_AR_CLEAR, T_AR_CLEAR_PTR, names, texts, 2);
+}
+/// Field slot -> slot table entry -> mission id/step selector (the game's own inputs).
+static void arSlotFixture(int slot, int step, int missionId)
+{
+    w32(T_AR_MISSION_SLOT, (uint32_t) slot);
+    w32(T_AR_MISSION_STEP, (uint32_t) step);
+    if (slot >= 0 && slot < 38) w8(T_AR_SLOT_TABLE + (uint32_t) slot, (uint8_t) missionId);
+}
+/// One side's HUD plate names the entity slot whose Senzu box is on screen; the count is
+/// entity +0x68.
+static void SenzuSet(int side, int entitySlot, int beans)
+{
+    w32(T_AR_SIDE_PLATE + (uint32_t) side * 0xCu, (uint32_t) entitySlot);
+    if (entitySlot >= 0 && entitySlot < 0x25)
+        w32(ENT_BASE + (uint32_t) entitySlot * ENT_STRIDE + ENT_SENZU, (uint32_t) beans);
 }
 static void arTimerFixture(int tickFrames, int limitSec)
 {
@@ -2754,42 +2780,127 @@ int main(void)
     setup();
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u); w8(AR_CHAPTER, 0);
-    arMissionFixture(); arClearFixture();
+    arMissionFixture(); arClearFixture(); arSlotFixture(1, 0, 0);   // live chapter-1 slot
     clear();
     oga::CM(oga::Command::Status);
     ok("Status speaks the Clear Condition from the game's container (quotes and %% cleaned)",
        said("Clear condition: Defeat Dabura in a limited time!"));
     ok("Status speaks the active Mission text from the game's container",
        said("Mission: Don't let any city's health fall below 70%!"));
-    w8(AR_CHAPTER, 1);
+
+    // A different field slot whose table entry is another mission id (3 -> id 1): CLEAR is
+    // indexed by the mission id and MISSION by id*3 + step.
+    arSlotFixture(3, 0, 1);
     clear();
     oga::CM(oga::Command::Status);
-    ok("an unverified chapter refuses the mission text instead of naming a wrong string",
-       said("Mission text not mapped for this chapter.") && !said("Clear condition") && !said("Mission:"));
+    ok("a nonzero mission id selects its own Clear Condition (id 1 -> CLEAR_01)",
+       said("Clear condition: Defeat the second boss!"));
+    ok("a nonzero mission id selects its own Mission text (id 1 -> MISSION_02_00)",
+       said("Mission: Second mission rule."));
+    arSlotFixture(3, 1, 1);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("the mission chain step selects the variant (step 1 -> MISSION_02_01)",
+       said("Mission: Variant one rule."));
+    ok("the chain step does not change the Clear Condition",
+       said("Clear condition: Defeat the second boss!"));
 
-    // ---- Senzu Bean counters are not located: the ally read refuses rather than staying silent
+    // The table's own sentinels (255, and 24) mean "no mission": refuse, name nothing.
+    arSlotFixture(2, 0, 255);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("a table sentinel (255) refuses the mission text instead of naming a wrong string",
+       said("Mission text not mapped for this stage.") && !said("Clear condition") && !said("Mission:"));
+    arSlotFixture(2, 0, 24);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("the table's 24 sentinel (FUN_00015230 rejects >= 0x18) also refuses",
+       said("Mission text not mapped for this stage.") && !said("Clear condition"));
+    arSlotFixture(99, 0, 0);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("an out-of-range field slot refuses the mission text",
+       said("Mission text not mapped for this stage.") && !said("Clear condition"));
+
+    // Mapped slot but the containers are not resident: a different refusal.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    arSlotFixture(1, 0, 0);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("a mapped mission with no loaded containers says the text is unavailable",
+       said("Mission text unavailable.") && !said("not mapped") && !said("Clear condition"));
+
+    // ---- Senzu Bean counters: the HUD plate names the entity slot, entity +0x68 is the count
     setup();
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
     EntitySet(0, 0, 0.f, 0.f);
     EntitySet(1, 0, 100.f, 0.f);
+    SenzuSet(0, 0, 3);
     clear();
     oga::CM(oga::Command::MenuNext);     // no enemies, no cities -> Ally 1
-    ok("reading an ally speaks the Senzu-count refusal instead of omitting it",
-       said("Ally 1") && said("Senzu count not tracked yet."));
+    ok("reading an ally speaks your own Senzu count (plate slot 0 -> entity +0x68 = 3)",
+       said("Ally 1") && said("3 Senzu beans left.") && !said("not tracked"));
+    ok("the Senzu line is separate from the ally's distance line", said("right here"));
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(1, 0, 100.f, 0.f);
+    SenzuSet(0, 0, 1);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("a single bean reads singular (1 Senzu bean left.)",
+       said("1 Senzu bean left."));
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(1, 0, 100.f, 0.f);
+    SenzuSet(0, 0, 0);
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("zero beans says no beans are left", said("No Senzu beans left."));
+    // Enemy read (the ring starts on enemies): its plate is side 1, entity slot 3.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(3, 1, 300.f, 0.f);
+    SenzuSet(1, 3, 2);
+    clear();
+    oga::CM(oga::Command::NextUnactedAlly);   // re-reads the ring's starting target (an enemy)
+    ok("reading an enemy speaks that enemy's Senzu count (plate side 1 -> entity 3 = 2)",
+       said("Enemy 1") && said("2 Senzu beans left."));
+    // Refusal: a plate that names no live entity must not name a number.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(1, 0, 100.f, 0.f);
+    SenzuSet(0, -1, 0);                  // plate slot -1
+    clear();
+    oga::CM(oga::Command::MenuNext);
+    ok("an invalid HUD plate refuses the Senzu count instead of guessing",
+       said("Ally 1") && said("Senzu count not tracked yet.") && !said("Senzu beans left"));
 
     // ---- DumpState logs the new field state (diagnostics, never speech)
     setup();
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u); w8(AR_CHAPTER, 0);
-    arMissionFixture(); arClearFixture(); arTimerFixture(1442, 60);
+    arMissionFixture(); arClearFixture(); arTimerFixture(1442, 60); arSlotFixture(1, 0, 0);
     EntitySet(0, 0, 0.f, 0.f); EntityHealthSet(0, 2500, 2500, 0);
+    EntitySet(3, 1, 300.f, 0.f);
+    SenzuSet(0, 0, 4); SenzuSet(1, 3, 1);
     clear();
     oga::CM(oga::Command::DumpState);
-    ok("DumpState logs the timer, entity health, mission text and the Senzu negative",
+    ok("DumpState logs the timer, entity health, mission text and both Senzu counts",
        logged("DBZAR timer tick=1442 limit_sec=60 left_sec=35") &&
        logged("DBZAR enthp[0]") && logged("DBZAR clear:") && logged("DBZAR mission:") &&
-       logged("DBZAR senzu: no counter located"));
+       logged("DBZAR missionid slot=1 id=0 step=0") &&
+       logged("DBZAR senzu side=0 count=4") && logged("DBZAR senzu side=1 count=1"));
 
     // ---- the liveness gate covers every new field read: AR_MODE alone must not speak a timer
     setup();

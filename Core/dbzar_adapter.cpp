@@ -46,13 +46,15 @@
  * FIELD-MODE REMAINDER (2026-12-23): city names (city +0x04 -> loaded MSG_AR_CITY text),
  *   player-side field health (entity +0x5C/+0x60, written by FUN_0001964c), the mission
  *   countdown (AR state +0x00 tick, limit = **(int**)(AR+0x6F4), the same arithmetic the
- *   HUD timer uses), and the Clear Condition / Mission strings from the loaded MSG_AR_CLEAR
- *   and MSG_AR_MISSION containers (index mapping live-verified for chapter 1 only).
+ *   HUD timer uses), the Clear Condition / Mission strings from the loaded MSG_AR_CLEAR and
+ *   MSG_AR_MISSION containers (selected by the field slot through the game's own 38-byte
+ *   slot->mission-id table, 0x089B1ACF), and both sides' Senzu Bean counters (the HUD plate
+ *   at 0x08A8ADE0 -> entity +0x68).
  *
  * ⛔ WHAT THIS DOES NOT DO, stated so nobody hunts for it: it does not track WHICH enemy is
  *   attacking a city (the city module knows which entity is in range but does not store
  *   which one; entity +0x80 bit 0 is only a transient in-range bit), it does not count
- *   Senzu Beans (the counters are not located; the ally read says so), and it does not read
+ *   the per-city attacker (not stored by the game), and it does not read
  *   the mission completion state. Those are open, not done.
  *
  * MENUS, CHARACTER SELECT, STAGE SELECT (added 2026-12-22; see the reader sections below
@@ -141,6 +143,37 @@ constexpr uint32_t AR_MODE    = 0x089B51D4u;  // EBOOT .data, static
 /// still running" -- it does not refuse on the Time Up screen.
 constexpr uint32_t FIELD_LIVE  = 0x089B03E4u;  // a pointer while the field tasks are resident
 constexpr uint32_t AR_CHAPTER = 0x089B51D5u;
+
+/// ---- Senzu Bean counters (live + decompile, 2026-12-24) --------------------------------
+/// The field HUD's two bottom-corner Senzu boxes are drawn by FUN_0001cc50 -> FUN_0001c928:
+/// the box's row is the Senzu count of the entity named by the side's HUD plate
+/// (FUN_000219c8(side) = 0x08A8ADE0 + side*0xC; word 0 is the entity slot), and the count is
+/// entity +0x68. FUN_00025f10 loads +0x68 from the stage record's +0x1D8 at field start,
+/// FUN_0000dd6c / FUN_0000d198 decrement it when that side loses a battle (removing the
+/// entity at -1), and FUN_000250f8's "Give <name> a Senzu Bean?" transfer moves one bean
+/// from the player entity to a fallen ally. LIVE (Time Up field, chapter 1): both plates
+/// read slot 0 and slot 3, both entities read +0x68 = 0 and the HUD boxes read "Left / 0".
+constexpr uint32_t AR_SIDE_PLATE   = 0x08A8ADE0u;  // two 0xC-byte per-side HUD plate structs
+constexpr uint32_t AR_PLATE_STRIDE = 0x0Cu;
+constexpr uint32_t AR_PLATE_SLOT   = 0x00u;        // i32 entity slot whose box is on screen
+constexpr uint32_t ENT_SENZU       = 0x68u;        // i32 Senzu Beans left (lives)
+
+/// ---- Clear Condition / Mission text selection (decompile + live, 2026-12-24) ------------
+/// The game does NOT select mission text by chapter index. FUN_00015f40 / FUN_00015efc and
+/// the [AR MSN] state's Zeni display (FUN_00016000) read the current field/mission slot at
+/// 0x08A85160 (iRam00001610), look it up in a 38-byte slot->mission-id table at 0x089B1ACF
+/// (live-computed by the game's own relocated instruction: lui 0x089b / addiu 0x1ad0, lbu -1
+/// (base+slot); the same 38 values appear at 0x089B3BD3 in the loaded image), and index
+/// MSG_AR_MISSION by missionId*3 + step (step at 0x08A85164). The 24-entry MSG_AR_CLEAR
+/// container is 1:1 with mission ids (0..23). Table values 255 and 24 are the game's own
+/// "no mission" sentinels (FUN_00015230 rejects >= 0x18). LIVE: chapter-1 field slot 1 ->
+/// table[1] = 0 -> CLEAR_00 "Defeat Dabura in a limited time!" / MISSION_01_00 (70% rule),
+/// which is the pair the adapter already spoke for chapter 1.
+constexpr uint32_t AR_MISSION_SLOT = 0x08A85160u;  // i32 field/mission slot (0..37)
+constexpr uint32_t AR_MISSION_STEP = 0x08A85164u;  // i32 mission chain step (0..2; -1 idle)
+constexpr uint32_t AR_SLOT_TABLE   = 0x089B1ACFu;  // 38-byte slot -> mission id
+constexpr int AR_SLOT_TABLE_LEN    = 38;
+constexpr int AR_MISSION_ID_MAX    = 23;
 
 constexpr uint32_t RAM_LO = 0x08800000u;      // PSP user RAM
 constexpr uint32_t RAM_HI = 0x0A000000u;
@@ -3423,6 +3456,23 @@ static void CityLabel(int slot, int nameId, char* out, int cap)
     else                                              snprintf(out, cap, "City %d", slot + 1);
 }
 
+/// The current field's mission id (0..23) and chain step (0..2), from the game's own
+/// selector inputs: the field slot at 0x08A85160 and its 38-byte slot->mission-id table at
+/// 0x089B1ACF. Refuses on an out-of-range slot or a sentinel id (255 / 24).
+static bool MissionIdForSlot(int* outId, int* outStep)
+{
+    if (!InRam(AR_SLOT_TABLE, AR_SLOT_TABLE_LEN)) return false;
+    int slot = RI32(AR_MISSION_SLOT);
+    if (slot < 0 || slot >= AR_SLOT_TABLE_LEN) return false;
+    int id = (int) R8(AR_SLOT_TABLE + (uint32_t) slot);
+    if (id < 0 || id > AR_MISSION_ID_MAX) return false;
+    int step = RI32(AR_MISSION_STEP);
+    if (step < 0 || step > 2) step = 0;
+    if (outId) *outId = id;
+    if (outStep) *outStep = step;
+    return true;
+}
+
 /// MSG_AR_MISSION_<chapter>_<variant> from the loaded mission container. `chapter` is the
 /// 1-based chapter number (chapter 1 = index 0).
 static bool MissionText(int chapterNo, int variant, char* out, int cap)
@@ -3519,6 +3569,34 @@ static bool ReadEntHealth(int slot, int* cur, int* max, int* charId)
     return true;
 }
 static int EntPct(int cur, int max) { return max > 0 ? (int)((float) cur / (float) max * 100.0f + 0.5f) : -1; }
+
+static bool EntityAt(int i, float* x, float* y, float* z, int* team);
+
+/// Senzu Beans left for one side: the entity slot comes from that side's HUD plate
+/// (0x08A8ADE0 + side*0xC, side 0 = player / 1 = enemy) and the count from entity +0x68.
+/// Fails closed: an out-of-range plate slot, an unused entity, or a nonsense count says so
+/// instead of naming a number.
+static bool ReadSenzu(int side, int* out)
+{
+    if (side < 0 || side > 1) return false;
+    uint32_t plate = AR_SIDE_PLATE + (uint32_t) side * AR_PLATE_STRIDE;
+    if (!InRam(plate, AR_PLATE_STRIDE)) return false;
+    int slot = RI32(plate + AR_PLATE_SLOT);
+    if (slot < 0 || slot >= ENT_COUNT) return false;
+    if (!EntityAt(slot, nullptr, nullptr, nullptr, nullptr)) return false;
+    uint32_t b = ENT_BASE + (uint32_t) slot * ENT_STRIDE;
+    int n = RI32(b + ENT_SENZU);
+    if (n < 0 || n > 99) return false;
+    if (out) *out = n;
+    return true;
+}
+
+static void FormatSenzu(int n, char* out, int cap)
+{
+    if (n <= 0)      snprintf(out, cap, "No Senzu beans left.");
+    else if (n == 1) snprintf(out, cap, "1 Senzu bean left.");
+    else             snprintf(out, cap, "%d Senzu beans left.", n);
+}
 
 /// Spoken name for a field entity: the roster name for the character id when the roster
 /// table answers (live: id 23 = "Future Trunks", id 21 = "Dabura"), else a positional
@@ -3936,32 +4014,32 @@ static void CmdStatus(void)
         SayRaw(line, Priority::High, "dbzar", nullptr);
     }
 
-    // Clear Condition and Mission text from the loaded #MSG containers.
-    // ⛔ MAPPING SCOPE: the index mapping below is LIVE-VERIFIED FOR CHAPTER INDEX 0 ONLY
-    // (CLEAR_00 = "Defeat Dabura in a limited time!", MISSION_01_00 = the 70% rule: the
-    // chapter-1 field mission observed on 2026-12-23). AR_CHAPTER is a 7-entry story-chapter
-    // index while the clear/mission tables hold 24 chapters / 72 entries, so the index rule
-    // for later chapters is NOT proven; it refuses there rather than naming a wrong string.
+    // Clear Condition and Mission text from the loaded #MSG containers, selected the way the
+    // game selects them: field slot -> 38-byte slot table -> mission id; CLEAR is indexed by
+    // that id and MISSION by id*3 + step (see AR_SLOT_TABLE). LIVE at chapter-1 slot 1:
+    // id 0 -> CLEAR_00 / MISSION_01_00. Refuses when the slot or table gives no mission.
     {
         bool spoke = false;
-        if (ChapterIndex() == 0) {
+        int mid = -1, mstep = 0;
+        if (MissionIdForSlot(&mid, &mstep)) {
             char txt[200];
-            if (ClearText(0, txt, sizeof txt)) {
+            if (ClearText(mid, txt, sizeof txt)) {
                 snprintf(line, sizeof line, "Clear condition: %s", txt);
                 SayRaw(line, Priority::High, "dbzar", nullptr);
                 spoke = true;
             }
-            if (MissionText(1, 0, txt, sizeof txt)) {
+            if (MissionText(mid + 1, mstep, txt, sizeof txt)) {
                 snprintf(line, sizeof line, "Mission: %s", txt);
                 SayRaw(line, Priority::High, "dbzar", nullptr);
                 spoke = true;
             }
         }
         if (!spoke) {
-            // Distinct refusals: chapter 1 with no container loaded is "unavailable", while a
-            // later chapter's unverified index mapping is "not mapped".
-            SayRaw(ChapterIndex() == 0 ? "Mission text unavailable."
-                                       : "Mission text not mapped for this chapter.",
+            // Distinct refusals: a mapped mission whose containers are not loaded is
+            // "unavailable", while an unmapped slot/table entry is "not mapped".
+            int tmpId = -1, tmpStep = 0;
+            SayRaw(MissionIdForSlot(&tmpId, &tmpStep) ? "Mission text unavailable."
+                                                      : "Mission text not mapped for this stage.",
                    Priority::Normal, "dbzar", nullptr);
         }
     }
@@ -3984,11 +4062,22 @@ static void CmdRingHere(void)
         SayRaw(what, Priority::High, "dbzar", nullptr);
         return;
     }
-    if (g_ringKind == KindAlly) {
-        // Honest refusal: the Senzu-bean counters were NOT located (see the scoped negative in
-        // docs/research/dbzar-adapter-gaps.md). The ally read is where a player would look
-        // for them, so the gap is spoken instead of silently omitting the number.
-        SayRaw("Senzu count not tracked yet.", Priority::Normal, "dbzar", nullptr);
+    // Senzu Bean counts: the ally read reports YOUR beans (you are the one who hands them
+    // out), the enemy read reports how many revives that enemy has left. Both come from the
+    // side's HUD plate -> entity +0x68; if the plate or entity does not validate, refuse
+    // rather than omit the number silently.
+    {
+        int side = g_ringKind == KindAlly ? 0 : (g_ringKind == KindEnemy ? 1 : -1);
+        if (side >= 0) {
+            int beans = 0;
+            if (ReadSenzu(side, &beans)) {
+                char sb[64];
+                FormatSenzu(beans, sb, sizeof sb);
+                SayRaw(sb, Priority::Normal, "dbzar", nullptr);
+            } else {
+                SayRaw("Senzu count not tracked yet.", Priority::Normal, "dbzar", nullptr);
+            }
+        }
     }
     char line[192];
     float px = 0, pz = 0;
@@ -4059,17 +4148,30 @@ static void CmdDump(void)
             g_host->log(g_host->ctx, line);
         }
         char txt[200];
-        if (ChapterIndex() == 0) {
-            if (ClearText(0, txt, sizeof txt)) {
+        int mid = -1, mstep = 0;
+        if (MissionIdForSlot(&mid, &mstep)) {
+            if (ClearText(mid, txt, sizeof txt)) {
                 snprintf(line, sizeof line, "DBZAR clear: %.180s", txt);
                 g_host->log(g_host->ctx, line);
             }
-            if (MissionText(1, 0, txt, sizeof txt)) {
+            if (MissionText(mid + 1, mstep, txt, sizeof txt)) {
                 snprintf(line, sizeof line, "DBZAR mission: %.176s", txt);
                 g_host->log(g_host->ctx, line);
             }
+            snprintf(line, sizeof line, "DBZAR missionid slot=%d id=%d step=%d",
+                     (int) RI32(AR_MISSION_SLOT), mid, mstep);
+            g_host->log(g_host->ctx, line);
         }
-        g_host->log(g_host->ctx, "DBZAR senzu: no counter located (scoped negative)");
+        for (int side = 0; side < 2; side++) {
+            int beans = 0;
+            if (ReadSenzu(side, &beans)) {
+                snprintf(line, sizeof line, "DBZAR senzu side=%d count=%d", side, beans);
+                g_host->log(g_host->ctx, line);
+            } else {
+                snprintf(line, sizeof line, "DBZAR senzu side=%d unread", side);
+                g_host->log(g_host->ctx, line);
+            }
+        }
     }
     // Menu / character-select state, so a bug report shows which screen the reader saw.
     {
@@ -4446,8 +4548,9 @@ const Adapter kDragonBallZAnotherRoad = {
     "the enemy target also carries its health. The mission countdown timer is spoken on "
     "request and at 30, 10 and 5 seconds and time up. City names come from the game's own "
     "message container (South Village, City A, ...). The clear condition and mission rule "
-    "are read from the game's loaded message tables on chapter 1 (the live-verified mapping). "
-    "Senzu Bean counts are not tracked yet and the reader says so when an ally is read; "
+    "are read from the game's loaded message tables, selected by the field slot through the "
+    "game's own slot-to-mission table. Senzu Bean counts for your side and the enemy side are "
+    "read from the field HUD's own counters; "
     "the enemy-attacking-city pair is not stored by the game.\n"
     "Menus: the reader follows the game's menu screens (main menu, Arcade, "
     "Z Trial, Profile Card, Options and its submenus, and any other screen the "
