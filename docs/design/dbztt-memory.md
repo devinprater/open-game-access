@@ -169,6 +169,59 @@ Also re-verified live this session: the resident fingerprint strings and text
 tables (table above), the four slots reading 0/0 at boot, the field gate reading
 zeros at boot, and the dialogue script region scanning empty at boot.
 
+### Live proof in the OGA core (the shipped PPSSPP embedding)
+
+Grade: **the game booted in OGA's own PokeCore PSP path (the PPSSPP embedding the
+app uses), the registry selected `dbztt` by `ULUS10537`, the adapter attached at
+frame 21 and answered WhereAmI** — no debugger, no dump.
+
+`scripts/psp-tt-live-proof-main.cpp` is the proof main (same shape as
+`psp-live-proof-main.cpp`). Its linked binary lives at
+`~/oga-ppsspp-proof/tt-live-proof`; link recipe:
+
+```
+g++ -O1 -g -std=c++17 -I Core -I Sources/CPokeCore/include \
+    scripts/psp-tt-live-proof-main.cpp -c -o ~/oga-ppsspp-proof/tt-live-main.o
+# archive Vendor/hostobj/*.o (current build-host objects, incl. dbztt_adapter.o)
+# + ~/oga-ppsspp-proof/host-obj/*.o EXCLUDING the stale g_* glue copies
+#   (g_adapters.o, g_pokecore.o, g_announce.o, g_dbzar_adapter.o) and proof-main.o,
+# keeping g_psp_core.o and g_alttp_adapter.o (ppsspp-lang TUs build-host does not cover)
+g++ -O1 -g ~/oga-ppsspp-proof/tt-live-main.o ~/oga-ppsspp-proof/libttlive.a \
+    -o ~/oga-ppsspp-proof/tt-live-proof -lz -lpthread -ldl -lm -lEGL -lGL \
+    ~/ffmpeg-host/lib/libavformat.a ~/ffmpeg-host/lib/libavcodec.a \
+    ~/ffmpeg-host/lib/libswresample.a ~/ffmpeg-host/lib/libswscale.a \
+    ~/ffmpeg-host/lib/libavutil.a
+PPSSPP_ASSETS=~/oga-ppsspp-proof/asset-subset ./tt-live-proof <TT.cso> ~/oga-ppsspp-proof/host-save 600
+```
+
+Observed (abridged):
+
+```
+LIVE: adapter id=dbztt name=Dragon Ball Z: Tenkaichi Tag Team code=ULUS10537
+LIVE-LOG: dbztt: build fingerprint mismatch   (x20: the ELF is not in RAM yet while booting)
+LIVE-LOG: dbztt: attached (ULUS10537)
+LIVE: adapter ready at frame 21
+LIVE-SAY: Not in a battle.
+LIVE-LOG: DBZTT phase=inactive fingerprint=1
+LIVE-LOG: DBZTT slot[0..3] cur=0 max=0 gauge=0 gaugeMax=0 populated=0
+LIVE-LOG: DBZTT stats maxDamage=0 maxHit=0
+LIVE-LOG: DBZTT field 0x08B6A08C=0.00 0.00 0.00 plausible=0 alt 0x08B69E0C=0.00 0.00 0.00
+LIVE-PASS: live RAM attaches, readies, and answers
+```
+
+The early `build fingerprint mismatch` lines are the core retrying attach
+(`poke_adapter_ready`) on each poll until the EBOOT strings are resident; refusal
+until they are is the intended behaviour. Status' line was queued behind
+WhereAmI's and needs frames to drain (the host test drains the queue).
+
+⚠️ Archive-link trap found while doing this: `~/oga-ppsspp-proof/host-obj/` still
+carries old `g_*.o` OGA-glue objects (g_adapters.o, g_pokecore.o, ...); an archive
+that includes them can satisfy `oga::find_by_game_code` from the STALE
+g_adapters.o (no kDbztt) while the current Vendor/hostobj/adapters.o sits unused —
+the symptom is `adapter id=(none)` with a correct game code. Exclude the stale
+copies and keep only the ppsspp-lang objects build-host does not compile
+(g_psp_core.o, g_alttp_adapter.o).
+
 ## Still to verify live (next cards)
 
 - A real battle: read all four slots against the on-screen bars and confirm the
