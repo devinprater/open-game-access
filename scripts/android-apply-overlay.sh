@@ -128,16 +128,55 @@ else:
 PY
 
 # ---------------------------------------------------------------------------
-# 3. Manifest: APPEND our activity to upstream's application block.
-#    Replacing the manifest deleted every upstream activity.
+# 3. Manifest: APPEND our activity to upstream's application block,
+#    and set the user-visible labels (application + ROM list) to
+#    Open Game Access. Replacing the manifest deleted every
+#    upstream activity.
 # ---------------------------------------------------------------------------
 say "adding our launcher activity to the upstream manifest"
 python3 - "$FRONTEND" <<'PY'
-import sys, os
+import sys, os, re
 m = os.path.join(sys.argv[1], "app/src/main/AndroidManifest.xml")
 s = open(m, encoding="utf-8").read()
+orig = s
+
+# The user-visible name of this app is Open Game Access, full stop. Upstream's
+# `app_name` string is theirs and stays untouched (section 2), but the merged
+# manifest is what Android actually shows: the <application> label is the name
+# in Settings / the app list, and a launcher activity without its own label
+# inherits it. Upstream's labels resolve to "melonDS" / "melonDS Dev", so
+# point both the application label and the upstream ROM list's label at our
+# own key (oga_app_name, added in section 2).
+def set_label(tag_pattern, text):
+    mm = re.search(tag_pattern, text, re.S)
+    if not mm:
+        return text, False
+    tag = mm.group(0)
+    if 'android:label="@string/oga_app_name"' in tag:
+        return text, False
+    if 'android:label="' in tag:
+        newtag = re.sub(r'android:label="[^"]*"',
+                        'android:label="@string/oga_app_name"', tag, count=1)
+    else:
+        newtag = re.sub(r'<(application|activity|activity-alias)\b',
+                        r'<\1 android:label="@string/oga_app_name"', tag, count=1)
+    return text[:mm.start()] + newtag + text[mm.end():], True
+
+s, ch1 = set_label(r'<application\b[^>]*>', s)
+print("   application label -> Open Game Access" if ch1 else
+      "   application label already Open Game Access (or no <application> tag)")
+s, ch2 = set_label(
+    r'<activity\b[^>]*android:name="me\.magnum\.melonds\.ui\.romlist\.RomListActivity"[^>]*>',
+    s)
+print("   RomListActivity label -> Open Game Access" if ch2 else
+      "   RomListActivity label already Open Game Access (or activity not found)")
+
 if "com.devin.opengameaccess.MainActivity" in s:
-    print("   already present; nothing added"); sys.exit(0)
+    print("   our launcher activity already present; nothing added")
+    if s != orig:
+        open(m, "w", encoding="utf-8").write(s)
+        print("   wrote label changes")
+    sys.exit(0)
 activity = '''
         <!-- Open Game Access: the WebView host that runs the accessibility Lua
              scripts. ADDED to the upstream manifest, not replacing it. -->
