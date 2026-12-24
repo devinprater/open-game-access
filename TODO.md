@@ -118,13 +118,21 @@
   their static values. Both accessors were disassembled live to confirm them, and
   `scripts/dbzar-live-addresses.mjs` is committed so the next person does not re-derive it.
   Full map: `docs/research/dbzar-field-mode.md`.
-  Tests: 28 checks in `Core/dbzar_adapter_test.cpp` via `scripts/dbzar-adapter-test.sh`,
+  Tests: 328 checks in `Core/dbzar_adapter_test.cpp` via `scripts/dbzar-adapter-test.sh`,
   wired into `adapter-tests.sh`; mutation-proved (wrong bands, shifted base, removed mode
   gate, wrong stride, unordered list, empty slots as present must each fail). The new TU is
   in the SHARED list (`scripts/core-sources.sh`) and in every hand-written per-adapter list.
-  ⛔ OPEN, and not pretended otherwise: WHICH enemy is attacking a city (the proximity test
-  returns a boolean and never stores the entity), the mission text and its pass/fail, the
-  Senzu Bean counters, and any field-mode audio beacon. The adapter refuses to guess.
+  Field-mode remainder (2026-12-23, `docs/research/dbzar-field-remainder.md`): city names from
+  the MSG_AR_CITY container (city +0x04), player-side field health (entity +0x5C/+0x60) with
+  80/50/30 bands, the mission countdown (`limit*60 - tick` from AR state 0x08A8A6E0, the same
+  arithmetic the HUD timer draws), Clear Condition and Mission text from the loaded MSG
+  containers (chapter index 0 live-verified), and the side split fixed to the game's own entity
+  slot ranges (Dabura is slot 3 team 1 — the old `team >= 2` count called him a player).
+  ⛔ STILL OPEN, and not pretended otherwise: WHICH enemy is attacking a city (the proximity test
+  returns a boolean and never stores the entity; entity +0x80 bit 0 is only a transient in-range
+  bit), the Senzu Bean counters (not found; the ally read says "Senzu count not tracked yet."),
+  the clear/mission index mapping beyond chapter index 0 (refused), the mission pass/fail
+  state, and any field-mode audio beacon.
 
 - [x] **Birth by Sleep: the title-menu gate fires before the title is interactive (observed 2026-10-21).**
   With the converted ISO in the host core, the adapter is ready at frame 540 and says "Title menu.

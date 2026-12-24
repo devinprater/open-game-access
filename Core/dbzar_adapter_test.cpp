@@ -171,6 +171,80 @@ static void menuClearState(void)
 {
     for (uint32_t a = T_S; a < T_S + 0xAA0; a += 4) w32(a, 0);
 }
+// ---- AR field-message + state fixtures (live-verified 2026-12-23) ------------------
+// AR state base 0x08A8A6E0 = FUN_000213c4's live return (lui 0x08a9 / addiu 0xa6e0); +0x00
+// is the mission clock in frames and +0x6F4 a pointer to a pointer to the limit in SECONDS.
+// The three message-table words point at the loaded AR #MSG containers.
+static const uint32_t T_AR_STATE = 0x08A8A6E0u;
+static const uint32_t T_AR_TICK_ADDR = T_AR_STATE + 0x00u;
+static const uint32_t T_AR_TIME_PTR_ADDR = T_AR_STATE + 0x6F4u;
+static const uint32_t T_AR_LIMIT_ADDR = 0x089A6000u;
+static const uint32_t T_AR_CITY_PTR = 0x08A8B408u;
+static const uint32_t T_AR_MISSION_PTR = 0x08A8B4F4u;
+static const uint32_t T_AR_CLEAR_PTR = 0x08A8B4FCu;
+static const uint32_t T_AR_CITY = 0x089A0000u, T_AR_MISSION = 0x089A2000u, T_AR_CLEAR = 0x089A4000u;
+
+static void arMsgContainer(uint32_t c, uint32_t ptrAddr,
+                           const char* const* names, const char* const* texts, int n)
+{
+    w8(c, '!'); w8(c + 1, 'M'); w8(c + 2, 'S'); w8(c + 3, 'G');
+    w16(c + 0x12, (uint16_t) n);
+    uint32_t namesArr = c + 0x40, textsArr = c + 0x140;
+    uint32_t nameStr = c + 0x400, textStr = c + 0x800;
+    w32(c + 0x14, namesArr);
+    w32(c + 0x18, textsArr);
+    for (int i = 0; i < n; i++) {
+        uint32_t na = nameStr + (uint32_t) i * 0x20;
+        uint32_t ta = textStr + (uint32_t) i * 0x80;
+        menuPutAscii(na, names[i]);
+        menuPutUtf16(ta, texts[i]);
+        w32(namesArr + (uint32_t) i * 4, na);
+        w32(textsArr + (uint32_t) i * 4, ta);
+    }
+    w32(ptrAddr, c);
+}
+static void arCityFixture(void)
+{
+    static const char* names[3] = { "MSG_AR_CITY_00", "MSG_AR_CITY_01", "MSG_AR_CITY_02" };
+    static const char* texts[3] = { "City A", "South Village", "City B" };
+    arMsgContainer(T_AR_CITY, T_AR_CITY_PTR, names, texts, 3);
+}
+static void arMissionFixture(void)
+{
+    static const char* names[3] = { "MSG_AR_MISSION_01_00", "MSG_AR_MISSION_01_01", "MSG_AR_MISSION_01_02" };
+    // The real container strings are printf templates: quoted, with a newline and "%%".
+    static const char* texts[3] = { "\"Don't let any city's\nhealth fall below 70%%!\"", "Mission 01", "Mission 02" };
+    arMsgContainer(T_AR_MISSION, T_AR_MISSION_PTR, names, texts, 3);
+}
+static void arClearFixture(void)
+{
+    static const char* names[1] = { "MSG_AR_CLEAR_00" };
+    static const char* texts[1] = { "\"Defeat Dabura in a\nlimited time!\"" };
+    arMsgContainer(T_AR_CLEAR, T_AR_CLEAR_PTR, names, texts, 1);
+}
+static void arTimerFixture(int tickFrames, int limitSec)
+{
+    w32(T_AR_TICK_ADDR, (uint32_t) tickFrames);
+    w32(T_AR_TIME_PTR_ADDR, T_AR_LIMIT_ADDR);
+    w32(T_AR_LIMIT_ADDR, (uint32_t) limitSec);
+}
+static void EntityHealthSet(int slot, int cur, int max, int charId)
+{
+    uint32_t b = ENT_BASE + (uint32_t) slot * ENT_STRIDE;
+    w32(b + 0x5C, (uint32_t) cur);
+    w32(b + 0x60, (uint32_t) max);
+    w32(b + 0x44, (uint32_t) charId);
+}
+static void CityNameSet(int slot, int nameId)
+{
+    w32(CITY_BASE + (uint32_t) slot * CITY_STRIDE + 0x04u, (uint32_t) nameId);
+}
+
+static bool logged(const char* needle) {
+    for (int i = 0; i < NLOGGED; i++) if (strstr(LOGGED[i], needle)) return true;
+    return false;
+}
+
 static void charSelSet(int id, uint32_t phase)
 {
     w32(T_CS, 0x59414C50u); w32(T_CS + 4, 0x00005245u); w32(T_CS + 8, 0x004D4F43u);
@@ -754,7 +828,9 @@ int main(void)
     clear();
     oga::CM(oga::Command::Status);             // the same summary on its own command
     ok("Status speaks the field summary (cities average, enemy count)",
-       NSPOKEN == 1 && said("average 100 percent") && said("0 enemies"));
+       NSPOKEN >= 1 && said("average 100 percent") && said("0 enemies"));
+    ok("Status with no containers and no timer says so instead of staying silent",
+       said("No time limit.") && said("Mission text unavailable."));
 
     // 6. readiness follows the LIVE gate, not the mode flag and not the array alone
     // ⛔ TWO CASES, because one of them cannot distinguish the gate forms. Clearing AR_MODE is
@@ -837,8 +913,9 @@ int main(void)
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
     // two enemies, two cities, one ally
     EntitySet(0, 0, 0.f, 0.f);          // the player
-    EntitySet(1, 2, 400.f, 0.f);        // enemy A, east
-    EntitySet(2, 2, 0.f, 400.f);        // enemy B, south
+    EntitySet(3, 1, 400.f, 0.f);        // enemy A, east (slots 3.. are the enemy side)
+    EntitySet(4, 1, 0.f, 400.f);        // enemy B, south
+    EntitySet(1, 0, 300.f, 300.f);      // one ally on the player side
     CitySet(0, 0x0001, 900, 1000, 100.f, 0.f);
     CitySet(1, 0x0002, 500, 1000, 200.f, 0.f);
 
@@ -883,7 +960,7 @@ int main(void)
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
     EntitySet(0, 0, 0.f, 0.f);
-    EntitySet(1, 2, 400.f, 0.f);
+    EntitySet(3, 1, 400.f, 0.f);
     clear();
     oga::CM(oga::Command::NextUnactedAlly);
     ok("with no heading yet, the target is named but NO clock direction is given",
@@ -901,18 +978,18 @@ int main(void)
     // ⛔ THE TARGET IS PLACED RELATIVE TO WHERE THE PLAYER NOW IS (0,-200), NOT THE ORIGIN.
     // A target left at (400,0) would be SOUTH-EAST of them, and a test asserting "due east"
     // would then be testing the wrong thing while passing for the wrong reason.
-    EntitySet(1, 2, 0.f, -600.f);                  // due NORTH of the player
+    EntitySet(3, 1, 0.f, -600.f);                  // due NORTH of the player
     clear();
     oga::CM(oga::Command::NextUnactedAlly);
     ok("after flying north, a target due north reads straight ahead",
        said("straight ahead") && said("Enemy 1"));
 
-    EntitySet(1, 2, 400.f, -200.f);                // due EAST of the player
+    EntitySet(3, 1, 400.f, -200.f);                // due EAST of the player
     clear();
     oga::CM(oga::Command::NextUnactedAlly);
     ok("a target due east while flying north reads 3 o'clock", said("3 o'clock"));
 
-    EntitySet(1, 2, -400.f, -200.f);               // due WEST of the player
+    EntitySet(3, 1, -400.f, -200.f);               // due WEST of the player
     clear();
     oga::CM(oga::Command::NextUnactedAlly);
     ok("a target due west reads 9 o'clock", said("9 o'clock"));
@@ -930,7 +1007,7 @@ int main(void)
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
     EntitySet(0, 0, 0.f, 0.f);
-    EntitySet(1, 2, 400.f, 0.f);
+    EntitySet(3, 1, 400.f, 0.f);
     H.now_ms = 10000;
     oga::CM(oga::Command::NextUnactedAlly);           // seed the previous position
     EntitySet(0, 0, 0.f, -200.f);                     // move north: a heading now exists
@@ -946,7 +1023,7 @@ int main(void)
     setup();
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
-    EntitySet(1, 2, 400.f, 0.f);                   // an enemy, but no player-side entity
+    EntitySet(3, 1, 400.f, 0.f);                   // an enemy, but no player-side entity
     oga::CueSnapshot cs2{};
     ok("with no player row the cue refuses instead of pointing", !oga::CUE(&cs2));
 
@@ -1027,8 +1104,9 @@ int main(void)
     setup();
     oga::AT(&H);
     w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
-    EntitySet(0, 0, 0.f, 0.f);                       // the player, who is also the only ally
-    EntitySet(1, 2, 500.f, 0.f);                     // one enemy
+    EntitySet(0, 0, 0.f, 0.f);                       // the player
+    EntitySet(1, 0, 250.f, 0.f);                     // one ally on the player side
+    EntitySet(3, 1, 500.f, 0.f);                     // one enemy on the enemy side
     {
         bool sawEmptyCity = false, everyStepNamed = true;
         for (int step = 0; step < 6; step++) {
@@ -2572,6 +2650,156 @@ int main(void)
     oga::FR();
     ok("the next RESULT panel announces again",
        NSPOKEN == 1 && said("Result. Rank A."));
+
+    // ================================================================ 20. FIELD-MODE REMAINDER
+    // City names from the loaded MSG_AR_CITY container. city +0x04 is the name id; live-
+    // checked on a real stage: 1 -> "South Village", 0 -> "City A", 2 -> "City B".
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    arCityFixture();
+    CitySet(0, 0x0000, 840, 1500, -663.f, -809.f); CityNameSet(0, 1);    // South Village 56%
+    CitySet(1, 0x0000, 1500, 1500, -512.f, -2840.f); CityNameSet(1, 0); // City A 100%
+    CitySet(2, 0x0000, 1500, 1500, 1700.f, -600.f); CityNameSet(2, 2);  // City B 100%
+    EntitySet(0, 0, 0.f, 0.f);
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("city list speaks the game's own city name instead of 'City N'",
+       said("South Village, 55 percent") && said("City A, 100 percent") && said("City B, 100 percent"));
+    ok("the name comes from the loaded container, not the slot number",
+       !said("City 1,") && !said("City 2,") && !said("City 3,"));
+    clear();
+    oga::CM(oga::Command::MenuNext);        // ring starts on enemies: none -> walks into cities
+    ok("the ring target label also carries the city's own name",
+       said("South Village") || said("City A") || said("City B"));
+
+    // Without the container the reader keeps its positional fallback and invents no name.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    CitySet(0, 0x0000, 840, 1500, 0.f, 0.f); CityNameSet(0, 1);
+    clear();
+    oga::CM(oga::Command::NextEnemy);
+    ok("with no loaded city container, the positional fallback is used", said("City 1, 55 percent"));
+
+    // ---- player-side field health (entity +0x5C/+0x60) and the slot-range sides
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);          EntityHealthSet(0, 2500, 2500, 0);
+    EntitySet(1, 0, 50.f, 0.f);         EntityHealthSet(1, 1750, 2500, 0);   // ally at 70%
+    EntitySet(3, 1, 900.f, 0.f);        EntityHealthSet(3, 500, 2500, 0);    // enemy at 20%
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("Status speaks your field health", said("You, 100 percent"));
+    ok("Status speaks the ally's field health", said("Ally 1, 70 percent"));
+    ok("side counting follows the game's slot ranges (slot 3 team 1 is an ENEMY)",
+       said("1 enemies"));
+    clear();
+    oga::CM(oga::Command::NextUnactedAlly);      // ring starts on enemies
+    ok("the ring enemy label carries its health", said("Enemy 1, 20 percent"));
+
+    // Health bands: the game's own 80/50/30 ladder, once per fall, recovery silent.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f); EntityHealthSet(0, 2500, 2500, 0);
+    clear(); oga::FR();                               // primes at 100%
+    EntityHealthSet(0, 1950, 2500, 0); clear(); oga::FR();   // 78%
+    ok("your health falling through 80% speaks once", NSPOKEN == 1 && said("You below 80 percent"));
+    clear(); EntityHealthSet(0, 1900, 2500, 0); oga::FR();   // 76%: same band
+    ok("hovering under the band does not repeat", NSPOKEN == 0);
+    clear(); EntityHealthSet(0, 1200, 2500, 0); oga::FR();   // 48%
+    ok("falling through half speaks", NSPOKEN == 1 && said("You below half"));
+    clear(); EntityHealthSet(0, 1700, 2500, 0); oga::FR();   // 68%: recovery, inside margin
+    ok("recovery (a city repair) is not an event", NSPOKEN == 0);
+    EntityHealthSet(0, 2200, 2500, 0); clear(); oga::FR();   // 88%: past 80+5, re-arms
+    EntityHealthSet(0, 1950, 2500, 0); clear(); oga::FR();   // falls through 80 again
+    ok("after recovering past the band margin, a second fall through 80 speaks again",
+       NSPOKEN == 1 && said("below 80 percent"));
+
+    // ---- mission countdown: limit = **(int**)(AR+0x6F4), tick = *(int*)(AR+0x00)
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    arTimerFixture(1442, 60);        // live reading: 1442 frames of a 60 s mission
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("Status reads the countdown from the game's own limit and clock", said("35 seconds left"));
+    clear();
+    oga::CM(oga::Command::PrevEnemy);
+    ok("the status command reads the same countdown", said("35 seconds left"));
+
+    // Thresholds: 30 s, 10 s, 5 s and time up, once each; start and drift are silent.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    arTimerFixture(60, 60);          // 59 s left
+    clear(); oga::FR();
+    ok("timer thresholds do not speak at mission start", NSPOKEN == 0);
+    w32(T_AR_TICK_ADDR, 1799); clear(); oga::FR();
+    ok("crossing 30 seconds left speaks once", NSPOKEN == 1 && said("30 seconds left"));
+    clear(); oga::FR();
+    ok("the same threshold does not repeat", NSPOKEN == 0);
+    w32(T_AR_TICK_ADDR, 3000); clear(); oga::FR();    // 10 s left
+    ok("crossing 10 seconds left speaks", NSPOKEN == 1 && said("10 seconds left"));
+    w32(T_AR_TICK_ADDR, 3300); clear(); oga::FR();    // 5 s left
+    ok("crossing 5 seconds left speaks", NSPOKEN == 1 && said("5 seconds left"));
+    w32(T_AR_TICK_ADDR, 3600); clear(); oga::FR();    // 0 s
+    ok("time up speaks once", NSPOKEN == 1 && said("Time is up"));
+    clear(); oga::FR();
+    ok("time up does not repeat on the next frames", NSPOKEN == 0);
+
+    // ---- Clear Condition and Mission text from the loaded #MSG containers
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u); w8(AR_CHAPTER, 0);
+    arMissionFixture(); arClearFixture();
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("Status speaks the Clear Condition from the game's container (quotes and %% cleaned)",
+       said("Clear condition: Defeat Dabura in a limited time!"));
+    ok("Status speaks the active Mission text from the game's container",
+       said("Mission: Don't let any city's health fall below 70%!"));
+    w8(AR_CHAPTER, 1);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("an unverified chapter refuses the mission text instead of naming a wrong string",
+       said("Mission text not mapped for this chapter.") && !said("Clear condition") && !said("Mission:"));
+
+    // ---- Senzu Bean counters are not located: the ally read refuses rather than staying silent
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(1, 0, 100.f, 0.f);
+    clear();
+    oga::CM(oga::Command::MenuNext);     // no enemies, no cities -> Ally 1
+    ok("reading an ally speaks the Senzu-count refusal instead of omitting it",
+       said("Ally 1") && said("Senzu count not tracked yet."));
+
+    // ---- DumpState logs the new field state (diagnostics, never speech)
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u); w8(AR_CHAPTER, 0);
+    arMissionFixture(); arClearFixture(); arTimerFixture(1442, 60);
+    EntitySet(0, 0, 0.f, 0.f); EntityHealthSet(0, 2500, 2500, 0);
+    clear();
+    oga::CM(oga::Command::DumpState);
+    ok("DumpState logs the timer, entity health, mission text and the Senzu negative",
+       logged("DBZAR timer tick=1442 limit_sec=60 left_sec=35") &&
+       logged("DBZAR enthp[0]") && logged("DBZAR clear:") && logged("DBZAR mission:") &&
+       logged("DBZAR senzu: no counter located"));
+
+    // ---- the liveness gate covers every new field read: AR_MODE alone must not speak a timer
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0);
+    arTimerFixture(1442, 60);
+    clear();
+    oga::CM(oga::Command::Status);
+    ok("mode set but the field torn down: Status refuses and names no timer or mission text",
+       said("Not in story mode") && !said("seconds left") && !said("Clear condition"));
 
     oga::DT();
 

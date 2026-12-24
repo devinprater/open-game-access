@@ -43,11 +43,17 @@
  *   GAME'S OWN damage bands are 80% / 50% / 30%. The cue below announces exactly those
  *   crossings, so every number a player hears is one the game itself acts on.
  *
+ * FIELD-MODE REMAINDER (2026-12-23): city names (city +0x04 -> loaded MSG_AR_CITY text),
+ *   player-side field health (entity +0x5C/+0x60, written by FUN_0001964c), the mission
+ *   countdown (AR state +0x00 tick, limit = **(int**)(AR+0x6F4), the same arithmetic the
+ *   HUD timer uses), and the Clear Condition / Mission strings from the loaded MSG_AR_CLEAR
+ *   and MSG_AR_MISSION containers (index mapping live-verified for chapter 1 only).
+ *
  * ⛔ WHAT THIS DOES NOT DO, stated so nobody hunts for it: it does not track WHICH enemy is
  *   attacking a city (the city module knows which entity is in range but does not store
- *   which one), it does not read the mission text or its completion state, it does not
- *   count Senzu Beans, and it has no audio beacon (field mode is not battle, and no cue
- *   contract has been agreed for it). Those are open, not done.
+ *   which one; entity +0x80 bit 0 is only a transient in-range bit), it does not count
+ *   Senzu Beans (the counters are not located; the ally read says so), and it does not read
+ *   the mission completion state. Those are open, not done.
  *
  * MENUS, CHARACTER SELECT, STAGE SELECT (added 2026-12-22; see the reader sections below
  * and docs/research/dbzar-menus-adapter.md): the game's menu screens share one heap state
@@ -92,6 +98,37 @@ constexpr uint32_t CITY_Z      = 0x18u;       // float
 constexpr uint32_t CITY_CUR    = 0x20u;       // i32 current health
 constexpr uint32_t CITY_MAX    = 0x24u;       // i32 max health
 constexpr uint32_t CITY_RADIUS = 0x28u;       // float
+/// city +0x04 is the city's NAME id into the loaded MSG_AR_CITY #MSG container. Live-checked
+/// against the HUD: in a real stage city[0] (+0x04 = 1) printed "South Village", city[1]
+/// (+0x04 = 0) "City A", city[2] (+0x04 = 2) "City B". The city HUD draw (FUN_0001bf08)
+/// passes psVar2[2] (byte +0x04) to its name lookup, which is what pins the offset.
+constexpr uint32_t CITY_NAME_ID = 0x04u;      // i32
+
+/// Entity field health (the field reader's player/ally/enemy HP). FUN_0001964c adds the
+/// game's repair/damage amount to [ent + 0x5C] as an INT and clamps it to [ent + 0x60]; both
+/// read 2500/2500 on live entities. The game's damage/repair loops split the SIDES by slot
+/// index, not by the team word: slots 0..2 are the player side, 3..0x24 the enemy side.
+constexpr uint32_t ENT_HP       = 0x5Cu;      // i32 current health
+constexpr uint32_t ENT_HP_MAX   = 0x60u;      // i32 max health
+constexpr uint32_t ENT_CHAR     = 0x44u;      // i32 character id (roster name id)
+constexpr int FIELD_SIDE_PLAYER_SLOTS = 3;
+
+/// The AR runtime state struct. FUN_000213c4 returns it: the LIVE instruction reads
+/// lui v0,0x08a9 / addiu v0,v0,0xa6e0 -> 0x08A8A6E0 (the static decompile's 0x6b90 is the
+/// relocation addend). +0x00 is the mission clock in frames (+1 per update, FUN_000253e0),
+/// and +0x6F4 is a pointer to a pointer to the time limit IN SECONDS: the HUD timer and the
+/// results read `limit * 0x3c - tick` (FUN_00022df4 / FUN_0002e900).
+constexpr uint32_t AR_STATE     = 0x08A8A6E0u;
+constexpr uint32_t AR_TICK      = 0x00u;      // i32 elapsed mission frames
+constexpr uint32_t AR_TIME_PTR  = 0x6F4u;     // -> ptr -> i32 limit seconds
+
+/// The loaded AR #MSG containers, via the game's own AR message-table pointers (static .bss
+/// words, live-read across three field dumps and a live debugger read). Each word points at
+/// a '!MSG' container (count at +0x12, name-pointer array at +0x14, UTF-16 text-pointer
+/// array at +0x18) when that message set is resident, 0 otherwise.
+constexpr uint32_t AR_MSG_CITY_PTR    = 0x08A8B408u;
+constexpr uint32_t AR_MSG_MISSION_PTR = 0x08A8B4F4u;
+constexpr uint32_t AR_MSG_CLEAR_PTR   = 0x08A8B4FCu;
 
 constexpr uint32_t AR_MODE    = 0x089B51D4u;  // EBOOT .data, static
 /// ⛔ A SECOND, STRONGER GATE. AR_MODE stays 1 for the whole of Another Road -- through battles,
@@ -126,6 +163,16 @@ static bool  g_haveRatio[CITY_COUNT] = {false};
 /// repaired city that falls again is a new event and speaks.
 static bool  g_bandLatch[CITY_COUNT][3] = {};
 constexpr float kBandRearm = 0.05f;   // five points: the family's margin, and BucketPct's grain
+/// Player-side field health bands (entity +0x5C/+0x60), same latch + re-arm shape as cities.
+/// The game's own city bands 80/50/30 are used: the mission texts speak of health falling
+/// below a percentage, and 80/50/30 is the ladder the game's HUD code acts on.
+static float g_entRatio[ENT_COUNT] = {0};
+static bool  g_entHaveRatio[ENT_COUNT] = {false};
+static bool  g_entLatch[ENT_COUNT][3] = {};
+/// Countdown threshold latches for the mission timer: bits 30s / 10s / 5s / 0s. The timer
+/// only falls, so a latch is re-armed only when the field is left or the clock resets.
+static int  g_timerLatch = 0;
+static bool g_timerPrimed = false;
 
 // ---- THE TARGET RING ------------------------------------------------------------------
 // The player's own decision (2026-10-08): ONE ring over all three target kinds --
@@ -3293,6 +3340,205 @@ static bool ResultCmd(Command cmd)
 }
 
 // ---------------------------------------------------------------------------
+// field text, health and timer reads (the field-mode remainder)
+// ---------------------------------------------------------------------------
+/// Is `ptrAddr` a loaded '!MSG' container? Checks the magic, the count and both pointer
+/// arrays. A container that has not been loaded yet reads 0 and fails closed.
+static bool MsgContainer(uint32_t ptrAddr, uint32_t* out)
+{
+    uint32_t c = R32(ptrAddr);
+    if (!InRam(c, 0x1C) || R32(c) != MSG_MAGIC) return false;
+    int cnt = (int) R16(c + 0x12);
+    if (cnt <= 0 || cnt > 4096) return false;
+    uint32_t p14 = R32(c + 0x14), p18 = R32(c + 0x18);
+    if (!InRam(p14, (uint32_t) cnt * 4u) || !InRam(p18, (uint32_t) cnt * 4u)) return false;
+    if (out) *out = c;
+    return true;
+}
+static int MsgCount(uint32_t c) { return (int) R16(c + 0x12); }
+
+static bool MsgName(uint32_t c, int idx, char* out, int cap)
+{
+    out[0] = 0;
+    if (idx < 0 || idx >= MsgCount(c)) return false;
+    uint32_t p14 = R32(c + 0x14);
+    uint32_t np = R32(p14 + (uint32_t) idx * 4u);
+    if (!InRam(np, 4)) return false;
+    int n = 0;
+    for (int k = 0; k < 80 && n < cap - 1; k++) {
+        uint8_t ch = R8(np + (uint32_t) k);
+        if (!ch) break;
+        out[n++] = (char) ch;
+    }
+    out[n] = 0;
+    return n > 0;
+}
+
+/// The container strings are the game's printf templates: the mission/clear conditions arrive
+/// wrapped in double quotes and use "%%" for a literal percent. Strip and fold those so the
+/// spoken words are the game's words, not printf syntax.
+static void CleanMsgText(char* s)
+{
+    int len = (int) strlen(s);
+    while (len > 0 && (s[len - 1] == ' ' || s[len - 1] == '"')) s[--len] = 0;
+    int start = 0;
+    while (s[start] == ' ' || s[start] == '"') start++;
+    if (start > 0) memmove(s, s + start, (size_t)(len - start + 1));
+    char* w = s;
+    for (const char* r = s; *r; r++) {
+        if (r[0] == '%' && r[1] == '%') { *w++ = '%'; r++; }
+        else *w++ = *r;
+    }
+    *w = 0;
+}
+
+/// Entry `idx`'s UTF-16 text from a loaded container.
+static bool MsgText(uint32_t c, int idx, char* out, int cap)
+{
+    out[0] = 0;
+    if (idx < 0 || idx >= MsgCount(c)) return false;
+    uint32_t p18 = R32(c + 0x18);
+    uint32_t tp = R32(p18 + (uint32_t) idx * 4u);
+    if (!InRam(tp, 2)) return false;
+    DecodeUtf16Text(tp, out, cap);
+    CleanMsgText(out);
+    return out[0] != 0;
+}
+
+static bool CityNameText(int nameId, char* out, int cap)
+{
+    out[0] = 0;
+    uint32_t c;
+    if (nameId < 0) return false;
+    if (!MsgContainer(AR_MSG_CITY_PTR, &c)) return false;
+    return MsgText(c, nameId, out, cap);
+}
+
+/// The spoken name of a city: the game's own name when the loaded container answers, else
+/// the old positional fallback ("City N"). Never a guess.
+static void CityLabel(int slot, int nameId, char* out, int cap)
+{
+    char nm[72];
+    if (CityNameText(nameId, nm, sizeof nm) && nm[0]) snprintf(out, cap, "%s", nm);
+    else                                              snprintf(out, cap, "City %d", slot + 1);
+}
+
+/// MSG_AR_MISSION_<chapter>_<variant> from the loaded mission container. `chapter` is the
+/// 1-based chapter number (chapter 1 = index 0).
+static bool MissionText(int chapterNo, int variant, char* out, int cap)
+{
+    out[0] = 0;
+    uint32_t c;
+    if (!MsgContainer(AR_MSG_MISSION_PTR, &c)) return false;
+    char want[40];
+    snprintf(want, sizeof want, "MSG_AR_MISSION_%02d_%02d", chapterNo, variant);
+    int n = MsgCount(c);
+    for (int k = 0; k < n; k++) {
+        char nm[64];
+        if (!MsgName(c, k, nm, sizeof nm)) continue;
+        if (strcmp(nm, want) == 0) return MsgText(c, k, out, cap);
+    }
+    return false;
+}
+
+/// MSG_AR_CLEAR_<nn> by container index (not by name: entry 07's name carries a fullwidth
+/// digit, so the index is the reliable key).
+static bool ClearText(int id, char* out, int cap)
+{
+    out[0] = 0;
+    uint32_t c;
+    if (id < 0) return false;
+    if (!MsgContainer(AR_MSG_CLEAR_PTR, &c)) return false;
+    if (id >= MsgCount(c)) return false;
+    return MsgText(c, id, out, cap);
+}
+
+static bool FieldTick(int* out)
+{
+    if (!FieldIsLive()) return false;
+    int t = RI32(AR_STATE + AR_TICK);
+    if (t < 0 || t > 3600000) return false;
+    if (out) *out = t;
+    return true;
+}
+
+/// The mission's countdown limit in seconds, or false when the mission is untimed. The HUD
+/// timer (FUN_00022df4) and the result screen (FUN_0002e900) both read `**(int**)(AR+0x6F4)`.
+static bool FieldTimeLimitSec(int* out)
+{
+    if (!FieldIsLive()) return false;
+    uint32_t p = R32(AR_STATE + AR_TIME_PTR);
+    if (!InRam(p, 4)) return false;
+    int lim = RI32(p);
+    if (lim <= 0 || lim > 3600) return false;
+    if (out) *out = lim;
+    return true;
+}
+
+/// Seconds left on the mission clock, or -1 when there is no timer (or the field is not
+/// live). Remaining frames = limit*60 - tick, clamped at 0, exactly as the game computes it.
+static int FieldSecondsLeft(void)
+{
+    int tick = 0, lim = 0;
+    if (!FieldTick(&tick) || !FieldTimeLimitSec(&lim)) return -1;
+    int rem = lim * 60 - tick;
+    if (rem < 0) rem = 0;
+    return rem / 60;
+}
+
+/// "45 seconds left." / "1 minute 5 seconds left." / "Time is up."
+static void FormatSecondsLeft(int secs, char* out, int cap)
+{
+    if (secs <= 0) { snprintf(out, cap, "Time is up."); return; }
+    if (secs >= 60) {
+        int m = secs / 60, sec = secs % 60;
+        if (sec) snprintf(out, cap, "%d %s %d seconds left.", m, m == 1 ? "minute" : "minutes", sec);
+        else     snprintf(out, cap, "%d %s left.", m, m == 1 ? "minute" : "minutes");
+    } else {
+        snprintf(out, cap, "%d seconds left.", secs);
+    }
+}
+
+/// Entity field health: current/max from +0x5C/+0x60 (ints, written by FUN_0001964c), and
+/// the character id from +0x44 for the spoken name. Fails closed on an unused slot or a
+/// nonsense max (0, negative, absurd).
+static bool ReadEntHealth(int slot, int* cur, int* max, int* charId)
+{
+    if (slot < 0 || slot >= ENT_COUNT) return false;
+    uint32_t b = ENT_BASE + (uint32_t) slot * ENT_STRIDE;
+    if (!InRam(b, ENT_STRIDE)) return false;
+    if (RI32(b + ENT_TEAM) == -1) return false;
+    int mx = RI32(b + ENT_HP_MAX);
+    int cu = RI32(b + ENT_HP);
+    if (mx <= 0 || mx > 1000000) return false;
+    if (cu < 0) cu = 0;
+    if (cu > mx) cu = mx;
+    if (cur) *cur = cu;
+    if (max) *max = mx;
+    if (charId) *charId = RI32(b + ENT_CHAR);
+    return true;
+}
+static int EntPct(int cur, int max) { return max > 0 ? (int)((float) cur / (float) max * 100.0f + 0.5f) : -1; }
+
+/// Spoken name for a field entity: the roster name for the character id when the roster
+/// table answers (live: id 23 = "Future Trunks", id 21 = "Dabura"), else a positional
+/// fallback. `enemyOrdinal` / `allyOrdinal` are 1-based within the ring ordering when known.
+static void EntLabel(int slot, int charId, int enemyOrdinal, int allyOrdinal, char* out, int cap)
+{
+    out[0] = 0;
+    if (charId > 0) {
+        char nm[48];
+        if (RosterName(charId, nm, sizeof nm) && nm[0]) { snprintf(out, cap, "%s", nm); return; }
+    }
+    if (slot >= FIELD_SIDE_PLAYER_SLOTS)
+        snprintf(out, cap, "Enemy %d", enemyOrdinal > 0 ? enemyOrdinal : (slot - FIELD_SIDE_PLAYER_SLOTS + 1));
+    else if (allyOrdinal > 0)
+        snprintf(out, cap, "Ally %d", allyOrdinal);
+    else
+        snprintf(out, cap, "You");
+}
+
+// ---------------------------------------------------------------------------
 // city reads
 // ---------------------------------------------------------------------------
 struct CityInfo {
@@ -3300,6 +3546,7 @@ struct CityInfo {
     bool  present;     // id != 0
     float x, z;
     int   cur, max, pct;
+    int   nameId;      // city +0x04, index into MSG_AR_CITY
 };
 
 static bool ReadCity(int i, CityInfo* out)
@@ -3319,6 +3566,7 @@ static bool ReadCity(int i, CityInfo* out)
     out->z = RF32(b + CITY_Z);
     out->cur = RI32(b + CITY_CUR);
     out->max = RI32(b + CITY_MAX);
+    out->nameId = RI32(b + CITY_NAME_ID);
     out->pct = (out->max > 0) ? (int) ((((float) out->cur) / (float) out->max) * 100.0f + 0.5f) : -1;
     return true;
 }
@@ -3340,30 +3588,36 @@ static bool EntityAt(int i, float* x, float* y, float* z, int* team)
     return true;
 }
 
-/// The player is whichever live entity sits in a player-side slot (team 0 or 1).
-/// ⛔ WHICH OF 0/1 IS 1P IS NOT PINNED HERE. The city module distinguishes "player team"
-/// (indices 0..2) from "enemy team" (3..0x24) when it checks who is over a city, and that
-/// split is what this uses; picking slot 0 specifically would be a guess.
+/// The game's own side split: slots 0..2 are the player side, 3..0x24 the enemy side
+/// (FUN_0001946c / FUN_0001964c walk exactly those two ranges). The team word is NOT the
+/// split: on a live field the player (slot 0) reads team 0 and Dabura (slot 3) team 1.
+static int PlayerSlot(void)
+{
+    for (int i = 0; i < FIELD_SIDE_PLAYER_SLOTS; i++) {
+        int t = 0;
+        if (EntityAt(i, nullptr, nullptr, nullptr, &t)) return i;
+    }
+    return -1;
+}
+
+/// The player is the first live entity in the player-side slots (0..2). The sides are the
+/// game's own slot ranges (FUN_0001946c / FUN_0001964c); the team word is not the split.
 static bool PlayerPos(float* x, float* z)
 {
-    for (int i = 0; i < ENT_COUNT; i++) {
-        int t = 0;
-        float ex, ez;
-        if (!EntityAt(i, &ex, nullptr, &ez, &t)) continue;
-        if (t == 0 || t == 1) { if (x) *x = ex; if (z) *z = ez; return true; }
-    }
-    return false;
+    int s = PlayerSlot();
+    if (s < 0) return false;
+    return EntityAt(s, x, nullptr, z, nullptr);
 }
 
 /// Count live entities on each side. -1 slots are skipped, so an empty map reads 0/0
-/// rather than 37.
+/// rather than 37. Sides by slot range: 0..2 player side, 3..0x24 enemy side.
 static void CountSides(int* players, int* enemies)
 {
     int p = 0, e = 0;
     for (int i = 0; i < ENT_COUNT; i++) {
         int t = 0;
         if (!EntityAt(i, nullptr, nullptr, nullptr, &t)) continue;
-        if (t >= 2) e++; else p++;
+        if (i >= FIELD_SIDE_PLAYER_SLOTS) e++; else p++;
     }
     if (players) *players = p;
     if (enemies) *enemies = e;
@@ -3407,19 +3661,26 @@ static int CollectTargets(int kind, Target* out, int cap)
     bool havePlayer = PlayerPos(&px, &pz);
 
     // Gather slot, distance, and the two label halves, then order.
-    struct Raw { int slot; float x, z, d; int pct; };
+    struct Raw { int slot; float x, z, d; int pct; int nameId; int charId; };
     Raw raw[ENT_COUNT];
     int n = 0;
+    int pslot = (kind == KindAlly) ? PlayerSlot() : -1;
 
     if (kind == KindEnemy || kind == KindAlly) {
         for (int i = 0; i < ENT_COUNT; i++) {
             int t = 0;
             float x, y, z;
             if (!EntityAt(i, &x, &y, &z, &t)) continue;
-            bool enemy = (t >= 2);
-            if (kind == KindEnemy && !enemy) continue;
-            if (kind == KindAlly && enemy) continue;
-            raw[n].slot = i; raw[n].x = x; raw[n].z = z; raw[n].pct = -1;
+            bool enemySide = (i >= FIELD_SIDE_PLAYER_SLOTS);
+            if (kind == KindEnemy && !enemySide) continue;
+            if (kind == KindAlly && (enemySide || i == pslot)) continue;
+            raw[n].slot = i; raw[n].x = x; raw[n].z = z;
+            raw[n].nameId = -1;
+            {
+                int cur = 0, mx = 0, cid = 0;
+                raw[n].pct = ReadEntHealth(i, &cur, &mx, &cid) ? EntPct(cur, mx) : -1;
+                raw[n].charId = cid;
+            }
             raw[n].d = havePlayer ? sqrtf((x - px) * (x - px) + (z - pz) * (z - pz)) : (float) n;
             n++;
         }
@@ -3429,7 +3690,7 @@ static int CollectTargets(int kind, Target* out, int cap)
         for (int i = 0; i < nc; i++) {
             if (!cities[i].present) continue;
             raw[n].slot = cities[i].slot; raw[n].x = cities[i].x; raw[n].z = cities[i].z;
-            raw[n].pct = cities[i].pct;
+            raw[n].pct = cities[i].pct; raw[n].nameId = cities[i].nameId; raw[n].charId = 0;
             raw[n].d = havePlayer
                      ? sqrtf((cities[i].x - px) * (cities[i].x - px) + (cities[i].z - pz) * (cities[i].z - pz))
                      : (float) n;
@@ -3452,12 +3713,18 @@ static int CollectTargets(int kind, Target* out, int cap)
 
     for (int i = 0; i < n && i < cap; i++) {
         out[i].kind = kind; out[i].slot = raw[i].slot; out[i].x = raw[i].x; out[i].z = raw[i].z;
-        if (kind == KindCity)
-            snprintf(out[i].label, sizeof out[i].label, "City %d, %d percent", raw[i].slot + 1, BucketPct(raw[i].pct));
-        else if (kind == KindEnemy)
-            snprintf(out[i].label, sizeof out[i].label, "Enemy %d", i + 1);
-        else
-            snprintf(out[i].label, sizeof out[i].label, "Ally %d", i + 1);
+        char base[48];
+        if (kind == KindCity) {
+            CityLabel(raw[i].slot, raw[i].nameId, base, sizeof base);
+            snprintf(out[i].label, sizeof out[i].label, "%s, %d percent", base, BucketPct(raw[i].pct));
+        } else {
+            EntLabel(raw[i].slot, raw[i].charId, kind == KindEnemy ? i + 1 : 0,
+                     kind == KindAlly ? i + 1 : 0, base, sizeof base);
+            if (raw[i].pct >= 0)
+                snprintf(out[i].label, sizeof out[i].label, "%s, %d percent", base, BucketPct(raw[i].pct));
+            else
+                snprintf(out[i].label, sizeof out[i].label, "%s", base);
+        }
     }
     return n;
 }
@@ -3584,6 +3851,23 @@ static void CmdWhereAmI(void)
     CountSides(&players, &enemies);
     snprintf(line, sizeof line, "%d enemies.", enemies);
     SayRaw(line, Priority::High, "dbzar", nullptr);
+
+    // Your own field health (slot 0) and the mission clock, when the game exposes them.
+    {
+        int cur = 0, mx = 0, cid = 0;
+        if (ReadEntHealth(0, &cur, &mx, &cid)) {
+            char nm[48]; EntLabel(0, cid, 0, 0, nm, sizeof nm);
+            snprintf(line, sizeof line, "%s, %d percent.", nm, BucketPct(EntPct(cur, mx)));
+            SayRaw(line, Priority::High, "dbzar", nullptr);
+        }
+    }
+    {
+        int secs = FieldSecondsLeft();
+        if (secs >= 0) {
+            FormatSecondsLeft(secs, line, sizeof line);
+            SayRaw(line, Priority::High, "dbzar", nullptr);
+        }
+    }
 }
 
 /// Every city with its health, worst first. This is the plan, where WhereAmI is the
@@ -3610,7 +3894,9 @@ static void CmdCityList(void)
     SayRaw(line, Priority::High, "dbzar", nullptr);
     for (int i = 0; i < k; i++) {
         const CityInfo* c = &cities[order[i]];
-        snprintf(line, sizeof line, "City %d, %d percent.", c->slot + 1, BucketPct(c->pct));
+        char nm[72];
+        CityLabel(c->slot, c->nameId, nm, sizeof nm);
+        snprintf(line, sizeof line, "%s, %d percent.", nm, BucketPct(c->pct));
         SayRaw(line, Priority::High, "dbzar", nullptr);
     }
 }
@@ -3624,13 +3910,61 @@ static void CmdStatus(void)
     for (int i = 0; i < n; i++) if (cities[i].present) { present++; total += cities[i].pct; }
     int players = 0, enemies = 0;
     CountSides(&players, &enemies);
-    char line[224];
+    char line[320];
     if (present)
         snprintf(line, sizeof line, "Chapter %d. %d cities, average %d percent. %d enemies.",
                  ChapterIndex() + 1, present, present ? total / present : 0, enemies);
     else
         snprintf(line, sizeof line, "Chapter %d. No cities yet. %d enemies.", ChapterIndex() + 1, enemies);
     SayRaw(line, Priority::High, "dbzar", nullptr);
+
+    // Player-side health (slots 0..2). Entity +0x5C/+0x60 is the game's own field health:
+    // it carries between fights and refills while the entity is near a city (FUN_0001964c).
+    for (int i = 0; i < FIELD_SIDE_PLAYER_SLOTS; i++) {
+        int cur = 0, mx = 0, cid = 0;
+        if (!ReadEntHealth(i, &cur, &mx, &cid)) continue;
+        char nm[48]; EntLabel(i, cid, 0, i == 0 ? 0 : i, nm, sizeof nm);
+        snprintf(line, sizeof line, "%s, %d percent.", nm, BucketPct(EntPct(cur, mx)));
+        SayRaw(line, Priority::High, "dbzar", nullptr);
+    }
+
+    // Mission countdown: the game's own limit and clock (AR+0x6F4 double pointer, AR+0x00).
+    {
+        int secs = FieldSecondsLeft();
+        if (secs >= 0) FormatSecondsLeft(secs, line, sizeof line);
+        else            snprintf(line, sizeof line, "No time limit.");
+        SayRaw(line, Priority::High, "dbzar", nullptr);
+    }
+
+    // Clear Condition and Mission text from the loaded #MSG containers.
+    // ⛔ MAPPING SCOPE: the index mapping below is LIVE-VERIFIED FOR CHAPTER INDEX 0 ONLY
+    // (CLEAR_00 = "Defeat Dabura in a limited time!", MISSION_01_00 = the 70% rule: the
+    // chapter-1 field mission observed on 2026-12-23). AR_CHAPTER is a 7-entry story-chapter
+    // index while the clear/mission tables hold 24 chapters / 72 entries, so the index rule
+    // for later chapters is NOT proven; it refuses there rather than naming a wrong string.
+    {
+        bool spoke = false;
+        if (ChapterIndex() == 0) {
+            char txt[200];
+            if (ClearText(0, txt, sizeof txt)) {
+                snprintf(line, sizeof line, "Clear condition: %s", txt);
+                SayRaw(line, Priority::High, "dbzar", nullptr);
+                spoke = true;
+            }
+            if (MissionText(1, 0, txt, sizeof txt)) {
+                snprintf(line, sizeof line, "Mission: %s", txt);
+                SayRaw(line, Priority::High, "dbzar", nullptr);
+                spoke = true;
+            }
+        }
+        if (!spoke) {
+            // Distinct refusals: chapter 1 with no container loaded is "unavailable", while a
+            // later chapter's unverified index mapping is "not mapped".
+            SayRaw(ChapterIndex() == 0 ? "Mission text unavailable."
+                                       : "Mission text not mapped for this chapter.",
+                   Priority::Normal, "dbzar", nullptr);
+        }
+    }
 }
 
 /// Announce the ring's current target: what it is, then WHERE IT IS as a clock direction.
@@ -3649,6 +3983,12 @@ static void CmdRingHere(void)
                                                    : "No allies on the field.";
         SayRaw(what, Priority::High, "dbzar", nullptr);
         return;
+    }
+    if (g_ringKind == KindAlly) {
+        // Honest refusal: the Senzu-bean counters were NOT located (see the scoped negative in
+        // docs/research/dbzar-adapter-gaps.md). The ally read is where a player would look
+        // for them, so the gap is spoken instead of silently omitting the number.
+        SayRaw("Senzu count not tracked yet.", Priority::Normal, "dbzar", nullptr);
     }
     char line[192];
     float px = 0, pz = 0;
@@ -3707,6 +4047,30 @@ static void CmdDump(void)
         snprintf(line, sizeof line, "DBZAR ent[%d] team=%d x=%.1f y=%.1f z=%.1f", i, t, x, y, z);
         g_host->log(g_host->ctx, line);
     }
+    if (FieldIsLive()) {
+        int tick = 0, lim = 0, cur = 0, mx = 0, cid = 0;
+        int t = FieldTick(&tick) ? tick : -1;
+        int l = FieldTimeLimitSec(&lim) ? lim : -1;
+        snprintf(line, sizeof line, "DBZAR timer tick=%d limit_sec=%d left_sec=%d", t, l, FieldSecondsLeft());
+        g_host->log(g_host->ctx, line);
+        for (int i = 0; i < ENT_COUNT; i++) {
+            if (!ReadEntHealth(i, &cur, &mx, &cid)) continue;
+            snprintf(line, sizeof line, "DBZAR enthp[%d] char=%d cur=%d max=%d", i, cid, cur, mx);
+            g_host->log(g_host->ctx, line);
+        }
+        char txt[200];
+        if (ChapterIndex() == 0) {
+            if (ClearText(0, txt, sizeof txt)) {
+                snprintf(line, sizeof line, "DBZAR clear: %.180s", txt);
+                g_host->log(g_host->ctx, line);
+            }
+            if (MissionText(1, 0, txt, sizeof txt)) {
+                snprintf(line, sizeof line, "DBZAR mission: %.176s", txt);
+                g_host->log(g_host->ctx, line);
+            }
+        }
+        g_host->log(g_host->ctx, "DBZAR senzu: no counter located (scoped negative)");
+    }
     // Menu / character-select state, so a bug report shows which screen the reader saw.
     {
         int mid = 0;
@@ -3753,6 +4117,11 @@ static void OnFrame(void)
             g_haveRatio[i] = false;
             g_bandLatch[i][0] = g_bandLatch[i][1] = g_bandLatch[i][2] = false;
         }
+        for (int i = 0; i < ENT_COUNT; i++) {
+            g_entHaveRatio[i] = false;
+            g_entLatch[i][0] = g_entLatch[i][1] = g_entLatch[i][2] = false;
+        }
+        g_timerLatch = 0; g_timerPrimed = false;
         // No field: the frame watch belongs to Team Edit/Customize/Booster Album, then the
         // menus and character select.
         if (TeamBoostFrameWatch()) return;
@@ -3799,13 +4168,86 @@ static void OnFrame(void)
             }
         }
         if (crossed < 0) continue;
-        snprintf(line, sizeof line, "City %d %s.", c.slot + 1, kWords[crossed]);
+        {
+            char nm[72];
+            CityLabel(c.slot, c.nameId, nm, sizeof nm);
+            snprintf(line, sizeof line, "%s %s.", nm, kWords[crossed]);
+        }
         // Normal, not Low: it is a discrete state change, but it must not interrupt a
         // decision the way a requested query does. NO dedup key: the latch above is
         // the once-per-crossing guard, and the queue's last-line-in-group dedup
         // would eat a genuine re-crossing whenever no other city line had spoken
         // in between (the hazard KHBBS's low-HP note documents).
         SayRaw(line, Priority::Normal, "dbzar-city", nullptr);
+    }
+
+    // ---- player-side field health bands (entity +0x5C/+0x60) -----------------------------
+    // Same latch/re-arm shape and the same 80/50/30 ladder as cities: a crossing speaks once
+    // per fall, recovery (near a city) re-arms silently, hovering at an edge is quiet.
+    for (int i = 0; i < FIELD_SIDE_PLAYER_SLOTS; i++) {
+        int cur = 0, mx = 0, cid = 0;
+        if (!ReadEntHealth(i, &cur, &mx, &cid)) {
+            g_entHaveRatio[i] = false;
+            g_entLatch[i][0] = g_entLatch[i][1] = g_entLatch[i][2] = false;
+            continue;
+        }
+        float r = (float) cur / (float) mx;
+        if (!g_entHaveRatio[i]) {
+            g_entRatio[i] = r; g_entHaveRatio[i] = true;
+            for (int b = 0; b < 3; b++) g_entLatch[i][b] = (r < kBands[b]);
+            continue;
+        }
+        float was = g_entRatio[i];
+        g_entRatio[i] = r;
+        if (r > was) {
+            for (int b = 0; b < 3; b++)
+                if (r >= kBands[b] + kBandRearm) g_entLatch[i][b] = false;
+            continue;
+        }
+        if (r == was) continue;
+        int crossed = -1;
+        for (int b = 0; b < 3; b++) {
+            if (r < kBands[b]) {
+                if (!g_entLatch[i][b]) crossed = b;
+                g_entLatch[i][b] = true;
+            }
+        }
+        if (crossed < 0) continue;
+        char nm[48];
+        EntLabel(i, cid, 0, i == 0 ? 0 : i, nm, sizeof nm);
+        snprintf(line, sizeof line, "%s %s.", nm, kWords[crossed]);
+        SayRaw(line, Priority::Normal, "dbzar-health", nullptr);
+    }
+
+    // ---- mission countdown thresholds: 30s, 10s, 5s and time up, once each -------------
+    // A continuous state: never per second. First sighting primes silently, so entering a
+    // timed mission already below a threshold does not announce a crossing that never
+    // happened.
+    {
+        int secs = FieldSecondsLeft();
+        if (secs < 0) {
+            g_timerLatch = 0; g_timerPrimed = false;
+        } else {
+            static const int   kThr[4]   = { 30, 10, 5, 0 };
+            static const int   kThrBit[4] = { 1, 2, 4, 8 };
+            static const char* kThrLine[4] = { "30 seconds left.", "10 seconds left.",
+                                              "5 seconds left.", "Time is up." };
+            if (!g_timerPrimed) {
+                for (int k = 0; k < 4; k++) if (secs <= kThr[k]) g_timerLatch |= kThrBit[k];
+                g_timerPrimed = true;
+            } else {
+                for (int k = 0; k < 4; k++) {
+                    if (secs <= kThr[k]) {
+                        if (!(g_timerLatch & kThrBit[k])) {
+                            g_timerLatch |= kThrBit[k];
+                            SayRaw(kThrLine[k], Priority::Normal, "dbzar-timer", nullptr);
+                        }
+                    } else if (secs >= kThr[k] + 3) {
+                        g_timerLatch &= ~kThrBit[k];   // clock reset / new mission re-arms
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3853,7 +4295,7 @@ static bool CueSnapshotFill(CueSnapshot* out)
             int team = 0;
             float x, y, z;
             if (!EntityAt(i, &x, &y, &z, &team)) continue;
-            if (team < 2) continue;
+            if (i < FIELD_SIDE_PLAYER_SLOTS) continue;      // sides are slot ranges
             float d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
             if (bestSlot < 0 || d2 < best) { best = d2; bestSlot = i; bx = x; bz = z; }
         }
@@ -3883,6 +4325,11 @@ static bool Attach(const Host* host)
 {
     g_host = host;
     for (int i = 0; i < CITY_COUNT; i++) g_haveRatio[i] = false;
+    for (int i = 0; i < ENT_COUNT; i++) {
+        g_entHaveRatio[i] = false;
+        g_entLatch[i][0] = g_entLatch[i][1] = g_entLatch[i][2] = false;
+    }
+    g_timerLatch = 0; g_timerPrimed = false;
     g_ringKind = KindEnemy; g_ringIndex = 0;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
@@ -3894,6 +4341,11 @@ static void Detach(void)
 {
     g_host = nullptr;
     for (int i = 0; i < CITY_COUNT; i++) g_haveRatio[i] = false;
+    for (int i = 0; i < ENT_COUNT; i++) {
+        g_entHaveRatio[i] = false;
+        g_entLatch[i][0] = g_entLatch[i][1] = g_entLatch[i][2] = false;
+    }
+    g_timerLatch = 0; g_timerPrimed = false;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
     PauseResetWatch();
@@ -3979,7 +4431,7 @@ const Adapter kDragonBallZAnotherRoad = {
     dbzar::Ready,
     dbzar::Detach,
     dbzar::CueSnapshotFill,   // the field-mode radar: bearing + distance + what it points at
-    "Story-mode field radar, city health and enemy count",
+    "Story-mode field radar, city health, your health, timer and mission text",
     "Spoken: Where Am I reads your chapter, the number of cities, their "
     "average health and the enemy count. The city list reads each city's "
     "health, worst first, and the status query says how many cities are "
@@ -3989,6 +4441,14 @@ const Adapter kDragonBallZAnotherRoad = {
     "Controls: Next and Previous item step the target ring. Next Enemy "
     "reads the city list, Previous Enemy reads your status, and Next "
     "Waiting Ally re-reads the current target.\n"
+    "Field health: your side's field health (which carries between fights and refills near "
+    "a city) is spoken on request and announced when it falls through 80, 50 or 30 percent; "
+    "the enemy target also carries its health. The mission countdown timer is spoken on "
+    "request and at 30, 10 and 5 seconds and time up. City names come from the game's own "
+    "message container (South Village, City A, ...). The clear condition and mission rule "
+    "are read from the game's loaded message tables on chapter 1 (the live-verified mapping). "
+    "Senzu Bean counts are not tracked yet and the reader says so when an ally is read; "
+    "the enemy-attacking-city pair is not stored by the game.\n"
     "Menus: the reader follows the game's menu screens (main menu, Arcade, "
     "Z Trial, Profile Card, Options and its submenus, and any other screen the "
     "engine's menu struct drives). On a menu it speaks the screen, the highlighted "

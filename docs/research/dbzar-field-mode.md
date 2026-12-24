@@ -77,13 +77,26 @@ number the game itself does not act on.
 
 - **Which enemy is attacking which city.** `FUN_0001964c(city, side)` returns a boolean from a
   proximity test over entities 0..2 (player side) or 3..0x24 (enemy side), and writes a
-  repair/damage amount. It never stores *which* entity was in range. Naming the attacker
-  needs a new instrument, not a different address.
-- **The mission text and its completion state.** The mission table at `0x089B3BD3` is a run of
-  one-byte ids into a second table, and the mission *strings* are in the message archives
-  (`MSG_AR_MISSION_*`, 5 of them). Neither the active mission nor its pass/fail is pinned.
-- **Senzu Beans** (how many times an enemy can still be beaten). The message ids exist
-  (`MSG_AR_FRIEND_SENZU`); the counters are not located.
+  repair/damage amount. It never stores *which* entity was in range. The only per-entity trace
+  is `entity + 0x80` bit 0, cleared for every live entity each tick by `FUN_0001adf4` and set
+  while in range — a transient bit, not a pair. Naming the attacker needs a new instrument, not
+  a different address.
+- **The mission text and its completion state.** ✅ The STRINGS are read now (2026-12-23):
+  `MSG_AR_CLEAR` / `MSG_AR_MISSION` from the loaded containers, live-verified for chapter
+  index 0 only (`Clear condition: Defeat Dabura in a limited time!`,
+  `Mission: Don't let any city's health fall below 70%!`). The active-mission INDEX mapping
+  for later chapters and the pass/fail state are still open; the 38-byte tables at
+  `0x089B3BD3` / `0x089B3C23` map 38 slots to ids 0..24 with `0xff` holes.
+- **Senzu Beans** (how many times an enemy can still be beaten). NOT FOUND: searched the
+  decompiled field module/HUD functions, the `!FLD` stage container, the AR state at mission
+  start and Time Up, and the entity fields; the HUD showed `Left / 0` for both sides in
+  chapter 1. The reader says "Senzu count not tracked yet." on an ally read.
+- **City names, field health, timer — SOLVED (2026-12-23).** `city +0x04` is the MSG_AR_CITY
+  name id (live 1/0/2 = South Village / City A / City B); `entity +0x5C/+0x60` are int field
+  health (FUN_0001964c); the countdown is `limit*60 - tick` with `tick` at AR state 0x08A8A6E0
+  +0x00 and `limit = **(int**)(AR+0x6F4)`. Sides are SLOT ranges (0..2 vs 3..0x24), not the
+  team word (live Dabura is slot 3 team 1). Full write-up:
+  `docs/research/dbzar-field-remainder.md`.
 - **A field-mode audio beacon.** In battle the project has a lock-on cue contract; field mode
   has no equivalent agreed, so the adapter ships no cue rather than inventing one.
 

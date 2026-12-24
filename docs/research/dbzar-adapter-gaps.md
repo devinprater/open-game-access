@@ -12,7 +12,7 @@ live docs it links.
   bands from `FUN_0001a90c`), and the target ring (enemies, then cities, then allies).
 - Field radar: `CueSnapshotFill` with bearing from a measured heading, distance, target kind;
   the host synth and audio proof are written up in `dbzar-field-cue.md`.
-- Host suite `scripts/dbzar-adapter-test.sh` passes (248 checks).
+- Host suite `scripts/dbzar-adapter-test.sh` passes (328 checks).
 - Live reverse-engineering scripts in `scripts/psp-ar-*.mjs` cover: the main-menu / submenu
   screen anchor and `menuId`, character-select cursor (`PLAYER\0\0COM\0` + 0x10), the story
   text containers (`#MSG` parse, `psp-ar-story-reader.mjs`), chapter select as a graph, and
@@ -81,17 +81,33 @@ character select. Still open:
 - Unverified menuIds (7, 8, 17, 19, 21..23 from the descriptor table) speak as "Menu N" with
   the game's item descriptions until a live pass names them.
 
-### 3. Field mode — the rest of the HUD
-Not read/said yet:
-- Senzu Beans remaining — the player's lives, and the rule that beating an enemy takes one.
-- Player and ally health (carries over between fights; refills over a city).
-- The Clear Condition and Mission text (timed and percentage missions change the rules) and
-  any on-screen countdown timer.
-- WHICH enemy is attacking WHICH city (the city module knows the pair only transiently; the
-  adapter says it does not track it).
-- Dragon Balls / other mission objects on the field for the mission types that use them.
-- Enemy Senzu counts / whose side an entity belongs to beyond team 0/1 vs 2/3 is partially
-  derived; confirm against live play.
+### 3. Field mode — the rest of the HUD (MOSTLY DONE 2026-12-23)
+See `docs/research/dbzar-field-remainder.md` for the evidence grades and every negative's search.
+
+Done and live-verified:
+- City names: `city +0x04` is the name id into the loaded MSG_AR_CITY container; the HUD's
+  South Village / City A / City B matched 1 / 0 / 2 live. Falls back to "City N".
+- Player-side field health: entity +0x5C/+0x60 (ints, written by FUN_0001964c). Spoken on
+  request and announced at 80/50/30 with the city latch shape (live values 2500/2500, 3000/3000;
+  the falling-band event itself was host-tested, not live-observed).
+- Mission countdown: AR state 0x08A8A6E0 +0x00 tick and limit = **(int**)(AR+0x6F4), the same
+  `limit*60 - tick` the HUD timer uses (matched the printed timer at 36 s, 11 s and Time Up).
+  Spoken on request and at 30 / 10 / 5 s and time up.
+- Clear Condition and Mission text from the loaded MSG_AR_CLEAR / MSG_AR_MISSION containers,
+  for chapter index 0 only (CLEAR_00 / MISSION_01_00 matched the chapter-1 stage).
+- Sides fixed: the game splits by entity SLOT range (0..2 player, 3..0x24 enemy), not by
+  `team >= 2`; live Dabura is slot 3, team 1, and the old code counted him as a player.
+
+Still open / scoped negatives:
+- Senzu Beans remaining — NOT FOUND under the decompile + AR state/container/entity search;
+  the HUD showed `Left / 0` for both sides in chapter 1. The ally read speaks
+  "Senzu count not tracked yet."
+- WHICH enemy is attacking WHICH city — not stored; entity +0x80 bit 0 is only a transient
+  in-range bit cleared every tick.
+- Clear/Mission index mapping beyond chapter index 0 — unverified (7-index AR_CHAPTER vs 24
+  clear strings / 72 mission entries); refused rather than guessed.
+- Dragon Balls / other mission objects for the mission types that use them.
+- Mission completion state (the 0x089B3BD3/0x089B3C23 38-byte map tables are a lead).
 
 ### 4. Battle (1v1 Shin Budokai fight) — DONE (ninth pass)
 Read from the "FIX" HUD records at `0x08B24600 + i*0x178` (entry 0 = YOUR fighter, 1 = the
