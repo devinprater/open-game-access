@@ -417,9 +417,14 @@ enum AdapterCommand: Int32, CaseIterable {
             // city list, menu item list or battle opponent, Previous Enemy reads
             // your status or your fighter, and Next Waiting Ally re-reads the
             // current target or line. The pad echoes reach the same commands, so
-            // these buttons are the keyboard/switch equivalent too.
+            // these buttons are the keyboard/switch equivalent too. Guide is
+            // the R3 selection: it steps the field beacon's focus through the
+            // enemies, cities and allies (see dbzar-r3-beacon-select.md). It is
+            // in this list WITHOUT menuState on purpose: the pad layer falls
+            // R3 through from Menu state to Guide for adapters that have Guide
+            // but no Menu state, which is what makes R3 the selector here.
             return [.whereAmI, .menuNext, .menuPrev, .menuLeft, .menuRight,
-                    .status, .nextEnemy, .prevEnemy, .nextUnactedAlly, .dumpState]
+                    .status, .guide, .nextEnemy, .prevEnemy, .nextUnactedAlly, .dumpState]
 
         case "dissidia012":
             // Dissidia 012: title, setup and main menus speak automatically;

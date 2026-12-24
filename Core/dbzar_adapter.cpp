@@ -244,6 +244,23 @@ enum TargetKind { KindNone = 0, KindEnemy = 1, KindCity = 2, KindAlly = 3 };
 static int g_ringKind = KindEnemy;    // the ring starts on enemies: killing them is the win
 static int g_ringIndex = 0;           // index WITHIN the selected kind
 
+// ---- THE BEACON FOCUS (2026-12-24) ------------------------------------------------------
+// The Budokai 3 Access convention Devin asked for: R3 (the Guide command) SELECTS what
+// the beacon points at, stepping through the field's targets one press at a time. A
+// selection is pinned by IDENTITY (kind + slot), never by ring index: the ring re-sorts
+// on every poll (enemies nearest-first), so an index can silently change which thing it
+// names as the player flies, and a target the player chose must not drift to a nearer
+// one. KindNone is the state before the first selection, and there the ring and the
+// nearest-enemy fallback behave exactly as they always have. The focus dies with the
+// field (CueSnapshotFill clears it when the field is not live), so a new stage starts
+// on the automatic ring again.
+static int g_focusKind = KindNone;   // KindNone = no selection: the automatic ring
+static int g_focusSlot = -1;         // entity slot, or city slot, within the focus kind
+static int g_focusOrd  = 0;          // the selection's place in the flattened cycle, so
+                                     // a vanished target advances to its successor
+static int g_focusIndex = 0;         // the selection's index WITHIN its kind, which is
+                                     // where its same-kind successor sits when it goes
+
 // The bearing is measured, not read: the game stores no facing (see the doc). We remember
 // the last two positions and treat the direction of travel as "forward".
 static bool  g_havePrevPos = false;
@@ -4377,6 +4394,119 @@ static void RingStep(int dir)
     }
 }
 
+/// The flattened R3 cycle: every beacon target on the field in ONE order -- the ring's
+/// own kind order (enemies, then cities, then allies), each kind in its own ring order
+/// (enemies and allies nearest-first, cities worst-health-first). This is the order R3
+/// walks, and the order a vanished focus advances through.
+constexpr int CYCLE_CAP = ENT_COUNT + CITY_COUNT;
+static int CollectCycle(Target* out, int cap)
+{
+    static const int kKinds[3] = { KindEnemy, KindCity, KindAlly };
+    int n = 0;
+    for (int k = 0; k < 3; k++) {
+        Target tmp[ENT_COUNT];
+        int m = CollectTargets(kKinds[k], tmp, ENT_COUNT);
+        for (int i = 0; i < m && n < cap; i++) out[n++] = tmp[i];
+    }
+    return n;
+}
+
+/// Pin the beacon focus to a target. An EXPLICIT selection (an R3 press, a ring
+/// step) also moves the ring onto it, so the spoken ring reads and the beacon name
+/// the same thing. The silent per-frame advance passes syncRing = false: the ring
+/// is the player's spoken instrument and keeps its own contract (it still refuses
+/// an empty selected kind, exactly as before), while the beacon alone follows the
+/// focus to the successor.
+static void FocusSet(const Target& t, int ord, bool syncRing)
+{
+    g_focusKind = t.kind; g_focusSlot = t.slot; g_focusOrd = ord;
+    Target list[ENT_COUNT];
+    int n = CollectTargets(t.kind, list, ENT_COUNT);
+    g_focusIndex = 0;
+    for (int i = 0; i < n; i++) {
+        if (list[i].slot == t.slot) { g_focusIndex = i; break; }
+    }
+    if (!syncRing) return;
+    if (g_focusIndex < n && n > 0 && list[g_focusIndex].slot == t.slot) {
+        g_ringKind = t.kind; g_ringIndex = g_focusIndex;
+    } else {
+        g_ringKind = t.kind; g_ringIndex = 0;   // gone between collect and set: head of kind
+    }
+}
+
+/// The focused target has left the field (enemy beaten, city fallen, ally gone).
+/// Advance to its successor instead of dropping the beacon -- the player chose to
+/// be guided, so keep guiding: the next target OF THE SAME KIND (the entry now
+/// sitting at the vanished one's place in its kind's order), else the head of the
+/// next kind that has members, else wrap to the head of the cycle. A beaten enemy
+/// therefore hands the beacon to the next enemy, and the last city falling hands
+/// it to the nearest enemy -- the same answer the no-selection fallback gives.
+/// Silent, and the ring is NOT moved (see FocusSet). An empty field clears the
+/// focus outright and the caller falls back to the ring as before.
+static bool FocusAdvance(Target* out)
+{
+    static const int kKinds[3] = { KindEnemy, KindCity, KindAlly };
+    int base = 0;
+    bool pastFocus = false;
+    for (int k = 0; k < 3; k++) {
+        Target list[ENT_COUNT];
+        int n = CollectTargets(kKinds[k], list, ENT_COUNT);
+        if (kKinds[k] == g_focusKind) {
+            pastFocus = true;
+            if (n > 0) {
+                int idx = g_focusIndex;
+                if (idx >= n) idx = n - 1;
+                if (idx < 0) idx = 0;
+                FocusSet(list[idx], base + idx, false);
+                *out = list[idx];
+                return true;
+            }
+        } else if (pastFocus && n > 0) {
+            FocusSet(list[0], base, false);
+            *out = list[0];
+            return true;
+        }
+        base += n;
+    }
+    base = 0;
+    for (int k = 0; k < 3; k++) {           // wrap: the head of the cycle
+        Target list[ENT_COUNT];
+        int n = CollectTargets(kKinds[k], list, ENT_COUNT);
+        if (n > 0) { FocusSet(list[0], base, false); *out = list[0]; return true; }
+        base += n;
+    }
+    g_focusKind = KindNone; g_focusSlot = -1; g_focusOrd = 0; g_focusIndex = 0;
+    return false;
+}
+
+/// The focused target, resolved fresh from RAM, or false when there is no focus.
+/// A focus whose target is gone advances (FocusAdvance) rather than failing.
+static bool FocusTarget(Target* out)
+{
+    if (g_focusKind == KindNone) return false;
+    Target list[ENT_COUNT];
+    int n = CollectTargets(g_focusKind, list, ENT_COUNT);
+    for (int i = 0; i < n; i++) {
+        if (list[i].slot == g_focusSlot) { *out = list[i]; return true; }
+    }
+    return FocusAdvance(out);
+}
+
+/// Stepping the ring by hand is a selection too: pin where it landed, so the beacon
+/// keeps pointing at the thing the player just stepped to instead of drifting with
+/// the next re-sort.
+static void FocusPinRing(void)
+{
+    Target t;
+    if (!CurrentTarget(&t)) return;
+    Target cycle[CYCLE_CAP];
+    int n = CollectCycle(cycle, CYCLE_CAP);
+    for (int i = 0; i < n; i++) {
+        if (cycle[i].kind == t.kind && cycle[i].slot == t.slot) { FocusSet(t, i, true); return; }
+    }
+    FocusSet(t, 0, true);
+}
+
 /// Compass bearing from the player to a point, in degrees clockwise from map NORTH.
 static float BearingTo(float px, float pz, float tx, float tz)
 {
@@ -4639,6 +4769,33 @@ static void CmdRingHere(void)
         SayRaw(line, Priority::High, "dbzar", nullptr);
         SayRaw("Move to get a direction.", Priority::Normal, "dbzar", nullptr);
     }
+}
+
+/// R3: SELECT what the beacon points at (the Budokai 3 Access convention, asked for
+/// 2026-12-24). Each press steps the focus to the next target in the flattened cycle
+/// -- enemies nearest-first, then cities worst-first, then allies nearest-first --
+/// wrapping at the end, and speaks the new selection the way the ring read does
+/// (name, distance band, clock direction). FocusSet has already moved the ring onto
+/// it, so the beacon retargets on the same frame and the re-read key agrees. If the
+/// focused target vanished since the last press, the press lands on its successor --
+/// the same advance the beacon made silently. With no press at all, nothing changes:
+/// no focus, the automatic ring.
+static void CmdGuide(void)
+{
+    if (!FieldIsLive()) { SayRaw("Not in story mode.", Priority::High, "dbzar", nullptr); return; }
+    Target cycle[CYCLE_CAP];
+    int n = CollectCycle(cycle, CYCLE_CAP);
+    if (n == 0) { SayRaw("Nothing on the field to point at.", Priority::High, "dbzar", nullptr); return; }
+    int next = 0;
+    if (g_focusKind != KindNone) {
+        int cur = -1;
+        for (int i = 0; i < n; i++) {
+            if (cycle[i].kind == g_focusKind && cycle[i].slot == g_focusSlot) { cur = i; break; }
+        }
+        next = (cur >= 0) ? (cur + 1) % n : (g_focusOrd < n ? g_focusOrd : 0);
+    }
+    FocusSet(cycle[next], next, true);
+    CmdRingHere();
 }
 
 static void CmdDump(void)
@@ -4912,12 +5069,20 @@ static void OnFrame(void)
 ///
 /// The player's decisions (2026-10-08): one ring over enemies then cities then allies; the
 /// last selection is kept; with no selection the cue falls back to the nearest ENEMY, so
-/// it keeps pointing at the thing that wins the stage.
+/// it keeps pointing at the thing that wins the stage. (2026-12-24: an R3/Guide
+/// selection outranks the ring -- the cue points at the player's pinned focus first,
+/// and only a field with no selection reads the ring at all.)
 static bool CueSnapshotFill(CueSnapshot* out)
 {
     if (!out) return false;
     *out = CueSnapshot{};
-    if (!g_host || !FieldIsLive()) return false;
+    if (!g_host || !FieldIsLive()) {
+        // The selection dies with the field: a battle, a menu, a new stage all start
+        // back on the automatic ring rather than pointing at a slot whose meaning
+        // belonged to a field that is gone.
+        g_focusKind = KindNone; g_focusSlot = -1; g_focusOrd = 0; g_focusIndex = 0;
+        return false;
+    }
 
     float px = 0, py = 0, pz = 0;
     if (!PlayerPos3(&px, &py, &pz)) return false;    // no player row: nothing honest to cue
@@ -4927,7 +5092,7 @@ static bool CueSnapshotFill(CueSnapshot* out)
     UpdateHeading(px, pz, g_host->now_ms);
 
     Target t;
-    if (!CurrentTarget(&t)) {
+    if (!FocusTarget(&t) && !CurrentTarget(&t)) {
         // The ring's kinds are ordered NEAREST FIRST, so "the ring is empty" here means the
         // selected kind has no members -- and the fallback below is the same nearest-enemy
         // answer the ring would have given. Kept as an explicit second path so a kind with no
@@ -4982,6 +5147,7 @@ static bool Attach(const Host* host)
     }
     g_timerLatch = 0; g_timerPrimed = false;
     g_ringKind = KindEnemy; g_ringIndex = 0;
+    g_focusKind = KindNone; g_focusSlot = -1; g_focusOrd = 0; g_focusIndex = 0;
     g_havePrevPos = false; g_headingLive = false;
     MenuReset();
     BattleResetWatch();
@@ -5064,8 +5230,9 @@ static void Command(Command cmd)
         //   Status               -> the same field summary on its own command
         //                           (2026-11-22; PrevEnemy keeps its mapping --
         //                           it is the documented gamepad control)
-        case Command::MenuNext:        RingStep(+1); CmdRingHere(); break;
-        case Command::MenuPrev:        RingStep(-1); CmdRingHere(); break;
+        case Command::MenuNext:        RingStep(+1); FocusPinRing(); CmdRingHere(); break;
+        case Command::MenuPrev:        RingStep(-1); FocusPinRing(); CmdRingHere(); break;
+        case Command::Guide:           CmdGuide();               break;
         case Command::NextUnactedAlly: CmdRingHere();            break;
         case Command::NextEnemy:       CmdCityList();            break;
         case Command::PrevEnemy:       CmdStatus();              break;
@@ -5090,17 +5257,21 @@ const Adapter kDragonBallZAnotherRoad = {
     dbzar::Ready,
     dbzar::Detach,
     dbzar::CueSnapshotFill,   // the field-mode radar: bearing + distance + what it points at
-    "Field radar with altitude and ahead/behind cue, city and field health, mission text, Senzu Beans and timer; menus, character select, pause, team and booster screens, cutscene dialogue, 1v1 battle and results",
+    "Field radar with R3 target selection, altitude and ahead/behind cue, city and field health, mission text, Senzu Beans and timer; menus, character select, pause, team and booster screens, cutscene dialogue, 1v1 battle and results",
     "Spoken: Where Am I reads your chapter, the number of cities, their "
     "average health and the enemy count. The city list reads each city's "
     "health, worst first, and the status query says how many cities are "
     "critical or below half. The target ring names the city, enemy or ally "
     "at the top of the ring and gives its distance and clock direction "
-    "relative to your direction of travel. The beacon also brightens and raises its pitch when the "
+    "relative to your direction of travel. The Guide key (R3 on a pad) selects which "
+    "target the beacon points at, stepping through every enemy, city and ally in "
+    "turn; the beacon keeps the selected target until it leaves the field, then "
+    "moves to the next one. The beacon also brightens and raises its pitch when the "
     "target is ahead and lowers it behind, and a soft chirp slides up for a target above and down "
     "for one below.\n"
     "Controls: Next and Previous item step the target ring, preview story lines, "
-    "or move a tracked menu row; Previous and Next value change an options toggle. "
+    "or move a tracked menu row; Guide (R3) steps the beacon's focus to the next "
+    "field target and speaks it; Previous and Next value change an options toggle. "
     "Next Enemy reads the city list, menu item list or battle opponent; Previous "
     "Enemy reads your status or your fighter; Next Waiting Ally re-reads the current "
     "target or story line.\n"

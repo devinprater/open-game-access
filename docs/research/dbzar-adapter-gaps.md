@@ -13,7 +13,8 @@ live docs it links.
   values, "+Zenie" row, unverified menuIds.
 - 3. Field mode HUD: MOSTLY DONE; city names, field health, countdown, Clear/Mission text and
   the Senzu counters are live-verified (nonzero Senzu and a falling health band are host-tested
-  only). Open: enemy-to-city attribution, Dragon Balls and other mission objects, mission
+  only). R3 beacon target selection DONE 2026-12-24 (dbzar-r3-beacon-select.md).
+  Open: enemy-to-city attribution, Dragon Balls and other mission objects, mission
   completion state.
 - 4. Battle (1v1): DONE; live-verified in a story battle and an Arcade battle. Open: intros,
   guard-breaks, counters, ring-out bounds, in-fight distance.
@@ -133,7 +134,10 @@ Still open / scoped negatives:
   in-range bit cleared every tick.
 - Clear/Mission index mapping beyond mission id 0 — closed 2026-12-24 by the field-slot
   selector (see above); nonzero ids host-tested only.
-- Dragon Balls / other mission objects for the mission types that use them.
+- Dragon Balls / other mission objects for the mission types that use them. (The R3
+  beacon selection that will carry them shipped 2026-12-24 over enemies/cities/allies --
+  see dbzar-r3-beacon-select.md; the balls' live positions are still unlocated, with the
+  leads recorded there.)
 - Mission completion state (the 0x089B3BD3/0x089B3C23 38-byte map tables are a lead).
 
 ### 4. Battle (1v1 Shin Budokai fight) — DONE (ninth pass)

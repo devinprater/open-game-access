@@ -1036,6 +1036,139 @@ int main(void)
     oga::CM(oga::Command::MenuPrev);
     ok("stepping back again lands on the last city", said("City 1, 90 percent"));
 
+    // ------------------------------------------------- 8c. R3: the beacon focus (Guide)
+    // The Budokai 3 Access convention (2026-12-24): R3 SELECTS the beacon's target.
+    // The fixture is section 8's field: two enemies (A east, B south, both 400 away),
+    // two cities (slot 0 at 90%, slot 1 at 50%), one ally. The flattened cycle is
+    // therefore: Enemy 1, Enemy 2, City 2 (50%), City 1 (90%), Ally.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);          // the player
+    EntitySet(3, 1, 400.f, 0.f);        // enemy A, east
+    EntitySet(4, 1, 0.f, 400.f);        // enemy B, south
+    EntitySet(1, 0, 300.f, 300.f);      // one ally
+    CitySet(0, 0x0001, 900, 1000, 100.f, 0.f);
+    CitySet(1, 0x0002, 500, 1000, 200.f, 0.f);
+
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("R3's first press selects the nearest enemy and speaks it", said("Enemy 1"));
+    {
+        oga::CueSnapshot cg{};
+        ok("and the beacon points at it (east, 400 away)",
+           oga::CUE(&cg) && cg.field && cg.kind == 1 && cg.dist > 399.f && cg.dist < 401.f
+           && cg.bearing_deg > 89.f && cg.bearing_deg < 91.f);
+    }
+
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("the next press steps to the second enemy", said("Enemy 2"));
+    {
+        oga::CueSnapshot cg{};
+        ok("and the beacon follows (south, 400 away)",
+           oga::CUE(&cg) && cg.kind == 1 && cg.dist > 399.f && cg.dist < 401.f
+           && cg.bearing_deg > 179.f && cg.bearing_deg < 181.f);
+    }
+
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("past the last enemy, R3 enters the cities, worst health first",
+       said("City 2, 50 percent"));
+    {
+        oga::CueSnapshot cg{};
+        ok("and the beacon points at the city", oga::CUE(&cg) && cg.kind == 2
+           && cg.dist > 199.f && cg.dist < 201.f);
+    }
+
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("then the healthier city", said("City 1, 90 percent"));
+
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("then the ally", said("Ally"));
+
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("and R3 WRAPS back to the first enemy", said("Enemy 1"));
+
+    // PINNING: a selection is an identity, not a ring index. Focus enemy B (south),
+    // then move enemy A so the nearest-first order flips around it: an index-based
+    // selection would silently land on A; the pinned focus must stay on B.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(3, 1, 400.f, 0.f);        // enemy A, east, 400
+    EntitySet(4, 1, 0.f, 400.f);        // enemy B, south, 400
+    CitySet(0, 0x0001, 900, 1000, 100.f, 0.f);
+    oga::CM(oga::Command::Guide);       // focus A
+    oga::CM(oga::Command::Guide);       // focus B
+    EntitySet(3, 1, 900.f, 0.f);        // A retreats east to 900: order is now B, A
+    {
+        oga::CueSnapshot cg{};
+        ok("a pinned focus does NOT drift when the nearest-first order flips around it",
+           oga::CUE(&cg) && cg.kind == 1 && cg.dist > 399.f && cg.dist < 401.f
+           && cg.bearing_deg > 179.f && cg.bearing_deg < 181.f);
+    }
+
+    // VANISH-ADVANCE: B is beaten (slot emptied). The beacon advances within the kind
+    // to the enemy now at B's place -- A -- without a press, and the next R3 press
+    // continues the cycle from there (A is the last enemy, so: the worst city).
+    EntitySet(4, -1, 0.f, 0.f);
+    {
+        oga::CueSnapshot cg{};
+        ok("when the focused enemy is beaten, the beacon advances to the next enemy",
+           oga::CUE(&cg) && cg.kind == 1 && cg.dist > 899.f && cg.dist < 901.f
+           && cg.bearing_deg > 89.f && cg.bearing_deg < 91.f);
+    }
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("and the next R3 press continues the cycle from the advanced focus",
+       said("City 1, 90 percent"));
+
+    // RING-STEP PINNING: stepping the ring by hand is a selection too. Step once to
+    // enemy B, then flip the order as above; the beacon must stay on B.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);
+    EntitySet(3, 1, 400.f, 0.f);
+    EntitySet(4, 1, 0.f, 400.f);
+    clear();
+    oga::CM(oga::Command::MenuNext);    // ring: enemy B
+    ok("the ring step still reads the second enemy", said("Enemy 2"));
+    EntitySet(3, 1, 900.f, 0.f);        // order flips: B first, A second
+    {
+        oga::CueSnapshot cg{};
+        ok("and the beacon keeps the stepped-to enemy instead of drifting with the re-sort",
+           oga::CUE(&cg) && cg.kind == 1 && cg.dist > 399.f && cg.dist < 401.f
+           && cg.bearing_deg > 179.f && cg.bearing_deg < 181.f);
+    }
+
+    // EMPTY FIELD: nothing to select, and the refusal names the real state.
+    setup();
+    oga::AT(&H);
+    w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u);
+    EntitySet(0, 0, 0.f, 0.f);          // the player, and nothing else on the field
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("R3 on an empty field says there is nothing to point at",
+       said("Nothing on the field to point at."));
+    {
+        oga::CueSnapshot cg{};
+        ok("and the cue stays silent on an empty field", !oga::CUE(&cg));
+    }
+
+    // OUTSIDE THE FIELD: the same refusal as every other field command.
+    setup();
+    oga::AT(&H);
+    clear();
+    oga::CM(oga::Command::Guide);
+    ok("R3 outside story mode refuses like the other field commands",
+       said("Not in story mode"));
+
     // ---------------------------------------------------------------- 9. bearing + heading
     // Standing still with a fresh attach: there is no heading yet, so the answer must say
     // WHERE it is but refuse to name a clock direction.
