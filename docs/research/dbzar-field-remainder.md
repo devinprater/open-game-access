@@ -59,15 +59,38 @@ adapter: `field_fresh.bin` (mission start, tick 1), `field_play.bin` (tick 3601,
 
 ## Scoped negatives (what was searched, and what it can and cannot say)
 
-- **Senzu Bean counters — NOT FOUND.** Searched: the decompiled field module and HUD functions
-  (`FUN_00018420`, `FUN_000198ac`, `FUN_0001adf4`, `FUN_0001bf08`, `FUN_00022cb8`, `FUN_0002279c`,
-  `FUN_00022ad0`, `FUN_00022f7c`, `FUN_0002305c`, `FUN_0002151c`), the `!FLD` stage container header
-  and spawn/city tables, the AR state struct at mission start and at Time Up, and the entity
-  fields. The HUD's two Senzu boxes read `Left / 0` for both sides throughout chapter 1, so no
-  live nonzero value was ever seen; a zero in RAM cannot be told from an absent field by
-  inspection alone. Scope: chapter 1 only, static decompile of the listed functions plus the AR
-  state/heap scan — **not** a whole-binary store scan, so this is "not found under this method".
-  The adapter speaks `Senzu count not tracked yet.` when an ally is read rather than omitting it.
+- **Senzu Bean counters — NOT FOUND (two passes, 2026-12-23).** The field HUD draws two bottom
+  boxes (one per side), each a green bean icon + the word-picture `Left /` + one digit, over a
+  two-row bar frame. Live crops (2-3x) of both boxes at Time Up transcribe `Left / 0`; the
+  game showed 0 for both sides for the whole of chapter 1 (the only field reachable without
+  progressing the story). Searched, pass 1: the field module / HUD functions `FUN_00018420`,
+  `FUN_000198ac`, `FUN_0001adf4`, `FUN_0001bf08` (city panel draw: name via `FUN_0001d388`,
+  percent via `FUN_0001d44c`), `FUN_0001c180` (radar), `FUN_00022cb8`, `FUN_0002279c`,
+  `FUN_00022ad0`, `FUN_00022f7c`, `FUN_0002305c`, `FUN_0002151c`, the `!FLD` stage container
+  header and spawn/city tables, the AR state struct at mission start / mid-mission / Time Up,
+  and the entity fields. Pass 2 added: the `[AR MSN] UPDATE` mission state machine
+  (`FUN_00015e78` + its whole jump table `PTR_LAB_001a0348`), the `[AR] Info Display` module
+  (`FUN_00017bec`/`FUN_00017c0c`), the HUD init (`FUN_0001b0a4`: `memset(0x6a40,0,0x20)`,
+  `memset(0x6a60,0,0xd0)`) and the whole `[AR] FORE GND DRAW` chain (`FUN_00022df4` ->
+  `FUN_0001e674`, `FUN_0001f7cc`, `FUN_0001e368`, `FUN_0001bf08`, `FUN_0001c180`,
+  `FUN_0001cab0`, `FUN_000161e8` with its banner jump table `PTR_LAB_001a0378`), the box/switch
+  draw helpers (`FUN_0001e368`, `FUN_0001e3c0`, `FUN_0001e4a0`, `FUN_0001f7cc`), the HUD state
+  update `FUN_0001f554` (its 0x6b58/0x6b60 pair is a 0x78-frame nameplate popup on character
+  switch, not a counter), the battle FIX HUD record at `0x08B24600` from a live battle dump
+  (no senzu field; offsets 0x74..0x78 zero), the AR chapter/progress area `0x089B51B0..5340`
+  (unchanged across fresh/play/Time Up/battle), the resolved AR `!MSG` containers (incl.
+  `MSG_AR_FIELDPLAY` 268 entries: `MSG_AR_FIELDPLAY_004..027` = "Give <name> a Senzu Bean?",
+  `_244..267` = "<name> has left the field." — the two strings the Senzu rule would emit), and
+  the `MSG_CHARACTER_*` container ("Senzu :" at index 25).
+  One concrete lead NOT yet closed: `FUN_0002305c` copies a u16 at `entity + 0x4C` into the
+  battle-start record (`local_4c = *(u16*)(local_30[1] + 0x4C)`) — both field entities read 0,
+  and no other reader of `entity + 0x4C` was found among the decompiled functions. Its meaning
+  is unknown; it remains the best candidate for a per-side, per-fight count.
+  Limit of the negative: chapter 1 only, static decompile of the listed functions plus the AR
+  state / HUD / progress / container / heap scans — **not** a whole-binary store scan and **no
+  live state with a nonzero Senzu was ever reached**, so a zero cannot be told from an absent
+  field by inspection. The adapter speaks `Senzu count not tracked yet.` when an ally is read
+  rather than omitting it.
 - **Which enemy is attacking which city — NOT STORED.** `FUN_0001964c` loops the enemy slots
   inside the city's radius and writes the damage; it never records which entity. The only
   per-entity trace is `entity + 0x80` bit 0, which `FUN_0001adf4` clears for every live entity
