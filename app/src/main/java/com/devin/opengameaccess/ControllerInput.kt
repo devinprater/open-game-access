@@ -929,7 +929,11 @@ object ControllerInput {
         fun key(key: Char): Action? = if (key in luaKeys) Action.Hotkey(key) else null
         return when (slot) {
             Slot.WHERE_AM_I -> cmd(PspAdapterCommands.WHERE_AM_I) ?: key('C') ?: key('M')
-            Slot.MENU_STATUS -> cmd(PspAdapterCommands.MENU_STATE)
+            // R3's command is Menu state, falling through to Guide for
+            // adapters that select with it instead (Another Road's beacon
+            // focus): an adapter with both keeps Menu state, so nothing
+            // that had R3 loses it.
+            Slot.MENU_STATUS -> cmd(PspAdapterCommands.MENU_STATE) ?: cmd(PspAdapterCommands.GUIDE)
             // The DS script's own stop key also clears its queue; elsewhere
             // the engine stop is what makes silence stick. (No DS session
             // exists on Android yet, so the key half never fires here —

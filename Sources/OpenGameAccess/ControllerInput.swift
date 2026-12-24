@@ -352,7 +352,10 @@ final class ControllerInput: ObservableObject {
 
         switch slot {
         case .whereAmI:    return cmd(.whereAmI) ?? key("C") ?? key("M")
-        case .menuStatus:  return cmd(.menuState)
+        // R3's command is Menu state, falling through to Guide for adapters
+        // that select with it instead (Another Road's beacon focus): an
+        // adapter with both keeps Menu state, so nothing that had R3 loses it.
+        case .menuStatus:  return cmd(.menuState) ?? cmd(.guide)
         // The DS script's own stop key also clears its queue; elsewhere the
         // engine stop is what makes silence stick (see SpeechGroup).
         case .stopSpeech:  return key("R") ?? .stopSpeech
