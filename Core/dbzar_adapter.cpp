@@ -57,6 +57,15 @@
  *   the per-city attacker (not stored by the game), and it does not read
  *   the mission completion state. Those are open, not done.
  *
+ * STORY CUTSCENE DIALOGUE (2026-12-24): while Another Road plays a story scene, the active
+ *   scene's #MSG container is reachable through 0x08AB7C0C. The adapter announces the scene
+ *   ("Story scene." plus its first line) and reads its lines from that live container with
+ *   the reader keys (Next/Previous item step, re-read repeats, WhereAmI/Status give the
+ *   position and current line). WHICH LINE THE GAME ITSELF IS SHOWING is not tracked yet —
+ *   see the story reader section below and docs/research/dbzar-story-status.md for the
+ *   measured boundary and the one breakpoint result that proved where the engine resolves
+ *   the line name.
+ *
  * MENUS, CHARACTER SELECT, STAGE SELECT (added 2026-12-22; see the reader sections below
  * and docs/research/dbzar-menus-adapter.md): the game's menu screens share one heap state
  * struct located at runtime by its unique (descriptor-table row, menuId) word pair; its
@@ -132,6 +141,13 @@ constexpr uint32_t AR_TIME_PTR  = 0x6F4u;     // -> ptr -> i32 limit seconds
 constexpr uint32_t AR_MSG_CITY_PTR    = 0x08A8B408u;
 constexpr uint32_t AR_MSG_MISSION_PTR = 0x08A8B4F4u;
 constexpr uint32_t AR_MSG_CLEAR_PTR   = 0x08A8B4FCu;
+
+/// The ACTIVE story-scene message container pointer (static 0x33FBC + relocation 0x08A83B50).
+/// LIVE-CHECKED (PPSSPP, ULUS10234, 2026-12-24): reads the container base (measured 0x08BA2340,
+/// 27 entries MSG_AR_001_04_000..026) while a story cutscene's dialogue box is on screen, and
+/// reads 0 in field play, battles, menus, and after the scene unloads. See the story-reader
+/// section below for what it does and does not tell us.
+constexpr uint32_t STORY_CONT_PTR = 0x08AB7C0Cu;
 
 constexpr uint32_t AR_MODE    = 0x089B51D4u;  // EBOOT .data, static
 /// ⛔ A SECOND, STRONGER GATE. AR_MODE stays 1 for the whole of Another Road -- through battles,
@@ -3634,6 +3650,305 @@ static bool ClearText(int id, char* out, int cap)
     return MsgText(c, id, out, cap);
 }
 
+// ---------------------------------------------------------------------------
+// story cutscene dialogue (Another Road story scenes)
+// ---------------------------------------------------------------------------
+// WHAT IS VERIFIED LIVE (PPSSPP, ULUS10234, 2026-12-24):
+//   STORY_CONT_PTR (0x08AB7C0C) holds the base of the ACTIVE story #MSG container while a
+//   story scene plays (measured: 0x08BA2340, 27 entries MSG_AR_001_04_000..026 while the
+//   scene's dialogue boxes were on screen; the 4 earlier screen-verified lines belong to the
+//   same container family), and 0 in field play, a battle, a menu or after the scene unloads.
+//   The container is the same '!MSG' layout the rest of the game uses: count at +0x12,
+//   name-pointer array at +0x14, UTF-16LE text-pointer array at +0x18. Every entry name is
+//   MSG_AR_<chapter>_<scene>_<line>, and the entries are the scene's lines in play order.
+//
+// WHAT IS NOT SOLVED, stated so nobody hunts for it again: WHICH LINE THE GAME IS SHOWING
+// is not readable from memory. Measured with a READ data breakpoint (the instrument the
+// handoff pointed at): it DOES fire at the engine's line lookup
+//     FUN_000d9c54(name, NULL)  <- script opcode handler FUN_000cf870  <- VM dispatch
+// and at that halt the entry index is in a register (s1 = index, s4 = index*4), and the
+// wanted name is [VM+0x20] + *([VM+0x2c]) (VM context is heap, e.g. 0x09AEC040). But a
+// breakpoint cannot be set by an adapter, the VM context is transient (it advances past the
+// operand within a frame), and full-RAM scans found NO word outside the container pointing
+// at the current line's name or text. The 2-slot text-object cache the VM writes
+// (0x08AB7B14 index, 0x08AB7B20 slots) holds render objects, not a line index.
+// So the reader keeps its OWN line position: when a scene appears it says "Story scene." and
+// the first line; Next/Previous item step through the scene's lines; the re-read key repeats
+// the current line. Speaker names are NOT mapped, so lines are spoken plain ("line"), not
+// "Speaker: line" — the container carries no speaker field and no portrait map is pinned.
+//
+// READ-ONLY: only reads. Never writes RAM.
+constexpr int STORY_MAX_LINES = 256;
+static uint32_t g_storyBase = 0;
+static int      g_storyCount = 0;
+static int      g_storyIndex = -1;    // last line the reader spoke; -1 = none yet
+static bool     g_storyLive = false;
+static bool     g_storyAnnounced = false;
+
+/// MSG_AR_<digits>_<digits>_<digits> — a story cutscene line (excludes MSG_AR_CLEAR_*, CITY_*,
+/// FIELDPLAY_*, MISSION_*, AFBT_*, CHPTSEL_*, which share the MSG_AR_ prefix).
+static bool StoryNameIsLine(const char* nm)
+{
+    if (!nm || strncmp(nm, "MSG_AR_", 7) != 0) return false;
+    const char* p = nm + 7;
+    int d = 0;
+    while (*p >= '0' && *p <= '9') { p++; d++; }
+    if (d == 0 || *p != '_') return false;
+    p++; d = 0;
+    while (*p >= '0' && *p <= '9') { p++; d++; }
+    if (d == 0 || *p != '_') return false;
+    p++; d = 0;
+    while (*p >= '0' && *p <= '9') { p++; d++; }
+    return d > 0 && *p == 0;
+}
+
+/// Validate a candidate story container: magic, count, both pointer arrays and every entry
+/// name as a scene line, and every text pointer inside RAM. Fails closed on anything else.
+static bool StoryContainerValid(uint32_t base, int* outCount)
+{
+    if (!InRam(base, 0x1C)) return false;
+    if (R32(base) != MSG_MAGIC) return false;
+    int cnt = (int) R16(base + 0x12);
+    if (cnt <= 0 || cnt > STORY_MAX_LINES) return false;
+    uint32_t p14 = R32(base + 0x14), p18 = R32(base + 0x18);
+    if (!InRam(p14, (uint32_t) cnt * 4u) || !InRam(p18, (uint32_t) cnt * 4u)) return false;
+    for (int k = 0; k < cnt; k++) {
+        char nm[48];
+        if (!MsgName(base, k, nm, sizeof nm)) return false;
+        if (!StoryNameIsLine(nm)) return false;
+        if (!InRam(R32(p18 + (uint32_t) k * 4u), 2)) return false;
+    }
+    if (outCount) *outCount = cnt;
+    return true;
+}
+
+/// Decode a story line's UTF-16LE text to UTF-8 speech. The game's own line breaks fold to a
+/// single space; control units are dropped; the ellipsis glyph (U+2026) and the registered
+/// mark the game appends to names are dropped so a "……" line reads as empty and is SKIPPED
+/// rather than spoken; any other non-ASCII unit is UTF-8 encoded (non-English lines stay
+/// intelligible rather than turning into question marks).
+static void StoryDecodeText(uint32_t addr, char* out, int cap)
+{
+    int n = 0;
+    if (!out || cap <= 0) return;
+    out[0] = 0;
+    for (int k = 0; k < 300 && n < cap - 1; k++) {
+        uint16_t ch = R16(addr + (uint32_t) k * 2u);
+        if (ch == 0) break;
+        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ') {
+            if (n > 0 && out[n - 1] != ' ') out[n++] = ' ';
+            continue;
+        }
+        if (ch == 0x2026 || ch == 0xAE) {          // ellipsis / registered mark
+            if (n > 0 && out[n - 1] != ' ') out[n++] = ' ';
+            continue;
+        }
+        if (ch < 0x20 || (ch >= 0xD800 && ch <= 0xDFFF)) continue;  // controls / surrogates
+        if (ch < 0x7F) { out[n++] = (char) ch; continue; }
+        if (n + 3 >= cap) break;
+        if (ch < 0x800) {
+            out[n++] = (char)(0xC0 | (ch >> 6));
+            out[n++] = (char)(0x80 | (ch & 0x3F));
+        } else {
+            out[n++] = (char)(0xE0 | (ch >> 12));
+            out[n++] = (char)(0x80 | ((ch >> 6) & 0x3F));
+            out[n++] = (char)(0x80 | (ch & 0x3F));
+        }
+    }
+    while (n > 0 && out[n - 1] == ' ') n--;
+    out[n] = 0;
+}
+
+/// Entry `idx`'s spoken text from the story container at `base`. Empty/control strings return
+/// false (the caller skips them) — a "……" line is not spoken as nothing or as punctuation.
+static bool StoryLineText(uint32_t base, int idx, char* out, int cap)
+{
+    out[0] = 0;
+    if (idx < 0 || !InRam(base, 0x1Cu)) return false;
+    int cnt = (int) R16(base + 0x12);
+    if (idx >= cnt) return false;
+    uint32_t p18 = R32(base + 0x18);
+    uint32_t tp = R32(p18 + (uint32_t) idx * 4u);
+    if (!InRam(tp, 2)) return false;
+    StoryDecodeText(tp, out, cap);
+    return out[0] != 0;
+}
+
+static int StoryNextNonEmpty(uint32_t base, int count, int from)
+{
+    char t[400];
+    for (int i = from; i < count; i++)
+        if (StoryLineText(base, i, t, sizeof t)) return i;
+    return -1;
+}
+
+static int StoryPrevNonEmpty(uint32_t base, int count, int from)
+{
+    char t[400];
+    for (int i = from; i >= 0; i--)
+        if (StoryLineText(base, i, t, sizeof t)) return i;
+    return -1;
+}
+
+/// Speak the line at `idx` from the live scene. `dedup` keys the line to its scene+index so
+/// the automatic scene announcement can never re-speak; player-stepped lines are High and
+/// keyless (the player asked, so they hear it even if it repeats the previous text, as
+/// lines 8 and 10 "KIBITO!" do).
+static void StorySpeakIndex(int idx, Priority prio, bool dedup)
+{
+    if (!g_storyLive || !g_storyBase || idx < 0 || idx >= g_storyCount) return;
+    char text[400];
+    if (!StoryLineText(g_storyBase, idx, text, sizeof text)) return;
+    char key[64];
+    const char* k = nullptr;
+    if (dedup) {
+        snprintf(key, sizeof key, "dbzar-story:%08X:%d", (unsigned) g_storyBase, idx);
+        k = key;
+    }
+    SayRaw(text, prio, "dbzar-story", k);
+}
+
+static void StoryResetState(void)
+{
+    g_storyBase = 0; g_storyCount = 0; g_storyIndex = -1;
+    g_storyLive = false; g_storyAnnounced = false;
+}
+
+static void StoryAnnounceScene(void)
+{
+    char key[64];
+    snprintf(key, sizeof key, "dbzar-story-head:%08X", (unsigned) g_storyBase);
+    SayRaw("Story scene.", Priority::Normal, "dbzar-story-head", key);
+    int idx = StoryNextNonEmpty(g_storyBase, g_storyCount, 0);
+    if (idx >= 0) {
+        g_storyIndex = idx;
+        StorySpeakIndex(idx, Priority::Normal, true);
+    }
+    g_storyAnnounced = true;
+}
+
+/// Sync reader state with the live story container. Returns 0 = no story container on screen
+/// (not ours; other readers/menus proceed), 1 = a story container pointer is present but the
+/// container does not validate (refuse honestly), 2 = a live scene. `announce` speaks
+/// "Story scene." plus the first line exactly once per scene.
+static int StorySync(bool announce)
+{
+    uint32_t raw = R32(STORY_CONT_PTR);
+    bool storyGate = InAnotherRoad() && !FieldIsLive() && RI32(BTL_HUD_STATE) != BTL_HUD_READY;
+    uint32_t c = storyGate ? raw : 0;
+    int cnt = 0;
+    bool ok = c != 0 && StoryContainerValid(c, &cnt);
+    if (!ok) {
+        bool hadPtr = storyGate && raw != 0;
+        g_storyLive = false; g_storyBase = 0; g_storyCount = 0;
+        g_storyIndex = -1; g_storyAnnounced = false;
+        return hadPtr ? 1 : 0;
+    }
+    if (g_storyLive && g_storyBase == c) {
+        if (announce && !g_storyAnnounced) StoryAnnounceScene();
+        return 2;
+    }
+    g_storyBase = c; g_storyCount = cnt; g_storyIndex = -1;
+    g_storyLive = true; g_storyAnnounced = false;
+    if (announce) StoryAnnounceScene();
+    return 2;
+}
+
+/// Cheap peek for Ready(): container present and valid (uses the cached scene when it is the
+/// same base, so a UI polling Ready does not re-validate the name table every poll).
+static bool StoryPeekLive(void)
+{
+    if (!InAnotherRoad() || FieldIsLive() || RI32(BTL_HUD_STATE) == BTL_HUD_READY) return false;
+    uint32_t c = R32(STORY_CONT_PTR);
+    if (!c) return false;
+    if (g_storyLive && g_storyBase == c) return true;
+    int cnt = 0;
+    return StoryContainerValid(c, &cnt);
+}
+
+/// Per-frame story watch. Returns true when a story scene (or an unreadable story container)
+/// owns the screen so the menu watch does not run.
+static bool StoryFrameWatch(void)
+{
+    return StorySync(true) != 0;
+}
+
+/// Story-scene commands. WhereAmI/Status speak the position and the current line; the re-read
+/// key repeats the current line; Next/Previous item step through the scene's lines without
+/// wrapping (past the end / before the start is an honest refusal, never a repeat).
+static bool StoryCmd(Command cmd)
+{
+    if (!g_host) return false;
+    int st = StorySync(false);
+    if (st == 0) return false;
+    if (st == 1) {
+        switch (cmd) {
+            case Command::WhereAmI: case Command::Status:
+            case Command::NextUnactedAlly: case Command::MenuNext: case Command::MenuPrev:
+                SayRaw("Story text not readable.", Priority::High, "dbzar-story", nullptr);
+                g_storyAnnounced = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status: {
+            if (g_storyIndex < 0) {
+                int idx = StoryNextNonEmpty(g_storyBase, g_storyCount, 0);
+                if (idx >= 0) g_storyIndex = idx;
+            }
+            char pos[64];
+            if (g_storyIndex >= 0)
+                snprintf(pos, sizeof pos, "Story scene, line %d of %d.", g_storyIndex + 1, g_storyCount);
+            else
+                snprintf(pos, sizeof pos, "Story scene, %d lines.", g_storyCount);
+            SayRaw(pos, Priority::High, "dbzar-story-pos", nullptr);
+            if (g_storyIndex >= 0) StorySpeakIndex(g_storyIndex, Priority::High, false);
+            g_storyAnnounced = true;
+            return true;
+        }
+        case Command::NextUnactedAlly: {
+            if (g_storyIndex < 0) {
+                int idx = StoryNextNonEmpty(g_storyBase, g_storyCount, 0);
+                if (idx >= 0) { g_storyIndex = idx; StorySpeakIndex(idx, Priority::High, false); }
+                else SayRaw("Story scene has no readable lines.", Priority::High, "dbzar-story", nullptr);
+            } else {
+                StorySpeakIndex(g_storyIndex, Priority::High, false);
+            }
+            g_storyAnnounced = true;
+            return true;
+        }
+        case Command::MenuNext: {
+            int from = g_storyIndex < 0 ? 0 : g_storyIndex + 1;
+            int idx = StoryNextNonEmpty(g_storyBase, g_storyCount, from);
+            if (idx < 0) {
+                SayRaw("End of story scene.", Priority::High, "dbzar-story", nullptr);
+            } else {
+                g_storyIndex = idx;
+                StorySpeakIndex(idx, Priority::High, false);
+            }
+            g_storyAnnounced = true;
+            return true;
+        }
+        case Command::MenuPrev: {
+            int from = g_storyIndex < 0 ? g_storyCount - 1 : g_storyIndex - 1;
+            int idx = StoryPrevNonEmpty(g_storyBase, g_storyCount, from);
+            if (idx < 0) {
+                SayRaw("Start of story scene.", Priority::High, "dbzar-story", nullptr);
+            } else {
+                g_storyIndex = idx;
+                StorySpeakIndex(idx, Priority::High, false);
+            }
+            g_storyAnnounced = true;
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
 static bool FieldTick(int* out)
 {
     if (!FieldIsLive()) return false;
@@ -4315,6 +4630,15 @@ static void CmdDump(void)
             }
         }
     }
+    // Story cutscene state: active scene container, reader line position, readability.
+    {
+        int st = StorySync(false);
+        if (st) {
+            snprintf(line, sizeof line, "DBZAR story base=0x%08X count=%d index=%d readable=%d",
+                     (unsigned) g_storyBase, g_storyCount, g_storyIndex, st == 2 ? 1 : 0);
+            g_host->log(g_host->ctx, line);
+        }
+    }
     // Menu / character-select state, so a bug report shows which screen the reader saw.
     {
         int mid = 0;
@@ -4366,6 +4690,9 @@ static void OnFrame(void)
             g_entLatch[i][0] = g_entLatch[i][1] = g_entLatch[i][2] = false;
         }
         g_timerLatch = 0; g_timerPrimed = false;
+        // Story cutscene dialogue: a loaded scene container owns the screen while the field
+        // is not live. With no scene loaded this returns false and menus proceed as before.
+        if (StoryFrameWatch()) return;
         // No field: the frame watch belongs to Team Edit/Customize/Booster Album, then the
         // menus and character select.
         if (TeamBoostFrameWatch()) return;
@@ -4585,6 +4912,7 @@ static bool Attach(const Host* host)
     MenuReset();
     BattleResetWatch();
     PauseResetWatch();
+    StoryResetState();
     return true;   // the game-id check already happened in the registry
 }
 
@@ -4601,6 +4929,7 @@ static void Detach(void)
     MenuReset();
     BattleResetWatch();
     PauseResetWatch();
+    StoryResetState();
 }
 
 /// "Ready" means story mode is up AND the city array is readable. Nothing here speaks a
@@ -4608,6 +4937,7 @@ static void Detach(void)
 static bool Ready(void)
 {
     if (!g_host) return false;
+    if (StoryPeekLive()) return true;   // a story cutscene scene is on screen
     {
         PauseSnap p{};
         if (PauseLive(&p)) return true;
@@ -4635,6 +4965,9 @@ static bool Ready(void)
 
 static void Command(Command cmd)
 {
+    // Story cutscene dialogue first: a live scene container exists only during a cutscene
+    // (the gate refuses in field play and battles), and it must win over stale anchors.
+    if (StoryCmd(cmd)) return;
     if (PauseCmd(cmd)) return;
     if (ResultCmd(cmd)) return;
     if (BattleCmd(cmd)) return;
@@ -4733,6 +5066,11 @@ const Adapter kDragonBallZAnotherRoad = {
     "its booster list, prices, money and Unlock slot row (live-verified). "
     "Battle Log and Friend List read a saved record's name, power level and (Battle Log) "
     "win/loss counts, and treat a record with no presence word as no data. "
+    "Story cutscene dialogue: when a story scene is loaded, the reader announces the scene and "
+    "its first line and reads the scene's lines from the game's own message container. Next and "
+    "Previous item step through the lines; Next Waiting Ally re-reads the current line; Where AmI "
+    "or Status gives the line position and current line. Which line the game is showing is not "
+    "tracked automatically yet, so the reader keeps its own position; speakers are not named.\n"
     "Battle (1v1): Where AmI or Status reads the fight — your fighter and the opponent "
     "by name with health percent and ki stocks, and the timer (or no time limit); Next "
     "Enemy reads the opponent, Previous Enemy reads your fighter. The frame watch announces "

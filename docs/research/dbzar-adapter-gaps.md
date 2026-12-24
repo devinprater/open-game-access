@@ -12,7 +12,7 @@ live docs it links.
   bands from `FUN_0001a90c`), and the target ring (enemies, then cities, then allies).
 - Field radar: `CueSnapshotFill` with bearing from a measured heading, distance, target kind;
   the host synth and audio proof are written up in `dbzar-field-cue.md`.
-- Host suite `scripts/dbzar-adapter-test.sh` passes (328 checks).
+- Host suite `scripts/dbzar-adapter-test.sh` passes (404 checks).
 - Live reverse-engineering scripts in `scripts/psp-ar-*.mjs` cover: the main-menu / submenu
   screen anchor and `menuId`, character-select cursor (`PLAYER\0\0COM\0` + 0x10), the story
   text containers (`#MSG` parse, `psp-ar-story-reader.mjs`), chapter select as a graph, and
@@ -20,12 +20,21 @@ live docs it links.
 
 ## What a blind player still cannot do
 
-### 1. Cutscenes / story dialogue
-The game's story text is readable from RAM containers (`dbzar-story-status.md`), but the
-adapter does not speak it, and the automatic "which line is showing now" is unsolved. Open
-lead: a READ data breakpoint on the live container's text-pointer array (`container + 0x18`),
-then the script-VM state (script pointer + PC). Until then a blind player cannot follow the
-story between field sections.
+### 1. Cutscenes / story dialogue — fallback SHIPPED (2026-12-24); auto line tracking still open
+The game's story text is readable from RAM containers (`dbzar-story-status.md`), and the
+adapter now reads it: while a story scene is loaded (`0x08AB7C0C` points at its `#MSG`
+container; measured `0x08BA2340`, 27 lines `MSG_AR_001_04_000..026`), it announces
+"Story scene." plus the first readable line, and Next/Previous item step through the scene's
+lines from the live container; the re-read key repeats the current line, WhereAmI/Status give
+the position and current line, and a zero-count, non-story or missing container is refused
+("Story text not readable." / no story speech). Lines are spoken plain — speaker names are not
+mapped. Host suite: 404 checks. Live proof on a cutscene RAM dump:
+`scripts/dbzar-story-proof.cpp` (the real adapter reading the real container).
+Still open: WHICH LINE THE GAME ITSELF IS SHOWING. A read breakpoint on the container's
+text-pointer array fires per line and the index is in a register, with the name resolved by
+`FUN_000d9c54` from VM context (`[ctx+0x20]+*([ctx+0x2c])`), but the VM context is transient
+and no stable RAM word points at the current line. Next: the script VM wait state (script
+pointer + PC), not another scan.
 
 ### 2. Menus — MOSTLY DONE (2026-12-22; second pass: partner select, Team Edit, Stage Select)
 The C++ adapter now reads the engine menu state struct `S` (located per boot by its unique

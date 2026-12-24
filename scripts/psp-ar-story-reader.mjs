@@ -89,29 +89,53 @@ function wstr(ram, abs, max = 600) {
   return s;
 }
 
-/** find every loaded story container: !MSG whose names start with MSG_AR */
+/** the pinned pointer to the ACTIVE story container (static 0x33FBC + relocation 0x08A83B50) */
+const STORY_CONT_PTR = 0x08AB7C0C;
+
+/** parse one !MSG container at `base`; null unless every entry is a MSG_AR_ scene line */
+function parseStoryContainerAt(ram, base) {
+  if (!inRam(base, ram) || base + 0x1C > RAM_BASE + ram.length) return null;
+  try {
+    const i = off(base);
+    if (ram.readUInt32LE(i) !== 0x47534D21) return null;       // '!MSG'
+    const count = ram.readUInt16LE(i + 0x12);
+    const p14 = ram.readUInt32LE(i + 0x14);
+    const p18 = ram.readUInt32LE(i + 0x18);
+    if (count <= 0 || count >= 1000 || !inRam(p14, ram) || !inRam(p18, ram)) return null;
+    const entries = [];
+    for (let k = 0; k < count; k++) {
+      const np = ram.readUInt32LE(off(p14) + k * 4);
+      const tp = ram.readUInt32LE(off(p18) + k * 4);
+      const name = np ? cstr(ram, np, 60) : null;
+      const text = tp ? wstr(ram, tp) : null;
+      entries.push({ k, name, text, textPtr: tp });
+    }
+    // A story scene's lines are MSG_AR_<chapter>_<scene>_<line>; CLEAR/CITY/FIELDPLAY/
+    // MISSION/AFBT/CHPTSEL share the prefix and are NOT story scenes.
+    const scene = /^MSG_AR_\d+_\d+_\d+$/;
+    if (!entries.every((e) => e.name && scene.test(e.name))) return null;
+    return { base, count, p14, p18, entries };
+  } catch {
+    return null;
+  }
+}
+
+/** find the loaded story container: the pinned active pointer first, then a !MSG scan */
 function findStoryContainers(ram) {
+  // LIVE-VERIFIED 2026-12-24: 0x08AB7C0C reads the container base while a story cutscene is
+  // on screen (and 0 in field play, battles and menus). Prefer it; it is exact and instant.
+  if (STORY_CONT_PTR >= RAM_BASE) {
+    const pOff = STORY_CONT_PTR - RAM_BASE;
+    if (pOff + 4 <= ram.length) {
+      const active = parseStoryContainerAt(ram, ram.readUInt32LE(pOff));
+      if (active) return [active];
+    }
+  }
   const out = [];
   let i = ram.indexOf(Buffer.from("!MSG", "latin1"));
   while (i !== -1) {
-    const base = RAM_BASE + i;
-    try {
-      const count = ram.readUInt16LE(i + 0x12);
-      const p14 = ram.readUInt32LE(i + 0x14);
-      const p18 = ram.readUInt32LE(i + 0x18);
-      if (count > 0 && count < 4000 && inRam(p14, ram) && inRam(p18, ram)) {
-        const entries = [];
-        for (let k = 0; k < count; k++) {
-          const np = ram.readUInt32LE(off(p14) + k * 4);
-          const tp = ram.readUInt32LE(off(p18) + k * 4);
-          const name = np ? cstr(ram, np, 60) : null;
-          const text = tp ? wstr(ram, tp) : null;
-          entries.push({ k, name, text, textPtr: tp });
-        }
-        const ar = entries.filter((e) => e.name && e.name.startsWith("MSG_AR_"));
-        if (ar.length === count && count > 0) out.push({ base, count, p14, p18, entries });
-      }
-    } catch {}
+    const c = parseStoryContainerAt(ram, RAM_BASE + i);
+    if (c) out.push(c);
     i = ram.indexOf(Buffer.from("!MSG", "latin1"), i + 1);
   }
   return out;

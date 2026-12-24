@@ -66,34 +66,35 @@ parses it directly.
 
 ## Open — and this is where it was parked
 
-### 1. "Which line is showing right now" (auto-tracking)
+### 1. "Which line is showing right now" — breakpoint probe executed; adapter ships its own position
 
-Not solved. The reader reports **which scene's lines are loaded and their full text**, not "line 4
-of 7". Everything tested came back negative:
+**Still open as an automatic signal, but the breakpoint lead is now MEASURED** (2026-12-24):
 
-| test | result |
-|---|---|
-| any RAM word equal to a line's TEXT pointer | none outside the container's own arrays |
-| any RAM word equal to a NAME pointer | none |
-| any RAM word equal to an **array-entry** address (`p14 + k*4` / `p18 + k*4`) | only the container's own header words; nothing advances |
-| small counter beside the container pointer (`0x8AB7C10`) | no change over 8 guarded advances → **dead** |
-| hooking `FUN_000d9bdc` (the `text[id]` lookup) | logging execution breakpoint armed, **never fired** |
-
-**Why the hook target was wrong:** `FUN_000d9bdc`'s only callers are `FUN_000cf9d8` and
-`FUN_000a5860`, and the latter is the **font/texture preload** (`[FIX] WAIT FONT %dP`). It is the
-font-loading lookup, not the line path.
-
-**Reasoned conclusion:** the narration is driven by the game's **script VM** (`ev_*.spx` scripts
-paired with `MSG_AR_*.msg`, per the 22 `#MG` configs). An interpreter holds a **bytecode PC**, not an
-index into a message list — which explains every negative at once.
-
-**Where to start next, cheapest first:**
-
-1. ⭐ **A READ data breakpoint on the container's text-pointer array** (`container + 0x18`). Data
-   breakpoints demonstrably work (the data-vs-execution distinction is measured and recorded) and
-   they fire on the *fetch* that matters, with no CPU control needed. The reader code for finding
-   the live container and its `+0x18` array already exists in `psp-ar-story-reader.mjs`.
-2. Then the script VM: find the VM state (script pointer + PC).
+- A READ data breakpoint on the container's text-pointer array (`container + 0x18`,
+  `size = count * 4`, `type:"read"`) **does fire** — once per line advance, when the engine
+  fetches the line's text pointer. At the halt `s3` = container base, `s0` = the line's name
+  string, `s1` = the entry INDEX (e.g. 14), `s4` = index * 4, PC inside `FUN_000d9c54`.
+- The call chain is the script VM: `FUN_000d9c54(name, NULL)` <- `FUN_000cf870` (a VM string
+  opcode) <- the VM dispatch at RAM `0x08949C20`. The name comes from the VM context:
+  `name = [ctx + 0x20] + *([ctx + 0x2C])` (`ctx` was heap, e.g. `0x09AEC040`; string pool
+  `0x08BA13E4`). After resolving, the opcode calls `FUN_00136C04(0, 0, textPtr)` to queue the
+  text for drawing.
+- **Why it still cannot drive the adapter**: an adapter cannot set a debugger breakpoint; the
+  VM context is transient (it advances past the operand within a frame — read between lines it
+  is idle, `+0x2C` zeroed); and full-RAM scans found NO word outside the container pointing at
+  the current line's name or text. The two-slot cache the opcode writes
+  (`0x08AB7B14` index, `0x08AB7B20` slots) holds **text render objects**, not a line index.
+- **What the adapter ships instead** (2026-12-24): the active story container pointer
+  `0x08AB7C0C` (static `0x33FBC` + relocation `0x08A83B50`) is live-verified — it equals the
+  container base (`0x08BA2340`, 27 entries `MSG_AR_001_04_000..026`) while a cutscene's dialogue
+  is on screen and reads 0 in field play, battles, menus and after the scene unloads. The
+  adapter validates the container (`!MSG`, count, both pointer arrays, every name as
+  `MSG_AR_<digits>_<digits>_<digits>`), announces "Story scene." plus the first readable line
+  on a scene change, and keeps its **own line position** for the reader keys: Next/Previous
+  item step, the re-read key repeats the current line, WhereAmI/Status give position and line.
+  The game's own advance button is NOT echoed, so the reader never claims the screen shows its
+  line. Proof on a live cutscene RAM dump: `scripts/dbzar-story-proof.cpp` (the real adapter,
+  real container, 27 lines).
 
 ⛔ Do **not** hook `FUN_000d9bdc`. Do **not** chase `0x8AB7C10`.
 
@@ -137,7 +138,7 @@ before trusting any diff, and advance exactly one line between dumps.
 
 ## Tooling (repo `scripts/` and `scripts/dbzar/`)
 
-`psp-ar-story-reader.mjs` · `msg_resolve_elf.py` · `msg_resolve_afs.py` · `psp-ar-containers.mjs` ·
+`psp-ar-story-reader.mjs` · `dbzar-story-proof.cpp` (real adapter vs a live RAM dump) · `msg_resolve_elf.py` · `msg_resolve_afs.py` · `psp-ar-containers.mjs` ·
 `psp-ar-currentline.mjs` · `psp-ar-arrayptr.mjs` · `psp-ar-loghook.mjs` · `psp-ar-vmhook*.mjs` ·
 `psp-ar-currentmsg.mjs` · `psp-ar-counter.mjs` · `psp-ar-story.mjs` · `pps-ar-anchor…` · plus the
 Ghidra scripts `DisStory*.java`, `DisText.java`, `DisMsgApi.java`, `DisLookup.java`, `DisChSel.java`.

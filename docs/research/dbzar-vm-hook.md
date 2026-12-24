@@ -102,3 +102,35 @@ document exists so the next attempt starts from the API map above instead of red
 | `psp-ar-loghook.mjs` | **the logging breakpoint test that produced the negative** |
 | `psp-ar-arrayptr.mjs` | array-entry pointer scan (negative) |
 | `DisLookup.java` | found the lookup's only callers → `lookup.txt` |
+
+
+## Measured 2026-12-24: the read breakpoint lead WAS executed
+
+- `memory.breakpoint.add {address: container + 0x18 (text-pointer array), size: count * 4,
+  type: "read"}` **fires** once per line advance. At the halt (PC inside `FUN_000d9c54`):
+  `s3` = container base, `s0` = the wanted line's name string, `s1` = entry INDEX,
+  `s4` = index * 4, `a0` = `p18 + s4`. Read the NAME array (`+0x14`) too: that fires first
+  while the lookup strcmp-walks the names, with the same `s0`.
+- The caller of `FUN_000d9c54` is `FUN_000cf870` (return address RAM `0x088D38D4`), a script
+  VM string opcode; its caller is the VM dispatch at RAM `0x08949C20` (`jalr a2`, `a1` = VM
+  context). The opcode computes the name as `[ctx + 0x20] + *([ctx + 0x2C])`, resolves it via
+  `FUN_000d9c54(name, NULL)`, then calls `FUN_00136C04(0, 0, textPtr)` and caches the returned
+  render object at `0x08AB7B14` (index byte) / `0x08AB7B20` (two 8-byte slots).
+- The VM context is heap and transient: at the halt `ctx` was `0x09AEC040` with
+  `+0x20 = 0x08BA13E4` (string pool) and `+0x2C` -> offset cell giving the name; between lines
+  the same fields are idle (`+0x2C` zeroed). A word for the VM context existed at `0x09AF26A4`
+  and on the stack, but no static global pointer was found, and no RAM word outside the
+  container points at the current line's name or text (full-RAM scan).
+
+### API corrections measured this pass
+
+- `memory.breakpoint.remove` requires `size` as well as `address` ("Missing 'size' parameter").
+- `cpu.breakpoint.add` replies `{"event":"cpu.breakpoint.add"}` and its list has NO `hits`
+  field — detect the halt with `cpu.status`: `stepping: true` and `pc` at the armed address.
+- `cpu.resume` DOES exist on this build and resumes a breakpoint halt (the earlier map said it
+  did not).
+- A data read breakpoint halts the CPU on hit, so `input.buttons.press` times out while halted
+  — that is the breakpoint working, not a dead input API.
+- EBOOT source for offline disassembly: `~/dbz-elf/PSP_GAME/SYSDIR/EBOOT.BIN.dec`
+  (vaddr + 0x74 = file offset). `~/psp-out/EBOOT.dec` is a DIFFERENT title's dump and must
+  not be used for DBZAR addresses.

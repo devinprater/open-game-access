@@ -636,6 +636,54 @@ static void resultFixture(int rank, int health, int time, int tech, int prev, in
     resultSet(rank, health, time, tech, prev, award);
 }
 
+
+// ---- story cutscene container fixtures (live layout, 2026-12-24) --------------------------
+// Live-verified: 0x08AB7C0C holds the active story #MSG container while a scene plays; the
+// container is '!MSG' with count +0x12, name-pointer array +0x14, UTF-16LE text-pointer
+// array +0x18, and every entry name is MSG_AR_<chapter>_<scene>_<line>.
+static const uint32_t T_STORY_PTR = 0x08AB7C0Cu;
+static const uint32_t ST_CONT      = 0x08900000u;
+static const uint32_t ST_NAME_BLOB = ST_CONT + 0x0100u;
+static const uint32_t ST_NAME_ARR  = ST_CONT + 0x0800u;
+static const uint32_t ST_TEXT_ARR  = ST_CONT + 0x0C00u;
+static const uint32_t ST_TEXT_BLOB = ST_CONT + 0x1000u;
+static void storyLineAscii(int i, const char* name, const char* text)
+{
+    uint32_t na = ST_NAME_BLOB + (uint32_t) i * 0x40u;
+    size_t nl = strlen(name);
+    w8(na + nl, 0);
+    for (size_t k = 0; k < nl; k++) w8(na + k, (uint8_t) name[k]);
+    w32(ST_NAME_ARR + (uint32_t) i * 4u, na);
+    uint32_t ta = ST_TEXT_BLOB + (uint32_t) i * 0x80u;
+    int n = 0;
+    for (; text[n]; n++) w16(ta + (uint32_t) n * 2u, (uint16_t)(uint8_t) text[n]);
+    w16(ta + (uint32_t) n * 2u, 0);
+    w32(ST_TEXT_ARR + (uint32_t) i * 4u, ta);
+}
+static void storyLineUnits(int i, const char* name, const uint16_t* units, int n)
+{
+    uint32_t na = ST_NAME_BLOB + (uint32_t) i * 0x40u;
+    size_t nl = strlen(name);
+    w8(na + nl, 0);
+    for (size_t k = 0; k < nl; k++) w8(na + k, (uint8_t) name[k]);
+    w32(ST_NAME_ARR + (uint32_t) i * 4u, na);
+    uint32_t ta = ST_TEXT_BLOB + (uint32_t) i * 0x80u;
+    for (int k = 0; k < n; k++) w16(ta + (uint32_t) k * 2u, units[k]);
+    w16(ta + (uint32_t) n * 2u, 0);
+    w32(ST_TEXT_ARR + (uint32_t) i * 4u, ta);
+}
+static void storyContainer(int count)
+{
+    w32(ST_CONT, 0x47534D21u);              // '!MSG'
+    w16(ST_CONT + 0x12, (uint16_t) count);
+    w32(ST_CONT + 0x14, ST_NAME_ARR);
+    w32(ST_CONT + 0x18, ST_TEXT_ARR);
+    w32(T_STORY_PTR, ST_CONT);
+    w8(AR_MODE, 1);
+    w32(FIELD_LIVE, 0);
+    w32(T_BTL_STATE, 0);
+}
+
 int main(void)
 {
     printf("Another Road (DBZ Shin Budokai 2) adapter tests\n");
@@ -3160,6 +3208,149 @@ int main(void)
     oga::CM(oga::Command::Status);
     ok("mode set but the field torn down: Status refuses and names no timer or mission text",
        said("Not in story mode") && !said("seconds left") && !said("Clear condition"));
+
+    // ---- STORY CUTSCENE DIALOGUE (the story reader) ----------------------------------------
+    {
+        setup(); oga::AT(&H);
+        storyContainer(3);
+        storyLineAscii(0, "MSG_AR_001_04_000", "In another future...");
+        storyLineAscii(1, "MSG_AR_001_04_001", "Goku suffered and died of a heart condition,\nand Earth fell.");
+        storyLineAscii(2, "MSG_AR_001_04_002", "Third line.");
+        clear(); oga::FR();
+        ok("a loaded story scene is Ready()", oga::RD());
+        ok("entering a story scene speaks the scene header first", saidAt("Story scene.") == 0);
+        ok("the scene header is followed by the first line",
+           said("In another future...") && saidAt("In another future...") == 1);
+        oga::FR();
+        ok("the same scene is announced once, not every frame", NSPOKEN == 2);
+
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("Next item reads the next line, folding line breaks to spaces",
+           NSPOKEN == 1 && said("Goku suffered and died of a heart condition, and Earth fell."));
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("Next item advances again", NSPOKEN == 1 && said("Third line."));
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("past the last line is an honest refusal, not a repeat",
+           NSPOKEN == 1 && said("End of story scene.") && !said("Third line."));
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("past the end stays at the end (no wrap)", NSPOKEN == 1 && said("End of story scene."));
+
+        clear(); oga::CM(oga::Command::MenuPrev);
+        ok("Previous item steps back a line", NSPOKEN == 1 && said("Goku suffered and died"));
+        clear(); oga::CM(oga::Command::MenuPrev);
+        ok("Previous item steps back to the first line", NSPOKEN == 1 && said("In another future..."));
+        clear(); oga::CM(oga::Command::MenuPrev);
+        ok("before the first line is an honest refusal",
+           NSPOKEN == 1 && said("Start of story scene.") && !said("In another future..."));
+
+        clear();
+        oga::CM(oga::Command::NextUnactedAlly);
+        oga::CM(oga::Command::NextUnactedAlly);
+        ok("the re-read key repeats the current line on every ask",
+           NSPOKEN == 2 && strcmp(SPOKEN[0], SPOKEN[1]) == 0 && said("In another future..."));
+
+        clear(); oga::CM(oga::Command::WhereAmI);
+        int posAt = saidAt("Story scene, line 1 of 3.");
+        int lineAt = saidAt("In another future...");
+        ok("WhereAmI speaks the line position before the line", posAt >= 0 && lineAt > posAt);
+        clear(); oga::CM(oga::Command::Status);
+        ok("Status speaks the line position and current line",
+           said("Story scene, line 1 of 3.") && said("In another future..."));
+
+        clear(); oga::CM(oga::Command::DumpState);
+        ok("DumpState logs the story container and reader position",
+           logged("DBZAR story base=0x08900000 count=3 index=0 readable=1"));
+    }
+    {
+        // a "……" line (the game's ellipsis glyphs) folds to empty and is skipped; a non-English
+        // UTF-16 line is encoded as UTF-8 so it stays intelligible.
+        setup(); oga::AT(&H);
+        storyContainer(3);
+        static const uint16_t dots[] = { 0x2026, 0x2026 };
+        storyLineUnits(0, "MSG_AR_001_05_000", dots, 2);
+        static const uint16_t mixed[] = { 'C', 'a', 'f', 0x00E9, ' ', 0x4E2D };
+        storyLineUnits(1, "MSG_AR_001_05_001", mixed, 6);
+        storyLineAscii(2, "MSG_AR_001_05_002", "Last line.");
+        clear(); oga::FR();
+        ok("a line that is only ellipsis glyphs is skipped, and non-English text is UTF-8",
+           NSPOKEN == 2 && said("Story scene.") && said("Caf\xC3\xA9 \xE4\xB8\xAD"));
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("stepping forward skips the control-only entry", NSPOKEN == 1 && said("Last line."));
+        clear(); oga::CM(oga::Command::MenuPrev);
+        ok("stepping back skips the control-only entry", NSPOKEN == 1 && said("Caf\xC3\xA9"));
+    }
+    {
+        // no story container loaded: nothing story-shaped is announced, and a query refuses.
+        setup(); oga::AT(&H);
+        w8(AR_MODE, 1); w32(FIELD_LIVE, 0); w32(T_BTL_STATE, 0); w32(T_STORY_PTR, 0);
+        clear(); oga::FR();
+        ok("with no story container loaded nothing is announced", NSPOKEN == 0);
+        ok("Ready() is false with no story scene and no field", !oga::RD());
+        clear(); oga::CM(oga::Command::Status);
+        ok("a query with no scene loaded refuses honestly, never a story line",
+           NSPOKEN == 1 && said("Not in story mode.") && !said("Story scene"));
+    }
+    {
+        // pointer present but count zero: fail closed with the readable refusal.
+        setup(); oga::AT(&H);
+        storyContainer(0);
+        clear(); oga::FR();
+        ok("a zero-count story container is not announced", NSPOKEN == 0);
+        ok("Ready() is false for a zero-count story container", !oga::RD());
+        clear(); oga::CM(oga::Command::WhereAmI);
+        ok("a zero-count story container is refused as unreadable",
+           NSPOKEN == 1 && said("Story text not readable."));
+    }
+    {
+        // a #MSG container whose names are not scene lines (MSG_AR_CITY_*) is refused.
+        setup(); oga::AT(&H);
+        storyContainer(2);
+        storyLineAscii(0, "MSG_AR_CITY_00", "South Village");
+        storyLineAscii(1, "MSG_AR_CITY_01", "East Village");
+        clear(); oga::FR();
+        ok("a non-scene MSG_AR container is not treated as a story scene", NSPOKEN == 0);
+        clear(); oga::CM(oga::Command::MenuNext);
+        ok("a non-scene container refuses instead of speaking a wrong line",
+           NSPOKEN == 1 && said("Story text not readable.") && !said("South Village"));
+    }
+    {
+        // story container present but the field is live: the field reader owns the screen.
+        setup(); oga::AT(&H);
+        storyContainer(2);
+        storyLineAscii(0, "MSG_AR_001_04_000", "In another future...");
+        storyLineAscii(1, "MSG_AR_001_04_001", "Second.");
+        w8(AR_MODE, 1); w32(FIELD_LIVE, 0x09AF1760u); w8(AR_CHAPTER, 0);
+        CitySet(0, 1, 100, 100, 0.f, 0.f);
+        clear(); oga::FR();
+        ok("no story speech while a field is live", NSPOKEN == 0 && !said("Story scene."));
+        clear(); oga::CM(oga::Command::Status);
+        ok("field commands stay with the field reader, not the story reader",
+           !said("Story scene.") && !said("In another future..."));
+    }
+    {
+        // story container present but a battle HUD is live: the battle reader owns it.
+        setup(); oga::AT(&H);
+        storyContainer(1);
+        storyLineAscii(0, "MSG_AR_001_04_000", "In another future...");
+        w8(AR_MODE, 1); w32(FIELD_LIVE, 0); w32(T_BTL_STATE, 2);
+        clear(); oga::FR();
+        ok("no story speech while a battle is live",
+           !said("Story scene.") && !said("In another future..."));
+    }
+    {
+        // leaving and re-entering the same scene announces it again.
+        setup(); oga::AT(&H);
+        storyContainer(1);
+        storyLineAscii(0, "MSG_AR_001_04_000", "In another future...");
+        clear(); oga::FR();
+        ok("first entry announces the scene", NSPOKEN == 2);
+        w32(T_STORY_PTR, 0); clear(); oga::FR();
+        ok("leaving the scene is silent", NSPOKEN == 0);
+        w32(T_STORY_PTR, ST_CONT); clear(); oga::FR();
+        ok("re-entering a scene announces it again",
+           NSPOKEN == 2 && said("Story scene.") && said("In another future..."));
+    }
+
 
     oga::DT();
 
