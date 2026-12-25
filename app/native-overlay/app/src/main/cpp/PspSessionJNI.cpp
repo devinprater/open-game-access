@@ -376,6 +376,17 @@ Java_me_magnum_melonds_accessibility_PspAccessibilityScript_nativePspSetButton(
   if (core) poke_set_button(core, (int)button, down == JNI_TRUE);
 }
 
+// The PSP's analog stick: the touch controls' movement pad drives this on
+// games whose D-pad is the camera (Dissidia). poke_set_analog -> PspSetAnalog
+// -> psp_set_analog -> __CtrlSetAnalogXY, the same convention as the
+// physical pad's stick: -1..1, +y down.
+extern "C" JNIEXPORT void JNICALL
+Java_me_magnum_melonds_accessibility_PspAccessibilityScript_nativePspSetAnalog(
+    JNIEnv * /*env*/, jobject /*self*/, jfloat x, jfloat y) {
+  PokeCore *core = g_core;
+  if (core) poke_set_analog(core, (float)x, (float)y);
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_me_magnum_melonds_accessibility_PspAccessibilityScript_nativePspReadAudio(
     JNIEnv *env, jobject /*self*/, jshortArray out, jint max_frames) {

@@ -68,6 +68,7 @@ object PspAccessibilityScript
     private external fun nativePspFrame(): Boolean
     private external fun nativePspFramesCompleted(): Long
     private external fun nativePspSetButton(button: Int, down: Boolean)
+    private external fun nativePspSetAnalog(x: Float, y: Float)
     private external fun nativePspReadAudio(out: ShortArray, maxFrames: Int): Int
     private external fun nativePspCopyFrame(out: IntArray, sizeOut: IntArray): Int
     private external fun nativePspSaveState(path: String): Boolean
@@ -235,6 +236,16 @@ object PspAccessibilityScript
     fun setButton(button: Int, down: Boolean)
     {
         nativePspSetButton(button, down)
+    }
+
+    /**
+     * The PSP's analog stick: -1..1, +y down (poke_set_analog's convention).
+     * Used by the touch controls' movement pad for games whose movement is
+     * the stick rather than the D-pad (Dissidia).
+     */
+    fun setAnalog(x: Float, y: Float)
+    {
+        nativePspSetAnalog(x, y)
     }
 
     /**

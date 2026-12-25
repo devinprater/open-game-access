@@ -30,6 +30,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import com.devin.opengameaccess.MesenAdapterCommands
 import com.devin.opengameaccess.MesenGameSession
 import com.devin.opengameaccess.MesenKeys
 import com.devin.opengameaccess.ControllerInput
+import com.devin.opengameaccess.TouchControls
 import com.devin.opengameaccess.GbGameSession
 import com.devin.opengameaccess.GbKeys
 import com.devin.opengameaccess.GenesisGameSession
@@ -107,6 +109,8 @@ fun LauncherScreen(
     dsLoadRequest: AdapterGameInfo?,
     onDsLoadRequestConsumed: () -> Unit,
     showPicture: Boolean,
+    touchControlsEnabled: Boolean = false,
+    onOpenTouchOptions: () -> Unit = {},
     announce: (String, Boolean) -> Unit,
     announceControl: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -870,8 +874,23 @@ fun LauncherScreen(
         else -> "No game loaded"
     }
 
+    // The touch overlay's separator status line (cards 2–4 will add the
+    // latch state beside this). It names the movement input the left pad
+    // is mapped to for the running game.
+    val touchStatus = if (anyRunning) {
+        val mapping = TouchControls.movementInput(
+            context,
+            TouchControls.currentAdapterId(),
+            TouchControls.currentSystemId(),
+        )
+        "Movement: " + if (mapping == TouchControls.MovementInput.ANALOG) "analog." else "D-pad."
+    } else {
+        ""
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
@@ -1171,6 +1190,24 @@ fun LauncherScreen(
                 QuitGame(session) { running = false }
             }
         }
+    }
+
+    // The accessible touch controls overlay (foundation card): the
+    // three-zone skeleton while a game runs and the Settings switch is
+    // on. It hides while a physical controller is connected, the same
+    // rule the on-screen accessible pad groups follow. Disposing it —
+    // toggle off, game quit, controller connected — releases anything
+    // the touch layer was holding.
+    if (touchControlsEnabled && anyRunning && !controllerConnected) {
+        TouchControlsOverlay(
+            status = touchStatus,
+            onOpenOptions = onOpenTouchOptions,
+            modifier = Modifier.fillMaxSize(),
+        )
+        DisposableEffect(Unit) {
+            onDispose { TouchControls.releaseAll() }
+        }
+    }
     }
 }
 

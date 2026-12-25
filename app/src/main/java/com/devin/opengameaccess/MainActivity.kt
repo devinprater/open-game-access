@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
         }
         var gameSound by remember { mutableStateOf(GameSoundSettings.gameSoundEnabled(context)) }
         var showPicture by remember { mutableStateOf(DisplaySettings.showPicture(context)) }
+        var touchControls by remember { mutableStateOf(TouchControls.enabled(context)) }
 
         // ⛔ THE SYSTEM BACK BUTTON ENDS HERE FIRST (input parity, stage 1).
         // Until now nothing in the app touched the OnBackPressedDispatcher,
@@ -325,6 +326,11 @@ class MainActivity : ComponentActivity() {
                     showPicture = show
                     DisplaySettings.setShowPicture(context, show)
                 },
+                touchControlsEnabled = touchControls,
+                onTouchControlsChanged = { enabled ->
+                    touchControls = enabled
+                    TouchControls.setEnabled(context, enabled)
+                },
                 onBack = { showSettings = false },
             )
             return
@@ -351,6 +357,11 @@ class MainActivity : ComponentActivity() {
             dsLoadRequest = dsLoadRequest,
             onDsLoadRequestConsumed = { dsLoadRequest = null },
             showPicture = showPicture,
+            touchControlsEnabled = touchControls,
+            // The overlay's separator double-tap: the game options menu.
+            // Until its own spoken menu lands (card 4), it opens Settings,
+            // which is a real spoken screen and keeps the game running.
+            onOpenTouchOptions = { showSettings = true },
             pendingRom = pendingRom,
             onPendingRomHandled = { pendingRom = null },
             onOpenSettings = { showSettings = true },

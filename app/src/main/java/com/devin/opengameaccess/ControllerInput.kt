@@ -641,6 +641,57 @@ object ControllerInput {
         return true
     }
 
+    // ---- touch controls sink ------------------------------------------------
+
+    /**
+     * The onscreen touch pads' injection surface (foundation card, touch
+     * controls). These route through the same helpers a physical pad and a
+     * keyboard use, so a touch press is seen by the reader's echoes exactly
+     * as any other press is; the touch layer supplies its own persistent
+     * source names so its presses release cleanly on disconnect, session
+     * change or [releaseAll]. The gestures themselves live in
+     * TouchControlsOverlay (cards 2–4).
+     */
+    enum class TouchDirection { UP, DOWN, LEFT, RIGHT }
+    enum class TouchFace { SOUTH, EAST, WEST, NORTH }
+    enum class TouchButton { L, R, START, SELECT }
+
+    fun touchDirection(direction: TouchDirection, pressed: Boolean) {
+        syncSessionLifecycle()
+        if (!sessionActive) return
+        val dir = when (direction) {
+            TouchDirection.UP -> PadDir.UP
+            TouchDirection.DOWN -> PadDir.DOWN
+            TouchDirection.LEFT -> PadDir.LEFT
+            TouchDirection.RIGHT -> PadDir.RIGHT
+        }
+        this.direction(dir, "touch:dir:${direction.name}", pressed)
+    }
+
+    fun touchFace(face: TouchFace, pressed: Boolean) {
+        syncSessionLifecycle()
+        if (!sessionActive) return
+        val f = when (face) {
+            TouchFace.SOUTH -> Face.SOUTH
+            TouchFace.EAST -> Face.EAST
+            TouchFace.WEST -> Face.WEST
+            TouchFace.NORTH -> Face.NORTH
+        }
+        faceButton(f, "touch:face:${face.name}", pressed)
+    }
+
+    fun touchButton(button: TouchButton, pressed: Boolean) {
+        syncSessionLifecycle()
+        if (!sessionActive) return
+        val source = "touch:button:${button.name}"
+        when (button) {
+            TouchButton.L -> set(source, emuButton(GbKeys.L, PspKeys.L, MesenKeys.L, GenesisKeys.X, Ps1Keys.L1, N64Keys.Z), pressed)
+            TouchButton.R -> set(source, emuButton(GbKeys.R, PspKeys.R, MesenKeys.R, GenesisKeys.Z, Ps1Keys.R1, N64Keys.R), pressed)
+            TouchButton.START -> set(source, emuButton(GbKeys.START, PspKeys.START, MesenKeys.START, GenesisKeys.START, Ps1Keys.START, N64Keys.START), pressed)
+            TouchButton.SELECT -> set(source, emuButton(GbKeys.SELECT, PspKeys.SELECT, MesenKeys.SELECT, GenesisKeys.MODE, Ps1Keys.SELECT, N64Keys.C_DOWN), pressed)
+        }
+    }
+
     // ---- routing ------------------------------------------------------------
 
     private fun direction(dir: PadDir, source: String, pressed: Boolean) {

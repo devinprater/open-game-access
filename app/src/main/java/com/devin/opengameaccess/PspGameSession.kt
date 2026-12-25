@@ -356,6 +356,11 @@ object PspGameSession {
         generation++
         running = false
         heldButtons.clear()
+        try {
+            PspAccessibilityScript.setAnalog(0f, 0f)
+        } catch (t: Throwable) {
+            // No PSP surface in this build.
+        }
         selectedAdapterId = ""
         selectedAdapterName = ""
         adapterReadyNow = false
@@ -501,6 +506,21 @@ object PspGameSession {
     fun releaseButton(button: Int) {
         heldButtons.remove(button)
         if (running) PspAccessibilityScript.setButton(button, false)
+    }
+
+    /**
+     * Drive the PSP's analog stick: -1..1, +y down. The touch controls'
+     * movement pad calls this for games whose movement is the stick
+     * (Dissidia's D-pad is camera). Routed through the same core call the
+     * physical pad's stick uses (poke_set_analog).
+     */
+    fun setStick(x: Float, y: Float) {
+        if (!running) return
+        try {
+            PspAccessibilityScript.setAnalog(x, y)
+        } catch (t: Throwable) {
+            // No PSP surface in this build; nothing to move.
+        }
     }
 
     /** Release a held button a moment later, for the screen-reader click path. */
