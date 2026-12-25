@@ -25,6 +25,7 @@ TESTS=(
   android-compose-launcher-test.sh
   android-touch-pads-test.sh
   android-sandfly-test.sh
+  android-direct-touch-test.sh
 )
 
 JOBS="${OGA_TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}"

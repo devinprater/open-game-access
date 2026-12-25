@@ -4,7 +4,9 @@ Status: foundation and the two pads (cards 1–2), the shoulders and
 system buttons (card 3), the separator strip and game options menu
 (card 4) and the SandFly speech channel (card 5) landed on branch
 `touch-controls-sandfly` (2026-12-24); the build and handoff report is
-`docs/design/touch-controls-build-report.md` (card 6).
+`docs/design/touch-controls-build-report.md` (card 6). SandFly direct touch
+for the two pads and landscape orientation while touch controls are active
+landed on the branch on 2026-12-25 (card 7, below).
 The design authority is Devin's `/home/devin/oga-touch-handoff/CONTROLS.md`
 from the handoff; this document records what the foundation card found in
 the Android app and what it landed, so the pad, shoulder and separator
@@ -483,3 +485,106 @@ takes effect on the next line.
 - SandFly's own sound-before-other-apps option, its off/paused state and the
   screen-locked rule are SandFly's behaviour; the app does not declare
   `SPEAK_WHEN_LOCKED`, so nothing is said through SandFly while locked.
+
+## Card 7 (2026-12-25) — SandFly direct touch and landscape
+
+### The defect
+
+The pads were direct-touch surfaces with no semantics that read raw Compose
+pointer events, but under a running screen reader that is not enough: SandFly
+consumed single-finger swipes and multi-finger gestures as explore-by-touch
+before the app's pointer layer saw them. Logcat showed SandFly's gesture layer
+interpreting touches over the game with no direct-touch / passthrough claim
+from OGA, so the pads never moved.
+
+### The fix
+
+SandFly exposes a bound AIDL service for this, `IDirectTouch`
+(`docs/direct-touch-api.md` in aaron-gh/SandFly): an app can claim direct touch
+on the whole screen or chosen areas, in screen pixels or by view ID, while it
+is in front.
+
+- `DirectTouchClient.kt` (new, native-overlay accessibility package) keeps one
+  process `Binder` client, binds `io.github.aaron_gh.sandfly.action.DIRECT_TOUCH`
+  with `BIND_AUTO_CREATE` and falls back to the deprecated
+  `fyi.quin.backtalk.action.DIRECT_TOUCH` action when the current one does not
+  bind. Both AIDLs are copied verbatim into `app/src/main/aidl/...` (five
+  oneway methods, same order).
+- `claim(context, areas)` sends `requestAreas(client, areas, emptyArray())`
+  with the two pad rectangles; it replaces the previous request on every
+  layout change. The request is re-sent in `onServiceConnected` (SandFly drops
+  a request when it restarts) and the binding rebinds while a request is
+  pending after a disconnect or a throwing binder call.
+- `release()` calls `reset(client)` (not `stop()`, which would suppress even
+  the player's own whole-screen choice for OGA) and unbinds the service. It
+  runs when the overlay leaves composition: toggle off, game quit, controller
+  connected.
+- `TouchControlsOverlay` measures ONLY the two pads: each pad's
+  `onGloballyPositioned` converts `boundsInWindow()` to screen pixels with the
+  view's `getLocationOnScreen`, so the claim follows rotation and separator
+  width changes. The middle separator strip is deliberately NOT in the
+  request: it stays a normal accessibility widget SandFly explores, speaks and
+  activates (double-tap opens the game options menu).
+- Manifest: the repo manifest and the upstream overlay script (section 3b,
+  idempotent and anchor-asserted) declare
+  `io.github.aaron_gh.sandfly.permission.DIRECT_TOUCH`; the existing
+  `<queries>` entry makes SandFly visible on Android 11+. SandFly checks the
+  manifest declaration (not Android's runtime grant) and turns direct touch on
+  for OGA the first time it sees the declaration. The player can turn it off
+  at any time in SandFly's Touch > Direct touch; SandFly speaks "Direct touch
+  on" / "Direct touch off" unless that announcement is disabled. If SandFly is
+  absent or the bind fails, the client logs one line and the pads fall back to
+  raw touch where Android delivers it.
+
+### Landscape
+
+`LauncherScreen` requests `ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE`
+while touch controls are active in a game (the same condition as the overlay:
+switch on, a game running, no physical controller), saving the Activity's
+previous `requestedOrientation` and restoring it when the overlay goes away.
+The layout is the landscape one: left half movement, right half face buttons,
+center separator. `MainActivity` already declares
+`configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"`,
+so the rotation does not recreate the Activity or interrupt the game.
+
+### Verification
+
+`scripts/android-direct-touch-test.sh` (in `adapter-tests.sh`) is a static
+wiring gate with an in-memory mutation pass: 25 checks pass (both AIDL method
+orders, the bind actions and fallback, the process Binder, `requestAreas` with
+no view IDs, re-send on connect, reset+unbind on release, the pads-only claim
+with the separator excluded, landscape request + restore, and the manifest /
+overlay-script permission), and 15 mutations are each detected. The existing
+suites still pass (android-touch-pads 83 checks, android-sandfly 66 checks).
+
+### Honest limits of card 7
+
+- Not verified on the phone: the actual bind to the installed SandFly, whether
+  SandFly's Touch > Direct touch is on for OGA on the device, and whether raw
+  single- and multi-finger gestures reach the pads once the passthrough region
+  is set. The API contract and AIDL were checked against aaron-gh/SandFly
+  source (master, 2026-12-25), not the installed SandFly binary.
+- If the player has turned direct touch off for OGA in SandFly, or another
+  accessibility service replaces the shared pass-through region, nothing in
+  the app can override that; the pads then read only touches Android delivers.
+- Rectangles are sent from the overlay's layout; the claim covers exactly the
+  two pad bounds and excludes the separator strip. The Activity window itself
+  is intersected by SandFly, so a window offset is handled.
+- The legacy Backtalk action fallback is for SandFly 0.7 and earlier and is
+  untested against such a build.
+- Speech voice remains Android TTS by default until the player chooses
+  SandFly in Settings > Speech (unchanged by this card; zero `ISpeechControl`
+  binds in the card's log are expected while that setting is Android TTS).
+
+### The `setSpeechBridge` log line (loose thread)
+
+`No implementation found for void me.magnum.melonds.accessibility.AccessibilityScript.setSpeechBridge(...)`
+is expected and harmless in this build. `AccessibilityScript` is the old
+PokeScript-shaped object whose own natives are not linked by design (the DS
+host is the shared pokecore host behind `DsAccessibilityScript`); its
+`initialize()` calls `registerSpeechBridge`, which catches
+`UnsatisfiedLinkError` and logs that line, then logs "speech bridge ready"
+because the Kotlin `AccessibilitySpeech` bridge exists. The bridge is actually
+registered with the DS host through `DsAccessibilityScript.setSpeechBridge`
+-> JNI `Java_me_magnum_melonds_accessibility_DsAccessibilityScript_setDsSpeechBridge`
+in `DsSessionJNI.cpp`. No change was needed.

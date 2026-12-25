@@ -34,9 +34,9 @@ cp -r "$OVERLAY/app/src/main/java/me/magnum/melonds/accessibility/." \
 cp -r "$MAIN/java/com" "$FRONTEND/app/src/main/java/" 2>/dev/null || true
 cp -r "$MAIN/assets/." "$FRONTEND/app/src/main/assets/" 2>/dev/null || true
 cp -r "$MAIN/cpp/." "$FRONTEND/app/src/main/cpp/" 2>/dev/null || true
-# The SandFly speech service's AIDL (both the current SandFly package and the
-# deprecated Backtalk package SandFly still answers, for SandFly 0.7 and
-# earlier). Copied like the other NEW files above; upstream has no aidl dir
+# The SandFly speech and direct-touch AIDLs (both the current SandFly package
+# and the deprecated Backtalk package SandFly still answers, for SandFly 0.7
+# and earlier). Copied like the other NEW files above; upstream has no aidl dir
 # with these names. Needs buildFeatures { aidl = true } in app/build.gradle.kts
 # -- section 6c below.
 mkdir -p "$FRONTEND/app/src/main/aidl"
@@ -283,6 +283,16 @@ else:
     assert s.count(anchor) == 1, "manifest shape changed: expected one <queries> block"
     s = s.replace(anchor, '    <!-- SandFly speech service (see docs/speech-api.md in aaron-gh/SandFly). -->\n    ' + PERM + '\n\n' + anchor, 1)
     print("   added the SandFly SPEAK permission")
+
+DIRECT = '<uses-permission android:name="io.github.aaron_gh.sandfly.permission.DIRECT_TOUCH" />'
+if DIRECT in s:
+    print("   SandFly DIRECT_TOUCH permission already present")
+else:
+    assert s.count("</application>") == 1, "manifest shape changed: expected one </application>"
+    anchor = '    <queries>'
+    assert s.count(anchor) == 1, "manifest shape changed: expected one <queries> block"
+    s = s.replace(anchor, '    <!-- SandFly direct touch (see docs/direct-touch-api.md in aaron-gh/SandFly). -->\n    ' + DIRECT + '\n\n' + anchor, 1)
+    print("   added the SandFly DIRECT_TOUCH permission")
 
 QUERY = '<package android:name="io.github.aaron_gh.sandfly" />'
 if QUERY in s:

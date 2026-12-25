@@ -1,5 +1,6 @@
 package com.devin.opengameaccess.ui
 
+import android.graphics.Rect
 import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,14 +11,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -35,6 +44,8 @@ import com.devin.opengameaccess.TouchPadRecognizer
 import com.devin.opengameaccess.TouchPadShoulder
 import com.devin.opengameaccess.TouchPadSystemButton
 import com.devin.opengameaccess.TouchShoulderLatch
+import me.magnum.melonds.accessibility.DirectTouchClient
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -72,8 +83,11 @@ import kotlinx.coroutines.launch
  * wording is part of the separator's content description.
  *
  * ⛔ THE PADS ARE DIRECT-TOUCH SURFACES: raw pointer events, read by the
- * app itself (the SandFly / Dragon Fury arrangement), because a running
- * screen reader claims multi-finger gestures for itself. They carry no
+ * app itself, because a running screen reader claims single-finger swipes
+ * and multi-finger gestures for itself. While the overlay is composed it
+ * asks SandFly for direct touch on the two pad rectangles only
+ * ([DirectTouchClient]); the separator strip is NOT claimed and stays a
+ * normal accessibility widget. They carry no
  * semantics of their own (TalkBack must not turn a whole pad into one
  * focus stop). All gesture logic lives in [TouchPadRecognizer], which is
  * pure Kotlin and host-tested; this file only feeds it pointer events,
@@ -95,6 +109,34 @@ fun TouchControlsOverlay(
     modifier: Modifier = Modifier,
 ) {
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val view = LocalView.current
+    val context = LocalContext.current
+    var leftArea by remember { mutableStateOf<Rect?>(null) }
+    var rightArea by remember { mutableStateOf<Rect?>(null) }
+
+    // SandFly direct touch covers ONLY the two pads. The separator strip is
+    // left out of the request, so SandFly keeps exploring it as a normal
+    // accessibility widget (double-tap opens the options menu). Bounds are in
+    // screen pixels, offset by the window's own position, and are re-sent on
+    // every layout change (orientation flip, separator width preset change).
+    fun screenRect(coords: LayoutCoordinates): Rect {
+        val bounds = coords.boundsInWindow()
+        val origin = IntArray(2)
+        view.getLocationOnScreen(origin)
+        return Rect(
+            (bounds.left + origin[0]).roundToInt(),
+            (bounds.top + origin[1]).roundToInt(),
+            (bounds.right + origin[0]).roundToInt(),
+            (bounds.bottom + origin[1]).roundToInt(),
+        )
+    }
+    LaunchedEffect(leftArea, rightArea) {
+        val areas = listOfNotNull(leftArea, rightArea)
+        if (areas.isNotEmpty()) DirectTouchClient.claim(context, areas)
+    }
+    DisposableEffect(Unit) {
+        onDispose { DirectTouchClient.release() }
+    }
     // One latch for both pads: either pad can latch or release L/R, and
     // the separator status line shows the one shared state (card 4 reads
     // the same wording).
@@ -129,6 +171,7 @@ fun TouchControlsOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .onGloballyPositioned { leftArea = screenRect(it) }
                 .clearAndSetSemantics { },
         )
 
@@ -164,6 +207,7 @@ fun TouchControlsOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .onGloballyPositioned { rightArea = screenRect(it) }
                 .clearAndSetSemantics { },
         )
     }

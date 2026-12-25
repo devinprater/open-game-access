@@ -1,6 +1,7 @@
 package com.devin.opengameaccess.ui
 
 import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1238,6 +1239,25 @@ fun LauncherScreen(
     // toggle off, game quit, controller connected — releases anything
     // the touch layer was holding.
     if (touchControlsEnabled && anyRunning && !controllerConnected) {
+        // Touch controls run in landscape (Devin, 2026-12-25): the three-zone
+        // layout is designed for it — left half movement, right half face
+        // buttons, center separator. Restore the Activity's previous
+        // orientation when the overlay goes away (toggle off, quit, controller).
+        val touchActivity = context as? Activity
+        DisposableEffect(touchActivity) {
+            val previousOrientation = touchActivity?.requestedOrientation
+            try {
+                touchActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } catch (_: Throwable) {
+                // A refused orientation request must never cost the game.
+            }
+            onDispose {
+                try {
+                    if (previousOrientation != null) touchActivity?.requestedOrientation = previousOrientation
+                } catch (_: Throwable) {
+                }
+            }
+        }
         TouchControlsOverlay(
             status = touchStatus,
             onOpenOptions = onOpenTouchOptions,

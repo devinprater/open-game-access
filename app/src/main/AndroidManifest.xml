@@ -10,6 +10,11 @@
          once the player allows it inside SandFly (Speech > Let other apps speak).
          See docs/speech-api.md in aaron-gh/SandFly. -->
     <uses-permission android:name="io.github.aaron_gh.sandfly.permission.SPEAK" />
+    <!-- SandFly direct touch: lets the touch-controls pads claim touch
+         passthrough while a game runs, while the center separator stays a
+         normal accessibility widget. See docs/direct-touch-api.md in
+         aaron-gh/SandFly. -->
+    <uses-permission android:name="io.github.aaron_gh.sandfly.permission.DIRECT_TOUCH" />
 
     <queries>
         <package android:name="io.github.aaron_gh.sandfly" />
