@@ -5545,3 +5545,90 @@ This is the follow-up menu card (`t_bfeb2eb2`). Full findings and negatives:
 
 Live proof (`dbztt-live-proof`) over fm0..fm2, f_col, t9, t14, cust3, dist1,
 lobby_live speaks the lines above; host suite 373 checks, 0 failed.
+
+
+# 2026-12-25 — BATTLE COMPLETENESS session (story sides, intro calls, distance, events)
+
+Card `t_e53386e9`. Adapter changes in `Core/dbztt_adapter.cpp`, tests in
+`Core/dbztt_adapter_test.cpp`, map in `docs/design/dbztt-memory.md`.
+
+## Live (PPSSPP 1.20.4, ULUS10537, save `ULUS10537DAT0`)
+
+- **Fighter world positions at `+0xB0` ARE live.** Free Battle, base `0x09741FE0`:
+  slot 0 read `-221.5, -2.2, 58.3` -> `-157.2, -66.5, 189.5` -> `-85.9, -102.5, 335.0`
+  -> `-2.5, -3.9, 567.8` over 2 s with no input (CPU fight); after the stick was driven
+  slot 0 read `-3.3,-2.6,500.6` and slot 2 read `-4.0,0,502.0` -> `6.6,0,504.4` ->
+  `16.3,0,513.8`. Slot 3 (absent/partner in that battle) read `0,0,0`; in a Training
+  intro slot 3 read NaN. So the field reader's old "+0xB0 is a spawn anchor" verdict is
+  CORRECTED for battle slots: the triple moves. The adapter's `FighterPos` rejects
+  non-finite, out-of-arena (>20000 / >2000) and all-zero triples.
+- **Pre-fight intro state = ctx state 3.** Entering Training -> Free Training, the
+  battle context (`0x08A7B854` -> `0x09CC83C0`) appeared with state **3**, stayed ~1.3 s
+  (first run ~1.7 s), then changed to state **4**. In state 3 the fighter array was
+  already readable: base `0x0973CF20`, slots 0/1/2 HP 30000/30000/40000, slot 3 HP
+  30000 (position NaN), manager target `2,2`, slot positions valid. State 3 is the
+  intro; the adapter reads it like state 4 and speaks "Ready.", then "Fight!" and the
+  battle summary on entering state 4. Loading the save directly into a running battle
+  starts at state 4 and has no intro call.
+- **Distance from the measured positions.** In the intro sample above active slot 0
+  `(-58.4, 0, 54.3)` and target slot 2 `(44.4, 0, -68.3)` give |d| = 160.0 units. Status
+  and WhereAmI append "Distance N." (3D world distance, rounded); an unreadable position
+  says "Distance unreadable." in Status and is omitted in WhereAmI.
+- **Loading the save** lands mid Free Battle (state 4, timer ~38 s counting down) and
+  after time-up returns to the title attract; the field pause's Return to Main Menu
+  goes back to the flow's team setup, not always to the Main Menu. These were
+  navigation facts, not defects.
+
+## Story-battle team membership — STILL NOT OBSERVED LIVE (scoped negative)
+
+Attempted from the Dragon Walker temporary session ("Unknown Warrior from Another
+Planet", mission `Find Gohan!!`): resumed the field, confirmed the field predicate
+(`layer+0x40 == 0x08AEC540`), confirmed the chevron reading (stick up -> bearing +0 deg
+at top centre, stick right -> +90 deg at right edge, rest -> -180 deg at bottom), flew
+straight along the bearing-0 line for ~50 s (z cycled ~1720 -> -660 -> 405 -> -535,
+position streaming resets every couple of regions), flew 16 more closed-loop legs
+(about five wraps), dismissed the "About Buildings" tutorial popup (title id 15, body
+ids 30..32) that fires near buildings, and pressed cross/square/triangle/circle/
+select/start at the start position. No encounter battle ever triggered; the battle
+context pointer stayed 0. Also checked: no button held with the stick changed altitude
+(y stayed ~-6..-24).
+
+The adapter therefore keeps the target-derived rule (enemy pair = target / 2, player
+pair = the other pair) and gains a **fail-closed guard** for the arrangement the earlier
+project session recorded in a story battle (slots 2/3 live with HP, slots 0/1 at 0 HP
+and 0 gauge): when the derived player pair has no live HP AND no readable position
+while the other pair is alive, `sidesKnown` is cleared, so the reader says "Teams not
+identified." instead of calling the dead pair "your team". A wiped player pair that
+still holds positions (a normal Free Battle knockout) keeps its sides.
+
+## Fight-event calls — what the decompile and live search showed (scoped negatives)
+
+- **Battle UI asset set** (read live from RAM, `0x08A72218..0x08A731E4`):
+  `BTL_HP_MAIN_1P/2P`, `BTL_HP_A/B/C`, `BTL_KIRYOKU`, `BTL_SENZU*`, `BTL_NAME`,
+  `BTL_CHARA`, `BTL_COMMAND`, `BTL_HARD_BATTLE`, `BTL_RADER*`, `BTL_UNION*`,
+  `BTL_DEFEAT`, `DEFEAT_1..3`, `BTL_RESTTIME`, `btl_hits_moji`, `btl_hits01/02`,
+  `30_btl_hits_small01..05`, `B30_BTL_ALERT_A_%02d`, `30_BTL_ALERT_B_%02d`. There is no
+  guard-break, counter, ring-out or "FIGHT"/"READY" text element. The alert sprites are
+  the radar quadrant markers: `FUN_089da0ac` calls `FUN_089d9be4` to get an angle and
+  picks one of four sprite groups by 45/135/225/315-degree bounds (0x2d, 0x86, 0xe1,
+  0x13b). `btl_hits*` is the combo hit-count renderer (`FUN_089ea778`, called through a
+  node vtable; no direct callers).
+- **Message tables** (live `MSG_TABLES[0]`/`[2]`): "Counter" (id 599) and "Guard" (692)
+  are move-list labels; ids 454..482 are mission-objective strings ("Use Counter!",
+  "Use Guard Crush!", "Knockdown Enemy!") i.e. mission-condition data, and ids
+  24059/24088 are D-Item descriptions. No runtime "counter hit", "guard break" or
+  "ring out" message id exists in either table, and no message table text is an
+  announcer call.
+- **Battle state machine** (`FUN_08857744`, `FUN_08858294`, `FUN_0885af2c`): states
+  1,2,3,4,5,6,7,8,9,10,11,12 are dispatched; 4 = fight, 7 = result, 3 = pre-fight intro
+  (observed live), 2/5 = transitions. Nothing in the dispatch path sets a guard-break or
+  counter flag that is read anywhere the adapter reads.
+- **Ring-out bounds**: no ring-out HUD element, message string or battle state; both
+  live battles ended only by timer/time-up or knockout. Scoped negative, not a proof of
+  absence in the whole binary.
+- **What remains unproven**: guard-break and counter events are not announced. The
+  searches above cover the live UI/message tables, the battle HUD writers we could
+  attribute (`FUN_089da0ac`, `FUN_089daa94`, `FUN_089ea778`) and the battle flow
+  functions linked to `DAT_08b48a28`/`0x08B4902C`; we did not exhaustively decompile the
+  combat action code, so a per-action voice trigger or a fighter action-id field could
+  still exist.

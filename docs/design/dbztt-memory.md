@@ -530,3 +530,46 @@ Training form/color cursors (`t9`, `t14`), Customize 3 stats and Distribute D-Po
 (see docs/research/dbztt-menus.md); MAP SELECT settings values, Multiplayer and
 menu tutorial overlays remain scoped negatives from the prior card. Host suite 373
 checks, 0 failed; live proof over the dumps above.
+
+
+## Battle completeness — positions, intro calls, distance, events (2026-12-25; docs/reverse-engineering/dbz-tenkaichi-tag-team.md)
+
+- **Fighter positions `+0xB0`** (slot `base + N*0x1A90 + 0xB0`, 3 floats) — LIVE-VERIFIED
+  in Free Battle: slot 0 `-221.5,-2.2,58.3` -> `-157.2,-66.5,189.5` -> `-85.9,-102.5,335.0`
+  -> `-2.5,-3.9,567.8` over 2 s; after the stick was driven slot 0 read `-3.3,-2.6,500.6`
+  and slot 2 `-4.0,0,502.0` -> `6.6,0,504.4` -> `16.3,0,513.8`. Absent slots read `0,0,0`
+  or NaN. The adapter rejects non-finite, out-of-arena (|x|,|z| > 20000, |y| > 2000) and
+  all-zero triples (`FighterPos`).
+- **In-fight distance** = 3D distance between the player's active fighter (`playerPair*2`)
+  and the lock target, from `+0xB0`. Status: `... Locked on <name>. Distance N.`;
+  unreadable position: `Distance unreadable.` (WhereAmI omits the distance instead).
+  Live sample during the intro: slot 0 `(-58.4,0,54.3)`, target slot 2 `(44.4,0,-68.3)`
+  = 160 units.
+- **Pre-fight intro: ctx state 3** — LIVE: entering Training -> Free Training, ctx
+  `0x09CC83C0` read state 3 for ~1.3 s (first run ~1.7 s) and then state 4. At state 3
+  the fighter array was already readable (base `0x0973CF20`, HP 30000/30000/40000/30000,
+  target 2,2, slot 3 position NaN). Adapter speaks `Ready.` in state 3, then `Fight!`
+  and the battle summary when state 4 starts. Entering directly at state 4 (save loaded
+  mid-fight) has no intro call; pause/resume never replays it.
+- **Story-battle team membership — scoped negative, fail-closed guard added.** The rule
+  (enemy pair = target / 2) stays; the earlier story-battle read (slots 2/3 live, 0/1 at
+  0 HP) is guarded: if the derived player pair has no live HP and no readable position
+  while the other pair is alive, `sidesKnown` is cleared -> `Teams not identified.`
+  Attempt to observe a story battle live: resumed the Dragon Walker temp session on the
+  field (mission `Find Gohan!!`), flew ~5 wraps along the chevron bearing-0 line, flew
+  closed loops (16 legs), dismissed the "About Buildings" tutorial (title 15, bodies
+  30..32), pressed every face/system button at the start position; the battle context
+  stayed 0, no encounter triggered. Story battle still NOT observed live.
+- **Guard-break / counter / ring-out — scoped negatives (not announced).** Battle UI
+  asset set read live (`0x08A72218..0x08A731E4`): HP/ki/senzu/hits/radar/defeat/resttime
+  only; `B30_BTL_ALERT_A_%02d`/`30_BTL_ALERT_B_%02d` are radar quadrant markers
+  (`FUN_089da0ac` -> `FUN_089d9be4` angle, 45/135/225/315 groups); `btl_hits_moji`/
+  `btl_hits01/02` are the combo hit counter (`FUN_089ea778`, vtable-called). Message
+  tables: "Counter" (599) and "Guard" (692) are move-list labels; 454..482 are mission
+  objective strings; 24059/24088 D-Item text. Battle state machine states 1..12
+  (`FUN_08857744`/`FUN_08858294`/`FUN_0885af2c`) expose no guard-break/counter/ring-out
+  flag read by the adapter. Combat action code was not exhaustively decompiled, so a
+  per-action voice trigger or action-id field could still exist.
+- **Constants**: `STATE_INTRO = 3`, `OFF_POS = 0xB0` (existing), `FighterPos`,
+  `FighterDistance`, `ActiveToTargetDistance`.
+- Host suite after this card: 398 checks, 0 failed (`scripts/dbztt-adapter-test.sh`).

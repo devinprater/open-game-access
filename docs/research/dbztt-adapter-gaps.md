@@ -30,6 +30,18 @@ the current code and the live docs it links. Companion records:
   this map ship in the same commit; shipped in v0.6.10 with CI-built IPA and APK on the
   tag. OPEN: on-device speech check (no phone has run this reader).
 
+## Status after the battle-completeness card (2026-12-25)
+
+- 1. Battle: DONE; live-verified in Free Battle and Training, on the WIN and LOSE result
+  screens and on the new pre-fight intro (ctx state 3 -> 4) and in-fight distance
+  (fighter positions at +0xB0). Open: story-battle team membership (still never observed
+  live; the adapter now fails closed to "Teams not identified." when the derived player
+  pair is empty while the other pair is alive), guard-breaks, counters and ring-out
+  bounds (scoped negatives grounded in the decompiled battle HUD/state machine and the
+  live message tables; not announced).
+- 4. Dragon Walker field: field HUD numbers, objective position/direction and a host
+  cue snapshot remain open (separate field card).
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -98,11 +110,17 @@ the current code and the live docs it links. Companion records:
 ## What a blind player still cannot do (and the scope of each negative)
 
 - Story-battle team membership: the target-derived side rule is measured in Free Battle
-  and Training, not observed in a story battle. A story battle still reads slots and
-  health, but which pair is the player's team is unverified there.
-- Battle events: Ready/Fight intro calls, guard-breaks, counters, ring-out bounds and
-  in-fight distance are not detected; the mapped battle state holds no positions or such
-  flags for them.
+  and Training, not observed in a story battle. The battle-completeness card tried live
+  (Dragon Walker field, ~5 wraps by the chevron, tutorials dismissed, buttons swept) and
+  no encounter triggered. A story battle still reads slots and health; when the derived
+  player pair is empty (no HP, no position) while the other pair is alive the adapter
+  refuses to name the teams ("Teams not identified.").
+- Battle events: Ready and Fight intro calls and the in-fight distance to the lock
+  target ARE spoken now (ctx state 3 -> 4, fighter positions +0xB0). Guard-breaks,
+  counters and ring-out bounds are NOT announced: a scoped negative across the live
+  battle UI asset set (HP/ki/senzu/hits/radar/defeat/resttime only), the live message
+  tables ("Counter"/"Guard" are move-list labels, 454..482 mission objectives) and the
+  battle state machine; combat action code was not exhaustively decompiled.
 - Field HUD numbers: the field's health bar, ki gauge and badge counts were not located
   in memory. The field Status line appends "Field HUD numbers not tracked yet."
 - Objective position/direction: no RAM source was found for the field objective or the
@@ -143,9 +161,12 @@ the current code and the live docs it links. Companion records:
 - Host-only (synthetic RAM in `Core/dbztt_adapter_test.cpp`): most refusal paths,
   edge cases and state transitions, including multi-objective joining, unreadable-box
   refusals, queue routing, and the command allowlist behaviour.
+- Live-verified by the battle-completeness card: fighter world positions (+0xB0 move
+  during play), the pre-fight intro state (ctx 3 -> 4) and the lock-target distance
+  (Status/WhereAmI, 160 units in the captured intro sample).
 - Not proven anywhere yet: on-device speech, story-battle team membership, field HUD
-  numbers, in-fight distance and battle event calls, and the audio cue path (which does
-  not exist for this game yet).
+  numbers, guard-break/counter/ring-out calls, and the audio cue path (which does not
+  exist for this game yet).
 
 ## Ground rules that keep biting on this title
 

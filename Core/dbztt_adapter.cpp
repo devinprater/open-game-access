@@ -70,6 +70,30 @@
  *     the Character Select roster speaks the names read off its name plates and
  *     the LOBBY summary still names rows only (its per-slot names were not mapped).
  *
+ * FIGHT EVENTS (battle-completeness card, 2026-12-25):
+ *   - INTRO CALLS: ctx state 3 is the pre-fight intro (measured live in Training: state 3
+ *     for ~1.3 s with the fighter array already readable, then state 4). The adapter reads
+ *     the array/target in state 3 and speaks "Ready.", then "Fight!" and the battle summary
+ *     when state 4 begins. Entering at state 4 directly (a save loaded mid-fight) has no
+ *     intro call. Scoped negative for anything beyond the state machine: the battle UI
+ *     asset set (read live from RAM at 0x08A72218..0x08A731E4) has HP/ki/senzu/hits/radar/
+ *     defeat/resttime elements only; the alert sprites B30_BTL_ALERT_A_%02d /
+ *     30_BTL_ALERT_B_%02d are radar quadrant markers drawn from FUN_089da0ac (angle via
+ *     FUN_089d9be4 -> 45/135/225/315 degree quadrant groups), and btl_hits_moji/
+ *     btl_hits01/02 are the combo hit counter renderer (FUN_089ea778). No guard-break,
+ *     counter or ring-out text/flag write was found in the decompiled HUD writers or the
+ *     two live message tables ("Counter"/"Guard" in the UI table are move-list labels,
+ *     ids 599/692, and mission objectives 454..482 are mission-condition data).
+ *   - IN-FIGHT DISTANCE: slot +0xB0 holds a live world position (LIVE: slot 0 read
+ *     -221.5,-2.2,58.3 -> -157.2,-66.5,189.5 -> -85.9,-102.5,335.0 -> -2.5,-3.9,567.8
+ *     while the fight ran; slot 2 read -4.0,0,502.0 -> 6.6,0,504.4 -> 16.3,0,513.8 when
+ *     the stick moved; the absent slot 3 read 0,0,0 or NaN). Status/WhereAmI add
+ *     "Distance N." between the active fighter and the lock target; a non-finite, zeroed
+ *     or out-of-arena position refuses with "Distance unreadable." in Status and is
+ *     omitted in WhereAmI. Never a stale number.
+ *   - RING-OUT BOUNDS: scoped negative. No ring-out HUD element, message string or battle
+ *     state was found; the two live battles ended by timer/time-up or knockout only.
+ *
  * STORY READER (live-verified in PPSSPP; docs/research/dbztt-story.md): the
  * cutscene dialogue box (vtable 0x08AED040) carries the speaker name id at +0x90
  * and the line id at +0x94 while active (+0x18 bit 0x10000); the narration box
@@ -125,6 +149,8 @@ constexpr uint32_t R_TOTAL_SCORE  = 0x1ECu;
 constexpr uint32_t R_MAX_DMG      = 0xFCu;
 constexpr uint32_t OUTCOME_LOSE   = 0x11u;
 constexpr uint32_t OUTCOME_WIN    = 0x12u;
+constexpr uint32_t STATE_INTRO    = 3u;  // pre-fight intro (measured live in Training: state 3
+                                         // for ~1.7 s, then 4; the intro call before the fight)
 constexpr uint32_t STATE_FIGHT    = 4u;
 constexpr uint32_t STATE_RESULT   = 7u;
 constexpr uint32_t TIMER_INFINITE = 65535u;
@@ -262,6 +288,13 @@ struct Fighter {
     uint32_t cur, max, ki, kiMax;
     uint32_t pauseFlag;   // slot +0x610 (checked on slot 0)
     bool populated;
+    // World position at slot +0xB0 (float x, y, z), verified LIVE in PPSSPP Free Battle:
+    // slots 0..2 moved continuously during play (slot 0 -221,-2,58 -> -157,-66,189 ->
+    // -85,-102,335 -> -2,-3,567; slot 2 -4,0,502 -> 6,6,504 while driving the stick)
+    // and slot 3 held 0,0,0 (absent in that battle). posOk is false unless the triple is
+    // finite, bounded and not all-zero.
+    float px, py, pz;
+    bool posOk;
 };
 
 struct Result {
@@ -338,6 +371,7 @@ struct Snapshot {
     int target;               // 0-based lock-on target slot
     bool sidesKnown;          // target derived the enemy pair
     int playerPair;           // 0 or 1: slots [pair*2], [pair*2+1] are the player's team
+    bool intro;               // ctx state 3: pre-fight intro ("Ready" phase before state 4)
     Result result;
     // Fighter identity: the name the game itself resolved for each occupied slot.
     // nameOk[i] is false whenever any link in the chain was refused, so speech falls
@@ -390,6 +424,33 @@ static bool WorldTriple(uint32_t addr, float* x, float* y, float* z)
     if (fabsf(a + 512.0f) < 0.5f && fabsf(b + 32.0f) < 0.5f && fabsf(c + 128.0f) < 0.5f)
         return false;
     *x = a; *y = b; *z = c;
+    return true;
+}
+
+/// Fighter world position at +0xB0. Live-verified in Free Battle (the triple moved while
+/// the player drove and while the CPU fought); rejects non-finite, out-of-arena values and
+/// the all-zero triple an absent slot reads.
+static bool FighterPos(uint32_t addr, float* x, float* y, float* z)
+{
+    float a = Rf(addr + OFF_POS), b = Rf(addr + OFF_POS + 4u), c = Rf(addr + OFF_POS + 8u);
+    if (!isfinite(a) || !isfinite(b) || !isfinite(c)) return false;
+    if (fabsf(a) > 20000.0f || fabsf(c) > 20000.0f || fabsf(b) > 2000.0f) return false;
+    if (a == 0.0f && b == 0.0f && c == 0.0f) return false;
+    *x = a; *y = b; *z = c;
+    return true;
+}
+
+/// World distance between two fighters' measured positions (+0xB0), in whole units.
+/// False when either fighter is unpopulated or its position is unreadable.
+static bool FighterDistance(const Snapshot& s, int a, int b, int* out)
+{
+    if (a < 0 || a >= FIGHTER_SLOTS || b < 0 || b >= FIGHTER_SLOTS) return false;
+    if (!s.f[a].populated || !s.f[b].populated) return false;
+    if (!s.f[a].posOk || !s.f[b].posOk) return false;
+    float dx = s.f[a].px - s.f[b].px, dy = s.f[a].py - s.f[b].py, dz = s.f[a].pz - s.f[b].pz;
+    float d = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (!isfinite(d)) return false;
+    *out = (int) lroundf(d);
     return true;
 }
 
@@ -963,8 +1024,11 @@ static void ReadSnapshot(Snapshot* s)
         }
     }
 
-    // Battle / paused / result only from the game's own battle context.
-    if (s->ctxOk && state == STATE_FIGHT) {
+    // Battle / paused / result only from the game's own battle context. State 3 is the
+    // pre-fight intro: the same battle state with the fighters placed, before state 4
+    // starts the fight (measured live in Training: state 3 for ~1.7 s, then 4).
+    if (s->ctxOk && (state == STATE_FIGHT || state == STATE_INTRO)) {
+        s->intro = state == STATE_INTRO;
         uint32_t base = CachedBase();
         s->base = base;
         if (base) {
@@ -973,6 +1037,7 @@ static void ReadSnapshot(Snapshot* s)
                 Fighter f{};
                 if (SlotPlausible(b, &f)) {
                     f.pauseFlag = R32(b + OFF_PAUSE_FLAG);
+                    f.posOk = FighterPos(b, &f.px, &f.py, &f.pz);
                     s->f[i] = f;
                     s->populatedCount++;
                 } else {
@@ -993,6 +1058,24 @@ static void ReadSnapshot(Snapshot* s)
                     int enemyPair = s->target / 2;
                     s->playerPair = 1 - enemyPair;
                     s->sidesKnown = true;
+                    // Story-battle arrangement guard: the live story-battle read put the
+                    // fighting pair in slots 2/3 with 0/1 at 0 HP, so the target-derived
+                    // pair can invert there. When the derived player pair is wiped while
+                    // the other pair is alive, refuse to name the teams rather than call
+                    // the dead pair "your team".
+                    auto pairAlive = [&](int pair) {
+                        int first = pair * 2;
+                        return (s->f[first].populated && s->f[first].cur > 0) ||
+                               (s->f[first + 1].populated && s->f[first + 1].cur > 0);
+                    };
+                    auto pairHasPos = [&](int pair) {
+                        int first = pair * 2;
+                        return (s->f[first].populated && s->f[first].posOk) ||
+                               (s->f[first + 1].populated && s->f[first + 1].posOk);
+                    };
+                    if (!pairAlive(s->playerPair) && !pairHasPos(s->playerPair) &&
+                        pairAlive(1 - s->playerPair))
+                        s->sidesKnown = false;
                 }
                 s->phase = (s->f[0].pauseFlag == 8u) ? kPhasePaused : kPhaseBattle;
                 if (s->phase == kPhaseBattle || s->phase == kPhasePaused) ReadLineup(s);
@@ -1011,6 +1094,7 @@ static void ReadSnapshot(Snapshot* s)
                 for (int i = 0; i < FIGHTER_SLOTS; i++) {
                     Fighter f{};
                     if (SlotPlausible(base + (uint32_t) i * FIGHTER_STRIDE, &f)) {
+                        f.posOk = FighterPos(base + (uint32_t) i * FIGHTER_STRIDE, &f.px, &f.py, &f.pz);
                         s->f[i] = f;
                         s->populatedCount++;
                     }
@@ -1164,6 +1248,14 @@ static bool IsPlayerPair(const Snapshot& s, int i)
     return s.sidesKnown && (i / 2) == s.playerPair;
 }
 
+/// Distance from the player's active fighter to the lock-on target, when both positions are
+/// readable. Returns false (refusal) when either is not.
+static bool ActiveToTargetDistance(const Snapshot& s, int* out)
+{
+    if (!s.sidesKnown || !s.targetValid) return false;
+    return FighterDistance(s, s.playerPair * 2, s.target, out);
+}
+
 /// The spoken label for a fighter: the name the game resolved for its slot when the
 /// whole chain held, else the honest slot number ("Fighter N"). Never invents a name.
 static void FighterLabel(const Snapshot& s, int i, char* out, size_t cap)
@@ -1250,6 +1342,8 @@ static void BuildWhereLine(const Snapshot& s, char* line, size_t cap)
     if (s.targetValid) {
         FighterLabel(s, s.target, lbl, sizeof lbl);
         n = Append(line, cap, n, "Locked on %s. ", lbl);
+        int d = 0;
+        if (ActiveToTargetDistance(s, &d)) n = Append(line, cap, n, "Distance %d. ", d);
     }
     TimerWords(s, line, cap, &n);
 }
@@ -1271,6 +1365,11 @@ static void BuildStatusLine(const Snapshot& s, char* line, size_t cap)
     if (s.targetValid) {
         FighterLabel(s, s.target, lbl, sizeof lbl);
         n = Append(line, cap, n, "Locked on %s. ", lbl);
+        if (s.sidesKnown) {
+            int d = 0;
+            if (ActiveToTargetDistance(s, &d)) n = Append(line, cap, n, "Distance %d. ", d);
+            else n = Append(line, cap, n, "Distance unreadable. ");
+        }
     }
     TimerWords(s, line, cap, &n);
 }
@@ -2521,6 +2620,9 @@ static uint64_t g_fldSpokeHeadingAt = 0;
 
 // combat cues (all reset when the battle ends)
 static bool g_announced = false;
+static bool g_sawIntro = false;
+static bool g_saidReady = false;
+static bool g_saidFight = false;
 static bool g_haveRatio[FIGHTER_SLOTS];
 static bool g_bandHalf[FIGHTER_SLOTS], g_bandCrit[FIGHTER_SLOTS], g_bandDown[FIGHTER_SLOTS];
 static bool g_haveKi = false;
@@ -2534,6 +2636,9 @@ static bool g_resultSaid = false;
 static void ResetBattleWatch(void)
 {
     g_announced = false;
+    g_sawIntro = false;
+    g_saidReady = false;
+    g_saidFight = false;
     for (int i = 0; i < FIGHTER_SLOTS; i++) {
         g_haveRatio[i] = false;
         g_bandHalf[i] = g_bandCrit[i] = g_bandDown[i] = false;
@@ -2550,6 +2655,20 @@ static void BattleCues(Snapshot* s)
 {
     char line[256];
     char lbl[MSG_MAX_LEN + 8];
+    // Pre-fight intro (ctx state 3): the game's own "Ready" call before the fight begins.
+    // No timer, band or lock-target speech runs until state 4 (the fight itself).
+    if (s->intro) {
+        g_sawIntro = true;
+        if (!g_saidReady) {
+            g_saidReady = true;
+            Say("Ready.", "battle", oga::Priority::Normal);
+        }
+        return;
+    }
+    if (g_sawIntro && !g_saidFight) {
+        g_saidFight = true;
+        Say("Fight!", "battle", oga::Priority::Normal);
+    }
     if (!g_announced) {
         g_announced = true;
         if (!g_resumedThisFrame) {
@@ -2885,13 +3004,15 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     nullptr,   // no host-side cue snapshot yet
-    "Battle teams (health, ki, lock-on target, timer), fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, and screen changes",
+    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, and screen changes",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
     "the health and ki of the active fighter, the countdown when the match has one, "
-    "damage bands (below half, critical, knocked out), the ki bands, and the win or "
-    "lose result with health percent, max damage, max hits, total score and points. "
+    "the distance in world units to the fighter you are locked on, the pre-fight "
+    "Ready and Fight calls, damage bands (below half, critical, knocked out), the ki "
+    "bands, and the win or lose result with health percent, max damage, max hits, "
+    "total score and points. "
     "Each fighter is named from the game's own battle-character definition: the "
     "name the HUD name plate shows (Goku, Vegeta, Android #19, Dr. Gero ...), not a "
     "transcribed list, and an unresolved slot is spoken as Fighter N instead. "
@@ -2919,8 +3040,11 @@ const Adapter kDbztt = {
     "the field health and gauge numbers, tutorial pages inside battle screens, the "
     "Multiplayer screen, the Dragon Walker chapter select, and an objective direction "
     "or distance, all because those live values or structures were not located in memory. "
-    "In a story battle the sides are inferred from the lock-on target; that rule is "
-    "verified in Free Battle and Training but not yet observed in a story battle."
+    "The sides are inferred from the lock-on target; that rule is verified in Free "
+    "Battle and Training. It was not observed in a story battle, so when the derived "
+    "player pair reads empty (no health and no position) while the other pair is "
+    "alive, the reader refuses to name the teams instead of calling the empty pair "
+    "your team."
 };
 
 } // namespace oga

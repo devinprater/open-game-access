@@ -310,8 +310,8 @@ int main(void) {
           strcmp(SPOKEN[0],
                  "Battle. Your team: Fighter 1, 96 percent, active. Fighter 2, 50 percent, partner. "
                  "Enemy team: Fighter 3, 95 percent. Fighter 4, 42 percent. "
-                 "Locked on Fighter 3. 42 seconds left.") == 0,
-          "WhereAmI: teams, percents, active/partner, lock target, timer");
+                 "Locked on Fighter 3. Distance 200. 42 seconds left.") == 0,
+          "WhereAmI: teams, percents, active/partner, lock target, distance, timer");
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0],
@@ -319,14 +319,76 @@ int main(void) {
                  "Fighter 2, partner: 15000 of 30000 health, 1000 of 100000 ki. "
                  "Fighter 3, enemy: 28690 of 30000 health, 86060 of 100000 ki. "
                  "Fighter 4, enemy: 12840 of 30000 health, 79920 of 100000 ki. "
-                 "Locked on Fighter 3. 42 seconds left.") == 0,
-          "Status: every fighter's exact health and ki");
+                 "Locked on Fighter 3. Distance 200. 42 seconds left.") == 0,
+          "Status: every fighter's exact health, ki and lock distance");
     // timer in WhereAmI is the live value, not the start value
     buildBattle();
     setCtx(4, 42);
     CHECK(oga::AT(&h), "re-attach for timer 42");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strstr(SPOKEN[0], "42 seconds left.") != nullptr, "live timer spoken");
+
+    // ---- 4b. in-fight distance from the measured fighter positions (+0xB0) ----
+    // Live-verified in PPSSPP Free Battle: slot 0 read 100,0,-100 and slot 2 read 300,0,-100
+    // here, so |slot2 - slot0| = 200 units.
+    buildBattle();
+    setCtx(4, 42);
+    CHECK(oga::AT(&h), "attach for distance tests");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Locked on Fighter 3. Distance 200.") != nullptr,
+          "WhereAmI reads the lock-target distance from the fighter positions");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Locked on Fighter 3. Distance 200.") != nullptr,
+          "Status reads the lock-target distance");
+    putf(BTL_BASE + 2 * FSTRIDE + 0xB0, 400.0f);          // target moves 300 -> 400
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance 300.") != nullptr, "distance follows the moved target");
+    putf(BTL_BASE + 0xB0, 0.0f); putf(BTL_BASE + 0xB4, 0.0f); putf(BTL_BASE + 0xB8, 0.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance unreadable.") != nullptr,
+          "zeroed active-fighter position refuses the distance");
+    CHECK(strstr(SPOKEN[0], "Distance 300.") == nullptr && strstr(SPOKEN[0], "Distance 200.") == nullptr,
+          "no stale numeric distance after a refusal");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Distance") == nullptr, "WhereAmI omits an unreadable distance");
+    putf(BTL_BASE + 0xB0, NAN);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance unreadable.") != nullptr, "NaN position refuses the distance");
+    putf(BTL_BASE + 0xB0, 50000.0f); putf(BTL_BASE + 0xB4, 0.0f); putf(BTL_BASE + 0xB8, -100.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance unreadable.") != nullptr,
+          "out-of-arena position refuses the distance");
+
+    // ---- 4c. story-battle team-membership guard ----
+    // Arrangement read live in a story battle: slots 0/1 at 0 HP with no position and
+    // slots 2/3 alive. The target-derived rule would call the dead pair the player's
+    // team; the guard must fail closed instead.
+    buildBattle();
+    setCtx(4, 42);
+    setManager(BTL_BASE, 2);
+    setFighterAt(BTL_BASE, 0, 0, 30000, 0, 100000);
+    setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+    putf(BTL_BASE + 0xB0, 0.0f); putf(BTL_BASE + 0xB4, 0.0f); putf(BTL_BASE + 0xB8, 0.0f);
+    putf(BTL_BASE + FSTRIDE + 0xB0, 0.0f); putf(BTL_BASE + FSTRIDE + 0xB4, 0.0f);
+    putf(BTL_BASE + FSTRIDE + 0xB8, 0.0f);
+    CHECK(oga::AT(&h), "attach for story-arrangement guard");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Teams not identified.") != nullptr,
+          "story arrangement fails closed on the team sides");
+    CHECK(strstr(SPOKEN[0], "Your team") == nullptr, "empty pair not named as the player team");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "active") == nullptr && strstr(SPOKEN[0], "enemy") == nullptr,
+          "Status withholds roles when the sides are unknown");
+    // A wiped player pair that still holds measured positions (the Free Battle lose case)
+    // keeps its sides: the guard is about the empty-slot arrangement, not a knockout.
+    buildBattle();
+    setCtx(4, 30);
+    setFighterAt(BTL_BASE, 0, 0, 30000, 0, 100000);
+    setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+    CHECK(oga::AT(&h), "attach for wiped pair with positions");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Your team: Fighter 1, 0 percent, active.") != nullptr,
+          "positions keep the sides known after a player knockout");
 
     // The array MOVES between battles: the same reader finds it at another address.
     buildBattle(BTL_ALT);
@@ -458,6 +520,43 @@ int main(void) {
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Time up.") == 0, "time up cue");
     resetSaid(); oga::FR();
     CHECK(NSPOKEN == 0, "timer cues do not repeat");
+
+    // ---- 5b. pre-fight intro calls (ctx state 3 -> 4) ----
+    buildBattle();
+    setCtx(3, 60);
+    CHECK(oga::AT(&h), "attach for intro");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Ready.") == 0, "state 3 speaks Ready");
+    oga::FR();
+    CHECK(NSPOKEN == 1, "Ready does not repeat");
+    // No combat bands or timer speech during the intro, even with critical HP and a low timer.
+    setFighterAt(BTL_BASE, 0, 1000, 30000, 0, 100000);
+    setCtx(3, 4);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "intro stays quiet on HP, ki and timer");
+    // Fight begins: Fight! then the battle summary.
+    setCtx(4, 60);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Fight!") == 0 &&
+          strcmp(SPOKEN[1],
+                 "Battle. Your team: Fighter 1 and Fighter 2. Enemy team: Fighter 3 and Fighter 4. 60 seconds left.") == 0,
+          "state 4 after intro speaks Fight! then the battle summary");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "Fight! and the start line do not repeat");
+    // Entering directly at state 4 (a save loaded mid-fight) has no intro calls.
+    buildBattle();
+    setCtx(4, 42);
+    CHECK(oga::AT(&h), "attach for direct fight");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Battle. Your team:", 18) == 0,
+          "direct state 4 skips Ready and Fight");
+    // Pause/resume never replays the intro.
+    put32(BTL_BASE + 0x610, 8);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Battle paused.", 14) == 0, "paused line");
+    put32(BTL_BASE + 0x610, 0);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle resumed.") == 0, "resume has no Fight!");
 
     // ---- 6. pause menu and resume ----
     buildBattle();
@@ -1247,7 +1346,7 @@ int main(void) {
               strcmp(SPOKEN[0],
                      "Battle. Your team: Goku, 96 percent, active. Dr. Gero, 50 percent, partner. "
                      "Enemy team: Android #19, 95 percent. Saibamen, 42 percent. "
-                     "Locked on Android #19. 42 seconds left.") == 0,
+                     "Locked on Android #19. Distance 200. 42 seconds left.") == 0,
               "WhereAmI names every fighter and the lock target");
         resetSaid(); oga::CM(oga::Command::Status);
         CHECK(NSPOKEN == 1 &&
@@ -1256,7 +1355,7 @@ int main(void) {
                      "Dr. Gero, partner: 15000 of 30000 health, 1000 of 100000 ki. "
                      "Android #19, enemy: 28690 of 30000 health, 86060 of 100000 ki. "
                      "Saibamen, enemy: 12840 of 30000 health, 79920 of 100000 ki. "
-                     "Locked on Android #19. 42 seconds left.") == 0,
+                     "Locked on Android #19. Distance 200. 42 seconds left.") == 0,
               "Status names every fighter with exact health and ki");
 
         // Cues carry the real names: lock target, bands, knockout, partner down.
