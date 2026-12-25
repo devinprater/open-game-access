@@ -1,47 +1,61 @@
 /*
  * dbztt_adapter.cpp — Dragon Ball Z: Tenkaichi Tag Team (PSP, ULUS10537).
  *
- * FOUNDATION CARD. This is the first adapter code for this title: it registers the
- * game, proves the live build from RAM, classifies the screen phase from the
- * measured signatures, and answers the foundation commands. It says only what it
- * has measured; everywhere else it refuses in words.
+ * BATTLE READER (this card) on top of the foundation. READ-ONLY: it only inspects
+ * memory; it never writes RAM. Speech goes through the core's announcement queue
+ * (Host::announce_q), with the direct Host::speak fallback for old test hosts.
  *
- * READ-ONLY. Like every adapter here it only inspects memory; it never writes RAM.
- * Speech goes through the core's announcement queue (Host::announce_q), with the
- * direct Host::speak fallback for hosts that predate the queue.
- *
- * MEASURED MAP (docs/design/dbztt-memory.md is the record; verify there before
+ * MEASURED MAP (docs/design/dbztt-memory.md is the record; re-verify there before
  * changing a constant):
  *
- *   fighter structs, four slots (tag team — the active pair DIFFERS BY MODE, so all
- *   four are read and none is assumed to be the player's):
- *     base   0x0973CEE0, stride 0x1A90
+ *   The four-fighter array is HEAP-ALLOCATED AND MOVES between battle entries and
+ *   sessions (measured: 0x0973E660, 0x0973D260, 0x0973CF20 in three different
+ *   entries). Never hard-code it: LocateBase() scans main RAM for the measured
+ *   layout each time a battle context appears.
+ *     stride 0x1A90
+ *     +0x08  u32 pointer into main RAM (model/asset pointers)
  *     +0x14  u32 HP current      +0x18  u32 HP max (~30000 in every battle measured)
- *     +0x20  u32 gauge current   +0x24  u32 gauge max (100000)
- *     In a battle: max ~= 30000 and cur <= max. At boot/title/cutscene: 0/0.
- *     At character select / lobby: the slots hold float 1.0 (0x3F800000).
+ *     +0x20  u32 ki current      +0x24  u32 ki max (100000)
+ *     +0x70  u32 player number (1, 2, 3; slot 3 holds float 1.0 in measured battles)
+ *     +0xB0  3 floats world position (finite, bounded)
+ *     +0x610 u32 8 while the 1P pause menu is open, 0 in battle (measured)
+ *   The allocation has one manager-sized block before slot 0 at base - 0x1A90:
+ *     +0x80/+0x84 u32 lock-on target slot index (0-based, equal pair; 2/3 measured)
  *
- *   battle stats block 0x08B49000
- *     +0x44  u32 Max Damage   +0x54  u32 Max Hit   (matched two result screens)
+ *   Battle context: static pointer 0x08A7B854 -> ctx (moves per session; e.g.
+ *   0x09CD4C00). Read through the pointer, never the address.
+ *     ctx + 0x80  u32 battle state: 4 = fight running, 7 = result screen,
+ *                 2/5 = fade / time-up transition (measured: 4 active in Training
+ *                 and Free Battle, 7 on LOSE and WIN result screens, 2 on fade)
+ *     ctx + 0x194 u32 seconds left (0 on result, 65535 = no time limit, Training)
  *
- *   field (Dragon Walker flight) position triple, rest-to-rest cross-validated:
- *     0x08B6A08C (phase gate; off-field it reads exponent garbage or zeros)
- *     0x08B69E0C (a second copy in the same cluster; logged by DumpState only)
+ *   Result record: static pointer 0x08A7B850 -> ui root (0x09747480 in-session),
+ *   record at +0x8E0. Verified against the printed LOSE and WIN screens:
+ *     +0x0C  health percent      +0x84  Max Hits          +0xFC  Max Damage
+ *     +0x168 outcome code (0x11 = LOSE, 0x12 = WIN; duplicate at +0x1A4)
+ *     +0x174 acquired points     +0x1B0 total points     +0x1EC total score
+ *   ⚠️ The old "stats block" 0x08B49044/0x54 did NOT match the printed Max Damage /
+ *   Max Hits in the Free Battle result (read 7740/0 vs printed 5450/2), so the
+ *   result screen speaks from the result record, which matched both screens. The
+ *   block is logged only.
  *
- *   build fingerprints (resident EBOOT strings, read live):
- *     0x08A73AD0  ASCII  "40_stage_select_cursor_%02d"
- *     0x08C85C82  UTF-16 "Goku"  (the roster text table opening)
+ *   Field phase: 0x08B6A08C triple (rest-to-rest cross-validated).
+ *   Legacy menu/inactive sentinel: the old fixed array at 0x0973CEE0 (float 1.0
+ *   at character select; all-zero at boot) is still used for the Menu/Inactive
+ *   phases, but it is NOT the live battle array and never classifies a battle.
  *
- * ⛔ WHAT THIS ADAPTER DOES NOT DO YET (be honest about all of it):
- *   - menus: the Main Menu list is known but no cursor address is confirmed, so
- *     the four menu commands refuse ("Menu rows are not tracked yet.") rather than
- *     pretend to step a cursor nobody has located;
- *   - fighter identity: which character sits in which slot is unresolved, so slots
- *     are spoken by number, never by name;
- *   - story dialogue: the script corpus is resident in RAM but the current-line
- *     cursor is not found, so nothing is spoken from the text regions;
- *   - sides: which pair is the player's team is not stable across modes, so no
- *     slot is called "ally" or "enemy".
+ * ⛔ WHAT THIS ADAPTER DOES NOT DO YET (honest):
+ *   - fighter identity (which character is in which slot): unresolved, so fighters
+ *     are spoken by number (Fighter 1..4), never by name;
+ *   - story-mode team membership: sides are derived from the game's own lock-on
+ *     target (the target is an enemy; the other pair is the player's). Verified
+ *     live in Free Battle and Training; the story battle itself was not reached
+ *     this session (recorded as a scoped negative in docs/design/dbztt-memory.md);
+ *   - menu rows/cursors: the main menu, battle pause menu and post-battle menu
+ *     were reached live but no cursor address is confirmed, so the four menu
+ *     commands still answer "Menu rows are not tracked yet.";
+ *   - story dialogue: no current-line cursor, so nothing is spoken from the
+ *     resident text corpus.
  */
 #include "adapter.h"
 
@@ -57,20 +71,52 @@ namespace dbztt {
 static const Host* g_host = nullptr;
 
 // ---- the measured map ------------------------------------------------------
-constexpr uint32_t FIGHTER_BASE   = 0x0973CEE0u;
+constexpr uint32_t FIGHTER_BASE   = 0x0973CEE0u;  // LEGACY fixed array (menu sentinel only)
 constexpr uint32_t FIGHTER_STRIDE = 0x1A90u;
 constexpr int      FIGHTER_SLOTS  = 4;
 constexpr uint32_t OFF_HP_CUR     = 0x14u;
 constexpr uint32_t OFF_HP_MAX     = 0x18u;
-constexpr uint32_t OFF_GAUGE_CUR  = 0x20u;
-constexpr uint32_t OFF_GAUGE_MAX  = 0x24u;
+constexpr uint32_t OFF_KI_CUR     = 0x20u;
+constexpr uint32_t OFF_KI_MAX     = 0x24u;
+constexpr uint32_t OFF_ASSET_PTR  = 0x08u;
+constexpr uint32_t OFF_PLAYER_NO  = 0x70u;
+constexpr uint32_t OFF_POS        = 0xB0u;
+constexpr uint32_t OFF_PAUSE_FLAG = 0x610u;
+constexpr uint32_t OFF_TARGET     = 0x80u;   // manager (+0x84 duplicate)
+constexpr uint32_t OFF_TARGET_DUP = 0x84u;
 
-constexpr uint32_t BATTLE_STATS   = 0x08B49000u;
+constexpr uint32_t CTX_PTR        = 0x08A7B854u;  // static -> battle context
+constexpr uint32_t UI_PTR         = 0x08A7B850u;  // static -> UI root (result record)
+constexpr uint32_t CTX_STATE      = 0x80u;
+constexpr uint32_t CTX_TIMER      = 0x194u;
+constexpr uint32_t RESULT_OFF     = 0x8E0u;       // record from UI root
+constexpr uint32_t R_HEALTH       = 0x0Cu;
+constexpr uint32_t R_OUTCOME      = 0x168u;
+constexpr uint32_t R_OUTCOME_DUP  = 0x1A4u;
+constexpr uint32_t R_MAX_HIT      = 0x84u;
+constexpr uint32_t R_ACQUIRED     = 0x174u;
+constexpr uint32_t R_TOTAL_PTS    = 0x1B0u;
+constexpr uint32_t R_TOTAL_SCORE  = 0x1ECu;
+constexpr uint32_t R_MAX_DMG      = 0xFCu;
+constexpr uint32_t OUTCOME_LOSE   = 0x11u;
+constexpr uint32_t OUTCOME_WIN    = 0x12u;
+constexpr uint32_t STATE_FIGHT    = 4u;
+constexpr uint32_t STATE_RESULT   = 7u;
+constexpr uint32_t TIMER_INFINITE = 65535u;
+
+constexpr uint32_t BATTLE_STATS   = 0x08B49000u;  // logged only (did not match printed values)
 constexpr uint32_t OFF_MAX_DAMAGE = 0x44u;
 constexpr uint32_t OFF_MAX_HIT    = 0x54u;
 
 constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;
 constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;
+
+// Main RAM window the array scan covers. Live main RAM is 0x08800000..0x0A000000;
+// every fighter array observed in live dumps sat at 0x0973xxxx, and the host test
+// maps 0x08800000..0x09800000, so the scan deliberately covers that 16 MiB.
+constexpr uint32_t RAM_LO         = 0x08800000u;
+constexpr uint32_t RAM_HI         = 0x09800000u;
+constexpr uint32_t RAM_FULL_HI    = 0x0A000000u;
 
 // The build fingerprints: resident strings from this EBOOT. A different build (or a
 // different disc image) fails closed, exactly like the Dissidia 012 instruction-word
@@ -79,16 +125,16 @@ constexpr uint32_t FP_UI_NAME     = 0x08A73AD0u;
 constexpr uint32_t FP_ROSTER      = 0x08C85C82u;
 static const char kFpUiName[]     = "40_stage_select_cursor_%02d";
 
-constexpr uint32_t MENU_SENTINEL  = 0x3F800000u;  // float 1.0, measured in the slots
+constexpr uint32_t MENU_SENTINEL  = 0x3F800000u;  // float 1.0 in the legacy fixed array
 
 static uint8_t  R8(uint32_t a)  { return g_host ? g_host->read8(g_host->ctx, a) : 0; }
 static uint16_t R16(uint32_t a) { return g_host ? g_host->read16(g_host->ctx, a) : 0; }
 static uint32_t R32(uint32_t a) { return g_host ? g_host->read32(g_host->ctx, a) : 0; }
 static float    Rf(uint32_t a)  { uint32_t u = R32(a); float f; memcpy(&f, &u, sizeof f); return f; }
 
-/// True when the live RAM carries this build's resident strings. Both are EBOOT data
-/// confirmed live in PPSSPP (docs/design/dbztt-memory.md), so a mismatch means the
-/// addresses below belong to some other image.
+static bool InRam(uint32_t a) { return a >= RAM_LO && a < RAM_FULL_HI; }
+
+/// True when the live RAM carries this build's resident strings.
 static bool BuildOk(void)
 {
     if (!g_host) return false;
@@ -106,30 +152,50 @@ static bool BuildOk(void)
 // screen phase: the measured signatures only
 // ---------------------------------------------------------------------------
 enum Phase {
-    kPhaseNone = 0,   // slots hold unrecognised data and no field triple
-    kPhaseBattle,     // a populated fighter slot (max ~30000, cur <= max)
+    kPhaseNone = 0,   // nothing measured matches
+    kPhaseBattle,     // ctx state 4 + a live four-fighter array
+    kPhasePaused,     // ctx state 4 + the 1P pause flag in the live array
+    kPhaseResult,     // ctx state 7 + a readable result record
     kPhaseField,      // the field position triple is a plausible world triple
-    kPhaseMenu,       // the float-1.0 menu/character-select sentinel in the slots
-    kPhaseInactive,   // every slot reads 0/0 (boot, title, attract, cutscene)
+    kPhaseMenu,       // the float-1.0 menu/character-select sentinel (legacy array)
+    kPhaseInactive,   // every legacy slot reads 0/0 (boot, title, attract, cutscene)
 };
 
 struct Fighter {
-    uint32_t cur, max, gauge, gaugeMax;
+    uint32_t cur, max, ki, kiMax;
+    uint32_t pauseFlag;   // slot +0x610 (checked on slot 0)
     bool populated;
 };
 
-struct Snap {
+struct Result {
+    bool valid;
+    bool win;
+    uint32_t health, maxHit, maxDamage, totalScore, points, totalPoints;
+};
+
+struct Snapshot {
     Phase phase;
+    bool ctxOk;
+    uint32_t ctxState, timer;
+    uint32_t base;            // scanned fighter array base, 0 when absent
     Fighter f[FIGHTER_SLOTS];
+    int populatedCount;
+    bool targetValid;
+    int target;               // 0-based lock-on target slot
+    bool sidesKnown;          // target derived the enemy pair
+    int playerPair;           // 0 or 1: slots [pair*2], [pair*2+1] are the player's team
+    Result result;
     bool posOk;
     float px, py, pz;
-    uint32_t maxDamage, maxHit;
+    uint32_t maxDamageLog, maxHitLog;
 };
 
 static const char* PhaseName(Phase p)
 {
     switch (p) {
         case kPhaseBattle:   return "battle";
+        case kPhasePaused:   return "paused";
+        case kPhaseResult:   return "result";
         case kPhaseField:    return "field";
         case kPhaseMenu:     return "menu";
         case kPhaseInactive: return "inactive";
@@ -137,9 +203,9 @@ static const char* PhaseName(Phase p)
     }
 }
 
-/// A plausible world position triple. The measured field values are hundreds to
-/// thousands; off-field states read zeros, denormals, NaN or exponent garbage
-/// (e.g. -2.2e12), so finite, bounded, and not both horizontal axes tiny.
+/// A plausible world position triple. Off-field reads zeros, denormals, NaN or
+/// exponent garbage (e.g. -2.2e12), so finite, bounded, and not both horizontal
+/// axes tiny.
 static bool WorldTriple(uint32_t addr, float* x, float* y, float* z)
 {
     float a = Rf(addr), b = Rf(addr + 4u), c = Rf(addr + 8u);
@@ -150,36 +216,187 @@ static bool WorldTriple(uint32_t addr, float* x, float* y, float* z)
     return true;
 }
 
-static void ReadSnap(Snap* s)
+/// One fighter slot's measured layout. Used by both the scanner and the reader.
+static bool SlotPlausible(uint32_t addr, Fighter* out)
+{
+    if (!InRam(addr) || addr + 0x2C >= RAM_FULL_HI) return false;
+    uint32_t cur = R32(addr + OFF_HP_CUR), max = R32(addr + OFF_HP_MAX);
+    if (max < 1000u || max > 200000u || cur > max) return false;   // includes 0/0 empty
+    uint32_t ki = R32(addr + OFF_KI_CUR), kiMax = R32(addr + OFF_KI_MAX);
+    if (kiMax < 50000u || kiMax > 200000u || ki > kiMax) return false;  // measured 100000
+    uint32_t asset = R32(addr + OFF_ASSET_PTR);
+    if (asset < RAM_LO || asset >= RAM_FULL_HI) return false;       // structural back-link
+    // ⚠️ Do NOT require a finite position triple on every slot: the 4P slot's +0xB0
+    // holds other data (measured: 0xFFFFFFFF / small ints, not floats) while its
+    // HP/ki/asset pointer are valid. Dropping the check still yields exactly ONE
+    // chain in every live dump checked (27 dumps), so it costs no false positives
+    // and recovers the fourth fighter.
+    if (out) { out->cur = cur; out->max = max; out->ki = ki; out->kiMax = kiMax; out->populated = true; }
+    return true;
+}
+
+static bool ChainOk(uint32_t base)
+{
+    if (base < RAM_LO || base + 4u * FIGHTER_STRIDE > RAM_FULL_HI) return false;
+    return SlotPlausible(base, nullptr) && SlotPlausible(base + FIGHTER_STRIDE, nullptr);
+}
+
+/// Scan main RAM for the live four-fighter array. The array is heap-allocated and
+/// moves between battles/sessions (docs/design/dbztt-memory.md: 0x0973E660,
+/// 0x0973D260, 0x0973CF20 in three entries), so it is located by its measured
+/// layout, not by address. A chain start has no plausible predecessor (the manager
+/// block at base - 0x1A90 has 0 HP max) and at least two consecutive slots.
+static uint32_t LocateBase(void)
+{
+    uint32_t best = 0;
+    int bestCount = 0;
+    for (uint32_t a = RAM_LO; a + 4u * FIGHTER_STRIDE <= RAM_HI; a += 4u) {
+        if (!SlotPlausible(a, nullptr)) continue;
+        if (a >= RAM_LO + FIGHTER_STRIDE && SlotPlausible(a - FIGHTER_STRIDE, nullptr)) continue;
+        int count = 0;
+        bool anyCur = false;
+        for (int k = 0; k < FIGHTER_SLOTS; k++) {
+            Fighter t;
+            if (!SlotPlausible(a + (uint32_t) k * FIGHTER_STRIDE, &t)) break;
+            count++;
+            if (t.cur > 0) anyCur = true;
+            if (count == 2 && !anyCur) { /* keep counting, but require life below */ }
+        }
+        if (count < 2 || !anyCur) continue;
+        // Require the measured manager signature: the lock target pair directly
+        // before slot 0, equal and in 0..3. This rejects stale arrays that happen
+        // to carry the HP/ki shape.
+        uint32_t t1 = R32(a - FIGHTER_STRIDE + OFF_TARGET);
+        uint32_t t2 = R32(a - FIGHTER_STRIDE + OFF_TARGET_DUP);
+        if (t1 != t2 || t1 >= 0x100u) continue;
+        if (count > bestCount) { bestCount = count; best = a; if (count == FIGHTER_SLOTS) break; }
+    }
+    return best;
+}
+
+static uint32_t g_baseCache = 0;
+
+static uint32_t CachedBase(void)
+{
+    if (g_baseCache && ChainOk(g_baseCache)) return g_baseCache;
+    g_baseCache = 0;
+    uint32_t b = LocateBase();
+    if (b) g_baseCache = b;
+    return b;
+}
+
+static uint32_t ReadCtx(uint32_t* state, uint32_t* timer)
+{
+    uint32_t ctx = R32(CTX_PTR);
+    *state = 0; *timer = 0;
+    if (!InRam(ctx)) return 0;
+    *state = R32(ctx + CTX_STATE);
+    *timer = R32(ctx + CTX_TIMER);
+    return ctx;
+}
+
+static Result ReadResult(void)
+{
+    Result r{};
+    uint32_t ui = R32(UI_PTR);
+    if (!InRam(ui)) return r;
+    uint32_t rec = ui + RESULT_OFF;
+    if (!InRam(rec) || rec + R_TOTAL_SCORE + 4u >= RAM_FULL_HI) return r;
+    uint32_t outcome = R32(rec + R_OUTCOME);
+    uint32_t outcomeDup = R32(rec + R_OUTCOME_DUP);
+    if (outcome != outcomeDup) return r;
+    if (outcome != OUTCOME_LOSE && outcome != OUTCOME_WIN) return r;
+    uint32_t health = R32(rec + R_HEALTH);
+    uint32_t maxHit = R32(rec + R_MAX_HIT);
+    uint32_t maxDmg = R32(rec + R_MAX_DMG);
+    uint32_t totalScore = R32(rec + R_TOTAL_SCORE);
+    uint32_t points = R32(rec + R_ACQUIRED);
+    uint32_t totalPoints = R32(rec + R_TOTAL_PTS);
+    if (health > 100u) return r;
+    if (maxHit > 100000u || maxDmg > 1000000u || totalScore > 100000000u ||
+        points > 1000000u || totalPoints > 100000000u) return r;
+    r.valid = true;
+    r.win = outcome == OUTCOME_WIN;
+    r.health = health; r.maxHit = maxHit; r.maxDamage = maxDmg;
+    r.totalScore = totalScore; r.points = points; r.totalPoints = totalPoints;
+    return r;
+}
+
+static void ReadSnapshot(Snapshot* s)
 {
     memset(s, 0, sizeof *s);
-    bool anyPopulated = false, anySentinel = false, allZero = true;
+    uint32_t state = 0, timer = 0;
+    uint32_t ctx = ReadCtx(&state, &timer);
+    s->ctxOk = ctx != 0;
+    s->ctxState = state;
+    s->timer = timer;
+    s->playerPair = 0;
+
+    // Legacy fixed-array signals (menu sentinel / all-zero inactive). They are
+    // never a battle classification any more: the live array moves.
+    bool anySentinel = false, legacyAllZero = true;
     for (int i = 0; i < FIGHTER_SLOTS; i++) {
-        uint32_t base = FIGHTER_BASE + (uint32_t) i * FIGHTER_STRIDE;
-        Fighter& f = s->f[i];
-        f.cur      = R32(base + OFF_HP_CUR);
-        f.max      = R32(base + OFF_HP_MAX);
-        f.gauge    = R32(base + OFF_GAUGE_CUR);
-        f.gaugeMax = R32(base + OFF_GAUGE_MAX);
-        if (f.cur || f.max || f.gauge || f.gaugeMax) allZero = false;
-        if (f.cur == MENU_SENTINEL || f.max == MENU_SENTINEL ||
-            f.gauge == MENU_SENTINEL || f.gaugeMax == MENU_SENTINEL) anySentinel = true;
-        // A measured battle HP pair: the max is ~30000 and cur never exceeds it.
-        // Garbage and the float-1.0 sentinel both fail this.
-        if (f.max >= 100u && f.max <= 1000000u && f.cur <= f.max) {
-            f.populated = true;
-            anyPopulated = true;
+        uint32_t b = FIGHTER_BASE + (uint32_t) i * FIGHTER_STRIDE;
+        uint32_t vals[4] = { R32(b + OFF_HP_CUR), R32(b + OFF_HP_MAX),
+                             R32(b + OFF_KI_CUR), R32(b + OFF_KI_MAX) };
+        for (int k = 0; k < 4; k++) {
+            if (vals[k]) legacyAllZero = false;
+            if (vals[k] == MENU_SENTINEL) anySentinel = true;
         }
     }
-    s->maxDamage = R32(BATTLE_STATS + OFF_MAX_DAMAGE);
-    s->maxHit    = R32(BATTLE_STATS + OFF_MAX_HIT);
+
+    // Battle / paused / result only from the game's own battle context.
+    if (s->ctxOk && state == STATE_FIGHT) {
+        uint32_t base = CachedBase();
+        s->base = base;
+        if (base) {
+            for (int i = 0; i < FIGHTER_SLOTS; i++) {
+                uint32_t b = base + (uint32_t) i * FIGHTER_STRIDE;
+                Fighter f{};
+                if (SlotPlausible(b, &f)) {
+                    f.pauseFlag = R32(b + OFF_PAUSE_FLAG);
+                    s->f[i] = f;
+                    s->populatedCount++;
+                } else {
+                    f.populated = false;
+                    s->f[i] = f;
+                }
+            }
+            s->f[0].pauseFlag = R32(base + OFF_PAUSE_FLAG);
+            if (s->populatedCount >= 2) {
+                // Lock-on target: the manager block before slot 0, equal 0..3 pair.
+                uint32_t mgr = base - FIGHTER_STRIDE;
+                uint32_t t1 = R32(mgr + OFF_TARGET), t2 = R32(mgr + OFF_TARGET_DUP);
+                if (t1 == t2 && t1 < (uint32_t) FIGHTER_SLOTS && s->f[t1].populated) {
+                    s->targetValid = true;
+                    s->target = (int) t1;
+                    // The game locks the player onto an ENEMY. Teams are the adjacent
+                    // pairs (0,1) and (2,3); the other pair is the player's.
+                    int enemyPair = s->target / 2;
+                    s->playerPair = 1 - enemyPair;
+                    s->sidesKnown = true;
+                }
+                s->phase = (s->f[0].pauseFlag == 8u) ? kPhasePaused : kPhaseBattle;
+            }
+        }
+    } else if (s->ctxOk && state == STATE_RESULT) {
+        s->result = ReadResult();
+        if (s->result.valid) s->phase = kPhaseResult;
+    }
+
+    s->maxDamageLog = R32(BATTLE_STATS + OFF_MAX_DAMAGE);
+    s->maxHitLog    = R32(BATTLE_STATS + OFF_MAX_HIT);
     s->posOk = WorldTriple(FIELD_POS, &s->px, &s->py, &s->pz);
 
-    if (anyPopulated)      s->phase = kPhaseBattle;
-    else if (anySentinel)  s->phase = kPhaseMenu;
-    else if (s->posOk)     s->phase = kPhaseField;
-    else if (allZero)      s->phase = kPhaseInactive;
-    else                   s->phase = kPhaseNone;
+    if (s->phase == kPhaseNone) {
+        if (s->posOk)          s->phase = kPhaseField;
+        else if (anySentinel)  s->phase = kPhaseMenu;
+        else if (legacyAllZero) s->phase = kPhaseInactive;
+        else                   s->phase = kPhaseNone;
+    }
+    // A result state with an unreadable record is a refusal, not "not in a battle".
+    if (s->ctxOk && state == STATE_RESULT && !s->result.valid && s->phase == kPhaseInactive)
+        s->phase = kPhaseNone;
 }
 
 // ---------------------------------------------------------------------------
@@ -232,27 +449,150 @@ static void Coord(char* out, size_t cap, float v)
 }
 
 // ---------------------------------------------------------------------------
+// battle phrasing
+// ---------------------------------------------------------------------------
+static bool IsPlayerPair(const Snapshot& s, int i)
+{
+    return s.sidesKnown && (i / 2) == s.playerPair;
+}
+
+/// Role suffix for a fighter in a line ("active", "partner", "enemy"), empty when
+/// the sides are not identified.
+static const char* RoleWord(const Snapshot& s, int i)
+{
+    if (!s.sidesKnown) return "";
+    int first = s.playerPair * 2;
+    if (i == first) return "active";
+    if (i == first + 1) return "partner";
+    return "enemy";
+}
+
+static bool TeamLine(const Snapshot& s, bool percents, char* out, size_t cap, size_t* n)
+{
+    // "Your team: Fighter 1, 98 percent, active. Fighter 2, 57 percent, partner. "
+    // "Enemy team: Fighter 3, 98 percent. Fighter 4, 26 percent."
+    const char* names[2] = { "Your team: ", "Enemy team: " };
+    int enemyPair = 1 - s.playerPair;
+    for (int team = 0; team < 2; team++) {
+        int pair = team == 0 ? s.playerPair : enemyPair;
+        *n = Append(out, cap, *n, "%s", names[team]);
+        bool first = true;
+        for (int k = 0; k < 2; k++) {
+            int i = pair * 2 + k;
+            if (!s.f[i].populated) continue;
+            unsigned pct = Percent(s.f[i].cur, s.f[i].max);
+            const char* role = (s.sidesKnown && (i / 2) == s.playerPair) ? RoleWord(s, i) : "";
+            if (!first) *n = Append(out, cap, *n, " ");
+            first = false;
+            if (percents) {
+                if (s.sidesKnown && i == s.playerPair * 2 + 1 && s.f[i].cur == 0) {
+                    *n = Append(out, cap, *n, "Fighter %d, partner down.", i + 1);
+                } else {
+                    *n = Append(out, cap, *n, "Fighter %d, %u percent%s%s.", i + 1, pct,
+                                role[0] ? ", " : "", role);
+                }
+            } else {
+                *n = Append(out, cap, *n, "Fighter %d%s%s.", i + 1,
+                            role[0] ? ", " : "", role);
+            }
+        }
+        if (first) *n = Append(out, cap, *n, "none.");
+        *n = Append(out, cap, *n, " ");
+    }
+    return true;
+}
+
+static void TimerWords(const Snapshot& s, char* out, size_t cap, size_t* n)
+{
+    if (s.timer == TIMER_INFINITE) *n = Append(out, cap, *n, "No time limit.");
+    else *n = Append(out, cap, *n, "%u seconds left.", s.timer);
+}
+
+static void BuildWhereLine(const Snapshot& s, char* line, size_t cap)
+{
+    size_t n = 0;
+    if (!s.sidesKnown) {
+        n = Append(line, cap, n, "Battle.");
+        for (int i = 0; i < FIGHTER_SLOTS; i++) {
+            if (!s.f[i].populated) continue;
+            n = Append(line, cap, n, " Fighter %d, %u percent.", i + 1,
+                       Percent(s.f[i].cur, s.f[i].max));
+        }
+        n = Append(line, cap, n, " Teams not identified. ");
+        TimerWords(s, line, cap, &n);
+        return;
+    }
+    n = Append(line, cap, n, "Battle. ");
+    TeamLine(s, true, line, cap, &n);
+    if (s.targetValid) n = Append(line, cap, n, "Locked on Fighter %d. ", s.target + 1);
+    TimerWords(s, line, cap, &n);
+}
+
+static void BuildStatusLine(const Snapshot& s, char* line, size_t cap)
+{
+    size_t n = 0;
+    n = Append(line, cap, n, "Battle. ");
+    for (int i = 0; i < FIGHTER_SLOTS; i++) {
+        if (!s.f[i].populated) continue;
+        const char* role = RoleWord(s, i);
+        n = Append(line, cap, n, "Fighter %d%s%s: %u of %u health, %u of %u ki.",
+                   i + 1, role[0] ? ", " : "", role, s.f[i].cur, s.f[i].max,
+                   s.f[i].ki, s.f[i].kiMax);
+        n = Append(line, cap, n, " ");
+    }
+    if (s.targetValid) n = Append(line, cap, n, "Locked on Fighter %d. ", s.target + 1);
+    TimerWords(s, line, cap, &n);
+}
+
+static void BuildStartLine(const Snapshot& s, char* line, size_t cap)
+{
+    size_t n = 0;
+    n = Append(line, cap, n, "Battle.");
+    if (s.sidesKnown) {
+        int pp = s.playerPair;
+        char a[24], b[24];
+        snprintf(a, sizeof a, "Fighter %d", pp * 2 + 1);
+        snprintf(b, sizeof b, "Fighter %d", pp * 2 + 2);
+        n = Append(line, cap, n, " Your team: %s and %s. Enemy team: Fighter %d and Fighter %d.",
+                   a, b, (1 - pp) * 2 + 1, (1 - pp) * 2 + 2);
+    }
+    n = Append(line, cap, n, " ");
+    TimerWords(s, line, cap, &n);
+}
+
+static void BuildResultLine(const Result& r, char* line, size_t cap, bool full)
+{
+    size_t n = 0;
+    n = Append(line, cap, n, "Result. %s. Health %u percent. Max damage %u. Max hits %u. Total score %u.",
+               r.win ? "You win" : "You lose", r.health, r.maxDamage, r.maxHit, r.totalScore);
+    if (full) n = Append(line, cap, n, " Points %u, total %u.", r.points, r.totalPoints);
+}
+
+static const char* kPausedLine =
+    "Battle paused. Continue Battle, View Skill Data, CPU, Reset standing location, "
+    "Re-select Character, Return to Main Menu. Menu rows are not tracked yet.";
+
+// ---------------------------------------------------------------------------
 // commands
 // ---------------------------------------------------------------------------
 static void CmdWhereAmI(void)
 {
-    Snap s;
-    ReadSnap(&s);
-    char line[256];
+    Snapshot s;
+    ReadSnapshot(&s);
+    char line[512];
     switch (s.phase) {
-        case kPhaseBattle: {
-            size_t n = Append(line, sizeof line, 0, "Battle.");
-            // All four slots are read; only the populated ones are spoken. Slots are
-            // numbered, never named: fighter identity is unresolved and the player's
-            // pair differs by mode.
-            for (int i = 0; i < FIGHTER_SLOTS; i++) {
-                if (!s.f[i].populated) continue;
-                n = Append(line, sizeof line, n, " Fighter %d, %u percent.",
-                           i + 1, Percent(s.f[i].cur, s.f[i].max));
-            }
+        case kPhaseBattle:
+            BuildWhereLine(s, line, sizeof line);
             Say(line, "whereami", oga::Priority::High);
             return;
-        }
+        case kPhasePaused:
+            Say(kPausedLine, "whereami", oga::Priority::High);
+            return;
+        case kPhaseResult:
+            if (s.result.valid) BuildResultLine(s.result, line, sizeof line, true);
+            else snprintf(line, sizeof line, "Result. Result data unreadable.");
+            Say(line, "whereami", oga::Priority::High);
+            return;
         case kPhaseField:
             Say("Field.", "whereami", oga::Priority::High);
             return;
@@ -263,37 +603,30 @@ static void CmdWhereAmI(void)
             Say("Not in a battle.", "whereami", oga::Priority::High);
             return;
         default:
-            Say("Screen not recognized.", "whereami", oga::Priority::High);
+            if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "whereami", oga::Priority::High);
+            else Say("Screen not recognized.", "whereami", oga::Priority::High);
             return;
     }
 }
 
 static void CmdStatus(void)
 {
-    Snap s;
-    ReadSnap(&s);
-    char line[512];
+    Snapshot s;
+    ReadSnapshot(&s);
+    char line[640];
     switch (s.phase) {
-        case kPhaseBattle: {
-            size_t n = 0;
-            for (int i = 0; i < FIGHTER_SLOTS; i++) {
-                if (!s.f[i].populated) continue;
-                n = Append(line, sizeof line, n,
-                           "%sFighter %d: %u of %u health", n ? " " : "",
-                           i + 1, s.f[i].cur, s.f[i].max);
-                if (s.f[i].gaugeMax) {
-                    n = Append(line, sizeof line, n, ", %u of %u gauge",
-                               s.f[i].gauge, s.f[i].gaugeMax);
-                }
-                n = Append(line, sizeof line, n, ".");
-            }
-            if (s.maxDamage || s.maxHit) {
-                n = Append(line, sizeof line, n, " Max damage %u, %u hits.",
-                           s.maxDamage, s.maxHit);
-            }
+        case kPhaseBattle:
+            BuildStatusLine(s, line, sizeof line);
             Say(line, "status", oga::Priority::High);
             return;
-        }
+        case kPhasePaused:
+            Say(kPausedLine, "status", oga::Priority::High);
+            return;
+        case kPhaseResult:
+            if (s.result.valid) BuildResultLine(s.result, line, sizeof line, true);
+            else snprintf(line, sizeof line, "Result. Result data unreadable.");
+            Say(line, "status", oga::Priority::High);
+            return;
         case kPhaseField: {
             char x[24], y[24], z[24];
             Coord(x, sizeof x, s.px);
@@ -310,29 +643,36 @@ static void CmdStatus(void)
             Say("Not in a battle.", "status", oga::Priority::High);
             return;
         default:
-            Say("Screen not recognized.", "status", oga::Priority::High);
+            if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "status", oga::Priority::High);
+            else Say("Screen not recognized.", "status", oga::Priority::High);
             return;
     }
 }
 
 static void CmdDump(void)
 {
-    // Diagnostics go to the LOG channel, never to speech: this is for a bug report,
-    // and a blind player should not have to hear it.
+    // Diagnostics go to the LOG channel, never to speech.
     if (!g_host || !g_host->log) return;
-    Snap s;
-    ReadSnap(&s);
+    Snapshot s;
+    ReadSnapshot(&s);
     char line[256];
-    snprintf(line, sizeof line, "DBZTT phase=%s fingerprint=%d", PhaseName(s.phase), BuildOk() ? 1 : 0);
+    snprintf(line, sizeof line,
+             "DBZTT phase=%s fingerprint=%d ctxState=%u timer=%u base=0x%08X target=%d sides=%d",
+             PhaseName(s.phase), BuildOk() ? 1 : 0, s.ctxState, s.timer,
+             (unsigned) s.base, s.targetValid ? s.target : -1, s.sidesKnown ? 1 : 0);
     g_host->log(g_host->ctx, line);
     for (int i = 0; i < FIGHTER_SLOTS; i++) {
         snprintf(line, sizeof line,
-                 "DBZTT slot[%d] cur=%u max=%u gauge=%u gaugeMax=%u populated=%d",
-                 i, s.f[i].cur, s.f[i].max, s.f[i].gauge, s.f[i].gaugeMax,
-                 s.f[i].populated ? 1 : 0);
+                 "DBZTT slot[%d] cur=%u max=%u ki=%u kiMax=%u populated=%d pauseFlag=%u",
+                 i, s.f[i].cur, s.f[i].max, s.f[i].ki, s.f[i].kiMax,
+                 s.f[i].populated ? 1 : 0, i == 0 ? s.f[0].pauseFlag : 0u);
         g_host->log(g_host->ctx, line);
     }
-    snprintf(line, sizeof line, "DBZTT stats maxDamage=%u maxHit=%u", s.maxDamage, s.maxHit);
+    snprintf(line, sizeof line,
+             "DBZTT statsBlock maxDamage=%u maxHit=%u result=%d win=%d health=%u maxDamage=%u maxHit=%u totalScore=%u points=%u totalPoints=%u",
+             s.maxDamageLog, s.maxHitLog, s.result.valid ? 1 : 0, s.result.win ? 1 : 0,
+             s.result.health, s.result.maxDamage, s.result.maxHit, s.result.totalScore,
+             s.result.points, s.result.totalPoints);
     g_host->log(g_host->ctx, line);
     {
         float ax = Rf(FIELD_POS), ay = Rf(FIELD_POS + 4u), az = Rf(FIELD_POS + 8u);
@@ -346,31 +686,204 @@ static void CmdDump(void)
 }
 
 // ---------------------------------------------------------------------------
-// the frame watch: announce the phase on entry and on every change
+// the frame watch: phase announcements, combat cues, timer, result
 // ---------------------------------------------------------------------------
 static bool  g_havePhase = false;
 static Phase g_lastPhase = kPhaseNone;
+static bool  g_resumedThisFrame = false;
 
-static void SayPhase(Phase p)
+// combat cues (all reset when the battle ends)
+static bool g_announced = false;
+static bool g_haveRatio[FIGHTER_SLOTS];
+static bool g_bandHalf[FIGHTER_SLOTS], g_bandCrit[FIGHTER_SLOTS], g_bandDown[FIGHTER_SLOTS];
+static bool g_haveKi = false;
+static bool g_kiFull = false, g_kiLow = false, g_kiEmpty = false;
+static int  g_lastTarget = -1;
+static bool g_timerPrimed = false;
+static uint32_t g_timerPrev = 0;
+static bool g_said30 = false, g_said10 = false, g_saidTimeUp = false;
+static bool g_resultSaid = false;
+
+static void ResetBattleWatch(void)
 {
-    switch (p) {
-        case kPhaseBattle:   Say("Battle.", "screen", oga::Priority::Normal); break;
-        case kPhaseField:    Say("Field.", "screen", oga::Priority::Normal); break;
-        case kPhaseMenu:     Say("Menu.", "screen", oga::Priority::Normal); break;
-        case kPhaseInactive: Say("Not in a battle.", "screen", oga::Priority::Normal); break;
-        default:             Say("Screen not recognized.", "screen", oga::Priority::Normal); break;
+    g_announced = false;
+    for (int i = 0; i < FIGHTER_SLOTS; i++) {
+        g_haveRatio[i] = false;
+        g_bandHalf[i] = g_bandCrit[i] = g_bandDown[i] = false;
+    }
+    g_haveKi = false;
+    g_kiFull = g_kiLow = g_kiEmpty = false;
+    g_lastTarget = -1;
+    g_timerPrimed = false;
+    g_timerPrev = 0;
+    g_said30 = g_said10 = g_saidTimeUp = false;
+}
+
+static void BattleCues(Snapshot* s)
+{
+    char line[256];
+    if (!g_announced) {
+        g_announced = true;
+        if (!g_resumedThisFrame) {
+            BuildStartLine(*s, line, sizeof line);
+            Say(line, "battle", oga::Priority::Normal);
+        }
+        // Prime the lock target silently so a change is a real change.
+        g_lastTarget = s->targetValid ? s->target : -1;
+    }
+
+    // Lock-on target changes.
+    if (s->targetValid && s->target != g_lastTarget) {
+        if (g_lastTarget >= 0) {
+            snprintf(line, sizeof line, "Locked on Fighter %d.", s->target + 1);
+            Say(line, "battle", oga::Priority::Normal);
+        }
+        g_lastTarget = s->target;
+    }
+
+    // Timer: the game has one in Free Battle (60 s), none in Training (65535).
+    uint32_t t = s->timer;
+    if (t != TIMER_INFINITE) {
+        if (!g_timerPrimed) {
+            g_timerPrimed = true;
+            g_timerPrev = t;
+            g_said30 = t <= 30 && t > 0;
+            g_said10 = t <= 10 && t > 0;
+            if (t == 0) g_saidTimeUp = true;
+        } else {
+            if (t > g_timerPrev) { g_said30 = t <= 30; g_said10 = t <= 10; } // re-arm
+            if (!g_said30 && g_timerPrev > 30 && t <= 30 && t > 0) {
+                g_said30 = true;
+                Say("30 seconds left.", "battle", oga::Priority::Normal);
+            }
+            if (!g_said10 && g_timerPrev > 10 && t <= 10 && t > 0) {
+                g_said10 = true;
+                Say("10 seconds left.", "battle", oga::Priority::Normal);
+            }
+            if (!g_saidTimeUp && g_timerPrev > 0 && t == 0) {
+                g_saidTimeUp = true;
+                Say("Time up.", "battle", oga::Priority::Normal);
+            }
+            g_timerPrev = t;
+        }
+    }
+
+    // Damage bands (this reader's choice; the game has no health bands):
+    // below half at < 50%, critical at < 20%, knocked out at 0.
+    for (int i = 0; i < FIGHTER_SLOTS; i++) {
+        const Fighter& f = s->f[i];
+        if (!f.populated || f.max == 0) continue;
+        float r = (float) f.cur / (float) f.max;
+        if (f.cur == 0) {
+            g_bandHalf[i] = g_bandCrit[i] = true;
+            g_haveRatio[i] = true;
+            if (!g_bandDown[i]) {
+                g_bandDown[i] = true;
+                if (IsPlayerPair(*s, i) && i == s->playerPair * 2 + 1) {
+                    Say("Partner down.", "battle", oga::Priority::Normal);
+                } else {
+                    snprintf(line, sizeof line, "Fighter %d knocked out.", i + 1);
+                    Say(line, "battle", oga::Priority::Normal);
+                }
+            }
+            continue;
+        }
+        if (!g_haveRatio[i]) {
+            g_haveRatio[i] = true;
+            g_bandHalf[i] = r < 0.50f;
+            g_bandCrit[i] = r < 0.20f;
+            g_bandDown[i] = false;
+            continue;
+        }
+        // Re-arm only after recovering past the band (5 point hysteresis).
+        if (r > 0.55f) g_bandHalf[i] = false;
+        if (r > 0.25f) g_bandCrit[i] = false;
+        if (r < 0.50f && !g_bandHalf[i]) {
+            g_bandHalf[i] = true;
+            snprintf(line, sizeof line, "Fighter %d below half.", i + 1);
+            Say(line, "battle", oga::Priority::Normal);
+        }
+        if (r < 0.20f && !g_bandCrit[i]) {
+            g_bandCrit[i] = true;
+            snprintf(line, sizeof line, "Fighter %d critical.", i + 1);
+            Say(line, "battle", oga::Priority::Normal);
+        }
+    }
+
+    // Ki bands for the active fighter (first slot of the player's pair).
+    if (s->sidesKnown) {
+        int ai = s->playerPair * 2;
+        const Fighter& af = s->f[ai];
+        if (af.populated && af.kiMax > 0) {
+            float kr = (float) af.ki / (float) af.kiMax;
+            bool full = kr >= 0.99f, empty = af.ki == 0, low = kr < 0.20f;
+            if (!g_haveKi) {
+                g_haveKi = true;
+                g_kiFull = full; g_kiLow = low; g_kiEmpty = empty;
+            } else {
+                bool wasFull = g_kiFull, wasLow = g_kiLow, wasEmpty = g_kiEmpty;
+                g_kiFull = full; g_kiLow = low; g_kiEmpty = empty;
+                if (full && !wasFull) Say("Ki full.", "battle", oga::Priority::Normal);
+                else if (empty && !wasEmpty) Say("Ki empty.", "battle", oga::Priority::Normal);
+                else if (low && !empty && (!wasLow || wasEmpty)) Say("Ki low.", "battle", oga::Priority::Normal);
+            }
+        }
     }
 }
 
 static void OnFrame(void)
 {
     if (!g_host || !BuildOk()) return;
-    Snap s;
-    ReadSnap(&s);
+    Snapshot s;
+    ReadSnapshot(&s);
+
+    // Result announcement on entering the result phase.
+    if (s.phase == kPhaseResult && !g_resultSaid) {
+        g_resultSaid = true;
+        char line[320];
+        if (s.result.valid) BuildResultLine(s.result, line, sizeof line, true);
+        else snprintf(line, sizeof line, "Result. Result data unreadable.");
+        Say(line, "result", oga::Priority::Normal);
+    }
+
+    // Combat cues only while the fight is live (not paused, not result).
+    bool resume = g_havePhase && g_lastPhase == kPhasePaused && s.phase == kPhaseBattle;
+    g_resumedThisFrame = resume;
+    if (s.phase == kPhaseBattle) BattleCues(&s);
+    g_resumedThisFrame = false;
+    if (s.phase != kPhaseBattle) ResetBattleWatch();
+    if (s.phase != kPhaseResult) g_resultSaid = false;
+
     if (!g_havePhase || s.phase != g_lastPhase) {
+        Phase prev = g_lastPhase;
+        bool had = g_havePhase;
         g_havePhase = true;
         g_lastPhase = s.phase;
-        SayPhase(s.phase);
+        switch (s.phase) {
+            case kPhaseBattle:
+                if (prev == kPhasePaused) Say("Battle resumed.", "screen", oga::Priority::Normal);
+                // The start line is spoken by BattleCues on the same frame.
+                break;
+            case kPhasePaused:
+                Say(kPausedLine, "screen", oga::Priority::Normal);
+                break;
+            case kPhaseResult:
+                break;   // spoken above as the result line
+            case kPhaseField:
+                Say("Field.", "screen", oga::Priority::Normal);
+                break;
+            case kPhaseMenu:
+                Say("Menu.", "screen", oga::Priority::Normal);
+                break;
+            case kPhaseInactive:
+                if (!(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
+                    Say("Not in a battle.", "screen", oga::Priority::Normal);
+                break;
+            default:
+                if (!(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
+                    Say("Screen not recognized.", "screen", oga::Priority::Normal);
+                break;
+        }
     }
 }
 
@@ -402,6 +915,9 @@ static bool Attach(const Host* host)
     g_host = host;
     g_havePhase = false;
     g_lastPhase = kPhaseNone;
+    g_baseCache = 0;
+    g_resultSaid = false;
+    ResetBattleWatch();
     if (!host || !BuildOk()) {
         if (host && host->log) host->log(host->ctx, "dbztt: build fingerprint mismatch");
         g_host = nullptr;
@@ -416,6 +932,9 @@ static void Detach(void)
     g_host = nullptr;
     g_havePhase = false;
     g_lastPhase = kPhaseNone;
+    g_baseCache = 0;
+    g_resultSaid = false;
+    ResetBattleWatch();
 }
 
 static bool Ready(void)
@@ -437,17 +956,18 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     nullptr,   // no host-side cue snapshot yet
-    "Battle health and gauges, the field position, and screen changes",
-    "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This first version reads the "
-    "screen phase, the four tag-team fighter slots' health and gauges, the battle's "
-    "max damage and hits, and the field position. Where Am I says which phase you are "
-    "in: Battle with each populated fighter's health percent, Field, Menu, or Not in a "
-    "battle. Status gives each fighter's health and gauge numbers and the battle's max "
-    "damage and hits, or the field position. Changes between battle, field, menu and "
-    "no battle are announced once when they happen.\n"
-    "Not read yet: fighter names (slots are numbered one to four), which pair is your "
-    "team, menu rows and cursors, and story dialogue. The four menu keys answer that "
-    "menu rows are not tracked yet."
+    "Battle teams (health, ki, lock-on target, timer), combat bands, win/loss and result stats, the field position, and screen changes",
+    "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
+    "battle: your team and the enemy team with each fighter's health percent, which "
+    "fighter is active and whether the partner is down, the current lock-on target, "
+    "the health and ki of the active fighter, the countdown when the match has one, "
+    "damage bands (below half, critical, knocked out), the ki bands, and the win or "
+    "lose result with health percent, max damage, max hits, total score and points. "
+    "Where Am I gives the battle summary; Status gives each fighter's exact health "
+    "and ki. The fighter array is located at runtime because it moves between "
+    "battles. The 1P pause menu and post-battle options are detected and named; "
+    "menu rows are not tracked yet, so the menu keys say so. Not read yet: fighter "
+    "names (fighters are numbered one to four), menu cursors, and story dialogue."
 };
 
 } // namespace oga

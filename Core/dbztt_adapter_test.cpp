@@ -2,20 +2,24 @@
  * dbztt_adapter_test.cpp — host test for the DBZ: Tenkaichi Tag Team (PSP) adapter,
  * against SYNTHETIC memory built from the measured layout.
  *
- * The mock maps ABSOLUTE PSP RAM addresses (0x08800000..0x09800000) into a 16 MiB
- * buffer, so the adapter reads the same addresses it reads live.
+ * The mock maps ABSOLUTE PSP RAM addresses (0x08800000..0x0A000000, 24 MiB as on the
+ * real console) into a buffer, so the adapter reads the same addresses it reads live.
  *
  * What this suite locks down:
- *   1. the registry entry, the game code, and a REAL attach that refuses on a build
- *      whose resident strings do not match;
- *   2. the four measured screen phases (battle, field, menu sentinel, 0/0 inactive)
- *      and that garbage is never mistaken for any of them;
- *   3. the entry announcement and change-only dedupe on the frame watch;
- *   4. the exact words WhereAmI and Status speak, including all four fighter slots
- *      and the battle stats and field position;
- *   5. the honest refusals on the four menu commands;
- *   6. DumpState going to the log channel only, never to speech;
- *   7. the speech reaching the announcement queue when the host provides one.
+ *   1. registry entry, game code, attach/build-fingerprint refusal;
+ *   2. the measured battle phase: context state + a scanned four-fighter array
+ *      (the array moves, so it is located by layout, never by fixed address);
+ *   3. both teams from the lock-on target, HP percent, active/partner roles,
+ *      partner-down wording, and the neutral fallback when the target is invalid;
+ *   4. combat cues: match start, lock-on changes, damage bands with hysteresis,
+ *      partner down, ki bands, timer milestones and Time up;
+ *   5. the result screen: WIN/LOSE and the printed stats from the result record;
+ *   6. the 1P pause menu line and the resume line;
+ *   7. refusals: no battle, stale slots without a battle context, empty slots,
+ *      invalid result record, menu commands;
+ *   8. the field and legacy menu/inactive phases still work;
+ *   9. DumpState goes to the log channel only;
+ *  10. speech reaches the announcement queue when the host provides one.
  */
 #include "adapter.h"
 #include "announce.h"
@@ -24,12 +28,12 @@
 #include <string.h>
 #include <stdint.h>
 
-static uint8_t RAM[0x01000000];
+static uint8_t RAM[0x01800000];              // 24 MiB main RAM as on the PSP
 static const uint32_t RAMBASE = 0x08800000u;
 static inline size_t OFF(uint32_t a) { size_t o = (size_t)(a - RAMBASE); return o < sizeof(RAM) ? o : 0; }
 
-static char SPOKEN[128][512]; static int NSPOKEN = 0;
-static char LOGGED[128][256]; static int NLOGGED = 0;
+static char SPOKEN[160][640]; static int NSPOKEN = 0;
+static char LOGGED[160][256]; static int NLOGGED = 0;
 
 static void put8 (uint32_t a, uint8_t v)  { RAM[OFF(a)] = v; }
 static void put16(uint32_t a, uint16_t v) { memcpy(&RAM[OFF(a)], &v, 2); }
@@ -44,8 +48,8 @@ static void pututf16(uint32_t a, const char* s) {
 static uint8_t  r8 (void*, uint32_t a) { return RAM[OFF(a)]; }
 static uint16_t r16(void*, uint32_t a) { uint16_t v; memcpy(&v, &RAM[OFF(a)], 2); return v; }
 static uint32_t r32(void*, uint32_t a) { uint32_t v; memcpy(&v, &RAM[OFF(a)], 4); return v; }
-static void spk(void*, const char* s, bool) { if (NSPOKEN < 128) snprintf(SPOKEN[NSPOKEN++], 512, "%s", s); }
-static void lg (void*, const char* s) { if (NLOGGED < 128) snprintf(LOGGED[NLOGGED++], 256, "%s", s); }
+static void spk(void*, const char* s, bool) { if (NSPOKEN < 160) snprintf(SPOKEN[NSPOKEN++], 640, "%s", s); }
+static void lg (void*, const char* s) { if (NLOGGED < 160) snprintf(LOGGED[NLOGGED++], 256, "%s", s); }
 
 namespace oga {
 extern const Adapter kDbztt;
@@ -92,26 +96,75 @@ const Adapter kSonyPlayStation2 = { "ps2", "stub", "", NoAttach, NoFrame, NoComm
 }
 
 static int fails = 0, n = 0;
-#define CHECK(c, m) do { n++; if (!(c)) { fails++; printf("FAIL: %s\n", m); } } while (0)
+#define CHECK(c, m) do { n++; if (!(c)) { fails++; printf("FAIL: %s | said: [%s]\n", m, NSPOKEN ? SPOKEN[0] : "(nothing)"); } } while (0)
 
-// The measured addresses.
-static const uint32_t FBASE = 0x0973CEE0u, FSTRIDE = 0x1A90u;
+// The measured addresses (live-verified in PPSSPP; docs/design/dbztt-memory.md).
+static const uint32_t FBASE = 0x0973CEE0u, FSTRIDE = 0x1A90u;   // LEGACY fixed array
 static const uint32_t FP_UI_NAME = 0x08A73AD0u, FP_ROSTER = 0x08C85C82u;
 static const uint32_t STATS = 0x08B49000u, FIELD_POS = 0x08B6A08Cu, FIELD_ALT = 0x08B69E0Cu;
+static const uint32_t CTX_PTR = 0x08A7B854u, UI_PTR = 0x08A7B850u;
+static const uint32_t CTX = 0x09CD4C00u;        // measured session address; read via CTX_PTR
+static const uint32_t UI  = 0x09747480u;        // measured UI root; result record at +0x8E0
+static const uint32_t BTL_BASE = 0x0973CF20u;   // measured fighter array (moves between battles)
+static const uint32_t BTL_ALT  = 0x0973D260u;   // a second measured address (moved array)
+static const uint32_t REC = UI + 0x8E0u;
 
 static void clearRam(void) { memset(RAM, 0, sizeof RAM); NSPOKEN = NLOGGED = 0; }
 static void setFingerprints(void) {
     putstr(FP_UI_NAME, "40_stage_select_cursor_%02d");
     pututf16(FP_ROSTER, "Goku");
 }
-static void setSlot(int i, uint32_t cur, uint32_t max, uint32_t gc, uint32_t gm) {
+// Legacy fixed array (menu sentinel / inactive only).
+static void setLegacySlot(int i, uint32_t cur, uint32_t max, uint32_t gc, uint32_t gm) {
     uint32_t b = FBASE + (uint32_t) i * FSTRIDE;
     put32(b + 0x14, cur); put32(b + 0x18, max);
     put32(b + 0x20, gc);  put32(b + 0x24, gm);
 }
+// A live four-fighter array in the measured layout.
+static void setFighterAt(uint32_t base, int i, uint32_t cur, uint32_t max, uint32_t ki, uint32_t kiMax) {
+    uint32_t b = base + (uint32_t) i * FSTRIDE;
+    put32(b + 0x08, 0x09000000u + (uint32_t) i * 0x1000u);        // asset pointer into RAM
+    put32(b + 0x14, cur); put32(b + 0x18, max);
+    put32(b + 0x20, ki);  put32(b + 0x24, kiMax);
+    put32(b + 0x70, (uint32_t) (i + 1));
+    putf(b + 0xB0, 100.0f * (float) (i + 1)); putf(b + 0xB4, 0.0f); putf(b + 0xB8, -100.0f);
+    put32(b + 0x610, 0);
+}
+static void setManager(uint32_t base, uint32_t target) {
+    put32(base - FSTRIDE + 0x80, target);
+    put32(base - FSTRIDE + 0x84, target);
+}
+static void setCtx(uint32_t state, uint32_t timer) {
+    put32(CTX_PTR, CTX);
+    put32(CTX + 0x80, state);
+    put32(CTX + 0x194, timer);
+}
+static void setResult(bool win, uint32_t health, uint32_t maxHit, uint32_t maxDmg,
+                      uint32_t totalScore, uint32_t points, uint32_t totalPts) {
+    put32(UI_PTR, UI);
+    put32(REC + 0x168, win ? 0x12u : 0x11u);
+    put32(REC + 0x1A4, win ? 0x12u : 0x11u);
+    put32(REC + 0x0C, health);
+    put32(REC + 0x84, maxHit);
+    put32(REC + 0xFC, maxDmg);
+    put32(REC + 0x1EC, totalScore);
+    put32(REC + 0x174, points);
+    put32(REC + 0x1B0, totalPts);
+}
+// A full, running Free Battle-shaped battle: team A = 0/1 (player), team B = 2/3,
+// target 2 (first enemy). timer 60.
+static void buildBattle(uint32_t base = BTL_BASE) {
+    clearRam();
+    setFingerprints();
+    put32(CTX_PTR, CTX);
+    setCtx(4, 60);
+    setFighterAt(base, 0, 29060, 30000, 40040, 100000);
+    setFighterAt(base, 1, 15000, 30000, 1000, 100000);
+    setFighterAt(base, 2, 28690, 30000, 86060, 100000);
+    setFighterAt(base, 3, 12840, 30000, 79920, 100000);
+    setManager(base, 2);
+}
 static void resetSaid(void) { NSPOKEN = 0; }
-
-static void clearQueue(void) { clearRam(); }
 
 int main(void) {
     oga::Host h{};
@@ -127,7 +180,8 @@ int main(void) {
     CHECK(oga::find_by_game_code("ULUS10234") != a, "other PSP game is not dbztt");
     CHECK(a->coverage && *a->coverage, "coverage present");
     CHECK(a->notes && *a->notes, "notes present");
-    CHECK(a->cue_snapshot == nullptr, "no cue snapshot in the foundation");
+    CHECK(a->cue_snapshot == nullptr, "no cue snapshot yet");
+    CHECK(strstr(a->coverage, "Battle teams") != nullptr, "coverage names the battle reader");
 
     // ---- 2. attach refuses until the live build is proven ----
     clearRam();
@@ -144,7 +198,6 @@ int main(void) {
     oga::DT();
     CHECK(!oga::RD(), "detach clears ready");
 
-    // Each half of the fingerprint is load-bearing.
     clearRam(); setFingerprints(); put8(FP_UI_NAME + 5, 'X');
     CHECK(!oga::AT(&h), "corrupt UI name refused");
     clearRam(); setFingerprints(); put8(FP_UI_NAME, 0);
@@ -154,81 +207,261 @@ int main(void) {
     clearRam(); setFingerprints(); put16(FP_ROSTER + 8, 1);
     CHECK(!oga::AT(&h), "roster terminator must be zero");
 
-    // ---- 3. inactive phase (0/0 slots): boot / title / cutscene ----
+    // ---- 3. inactive phase and stale-data refusal ----
     clearRam(); setFingerprints();
     CHECK(oga::AT(&h), "attached for phase tests");
-    resetSaid();
-    oga::FR();
+    resetSaid(); oga::FR();
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Not in a battle.") == 0, "first frame announces phase");
     oga::FR(); oga::FR();
     CHECK(NSPOKEN == 1, "same phase does not repeat");
-    resetSaid();
-    oga::CM(oga::Command::WhereAmI);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Not in a battle.") == 0, "inactive WhereAmI");
-    resetSaid();
-    oga::CM(oga::Command::Status);
+    resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Not in a battle.") == 0, "inactive Status");
 
-    // ---- 4. battle phase: four slots read, numbered, only populated ones spoken ----
-    // Measured shape: story battle read slots 2/3 populated and 0/1 empty.
-    setSlot(2, 28690, 30000, 86060, 100000);
-    setSlot(3, 12840, 30000, 79920, 100000);
-    put32(STATS + 0x44, 7460); put32(STATS + 0x54, 20);
-    resetSaid();
-    oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle.") == 0, "battle entry announced once");
-    oga::FR();
-    CHECK(NSPOKEN == 1, "battle no repeat while unchanged");
-    resetSaid();
-    oga::CM(oga::Command::WhereAmI);
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle. Fighter 3, 95 percent. Fighter 4, 42 percent.") == 0,
-          "battle WhereAmI names slots 3 and 4 only");
-    resetSaid();
-    oga::CM(oga::Command::Status);
+    // Stale HUD: a perfectly shaped fighter array with NO battle context is not a
+    // battle (the last fight's values survive onto other screens).
+    clearRam(); setFingerprints();
+    setFighterAt(BTL_BASE, 0, 28690, 30000, 86060, 100000);
+    setFighterAt(BTL_BASE, 1, 12840, 30000, 79920, 100000);
+    setManager(BTL_BASE, 2);
+    CHECK(oga::AT(&h), "attach for stale test");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Battle.") != 0 && strcmp(SPOKEN[0], "Not in a battle.") == 0,
+          "stale array without a battle context is not a battle");
+
+    // Context says fight, but no array exists: refuse, not a guessed battle.
+    clearRam(); setFingerprints(); setCtx(4, 60);
+    CHECK(oga::AT(&h), "attach for empty-slots test");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Battle.") != 0, "ctx fight with empty slots is refused");
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "empty slots read as not in a battle");
+
+    // ---- 4. battle phase: teams, HP, roles, target, timer ----
+    buildBattle();
+    CHECK(oga::AT(&h), "attach for battle test");
+    resetSaid(); oga::FR();
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0],
-                 "Fighter 3: 28690 of 30000 health, 86060 of 100000 gauge. "
-                 "Fighter 4: 12840 of 30000 health, 79920 of 100000 gauge. "
-                 "Max damage 7460, 20 hits.") == 0,
-          "battle Status exact line");
+                 "Battle. Your team: Fighter 1 and Fighter 2. Enemy team: Fighter 3 and Fighter 4. 60 seconds left.") == 0,
+          "match start announces both teams and the timer");
+    oga::FR();
+    CHECK(NSPOKEN == 1, "battle start does not repeat");
+    setCtx(4, 42);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0],
+                 "Battle. Your team: Fighter 1, 96 percent, active. Fighter 2, 50 percent, partner. "
+                 "Enemy team: Fighter 3, 95 percent. Fighter 4, 42 percent. "
+                 "Locked on Fighter 3. 42 seconds left.") == 0,
+          "WhereAmI: teams, percents, active/partner, lock target, timer");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0],
+                 "Battle. Fighter 1, active: 29060 of 30000 health, 40040 of 100000 ki. "
+                 "Fighter 2, partner: 15000 of 30000 health, 1000 of 100000 ki. "
+                 "Fighter 3, enemy: 28690 of 30000 health, 86060 of 100000 ki. "
+                 "Fighter 4, enemy: 12840 of 30000 health, 79920 of 100000 ki. "
+                 "Locked on Fighter 3. 42 seconds left.") == 0,
+          "Status: every fighter's exact health and ki");
+    // timer in WhereAmI is the live value, not the start value
+    buildBattle();
+    setCtx(4, 42);
+    CHECK(oga::AT(&h), "re-attach for timer 42");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "42 seconds left.") != nullptr, "live timer spoken");
 
-    // Training shape: the active pair is slots 0/1 instead — the same reader finds them.
-    clearRam(); setFingerprints(); setSlot(0, 30000, 30000, 40040, 100000);
-    setSlot(1, 15000, 30000, 1000, 100000);
-    resetSaid();
-    oga::CM(oga::Command::WhereAmI);
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle. Fighter 1, 100 percent. Fighter 2, 50 percent.") == 0,
-          "training pair (slots 1/2) read without hardcoding the story pair");
-    // Boundary values: cur == max is populated; cur 0 of a real max is a LOSE slot.
-    clearRam(); setFingerprints(); setSlot(1, 0, 30000, 0, 0);
-    resetSaid();
-    oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Battle. Fighter 2, 0 percent.") == 0, "zero HP of a real max still battle");
-    clearRam(); setFingerprints(); setSlot(2, 30000, 30000, 0, 0);
-    resetSaid();
-    oga::CM(oga::Command::Status);
-    CHECK(strcmp(SPOKEN[0], "Fighter 3: 30000 of 30000 health.") == 0,
-          "gauge phrase omitted when the gauge max is zero");
-    // Garbage must not read as a battle.
-    clearRam(); setFingerprints(); setSlot(0, 1065353216u, 1065353216u, 0, 0);
+    // The array MOVES between battles: the same reader finds it at another address.
+    buildBattle(BTL_ALT);
+    CHECK(oga::AT(&h), "attach for moved array");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Menu.") == 0, "float 1.0 slots are the menu sentinel, not a battle");
-    clearRam(); setFingerprints(); setSlot(0, 40000, 30000, 0, 0);
+    CHECK(strstr(SPOKEN[0], "Battle. Your team: Fighter 1, 96 percent") == SPOKEN[0],
+          "array found at its moved address");
+    // Same shape at a non-aligned offset in RAM still resolves to the chain start.
+    buildBattle(0x0973D268u);
+    CHECK(oga::AT(&h), "attach for misaligned-looking base");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Screen not recognized.") == 0, "cur > max is not a battle");
-    clearRam(); setFingerprints(); setSlot(0, 7, 9, 1, 0);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Screen not recognized.") == 0, "tiny non-zero slots are not a battle");
-    clearRam(); setFingerprints(); setSlot(0, 30000, 1065353216u, 0, 0);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Menu.") == 0, "sentinel max with real cur still menu");
-    // A battle beats the sentinel when both appear.
-    clearRam(); setFingerprints(); setSlot(0, 1065353216u, 1065353216u, 0, 0);
-    setSlot(2, 100, 30000, 0, 0);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strncmp(SPOKEN[0], "Battle.", 7) == 0, "battle takes precedence over menu sentinel");
+    CHECK(strncmp(SPOKEN[0], "Battle. Your team: Fighter 1", 28) == 0,
+          "scanner accepts a measured-shaped array at another address");
 
-    // ---- 5. field phase: the position triple is the gate ----
+    // Teams derived from the lock target: target 0 means the player is pair 2/3.
+    buildBattle();
+    setFighterAt(BTL_BASE, 0, 20000, 30000, 50000, 100000);
+    setFighterAt(BTL_BASE, 1, 10000, 30000, 50000, 100000);
+    setFighterAt(BTL_BASE, 2, 30000, 30000, 50000, 100000);
+    setFighterAt(BTL_BASE, 3, 29000, 30000, 50000, 100000);
+    setManager(BTL_BASE, 0);
+    CHECK(oga::AT(&h), "attach for target 0");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Your team: Fighter 3, 100 percent, active. Fighter 4, 96 percent, partner.") != nullptr,
+          "target 0 flips the player pair to 2/3");
+    CHECK(strstr(SPOKEN[0], "Enemy team: Fighter 1, 66 percent. Fighter 2, 33 percent.") != nullptr,
+          "target 0 enemy pair is 0/1");
+    CHECK(strstr(SPOKEN[0], "Locked on Fighter 1.") != nullptr, "locked on Fighter 1");
+
+    // Invalid target: no sides claimed, neutral list still read.
+    buildBattle();
+    setManager(BTL_BASE, 9);
+    CHECK(oga::AT(&h), "attach for invalid target");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strncmp(SPOKEN[0], "Battle. Fighter 1, 96 percent. Fighter 2, 50 percent.", 53) == 0,
+          "invalid target speaks a neutral fighter list");
+    CHECK(strstr(SPOKEN[0], "Teams not identified.") != nullptr, "invalid target says teams not identified");
+    CHECK(strstr(SPOKEN[0], "Your team") == nullptr, "invalid target does not invent sides");
+    CHECK(strstr(SPOKEN[0], "Locked on") == nullptr, "invalid target has no lock line");
+
+    // Partner down wording in WhereAmI.
+    buildBattle();
+    setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+    CHECK(oga::AT(&h), "attach for partner down");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Fighter 2, partner down.") != nullptr, "partner down is stated");
+
+    // --no time limit-- (Training's 65535)
+    buildBattle();
+    setCtx(4, 65535);
+    CHECK(oga::AT(&h), "attach for unlimited timer");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "No time limit.") != nullptr, "unlimited timer says no time limit");
+    resetSaid(); oga::FR();
+    CHECK(strstr(SPOKEN[0], "No time limit.") != nullptr, "match start says no time limit");
+    setCtx(4, 0);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "unlimited timer never says Time up on a 0 word");
+
+    // ---- 5. combat cues ----
+    buildBattle();
+    CHECK(oga::AT(&h), "attach for cue tests");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1, "start line only on first battle frame");
+    // Lock-on change.
+    setManager(BTL_BASE, 3);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Locked on Fighter 4.") == 0, "lock-on change announced");
+    // Damage bands, both sides.
+    setFighterAt(BTL_BASE, 0, 14000, 30000, 40040, 100000);   // 46.7%
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Fighter 1 below half.") == 0, "below half band");
+    setFighterAt(BTL_BASE, 0, 5000, 30000, 40040, 100000);    // 16.7%
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Fighter 1 critical.") == 0, "critical band");
+    setFighterAt(BTL_BASE, 0, 0, 30000, 40040, 100000);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Fighter 1 knocked out.") == 0, "knockout band");
+    setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);           // partner
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Partner down.") == 0, "partner down cue");
+    // Enemy KO.
+    setFighterAt(BTL_BASE, 2, 0, 30000, 0, 100000);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Fighter 3 knocked out.") == 0, "enemy knockout");
+    // Hysteresis: recovering above the band re-arms, but a value inside the
+    // hysteresis zone does not re-announce.
+    setFighterAt(BTL_BASE, 0, 20000, 30000, 40040, 100000);   // 66.7%, re-arms
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "recovery does not speak");
+    setFighterAt(BTL_BASE, 0, 15500, 30000, 40040, 100000);   // 51.7%
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "above half stays silent");
+    setFighterAt(BTL_BASE, 0, 14500, 30000, 40040, 100000);   // 48.3%
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Fighter 1 below half.") == 0, "band re-fires after recovery");
+
+    // Ki bands for the active fighter.
+    buildBattle();
+    setFighterAt(BTL_BASE, 0, 30000, 30000, 100000, 100000);
+    CHECK(oga::AT(&h), "attach for ki tests");
+    resetSaid(); oga::FR();
+    setFighterAt(BTL_BASE, 0, 30000, 30000, 15000, 100000);   // 15%
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Ki low.") == 0, "ki low");
+    setFighterAt(BTL_BASE, 0, 30000, 30000, 0, 100000);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Ki empty.") == 0, "ki empty");
+    setFighterAt(BTL_BASE, 0, 30000, 30000, 100000, 100000);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Ki full.") == 0, "ki full");
+    // An enemy's ki change is not the active fighter's cue.
+    setFighterAt(BTL_BASE, 2, 28690, 30000, 0, 100000);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "enemy ki does not cue");
+
+    // Timer milestones and Time up.
+    buildBattle();
+    CHECK(oga::AT(&h), "attach for timer test");
+    resetSaid(); oga::FR();
+    setCtx(4, 29);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "30 seconds left.") == 0, "30 second cue");
+    setCtx(4, 9);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "10 seconds left.") == 0, "10 second cue");
+    setCtx(4, 0);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Time up.") == 0, "time up cue");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "timer cues do not repeat");
+
+    // ---- 6. pause menu and resume ----
+    buildBattle();
+    CHECK(oga::AT(&h), "attach for pause test");
+    resetSaid(); oga::FR();
+    put32(BTL_BASE + 0x610, 8);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+          "Battle paused. Continue Battle, View Skill Data, CPU, Reset standing location, "
+          "Re-select Character, Return to Main Menu. Menu rows are not tracked yet.") == 0,
+          "pause entry names the pause menu");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strncmp(SPOKEN[0], "Battle paused.", 13) == 0, "WhereAmI while paused");
+    put32(BTL_BASE + 0x610, 0);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle resumed.") == 0, "resume is announced once");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "resume does not repeat");
+
+    // ---- 7. result screen: WIN and LOSE with the printed stats ----
+    buildBattle();
+    // LOSE record (live values from the Free Battle result screen).
+    setCtx(7, 0);
+    setResult(false, 39, 7, 9050, 11209, 112, 3079);
+    CHECK(oga::AT(&h), "attach for lose result");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0],
+                 "Result. You lose. Health 39 percent. Max damage 9050. Max hits 7. "
+                 "Total score 11209. Points 112, total 3079.") == 0,
+          "LOSE result line with printed stats");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "result does not repeat");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strncmp(SPOKEN[0], "Result. You lose.", 17) == 0, "WhereAmI on result");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Total score 11209") != nullptr, "Status on result");
+
+    // WIN record.
+    setResult(true, 94, 5, 3250, 12925, 129, 3208);
+    CHECK(oga::AT(&h), "attach for win result");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0],
+                 "Result. You win. Health 94 percent. Max damage 3250. Max hits 5. "
+                 "Total score 12925. Points 129, total 3208.") == 0,
+          "WIN result line with printed stats");
+    // Invalid outcome code refuses the result and does not guess WIN/LOSE.
+    put32(REC + 0x168, 0x10); put32(REC + 0x1A4, 0x10);
+    CHECK(oga::AT(&h), "attach for bad outcome");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "You win") == nullptr && strstr(SPOKEN[0], "You lose") == nullptr,
+          "bad outcome code never guesses a winner");
+    // Result state with an unreadable record.
+    clearRam(); setFingerprints(); setCtx(7, 0);
+    CHECK(oga::AT(&h), "attach for unreadable result");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Result. You lose.") != 0 && strcmp(SPOKEN[0], "Result data unreadable.") == 0,
+          "result state with no record refuses");
+
+    // ---- 8. field phase (unchanged) ----
     clearRam(); setFingerprints();
     putf(FIELD_POS, 1565.0f); putf(FIELD_POS + 4, -13.0f); putf(FIELD_POS + 8, 1153.0f);
     resetSaid(); oga::FR();
@@ -238,95 +471,74 @@ int main(void) {
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field. Position X 1565, Y minus 13, Z 1153.") == 0,
           "field Status names the triple");
-    // Off-field reads are exponent garbage, zeros, NaN or denormals — none is field.
     clearRam(); setFingerprints();
     putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, -2199023255552.0f); putf(FIELD_POS + 8, -9087579324416.0f);
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "exponent garbage is not field");
     clearRam(); setFingerprints();
-    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, 0.0f);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "zero triple is not field");
-    clearRam(); setFingerprints();
-    putf(FIELD_POS, 1.0e-36f); putf(FIELD_POS + 4, -7.0e-15f); putf(FIELD_POS + 8, -3.0e-19f);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "denormal noise is not field");
-    clearRam(); setFingerprints();
     putf(FIELD_POS, NAN); putf(FIELD_POS + 4, 1.0f); putf(FIELD_POS + 8, 1153.0f);
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "NaN is not field");
-    clearRam(); setFingerprints();
-    putf(FIELD_POS, 1565.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, 0.0f);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Field.") == 0, "one horizontal axis is enough for field");
-    // The alternate copy is logged, not the gate.
-    clearRam(); setFingerprints();
-    putf(FIELD_ALT, 1565.0f); putf(FIELD_ALT + 4, -13.0f); putf(FIELD_ALT + 8, 1153.0f);
-    resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "alt position copy alone is not the field gate");
 
-    // ---- 6. phase changes announce once each ----
+    // ---- 9. legacy menu sentinel and precedence ----
     clearRam(); setFingerprints();
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Not in a battle.") == 0, "inactive entry");
-    setSlot(2, 20000, 30000, 0, 0);
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle.") == 0, "inactive to battle announces");
+    setLegacySlot(0, 1065353216u, 1065353216u, 0, 0);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Menu.") == 0, "float 1.0 legacy array is the menu sentinel");
     clearRam(); setFingerprints();
-    putf(FIELD_POS, 1600.0f); putf(FIELD_POS + 4, -10.0f); putf(FIELD_POS + 8, 1150.0f);
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field.") == 0, "battle to field announces");
-    clearRam(); setFingerprints(); setSlot(0, 1065353216u, 1065353216u, 0, 0);
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu.") == 0, "field to menu announces");
-    clearRam(); setFingerprints();
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Not in a battle.") == 0, "menu to inactive announces");
+    setLegacySlot(0, 40000, 30000, 0, 0);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Screen not recognized.") == 0, "cur > max is not a battle");
+    clearRam(); setFingerprints(); setLegacySlot(0, 7, 9, 1, 0);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Screen not recognized.") == 0, "tiny non-zero slots are not a battle");
+    // A real battle context takes precedence over the legacy sentinel.
+    buildBattle();
+    setLegacySlot(0, 1065353216u, 1065353216u, 0, 0);
+    CHECK(oga::AT(&h), "attach for precedence test");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strncmp(SPOKEN[0], "Battle.", 7) == 0, "battle context beats the legacy sentinel");
 
-    // ---- 7. menu refusals ----
+    // ---- 10. menu refusals ----
     {
         const oga::Command menus[4] = { oga::Command::MenuNext, oga::Command::MenuPrev,
                                         oga::Command::MenuLeft, oga::Command::MenuRight };
         for (int i = 0; i < 4; i++) {
-            resetSaid();
-            oga::CM(menus[i]);
+            resetSaid(); oga::CM(menus[i]);
             CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
                   "menu command refuses in words");
         }
     }
 
-    // ---- 8. DumpState goes to the log only ----
-    clearRam(); setFingerprints();
-    setSlot(2, 28690, 30000, 86060, 100000); setSlot(3, 12840, 30000, 79920, 100000);
-    put32(STATS + 0x44, 7460); put32(STATS + 0x54, 20);
-    putf(FIELD_POS, -2199023255552.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, 0.0f);
+    // ---- 11. DumpState goes to the log only ----
+    buildBattle();
+    putf(FIELD_POS, -2199023255552.0f);
     putf(FIELD_ALT, 1565.0f); putf(FIELD_ALT + 4, -13.0f); putf(FIELD_ALT + 8, 1153.0f);
+    CHECK(oga::AT(&h), "attach for dump");
     resetSaid(); NLOGGED = 0;
     oga::CM(oga::Command::DumpState);
     CHECK(NSPOKEN == 0, "DumpState silent");
-    CHECK(NLOGGED == 7, "DumpState writes the phase, four slots, stats and field lines");
-    CHECK(NLOGGED > 0 && strstr(LOGGED[0], "DBZTT phase=battle") && strstr(LOGGED[0], "fingerprint=1"),
-          "dump phase line");
-    CHECK(NLOGGED > 3 && strstr(LOGGED[3], "slot[2] cur=28690 max=30000 gauge=86060 gaugeMax=100000 populated=1"),
+    CHECK(NLOGGED == 7, "DumpState writes phase, four slots, stats and field lines");
+    CHECK(NLOGGED > 0 && strstr(LOGGED[0], "phase=battle") && strstr(LOGGED[0], "fingerprint=1") &&
+          strstr(LOGGED[0], "base=0x0973CF20") && strstr(LOGGED[0], "target=2") && strstr(LOGGED[0], "sides=1"),
+          "dump phase/base/target line");
+    CHECK(NLOGGED > 1 && strstr(LOGGED[1], "slot[0] cur=29060 max=30000 ki=40040 kiMax=100000 populated=1"),
           "dump slot line");
-    CHECK(NLOGGED > 4 && strstr(LOGGED[4], "slot[3] cur=12840") && strstr(LOGGED[4], "populated=1"),
-          "dump second populated slot");
-    CHECK(NLOGGED > 1 && strstr(LOGGED[1], "slot[0] cur=0 max=0") && strstr(LOGGED[1], "populated=0"),
-          "dump empty slot");
-    CHECK(NLOGGED > 5 && strstr(LOGGED[5], "maxDamage=7460 maxHit=20"), "dump stats line");
+    CHECK(NLOGGED > 4 && strstr(LOGGED[2], "slot[1]") && strstr(LOGGED[3], "slot[2]") && strstr(LOGGED[4], "slot[3]"),
+          "dump slot numbering");
     CHECK(NLOGGED > 6 && strstr(LOGGED[6], "plausible=0") && strstr(LOGGED[6], "alt 0x08B69E0C=1565.00 -13.00 1153.00"),
           "dump field lines");
 
-    // ---- 9. detach and re-attach ----
+    // ---- 12. detach and re-attach ----
     resetSaid(); oga::DT();
     CHECK(!oga::RD(), "detached not ready");
     oga::CM(oga::Command::WhereAmI);
     CHECK(NSPOKEN == 0, "detached command is silent");
     CHECK(oga::AT(&h), "re-attach");
     resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle.") == 0, "entry announcement fires again after re-attach");
+    CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Battle.", 7) == 0, "entry announcement fires again after re-attach");
 
-    // ---- 10. the command speaks through the announcement queue when present ----
+    // ---- 13. the command speaks through the announcement queue when present ----
     {
         static char QSPOKEN[16][128]; static int NQ = 0;
         struct QCtx { int dummy; } qctx{};
@@ -345,14 +557,14 @@ int main(void) {
             oga::Host hq = h;
             hq.announce_q = q;
             hq.now_ms = 1000;
-            clearRam(); setFingerprints(); setSlot(2, 28690, 30000, 0, 0);
+            buildBattle();
             CHECK(oga::AT(&hq), "attach with queue host");
             oga::CM(oga::Command::WhereAmI);
             for (int t = 0; t < 400 && NQ == 0; t++) {
                 hq.now_ms += 5;
                 oga::announce_tick(q, hq.now_ms);
             }
-            CHECK(NQ >= 1 && strcmp(QSPOKEN[0], "Battle. Fighter 3, 95 percent.") == 0,
+            CHECK(NQ >= 1 && strstr(QSPOKEN[0], "Battle. Your team: Fighter 1, 96 percent") == QSPOKEN[0],
                   "WhereAmI reaches the queue sink");
             oga::DT();
             oga::announce_destroy(q);

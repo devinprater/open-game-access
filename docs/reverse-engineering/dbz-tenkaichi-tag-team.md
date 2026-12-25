@@ -5266,3 +5266,56 @@ The **first-run flow is itself an accessibility problem.** Profile creation is a
 grid with no spoken cue for the accept control, and the confirm prompt's Yes/No only becomes
 visible after scrolling. A blind player hits this on first launch with no guidance. That is
 worth recording in the design docs independently of the adapter.
+
+# 2026-12-24 — BATTLE READER session: the array MOVES, context state, result record, cues
+
+This is the battle-reader card. Full measured map and evidence grades live in
+`docs/design/dbztt-memory.md`; this is the chronological record of what changed and
+what was retracted.
+
+## ⛔ RETRACTION: the fixed fighter base `0x0973CEE0` is NOT the live battle array
+
+The foundation adapter and this research log's status tables treated
+`0x0973CEE0` as the four-fighter base. In three separate battle entries in one
+PPSSPP session the live array sat at **0x0973E660**, **0x0973D260** and
+**0x0973CF20**. `0x0973CEE0` still shows the float-1.0 sentinel at character select
+and all-zero at boot, so the foundation live proof at boot could not tell the
+difference. The adapter now scans main RAM for the measured layout (HP max/current,
+ki max/current, asset pointer) and locates the chain start; `0x0973CEE0` is legacy
+menu/inactive only.
+
+## What was measured live
+
+- Fighter array stride 0x1A90; +0x08 asset pointer, +0x14/+0x18 HP, +0x20/+0x24 ki,
+  +0x70 player number, +0x610 pause flag (8 paused, 0 active). Slot 3's +0xB0 is
+  not a float triple; the scanner no longer requires it.
+- Manager block at base - 0x1A90; lock target at +0x80/+0x84 (equal, 0-based slot).
+  R (rtrigger) toggled it 2<->3 and the HUD nameplate switched Zarbon <-> Goku.
+- Static `0x08A7B854` -> battle context (moves per session): +0x80 state (4 fight,
+  7 result, 2/5 fade), +0x194 timer seconds (65535 = infinite in Training).
+- Static `0x08A7B850` -> UI root; result record at +0x8E0: outcome code +0x168/
+  +0x1A4 (0x11 LOSE, 0x12 WIN), health +0x0C, Max Hits +0x84, Max Damage +0xFC,
+  Total Score +0x1EC, Acquired Points +0x174, Total Points +0x1B0 — all matched the
+  printed LOSE and WIN screens.
+- Free Battle and Training team assignment: Team A = 1P+2P = slots 0/1, Team B =
+  3P+4P = slots 2/3; square/triangle damaged slot 2. Sides in the adapter are
+  derived from the lock target, not hardcoded.
+- 1P pause menu reached with START (six rows); post-battle menu reached (Rematch /
+  Change Character / Rearrange Team / Return to Main Menu).
+- Dragon Walker from the save: chapter select (Age 761, Unknown Warrior from Another
+  Planet) -> prologue -> overworld field with Mission `Find Gohan!!`; a story battle
+  was NOT reached (scoped negative; the field has no battle context and reads a
+  plausible position triple).
+
+## ⚠️ The stats block did not match the printed screen this session
+
+`0x08B49044`/`0x08B49054` read 7740/0 on the LOSE screen printing Max Damage 5450 /
+Max Hits 2 (and 15370/0 vs 9050/7 on the other LOSE). The adapter speaks result
+stats from the result record instead and logs the block only. The earlier "confirmed
+twice" match is not reproduced; the block's meaning is unresolved.
+
+## Live proof
+
+`scripts/dbztt-live-proof.cpp` and `scripts/dbztt-live-seq.cpp` run the real adapter
+over captured RAM dumps (battle, result WIN/LOSE, paused, field, and sequences
+42s->25s and target 2->3). The adapter output matched the screenshots at each step.

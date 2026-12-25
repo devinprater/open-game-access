@@ -1,239 +1,280 @@
 # DBZ: Tenkaichi Tag Team (PSP, ULUS10537) — memory map for the adapter
 
-Companion to `docs/reverse-engineering/dbz-tenkaichi-tag-team.md` (the 5,200-line
-chronological research log: it is the full record, with retractions, and its
-older status blocks are stale). This file is the MAP THE ADAPTER USES: every
-constant in `Core/dbztt_adapter.cpp`, how it was observed, and which grade of
-evidence stands behind it.
+Companion to `docs/reverse-engineering/dbz-tenkaichi-tag-team.md` (the chronological
+research log: the full record, with retractions; its older status blocks are stale).
+This file is the MAP THE ADAPTER USES: every constant in `Core/dbztt_adapter.cpp`,
+how it was observed, and which grade of evidence stands behind it.
+
+Updated by the battle-reader card (2026-12-24). The battle map below was measured
+against a live PPSSPP 1.20.4 session driving Free Battle, Training and Dragon Walker
+from the existing save, with RAM dumps through the debugger and screenshots of the
+same instants.
 
 ## Evidence grades
 
-- **live-this-session** — read out of the running game over PPSSPP 1.20.4's
-  debugger (`ws://127.0.0.1:12345/debugger`) while writing the foundation card
-  (2026-12-24), against `ULUS10537` `"Dragon Ball Z: Tenkaichi Tag Team"`.
-- **live-earlier** — confirmed live in the research sessions and recorded in the
-  research log; not re-observed in the foundation session (the foundation
-  session could not drive past the boot/title state from the debugger harness).
-- **synthetic** — exercised only by the host test
-  (`Core/dbztt_adapter_test.cpp`) against RAM built from the measured layout.
+- **live-this-session** — read out of the running game over PPSSPP's debugger
+  (`ws://127.0.0.1:12345/debugger`) against `ULUS10537` in the battle-reader session.
+- **live-foundation** — read live in the foundation session (title/inactive only).
+- **live-earlier** — confirmed live in the earlier research sessions and recorded in
+  the research log; not re-observed in this session.
+- **synthetic** — exercised only by the host test (`Core/dbztt_adapter_test.cpp`).
 
 ## What the running game is (live-this-session)
 
-- `game.status` over the debugger: `{"id":"ULUS10537","version":"1.00","title":"Dragon Ball Z: Tenkaichi Tag Team"}`.
-- The ELF is pre-linked: `RAM = ELF vaddr`, no base offset (see the research log's
-  address-mapping section). Instruction literals in the 0x08800000 range are RAM
-  addresses.
-- Main RAM read for the live proof: 0x08800000..0x0A000000 (24 MiB) through the
-  debugger's `memory.read`, one 1 MiB chunk at a time.
+- `game.status`: `{"id":"ULUS10537","version":"1.00","title":"Dragon Ball Z: Tenkaichi Tag Team"}`.
+- The ELF is pre-linked: `RAM = ELF vaddr`, no base offset.
+- Main RAM is 0x08800000..0x0A000000 (24 MiB). The host test maps the same 24 MiB.
 
-## Build fingerprints (live-this-session) — what `attach()` checks
-
-Resident EBOOT strings, read live at the exact addresses below. Both must match
-or `attach()` refuses and the registry falls through silently.
-
-| address | content | notes |
-|---|---|---|
-| `0x08A73AD0` | ASCII `40_stage_select_cursor_%02d` | UI element name string; read byte for byte incl. the NUL |
-| `0x08C85C82` | UTF-16LE `Goku` + NUL | opening of the roster text table (`Goku`, `Kid Gohan`, `Teen Gohan`, `Ultimate Gohan`, `Chiaotzu`, `Vegeta (Scouter)`, …) |
-
-Also read live in the same pass (useful anchors, not asserted by attach):
+## Build fingerprints (live-foundation; re-read live-this-session) — what `attach()` checks
 
 | address | content |
 |---|---|
-| `0x08A68A8C` | ASCII `disc0:/PSP_GAME/USRDIR/PACKFILE.BIN` |
-| `0x08C79956` | UTF-16LE tutorial block: `Missions are given at a stage. When the mission is completed the story progresses, …` |
-| `0x08C7AE6E` | UTF-16LE ordered objective list: `Find Gohan!!`, `Head for Kame House!`, `Defeat Krillin!`, `Defeat Raditz and Save Gohan!`, `Defeat the Saibamen and Survive!`, `Defeat Piccolo!`, … |
-| `0x08FB0000`..`0x08FE0000` | story/dialogue script region (UTF-16LE). EMPTY at boot/title (0 lines scanned); the corpus loads with a scene. No current-line cursor is known, so the adapter never speaks from it. |
+| `0x08A73AD0` | ASCII `40_stage_select_cursor_%02d` (byte for byte incl. NUL) |
+| `0x08C85C82` | UTF-16LE `Goku` + NUL (roster text table opening) |
 
-## Fighter slots (four, tag team) — `0x0973CEE0 + N * 0x1A90`
+## ⛔ CORRECTION: the four-fighter array is HEAP-ALLOCATED and MOVES
 
-| offset | width | field | grade |
-|---|---|---|---|
-| `+0x14` | u32 | HP current | live-earlier (training + story battles; drops under attack) |
-| `+0x18` | u32 | HP max — measured 30000 in every battle; 0 when unpopulated | live-earlier |
-| `+0x20` | u32 | gauge current (0..100000) | live-earlier |
-| `+0x24` | u32 | gauge max — 100000 | live-earlier |
-| `+0x1C` | u32 | team / alive count | live-earlier (not used by the adapter) |
-| `+0x0B0` | 3 floats | world position (repeated at `+0x160`, `+0x1A0`) | found, movement not proven; NOT used by the adapter (the field uses its own triple below) |
+The foundation map listed `0x0973CEE0` as the fighter base. **That address is NOT
+the live battle array.** Measured in this session with three separate battle entries:
 
-Measured phase signatures of the slots:
-
-| slots read | phase | grade |
-|---|---|---|
-| some slot `max` in 100..1000000 and `cur <= max` (real: `…/30000`) | **Battle** | live-earlier (training and story battles); 0/0 shape re-read live-this-session at boot |
-| any slot word `== 0x3F800000` (float 1.0) | **Menu** (character select / lobby) | live-earlier |
-| all four slots `0/0` (and gauge `0/0`) | **Inactive** — boot, title, attract, cutscene | live-this-session at boot/title (`cur=0 max=0 gauge=0 gaugeMax=0` on all four slots) |
-| anything else | **None** (unrecognised; the adapter says `Screen not recognized.`) | host test |
-
-The active pair differs by mode: Training read slots 0/1, the story battle read
-slots 2/3 while 0/1 were empty. The adapter reads all four and never assumes a
-pair; slots are spoken by number (Fighter 1..4), never by name (fighter identity
-is unresolved — the research log retracted its "identity solved" claim) and never
-as ally/enemy (the team pair is not stable across modes).
-
-## Battle stats block — `0x08B49000`
-
-| offset | width | field | grade |
-|---|---|---|---|
-| `+0x44` (`0x08B49044`) | u32 | Max Damage — matched the result screens' printed values (7460, 13610, …) | live-earlier, confirmed twice |
-| `+0x54` (`0x08B49054`) | u32 | Max Hit — matched "20 Hits", "13 Hits" | live-earlier, confirmed twice |
-
-⚠️ **Observed live-this-session: the stats block read 2530 / 11 while all four
-fighter slots read 0/0 on the title/inactive state.** So the two fields survive a
-battle into non-battle screens; the adapter reads them ONLY in the Battle phase
-and only appends them to Status when they are non-zero. They are never used as a
-phase signal.
-
-## Field (Dragon Walker flight) position
-
-| address | grade |
+| battle entry | live array base (slot 0) |
 |---|---|
-| `0x08B6A08C` | **the field phase gate.** live-earlier: rest-to-rest method, cross-validated on both axes (N-S 1565,-13,1153 → 1648,-8,1144; E-W 1662,-16,1165 → 1558,-6,1160). Off-field it reads zeros, denormals, NaN or exponent garbage (e.g. `0.0, -2.2e12, -9.1e12`), which is why it is a loud phase gate |
-| `0x08B69E0C` | a second copy in the same cluster (same values in the rest-to-rest cross-validation). Logged by DumpState only; NOT the gate |
+| Training (first) | `0x0973E660` |
+| Training (re-entry) | `0x0973D260` |
+| Free Battle | `0x0973CF20` |
 
-At boot/title the gate read `0.00 0.00 0.00` (and the alt copy too) —
-live-this-session. The gate accepts a finite triple within ±100000 with at least
-one horizontal axis ≥ 1.0.
+`0x0973CEE0` still holds a float-1.0 sentinel at character select and all-zero at
+boot; it is kept ONLY as the legacy Menu/Inactive marker and never classifies a
+battle. A battle reader must locate the array by its measured layout (the adapter
+scans main RAM for the pattern each time a battle context appears). Scope of the
+scan: `0x08800000..0x09800000` (16 of the 24 MiB; every observed array sat at
+0x0973xxxx / 0x0974xxxx, and the host test maps that window). The scan's measured
+shape yields exactly ONE chain in each of 27 captured dumps.
 
-The objective position is NOT found (both RAM routes recorded as dead ends in the
-research log), and the objective chevron bearing estimator (~92 %, with a discrete
-180° flip) is not part of this foundation.
+### Fighter slot layout — `base + N * 0x1A90`, N = 0..3
+
+| offset | width | field | grade |
+|---|---|---|---|
+| `+0x08` | u32 | pointer into main RAM (asset/model; structural back-link) | live-this-session |
+| `+0x14` | u32 | HP current | live-this-session |
+| `+0x18` | u32 | HP max — 30000 in every measured battle | live-this-session |
+| `+0x20` | u32 | ki (gauge) current, 0..100000 | live-this-session |
+| `+0x24` | u32 | ki max — 100000 in every battle measured | live-this-session |
+| `+0x70` | u32 | player number (1, 2, 3 measured; slot 3 holds float 1.0) | live-this-session |
+| `+0xB0` | floats | world position for slots 0-2; **slot 3's +0xB0 is not a float triple** (0xFFFFFFFF / small ints) — so the scanner does not require it | live-this-session |
+| `+0x610` | u32 | 8 while the 1P pause menu is open, 0 in live battle | live-this-session (paused dump vs active dump) |
+
+### Manager block at `base - 0x1A90`
+
+One stride before slot 0 is a manager-sized block whose HP/ki fields read 0. Its lock
+target sits at `+0x80` and a duplicate at `+0x84` (equal pair, 0-based slot index):
+
+| target index | live observation |
+|---|---|
+| 2 | HUD lock-on reticle on Zarbon (slot 2), default at battle start |
+| 3 | after pressing R (rtrigger), reticle and nameplate switched to the other enemy (slot 3); pressing again returned to 2 |
+
+The target pair was `2,2` at battle start in Training and Free Battle and `3,3`
+after the switch. The adapter requires `+0x80 == +0x84` and value < 0x100 to accept
+a chain, and treats 0..3 as a valid lock index.
+
+## Battle context — static pointer `0x08A7B854` -> ctx
+
+The context address moves per session (`0x09CC8440`, `0x09CC8400`, `0x09CD4C00` were
+observed); always read through `0x08A7B854`. In the story overworld the pointer was
+0 (no battle context).
+
+| offset | width | field | grade |
+|---|---|---|---|
+| `+0x80` | u32 | battle state: **4 = fight running**, **7 = result screen**, 2/5 = fade / time-up transition | live-this-session (4 in Training & Free Battle active dumps; 7 on both LOSE and WIN result dumps; 2 during the fade after battle end) |
+| `+0x194` | u32 | seconds remaining; **65535 = no time limit** (Training), counts down in Free Battle | live-this-session (screenshots 42/25/11 matched dump values 42/25/11; 0 on result; 65535 in Training) |
+
+The adapter's battle predicate is: context present, `ctx+0x80 == 4`, a located
+four-fighter array with >= 2 plausible slots, and a valid target pair for sides.
+That is the positive witness the stale HUD lacks: a result screen or menu keeps the
+old HP values in the array but its context state is 7 (or 0 outside a battle).
+
+Pause: `ctx+0x80` stays 4, slot 0 `+0x610` becomes 8. The 1P pause menu shows
+`Continue Battle / View Skill Data / CPU / Reset standing location / Re-select
+Character / Return to Main Menu`; its cursor is not resolved (menu card).
+
+## Result screen — static pointer `0x08A7B850` -> UI root, record at +0x8E0
+
+Read through `0x08A7B850` (0x09747480 in-session; same root during battle and
+result). Verified against the printed LOSE and WIN screens in the SAME session:
+
+| offset | field | WIN screen (94%, 3250, 5, 12925, 129/3208) | LOSE screen (85%, 5450, 2, 11871, 118/3326) | LOSE screen #2 (39%, 9050, 7, 11209, 112/3079) |
+|---|---|---|---|---|
+| `+0x168` / `+0x1A4` | outcome code | `0x12` | `0x11` | `0x11` |
+| `+0x0C` | health percent | 94 | 85 | 39 |
+| `+0x84` | Max Hits | 5 | 2 | 7 |
+| `+0xFC` | Max Damage | 3250 | 5450 | 9050 |
+| `+0x1EC` | Total Score | 12925 | 11871 | 11209 |
+| `+0x174` | Acquired Points | 129 | 118 | 112 |
+| `+0x1B0` | Total Points | 3208 | 3326 | 3079 |
+
+`0x11` = LOSE, `0x12` = WIN measured from both result screens; the adapter refuses
+any other outcome code instead of guessing a winner.
+
+⚠️ **Stats block correction.** The old map said `0x08B49044` = Max Damage and
+`0x08B49054` = Max Hit. On this session's result screen the block read 7740 / 0
+while the game printed Max Damage 5450 / Max Hits 2 (and 15370 / 0 vs 9050 / 7 on
+the other LOSE). It is NOT the printed Max Damage/Max Hit — possibly a cumulative
+counter. The adapter speaks the result stats from the result record (matched
+exactly on both WIN and LOSE) and logs the old block only. The earlier "confirmed
+twice" note could not be reproduced; treat the block's meaning as unresolved.
+
+## Team membership (live-verified in Free Battle and Training)
+
+- Setup screens (both modes): `1P` + `2P CPU` = Team A, `3P CPU` + `4P CPU` = Team B.
+- In-battle slots are in player order: slot 0 = 1P, slot 1 = 2P, slot 2 = 3P,
+  slot 3 = 4P (slot `+0x70` = 1, 2, 3).
+- Live damage check: pressing square/triangle as 1P dropped slot 2's HP (the HUD
+  target was Zarbon, slot 2). The lock target is always an enemy.
+- The adapter therefore derives sides from the lock target: enemy pair = target / 2,
+  player pair = the other pair. With target 2 (default) the player is pair 0/1, the
+  enemy pair 2/3 — matching the setup screen and the earlier Free Battle WIN test.
+- **Story battle team membership: NOT verified live this session — scoped
+  negative.** Reached: Dragon Walker chapter select (Age 761, "Unknown Warrior from
+  Another Planet"), story prologue, and the overworld field with the pause menu
+  showing Mission `Find Gohan!!`. A story FIELD reads no battle context (ctx pointer
+  0) and the field position triple is plausible (adapter says Field; dump
+  `ram-1798157002496.bin`: X 1575, Y -7, Z 1141). A story BATTLE was not reached:
+  the overworld requires flying to the mission encounter, and the session stopped at
+  the field. The earlier research log's story-battle read (slots 2/3 active, 0/1
+  empty) is consistent with the player being pair 2/3 in story, which the
+  target-derived rule handles if it holds; it is NOT confirmed. The adapter never
+  hardcodes pair 0/1 as the player.
+
+## Combat cues — measured rules and evidence
+
+- **Match start**: transition into the battle predicate announces both teams and the
+  timer (`live` on the captured battle dumps).
+- **Lock-on change**: manager target index change -> `Locked on Fighter N.`
+  (`live`: rtrigger 2->3 produced "Locked on Fighter 4." in the live-dump sequence).
+- **Timer**: `ctx+0x194`; 65535 ignored; crossing 30 s / 10 s / 0 speaks milestones
+  and `Time up.` (`live`: 42 s dump -> 25 s dump produced "30 seconds left.";
+  65535 in Training produced no timer line).
+- **Damage bands**: below half < 50%, critical < 20%, knocked out = 0; 5-point
+  re-arm hysteresis (`synthetic` for critical/KO; `live` for below half: Fighter 4
+  went 78% -> 39% between two live dumps and the adapter said "Fighter 4 below
+  half.").
+- **Partner down**: the player pair's second slot reaching 0 (synthetic; no live
+  partner KO occurred in the captured battles).
+- **Ki bands** for the active fighter: full >= 99%, low < 20%, empty = 0
+  (synthetic; live ki values were observed varying across 0..100000).
+- **Result**: context state 7 + record -> WIN/LOSE and the printed stats (`live` on
+  both result dumps).
 
 ## What is NOT in the adapter (honest refusals)
 
-- **Menus**: the Main Menu list was read live in the research sessions (Dragon Walker,
-  Free Battle, Multiplayer, Customize, Training) but no cursor address is confirmed
-  (`ctx+0x68` in code, `ctx` unresolved). The four menu commands answer
-  `Menu rows are not tracked yet.`
-- **Fighter identity** (which character is in which slot): unresolved.
-- **Story dialogue / current-line cursor**: unresolved; the corpus is resident but
-  scene-scoped and the line selector is not known.
-- **Sides** (player vs enemy slot pair): not stable across modes; not spoken.
+- **Fighter identity** (which character is in which slot): unresolved; fighters are
+  spoken by number (Fighter 1..4), never by name. The HUD nameplate shows the target
+  name, but no stable name->slot map was verified.
+- **Story battle team membership**: target-derived rule measured in Free Battle and
+  Training; not observed in a story battle (see above).
+- **Menu rows/cursors**: the main menu, the 1P battle pause menu and the post-battle
+  menu (`Rematch / Change Character / Rearrange Team / Return to Main Menu`, reached
+  live) have no confirmed cursor address; the four menu commands answer
+  `Menu rows are not tracked yet.` The post-battle menu also could still show
+  context state 7 in the captured dump, so the adapter cannot separate it from the
+  result screen yet.
+- **Story dialogue / current-line cursor**: unresolved; the resident script region
+  is not spoken from.
 - **Cue snapshot**: none yet (no host-side audio cue data).
+- **Stats block meaning**: unresolved (see correction above).
 
 ## Adapter constants — `Core/dbztt_adapter.cpp`
 
 | constant | value |
 |---|---|
-| `FIGHTER_BASE` | `0x0973CEE0` |
 | `FIGHTER_STRIDE` | `0x1A90` |
-| `FIGHTER_SLOTS` | 4 |
 | `OFF_HP_CUR` / `OFF_HP_MAX` | `+0x14` / `+0x18` |
-| `OFF_GAUGE_CUR` / `OFF_GAUGE_MAX` | `+0x20` / `+0x24` |
-| `BATTLE_STATS` + `OFF_MAX_DAMAGE` / `OFF_MAX_HIT` | `0x08B49000` + `0x44` / `0x54` |
+| `OFF_KI_CUR` / `OFF_KI_MAX` | `+0x20` / `+0x24` |
+| `OFF_ASSET_PTR` | `+0x08` |
+| `OFF_TARGET` / `OFF_TARGET_DUP` | `+0x80` / `+0x84` (manager at base - stride) |
+| `OFF_PAUSE_FLAG` | `+0x610` (8 = paused) |
+| `CTX_PTR` | `0x08A7B854` (static -> context) |
+| `CTX_STATE` / `CTX_TIMER` | `+0x80` / `+0x194` |
+| `UI_PTR` | `0x08A7B850` (static -> UI root) |
+| `RESULT_OFF` | `+0x8E0` from UI root |
+| `R_OUTCOME` / `R_OUTCOME_DUP` | `+0x168` / `+0x1A4` (`0x11` LOSE, `0x12` WIN) |
+| `R_HEALTH` / `R_MAX_HIT` / `R_MAX_DMG` / `R_TOTAL_SCORE` / `R_ACQUIRED` / `R_TOTAL_PTS` | `+0x0C` / `+0x84` / `+0xFC` / `+0x1EC` / `+0x174` / `+0x1B0` |
+| `BATTLE_STATS` | `0x08B49000` (logged only) |
 | `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` |
 | `FP_UI_NAME` / `FP_ROSTER` | `0x08A73AD0` / `0x08C85C82` |
-| `MENU_SENTINEL` | `0x3F800000` |
+| `MENU_SENTINEL` | `0x3F800000` (legacy fixed array only) |
 
-## Live verification reached (foundation card, 2026-12-24)
+## Live verification reached (battle-reader card, 2026-12-24)
 
-Grade: **the adapter attached and answered WhereAmI against a LIVE RAM DUMP of the
-running game in PPSSPP** (title / inactive state), and the whole host build
-compiled and linked with it. The Battle, Menu and Field phases were NOT observed
-live in this session: scripted presses through the debugger did not drive the game
-past its title/attract state, so those three phases are covered by the host test
-(synthetic RAM built from the live-earlier map) and the research log only.
+Session setup: PPSSPP 1.20.4 with `--debugger=12345`, launched in the user's
+interactive session when the agent shell is in session 0. Screenshots were taken
+with `scripts/psp-tt-shot.mjs` (window capture through a session-1 watcher) and RAM
+with `scripts/psp-probe.mjs dump`. Dumps were fed to the real adapter with
+`scripts/dbztt-live-proof.cpp` and `scripts/dbztt-live-seq.cpp`.
 
-Recipe used:
+Live sequence, verified against screenshots at each step:
 
-1. PPSSPP 1.20.4 (`--debugger=12345`) running
-   `Dragon Ball Z - Tenkaichi Tag Team (USA) (En,Fr,Es).cso`.
-2. Dump main RAM 0x08800000..0x0A000000 (24 MiB) through `memory.read` chunks to
-   `live_title.bin`.
-3. `g++ -std=c++17 -O1 -I Core -o dbztt-live-proof scripts/dbztt-live-proof.cpp Core/dbztt_adapter.cpp Core/adapters.cpp Core/announce.cpp`
-4. `./dbztt-live-proof live_title.bin`
+1. Boot -> autosave notice -> Bandai/FUNimation logos -> title attract ->
+   `START` raises `New Game / Load Game / Install Data`; loaded the existing
+   `ULUS10537DAT0` save -> Main Menu -> Training -> Free Training -> live 2v2 battle
+   (Goku + partner vs Zarbon and Goku-form enemy; HUD timer `∞`).
+2. Read the array base at `0x0973E660`; square/triangle damaged slot 2 (Zarbon);
+   R changed the manager target 2->3 and the HUD nameplate Zarbon -> Goku.
+3. Exited to Main Menu -> Free Battle -> 2v2 (Goku + partner Dr. Gero vs Zarbon and
+   enemy Goku) with `Time Limit 60`; base moved to `0x0973CF20`. Timer read 42, 25,
+   11 on screenshots and 42/25/11 in dumps.
+4. Result screens observed live twice: LOSE (`Health 39%`, `Max Hits 7`, `Max
+   Damage 9050`, `Total Score 11209`, `Acquired 112`, `Total 3079`) and, after a
+   research-only forced win (zeroing enemy slots 2/3 HP), WIN (`Health 94%`, `Max
+   Hits 5`, `Max Damage 3250`, `Total Score 12925`, `Acquired 129`, `Total 3208`).
+   Post-battle menu reached: `Rematch / Change Character / Rearrange Team / Return
+   to Main Menu`.
+5. Training pause menu reached with `START`: `1P PAUSE` list (six rows). Paused dump
+   had `+0x610 = 8`; active dump `0`. Training dump in the same session gave base
+   `0x0973D260` and the pause was announced from the paused dump.
+6. Dragon Walker from the same save: Age 761 chapter select -> story prologue ->
+   overworld field (no battle context). Field pause shows `Mission: Find Gohan!!`;
+   the field position triple was plausible and the adapter answered `Field` with
+   the position from the live dump.
 
-Observed output (abridged):
-
-```
-LIVE: dump 25165824 bytes (expected 25165824 for main RAM)
-LIVE: registry lookup ULUS10537 -> dbztt
-LIVE-LOG: dbztt: attached (ULUS10537)
-LIVE: attach -> true
-LIVE: ready -> true
-LIVE-SAY: Not in a battle.
-LIVE-SAY: Not in a battle.
-LIVE-SAY: Not in a battle.
-LIVE-LOG: DBZTT phase=inactive fingerprint=1
-LIVE-LOG: DBZTT slot[0] cur=0 max=0 gauge=0 gaugeMax=0 populated=0
-... all four slots 0/0 ...
-LIVE-LOG: DBZTT stats maxDamage=2530 maxHit=11
-LIVE-LOG: DBZTT field 0x08B6A08C=0.00 0.00 0.00 plausible=0 alt 0x08B69E0C=0.00 0.00 0.00
-LIVE-SAY: Menu rows are not tracked yet.
-```
-
-(Three `Not in a battle.` lines: the frame-watch entry announcement, WhereAmI and
-Status — each commanded answer is High and bypasses dedup, as designed.)
-
-Also re-verified live this session: the resident fingerprint strings and text
-tables (table above), the four slots reading 0/0 at boot, the field gate reading
-zeros at boot, and the dialogue script region scanning empty at boot.
-
-### Live proof in the OGA core (the shipped PPSSPP embedding)
-
-Grade: **the game booted in OGA's own PokeCore PSP path (the PPSSPP embedding the
-app uses), the registry selected `dbztt` by `ULUS10537`, the adapter attached at
-frame 21 and answered WhereAmI** — no debugger, no dump.
-
-`scripts/psp-tt-live-proof-main.cpp` is the proof main (same shape as
-`psp-live-proof-main.cpp`). Its linked binary lives at
-`~/oga-ppsspp-proof/tt-live-proof`; link recipe:
+Adapter output on the live dumps (`dbztt-live-proof` / `-seq`):
 
 ```
-g++ -O1 -g -std=c++17 -I Core -I Sources/CPokeCore/include \
-    scripts/psp-tt-live-proof-main.cpp -c -o ~/oga-ppsspp-proof/tt-live-main.o
-# archive Vendor/hostobj/*.o (current build-host objects, incl. dbztt_adapter.o)
-# + ~/oga-ppsspp-proof/host-obj/*.o EXCLUDING the stale g_* glue copies
-#   (g_adapters.o, g_pokecore.o, g_announce.o, g_dbzar_adapter.o) and proof-main.o,
-# keeping g_psp_core.o and g_alttp_adapter.o (ppsspp-lang TUs build-host does not cover)
-g++ -O1 -g ~/oga-ppsspp-proof/tt-live-main.o ~/oga-ppsspp-proof/libttlive.a \
-    -o ~/oga-ppsspp-proof/tt-live-proof -lz -lpthread -ldl -lm -lEGL -lGL \
-    ~/ffmpeg-host/lib/libavformat.a ~/ffmpeg-host/lib/libavcodec.a \
-    ~/ffmpeg-host/lib/libswresample.a ~/ffmpeg-host/lib/libswscale.a \
-    ~/ffmpeg-host/lib/libavutil.a
-PPSSPP_ASSETS=~/oga-ppsspp-proof/asset-subset ./tt-live-proof <TT.cso> ~/oga-ppsspp-proof/host-save 600
+battle (Free Battle dump, timer 32):
+  Battle. Your team: Fighter 1 and Fighter 2. Enemy team: Fighter 3 and Fighter 4. 32 seconds left.
+  Battle. Your team: Fighter 1, 96 percent, active. Fighter 2, 92 percent, partner.
+          Enemy team: Fighter 3, 96 percent. Fighter 4, 72 percent. Locked on Fighter 3. 32 seconds left.
+  Status: Fighter 1, active: 29060 of 30000 health, 40040 of 100000 ki. ...
+lose result: Result. You lose. Health 85 percent. Max damage 5450. Max hits 2. Total score 11871. Points 118, total 3326.
+win result:  Result. You win. Health 94 percent. Max damage 3250. Max hits 5. Total score 12925. Points 129, total 3208.
+paused:      Battle paused. Continue Battle, View Skill Data, CPU, Reset standing location, Re-select Character,
+             Return to Main Menu. Menu rows are not tracked yet.
+field:       Field. Position X 1575, Y minus 7, Z 1141.
+sequence t42 -> t25: 30 seconds left. / Fighter 4 below half.
+sequence target 2 -> 3: Locked on Fighter 4.
+sequence train -> paused: Battle paused. ...
 ```
 
-Observed (abridged):
+**Grades**: attach, battle predicate, both teams and roles, timer, lock-on change,
+below-half band, pause menu line, WIN/LOSE result with printed stats, and field
+position are live-verified against captured RAM + screenshots. Critical/KO bands,
+partner-down, ki bands and the pause-resume line remain synthetic-only. Story-battle
+team membership, fighter identity, menu cursors and the stats block's meaning remain
+open (scoped negatives above).
 
-```
-LIVE: adapter id=dbztt name=Dragon Ball Z: Tenkaichi Tag Team code=ULUS10537
-LIVE-LOG: dbztt: build fingerprint mismatch   (x20: the ELF is not in RAM yet while booting)
-LIVE-LOG: dbztt: attached (ULUS10537)
-LIVE: adapter ready at frame 21
-LIVE-SAY: Not in a battle.
-LIVE-LOG: DBZTT phase=inactive fingerprint=1
-LIVE-LOG: DBZTT slot[0..3] cur=0 max=0 gauge=0 gaugeMax=0 populated=0
-LIVE-LOG: DBZTT stats maxDamage=0 maxHit=0
-LIVE-LOG: DBZTT field 0x08B6A08C=0.00 0.00 0.00 plausible=0 alt 0x08B69E0C=0.00 0.00 0.00
-LIVE-PASS: live RAM attaches, readies, and answers
-```
+## Field (Dragon Walker flight) position
 
-The early `build fingerprint mismatch` lines are the core retrying attach
-(`poke_adapter_ready`) on each poll until the EBOOT strings are resident; refusal
-until they are is the intended behaviour. Status' line was queued behind
-WhereAmI's and needs frames to drain (the host test drains the queue).
+| address | grade |
+|---|---|
+| `0x08B6A08C` | the field phase gate; live-this-session read 1575, -7, 1141 in the story overworld (alt copy 1556, -6, 1164) |
+| `0x08B69E0C` | second copy, logged only |
 
-⚠️ Archive-link trap found while doing this: `~/oga-ppsspp-proof/host-obj/` still
-carries old `g_*.o` OGA-glue objects (g_adapters.o, g_pokecore.o, ...); an archive
-that includes them can satisfy `oga::find_by_game_code` from the STALE
-g_adapters.o (no kDbztt) while the current Vendor/hostobj/adapters.o sits unused —
-the symptom is `adapter id=(none)` with a correct game code. Exclude the stale
-copies and keep only the ppsspp-lang objects build-host does not compile
-(g_psp_core.o, g_alttp_adapter.o).
-
-## Still to verify live (next cards)
-
-- A real battle: read all four slots against the on-screen bars and confirm the
-  `max ~= 30000, cur <= max` phase gate in live gameplay (then WhereAmI/Status in
-  Battle).
-- The Main Menu cursor address (or an input-echo tracker with a RAM menu-live
-  gate), and whether the main menu reads the float-1.0 sentinel or 0/0 in the slots.
-- The field: re-confirm the `0x08B6A08C` triple while flying (movement, both axes)
-  and the objective position.
-- Fighter identity per slot.
+The objective position is not found in RAM; the chevron bearing estimator (~92%,
+discrete 180° flip) is not part of this adapter.
 
 ## Read-only
 
-The adapter only reads RAM and never writes it; the live proof and the host test
-both run it read-only.
+The adapter only reads RAM and never writes it. The forced-WIN probe used the
+debugger to zero enemy HP solely to observe the game's WIN result screen; that was a
+research probe, not adapter behaviour.
