@@ -929,6 +929,33 @@ int main(void) {
               "lobby summary entry names OK?");
         buildFreeFlow(5, 0, 4, 0); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "1P.") == 0, "lobby summary row change");
+        // MAP SELECT stage carousel: mode 7, static cursor 0x08E33E4C, 11 slots.
+        buildFreeFlow(7, 0, 4, 0);
+        put32(0x08E33E4Cu, 2);
+        CHECK(oga::AT(&h), "attach for map select");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select. Island, 3 of 11.") == 0,
+              "map select entry names the stage");
+        put32(0x08E33E4Cu, 5); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Planet Namek (Village).") == 0,
+              "map select stage change");
+        put32(0x08E33E4Cu, 7); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Locked stage.") == 0,
+              "a stage slot with no measured name speaks as locked");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select. Locked, 8 of 11.") == 0,
+              "map select menu key re-reads the stage");
+        put32(0x08E33E4Cu, 10); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Random.") == 0, "map select random stage");
+        put32(0x08E33E4Cu, 11); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range stage cursor refuses");
+        // Mode 9 is the MAP SELECT settings panel, not mapped.
+        buildFreeFlow(9, 0, 0, 0);
+        CHECK(oga::AT(&h), "attach for map select settings");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "map select settings panel refuses");
         buildFreeFlow(9, 0, 0, 0);
         CHECK(oga::AT(&h), "attach for unknown free battle mode");
         resetSaid(); oga::CM(oga::Command::MenuNext);

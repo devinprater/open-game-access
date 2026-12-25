@@ -191,7 +191,13 @@ photographing the highlighted row, and matching the RAM value to that row.
   text is a message id, so the adapter speaks the options, not the question.
 - **Free Battle flow** — vtable `0x08A83C50`; ctx = `R32(layer+0x70)`; mode `+0x78`:
   0 team setup (panel `+0x8C`), 1 roster grid (selection `+0x90`), 5 LOBBY summary
-  (cursor `+0xA0`, 5 rows: 1P..4P, OK?). No player-name node in this flow.
+  (cursor `+0xA0`, 5 rows: 1P..4P, OK?), 7 MAP SELECT stage carousel (cursor static
+  `0x08E33E4C`, 11 slots), 9 MAP SELECT settings rows (not mapped). No player-name
+  node in this flow.
+- **MAP SELECT stages** — 0 Wasteland, 1 Rocky Area, 2 Island, 3 City Ruins,
+  4 Planet Namek (Land), 5 Planet Namek (Village), 6 Planet Namek Destroyed, 7..9
+  locked on the measured save, 10 Random. Stage names are read off the ribbon (not in
+  RAM); the cursor skips 7..9 (6 -> 10 measured).
 - **1P pause menu** — ui root `R32(0x08A7B850)`; cursor = `R32(ui+0x7C0)` (0..5).
   6 rows: Continue Battle, View Skill Data, CPU, Reset standing location, Re-select
   Character, Return to Main Menu.
@@ -221,15 +227,16 @@ photographing the highlighted row, and matching the RAM value to that row.
   name, but no stable name->slot map was verified.
 - **Story battle team membership**: target-derived rule measured in Free Battle and
   Training; not observed in a story battle (see above).
-- **Menus not mapped**: Select Form and Select Color sub-panels, Multiplayer, stage
-  select (never reached; scoped negative in `docs/research/dbztt-menus.md`), Dragon
+- **Menus not mapped**: Select Form and Select Color sub-panels, Multiplayer (never
+  entered), the MAP SELECT match settings rows (Time Limit / Senzu / music), Dragon
   Walker chapter select, the Customize stat gauges (attack / defense / technic / DP),
   the tutorial overlay pages, and the LOBBY summary's per-slot values (fighter name,
   CPU level, team letter) refuse with `This menu is not tracked yet.` or are silent.
   Menus read live: Main Menu (7 rows), 1P pause (6), post-battle menu (4), Battle
   Selection (3), Training mode menu (2), Yes/No confirm dialog, Customize submenu
   (2), Character Select (roster grid, Custom panel, team setup panel row), Free
-  Battle lobby (4 panels), Free Battle LOBBY summary row (5 rows). The post-battle
+  Battle lobby (4 panels), Free Battle LOBBY summary row (5 rows), MAP SELECT stage
+  carousel (11 slots). The post-battle
   menu and the result screen share context state 7; the adapter announces the result
   line and then the post-battle menu row when `ui+0x810` holds a valid cursor.
 - **Story dialogue / current-line cursor**: unresolved; the resident script region

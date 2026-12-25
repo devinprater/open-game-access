@@ -207,10 +207,45 @@ callers or literal references exist.
   1P..4P, OK?); the per-slot fighter names, CPU levels and team letters are NOT read.
   Screenshot fs1, dumps fs1..fs3 (cursor 4 -> 0 -> 1).
 
-## Stage select — scoped negative (not reached)
+## Stage select — resolved above (was a scoped negative before the Free Battle path was completed)
 
 Not reached in this session. Searched: Free Battle lobby -> character select (1P..4P)
 -> LOBBY summary -> OK? -> character select for the next slot; the stage-select element
 name `40_stage_select_cursor_%02d` is resident at `0x08A73AD0` (the attach
 fingerprint) but no live stage-select screen was entered, so no predicate or cursor is
 claimed. The stage-select rows and cursor remain unknown; the adapter refuses.
+
+## STAGE SELECT (MAP SELECT) — reached and mapped
+
+Reached from the Free Battle flow: character select for the slots -> LOBBY summary ->
+OK? row (press UP from 1P to reach the OK? row, index 4; the cursor wraps 4 -> 0 on
+down) -> cross on OK? -> **MAP SELECT**. (The earlier failure to reach it was pressing
+cross on a slot row, which opens that slot's character select instead.)
+
+- Screen identity: the Free Battle layer vtable is unchanged (`0x08A83C50`, layer
+  `0x08E33B80`); the flow context mode `R32(layer+0x70)+0x78` reads **7** on the stage
+  carousel and **9** after pressing down (the right-hand settings rows).
+- Stage cursor: static `0x08E33E4C` (0..10, wraps 10 -> 0). Verified by seven right
+  presses: 2,3,4,5,6,10,0 with the name ribbon photographed at each step (v1..v4,
+  vw0..vw10). It is NOT in the Free Battle flow context; it lives in the flow's static
+  context region, so it is only trusted while mode == 7.
+- 11 stage slots; names read off the ribbon at each highlighted cell (not resident as
+  plain text in RAM — `Wasteland` is absent from the dump in both encodings):
+
+```
+ 0 Wasteland          4 Planet Namek (Land)      8 (locked)       10 Random
+ 1 Rocky Area         5 Planet Namek (Village)   9 (locked)
+ 2 Island             6 Planet Namek Destroyed
+ 3 City Ruins         7 (locked)
+```
+
+  Indices 7..9 were skipped by the cursor on the measured save (6 -> 10) and speak as
+  "Locked stage." — like the roster, the stage list is save-dependent. (The RAM text
+  bank at `0x08C852AC` holds Rocky Area, Island, Mountain Road, Cell Games Arena,
+  Planet Namek (Village), Planet Namek Destroyed, Supreme Kai's World — NOT the
+  display order: it lacks Wasteland, City Ruins and Planet Namek (Land) and carries
+  the three skipped stages by name, so it is a different table and was not used.)
+- The right-hand settings rows (Time Limit 60, No. of Senzu Beans Team A/B 1, music
+  "1. Dragon Claw") in mode 9 are NOT mapped: the adapter says "This menu is not
+  tracked yet." for mode 9. Scoped negative.
+- Multiplayer menu: never entered in this session; scoped negative.

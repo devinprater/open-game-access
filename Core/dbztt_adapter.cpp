@@ -614,6 +614,8 @@ constexpr uint32_t TRM_HIDDEN     = 0x4Cu;        // flow state +0x4C: 0xFFFFFFF
 constexpr uint32_t VT_FREEBTL     = 0x08A83C50u;  // Free Battle flow layer vtable
 constexpr uint32_t FB_CTX_OFF     = 0x70u;        // layer -> Free Battle flow context
 constexpr uint32_t OK_CUR         = 0xA0u;        // LOBBY "OK?" cursor 0..4
+constexpr uint32_t STAGE_CUR      = 0x08E33E4Cu;  // MAP SELECT stage carousel cursor (static)
+constexpr int      STAGE_COUNT    = 11;           // stage slots 0..10 (7..9 locked on the measured save)
 constexpr int      ROSTER_SLOTS   = 48;           // 4 columns x 12 rows of the roster grid
 
 static const char* const kMainRows[7] = {
@@ -632,6 +634,12 @@ static const char* const kBattleSelRows[3] = { "Battle 100", "Survival", "Score 
 static const char* const kTrainingMenuRows[2] = { "Battle Guide", "Free Training" };
 static const char* const kYesNoRows[2] = { "Yes", "No" };
 static const char* const kLobbyOkRows[5] = { "1P", "2P CPU", "3P CPU", "4P CPU", "OK?" };
+// MAP SELECT stage carousel slots, read off the name ribbon at each highlighted cell
+// (the stage names are not resident as plain text in RAM). Indices 7..9 were skipped by
+// the cursor on the measured save (unreleased/locked stages) and speak as Locked.
+static const char* const kStageRows[11] = {
+    "Wasteland", "Rocky Area", "Island", "City Ruins", "Planet Namek (Land)",
+    "Planet Namek (Village)", "Planet Namek Destroyed", nullptr, nullptr, nullptr, "Random" };
 
 // Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
 // and reading each name plate photographed at the highlighted cell (the roster
@@ -668,6 +676,7 @@ enum MenuKind {
     kMenuTrainingMenu, // Training mode menu: 2 rows (Battle Guide, Free Training)
     kMenuConfirm,      // Yes/No confirm dialog ("Exit? Yes / No" measured)
     kMenuLobbyOk,      // Free Battle LOBBY summary: 1P..4P, OK? (5 rows)
+    kMenuStageSel,     // MAP SELECT stage carousel: 11 stage slots
     kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
 };
 
@@ -875,7 +884,17 @@ static void ReadMenu(MenuState* m)
             m->row = kLobbyOkRows[c];
             return;
         }
-        m->kind = kMenuUntracked;
+        if (mode == 7u) {
+            uint32_t c = R32(STAGE_CUR);
+            if (c >= (uint32_t) STAGE_COUNT) return;
+            m->kind = kMenuStageSel;
+            m->cursor = (int) c;
+            m->count = STAGE_COUNT;
+            m->itemIndex = (int) c;
+            m->row = kStageRows[c];
+            return;
+        }
+        m->kind = kMenuUntracked;   // 9 = MAP SELECT settings rows (not mapped)
         return;
     }
     if (vt == VT_LOBBYFLOW) {
@@ -949,6 +968,7 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuTrainingMenu: return "Training";
         case kMenuConfirm:    return "Confirm";
         case kMenuLobbyOk:    return "Lobby";
+        case kMenuStageSel:   return "Map Select";
         case kMenuUntracked:  return "Menu not tracked";
         default:              return "";
     }
@@ -960,6 +980,11 @@ static void MenuRowLine(const MenuState& m, char* out, size_t cap)
     if (m.kind == kMenuRoster) {
         if (m.row) snprintf(out, cap, "%s.", m.row);
         else snprintf(out, cap, "Locked.");          // slot with no name plate on the measured save
+        return;
+    }
+    if (m.kind == kMenuStageSel) {
+        if (m.row) snprintf(out, cap, "%s.", m.row);
+        else snprintf(out, cap, "Locked stage.");
         return;
     }
     if (m.kind == kMenuMain) {
@@ -1025,6 +1050,10 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
         case kMenuLobbyOk:
             snprintf(out, cap, "Lobby. %s, %d of 5.", m.row ? m.row : "Unknown row",
                      m.cursor + 1);
+            return;
+        case kMenuStageSel:
+            snprintf(out, cap, "Map Select. %s, %d of %d.", m.row ? m.row : "Locked",
+                     m.cursor + 1, m.count);
             return;
         case kMenuUntracked:
             snprintf(out, cap, "This menu is not tracked yet.");
@@ -1511,14 +1540,15 @@ const Adapter kDbztt = {
     "lose result with health percent, max damage, max hits, total score and points. "
     "Where Am I gives the battle summary; Status gives each fighter's exact health "
     "and ki. The fighter array is located at runtime because it moves between "
-    "battles. Menus are read live: the Main Menu's seven rows, the 1P pause menu's six " 
-    "rows, the post-battle menu's four rows, the Battle Selection menu, the Training " 
-    "mode menu, the Yes or No confirm dialog, the Customize menu, the Customize " 
-    "character panel, the Character Select roster grid with each character's name and " 
-    "the player name, the team setup panel row, and the Free Battle lobby summary " 
-    "row. The selected row is spoken when it changes, and the menu keys re-read it. " 
-    "Not read yet: character form and colour panels, stage select, the stat gauges, " 
-    "fighter names in battle, and story dialogue."
+    "battles. Menus are read live: the Main Menu's seven rows, the 1P pause menu's six "
+    "rows, the post-battle menu's four rows, the Battle Selection menu, the Training "
+    "mode menu, the Yes or No confirm dialog, the Customize menu, the Customize "
+    "character panel, the Character Select roster grid with each character's name and "
+    "the player name, the team setup panel row, the Free Battle lobby summary row, "
+    "and the Map Select stage carousel. The selected row is spoken when it changes, "
+    "and the menu keys re-read it. Not read yet: character form and colour panels, "
+    "the Map Select match settings rows, the stat gauges, fighter names in battle, "
+    "and story dialogue."
 };
 
 } // namespace oga
