@@ -42,6 +42,22 @@ the current code and the live docs it links. Companion records:
 - 4. Dragon Walker field: field HUD numbers, objective position/direction and a host
   cue snapshot remain open (separate field card).
 
+## Status after the encounter-trigger card (2026-12-25)
+
+- 1. Battle: **story-battle team membership is now LIVE-VERIFIED.** The Dragon Walker
+  story battle "Defeat Krillin!" was reached and captured (ctx state 3 -> 4, base
+  `0x08FAFF20`, target 2 -> enemy pair 2/3, player pair 0/1; Goku in slot 0, CPU
+  Krillin in slot 2, slots 1/3 empty). The target-derived rule HOLDS in story; slot
+  `+0x70` player numbers (1/2 player, 3 CPU) agree. Adapter `LocateBase`/`ChainOk`
+  fixed to accept the sparse story array (the old adjacent-slot rule reported "Not in
+  a battle"); live proof on two story dumps speaks the right teams and HP. Host suite
+  405 checks, 0 failed.
+- Field/mission trigger mechanism: DONE live (objective proximity for mission 66;
+  the X talk prompt inside the 3D objective glow for mission 67; objective arrival
+  loads the battle scene for mission 68). Navigation for the field card: use the
+  "See a Map" overlay's cyan player arrow and blue objective ring; the `0x08B6A08C`
+  triple is NOT a player position.
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -109,12 +125,11 @@ the current code and the live docs it links. Companion records:
 
 ## What a blind player still cannot do (and the scope of each negative)
 
-- Story-battle team membership: the target-derived side rule is measured in Free Battle
-  and Training, not observed in a story battle. The battle-completeness card tried live
-  (Dragon Walker field, ~5 wraps by the chevron, tutorials dismissed, buttons swept) and
-  no encounter triggered. A story battle still reads slots and health; when the derived
-  player pair is empty (no HP, no position) while the other pair is alive the adapter
-  refuses to name the teams ("Teams not identified.").
+- Story-battle team membership: OBSERVED LIVE (2026-12-25, Dragon Walker "Defeat
+  Krillin!"): the target-derived rule holds (target 2 -> enemy 2/3, player 0/1; the
+  fighting pair is sparse, slots 0 and 2 populated, 1/3 empty). The reader now locates
+  sparse story arrays and speaks both teams; the "Teams not identified." guard stays
+  for the older dead-pair arrangement.
 - Battle events: Ready and Fight intro calls and the in-fight distance to the lock
   target ARE spoken now (ctx state 3 -> 4, fighter positions +0xB0). Guard-breaks,
   counters and ring-out bounds are NOT announced: a scoped negative across the live
@@ -164,9 +179,10 @@ the current code and the live docs it links. Companion records:
 - Live-verified by the battle-completeness card: fighter world positions (+0xB0 move
   during play), the pre-fight intro state (ctx 3 -> 4) and the lock-target distance
   (Status/WhereAmI, 160 units in the captured intro sample).
-- Not proven anywhere yet: on-device speech, story-battle team membership, field HUD
-  numbers, guard-break/counter/ring-out calls, and the audio cue path (which does not
-  exist for this game yet).
+- Not proven anywhere yet: on-device speech, field HUD numbers,
+  guard-break/counter/ring-out calls, and the audio cue path (which does not exist for
+  this game yet). Story-battle team membership was proven live by the encounter-trigger
+  card (2026-12-25); the live proof is two story-battle dumps read by the real adapter.
 
 ## Ground rules that keep biting on this title
 

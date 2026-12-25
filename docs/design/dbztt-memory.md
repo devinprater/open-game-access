@@ -573,3 +573,57 @@ checks, 0 failed; live proof over the dumps above.
 - **Constants**: `STATE_INTRO = 3`, `OFF_POS = 0xB0` (existing), `FighterPos`,
   `FighterDistance`, `ActiveToTargetDistance`.
 - Host suite after this card: 398 checks, 0 failed (`scripts/dbztt-adapter-test.sh`).
+
+
+## Story-battle encounter trigger and team sides — LIVE (2026-12-25; see docs/reverse-engineering/dbz-tenkaichi-tag-team.md)
+
+### How a Dragon Walker mission starts its story battle (live, mission 66 -> 67 -> 68)
+
+- The mission title in the pause banner comes from the packed list `R32(0x08A7F708)+0x4230`
+  (each byte = msg id - 0x41): mission 66 `Find Gohan!!`, 67 `Head for Kame House!`,
+  68 `Defeat Krillin!`. The script natives `FUN_08849e4c` (add) / `FUN_08849cb8` (remove)
+  are called from the EBOOT event-script VM (records are `[u8 op][u8 flags][u16 argc][u32 args]`;
+  the loaded chapter script is at 0x08FFA03C and 0x08F9ECFC).
+- Every mission marks its spot twice: on the "See a Map" overlay as a pure-blue ring
+  (RGB 0,0,254) and in the 3D field as a glowing yellow ring (RGB ~248,200-248,40-80).
+  The map arrow (cyan RGB 40,236,255) is the player. Map/arrow calibration: stick right
+  -> arrow +x px, stick up -> arrow -y px, ~93 px/s at full stick, toroidal wrap period
+  ~1480 px on both axes.
+- Trigger sequence confirmed live:
+  1. mission 66: reaching the objective ring at the northeast city completed the mission
+     (pack 0x01 -> 0x02; the map ring moved to Kame House at map px ~783,317).
+  2. mission 67: arriving alone did NOT advance it. Flying into the yellow glow at Kame
+     House (around the giant turtle) shows a bottom-right X prompt; pressing CROSS opens
+     the talk event (story lines 10969..10992 then 10009/10010, closed by CROSS). The
+     mission then cleared (pack 2 -> 0) and mission 68 appeared (pack 3).
+  3. mission 68: the map ring moved east (~963,461). Reaching that objective started the
+     story battle: `ctx = R32(0x08A7B854) = 0x09C6A2C0`, state `+0x80` 3 -> 4, layer
+     vtable `0x08A710F8`. State 3 held an "About Battle" tutorial overlay; CROSS through
+     its pages moved 3 -> 4 and the live fight began (Goku vs CPU Krillin).
+- The `0x08B6A08C` triple is NOT a usable field position: it read 0/garbage while flying
+  and ~1561,-6,1155 at rest. Navigate by the map overlay arrow, not that triple.
+- The battle is started by the field objective/talk prompt; no separate random-encounter
+  spawn table was observed on this path.
+
+### Story battle layout (live RAM, state 4, two captured dumps)
+
+- Base `0x08FAFF20` (heap; lower than the Free Battle `0x0973xxxx` bases — scan the
+  whole 24 MiB). Manager `base-0x1A90 = 0x08FAE490`, lock target `+0x80/+0x84 = 2,2`.
+- Slots (sparse: slots 1/3 empty at 0/0 HP):
+  - slot 0: pno `+0x70` = 1, HP 27590/30000 -> 7650/30000 (Goku, player), ki 40000/100000
+  - slot 1: pno = 2, HP 0/0 (empty partner; its `+0xB0` holds a position)
+  - slot 2: pno = 3, HP 20000/20000 (Krillin, CPU enemy), ki 56950..100000/100000
+  - slot 3: empty (garbage)
+- Sides: target 2 -> enemy pair = target/2 = 1 -> slots 2/3; player pair 0 -> slots 0/1.
+  Confirmed by the live fight (Goku in slot 0 took CPU damage; HUD target "CPU Krillin").
+  `+0x70` player numbers agree: 1/2 = player side, 3 = CPU. `+0x04` and `+0x2C` are 0 on
+  every slot (no team field).
+- `+0xB0` positions read all-zero for the live slots in this story battle (only the empty
+  slot 1 had a value), so distance is honestly "Distance unreadable.".
+- Adapter fix: `LocateBase`/`ChainOk` now accept sparse arrays (>= 1 populated slot per
+  pair, manager target valid and, when 0..3, populated) — the old "two adjacent plausible
+  slots" rule missed the story 1v1 array and the reader said "Not in a battle". Real
+  live proof on two story dumps: "Battle. Your team: Goku. Enemy team: Krillin. No time
+  limit." and "Battle. Goku, active: 7650 of 30000 health, ... Krillin, enemy: 20000 of
+  20000 health ... Locked on Krillin. Distance unreadable. No time limit."
+  Host suite after this card: 405 checks, 0 failed (`scripts/dbztt-adapter-test.sh`).

@@ -475,8 +475,25 @@ static bool SlotPlausible(uint32_t addr, Fighter* out)
 
 static bool ChainOk(uint32_t base)
 {
-    if (base < RAM_LO || base + 4u * FIGHTER_STRIDE > RAM_FULL_HI) return false;
-    return SlotPlausible(base, nullptr) && SlotPlausible(base + FIGHTER_STRIDE, nullptr);
+    if (base < RAM_LO + FIGHTER_STRIDE || base + 4u * FIGHTER_STRIDE > RAM_FULL_HI) return false;
+    // Manager block directly before slot 0: equal lock target in 0..3, not a fighter slot.
+    uint32_t mgr = base - FIGHTER_STRIDE;
+    uint32_t t1 = R32(mgr + OFF_TARGET), t2 = R32(mgr + OFF_TARGET_DUP);
+    if (t1 != t2 || t1 >= 0x100u) return false;
+    if (SlotPlausible(mgr, nullptr)) return false;
+    Fighter f[FIGHTER_SLOTS];
+    int count = 0; bool anyCur = false;
+    for (int k = 0; k < FIGHTER_SLOTS; k++) {
+        f[k].populated = SlotPlausible(base + (uint32_t) k * FIGHTER_STRIDE, &f[k]);
+        if (f[k].populated) { count++; if (f[k].cur > 0) anyCur = true; }
+    }
+    if (count < 2 || !anyCur) return false;
+    // Each pair holds at least one fighter and the lock target is a populated slot.
+    // (Live story battle: slots 0 and 2 populated, slots 1/3 empty, target 2.)
+    if (!f[0].populated && !f[1].populated) return false;
+    if (!f[2].populated && !f[3].populated) return false;
+    if (t1 < (uint32_t) FIGHTER_SLOTS && !f[t1].populated) return false;
+    return true;
 }
 
 /// Scan main RAM for the live four-fighter array. The array is heap-allocated and
@@ -488,25 +505,27 @@ static uint32_t LocateBase(void)
 {
     uint32_t best = 0;
     int bestCount = 0;
-    for (uint32_t a = RAM_LO; a + 4u * FIGHTER_STRIDE <= RAM_HI; a += 4u) {
-        if (!SlotPlausible(a, nullptr)) continue;
-        if (a >= RAM_LO + FIGHTER_STRIDE && SlotPlausible(a - FIGHTER_STRIDE, nullptr)) continue;
-        int count = 0;
-        bool anyCur = false;
+    for (uint32_t a = RAM_LO + FIGHTER_STRIDE; a + 4u * FIGHTER_STRIDE <= RAM_HI; a += 4u) {
+        // The measured manager signature: the lock target pair directly before slot 0,
+        // equal and in 0..3, and that block is not itself a fighter slot. This rejects
+        // stale arrays and shifted candidates.
+        uint32_t mgr = a - FIGHTER_STRIDE;
+        uint32_t t1 = R32(mgr + OFF_TARGET), t2 = R32(mgr + OFF_TARGET_DUP);
+        if (t1 != t2 || t1 >= 0x100u) continue;
+        if (SlotPlausible(mgr, nullptr)) continue;
+        // Count populated slots without requiring adjacent ones: the live story battle
+        // (1v1, slots 0 and 2 populated, 1/3 at 0 HP) has no adjacent pair, so the old
+        // chain-start rule missed it entirely.
+        Fighter f[FIGHTER_SLOTS];
+        int count = 0; bool anyCur = false;
         for (int k = 0; k < FIGHTER_SLOTS; k++) {
-            Fighter t;
-            if (!SlotPlausible(a + (uint32_t) k * FIGHTER_STRIDE, &t)) break;
-            count++;
-            if (t.cur > 0) anyCur = true;
-            if (count == 2 && !anyCur) { /* keep counting, but require life below */ }
+            f[k].populated = SlotPlausible(a + (uint32_t) k * FIGHTER_STRIDE, &f[k]);
+            if (f[k].populated) { count++; if (f[k].cur > 0) anyCur = true; }
         }
         if (count < 2 || !anyCur) continue;
-        // Require the measured manager signature: the lock target pair directly
-        // before slot 0, equal and in 0..3. This rejects stale arrays that happen
-        // to carry the HP/ki shape.
-        uint32_t t1 = R32(a - FIGHTER_STRIDE + OFF_TARGET);
-        uint32_t t2 = R32(a - FIGHTER_STRIDE + OFF_TARGET_DUP);
-        if (t1 != t2 || t1 >= 0x100u) continue;
+        if (!f[0].populated && !f[1].populated) continue;
+        if (!f[2].populated && !f[3].populated) continue;
+        if (t1 < (uint32_t) FIGHTER_SLOTS && !f[t1].populated) continue;
         if (count > bestCount) { bestCount = count; best = a; if (count == FIGHTER_SLOTS) break; }
     }
     return best;

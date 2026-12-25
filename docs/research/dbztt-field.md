@@ -181,3 +181,24 @@ Host suite: 284 checks, 0 failed (`scripts/dbztt-adapter-test.sh`), including
 synthetic refusals: plausible triple without the field layer, field screen
 with garbage/NaN/camera-constant/transition-garbage triple, main menu with
 garbage triple, stale heading, direction-change hysteresis.
+
+
+## Mission trigger and map navigation (2026-12-25, encounter-trigger card)
+
+- **The map overlay is the navigator.** Field pause -> down -> cross opens "See a Map":
+  a world map with a cyan player arrow (RGB 40,236,255) and a pure-blue objective ring
+  (RGB 0,0,254). Stick right -> arrow +x px, stick up -> arrow -y px, ~93 px/s at full
+  stick, toroidal wrap period ~1480 px on both axes. The objective also appears in the
+  3D field as a glowing yellow ring (RGB ~248,200-248,40-80).
+- **`0x08B6A08C` is NOT a player position.** While flying it read 0/garbage
+  (`0,0,0`, `50944,-3.5e13,...`, `-21,1835`, `188,1877`) and at rest it sits near
+  `1561,-6,1155`. Any heading/navigation built on it is unreliable; the map arrow is
+  the measured source.
+- **How missions advance** (observed live): mission 66 "Find Gohan!!" completed by
+  reaching the object ring at the northeast city (mission list pack `0x01 -> 0x02`).
+  Mission 67 "Head for Kame House!" required flying into the 3D glow at the turtle and
+  pressing CROSS on the bottom-right X prompt (field talk dialogue lines 10969..10992),
+  after which the pack went `0x02 -> 0x00 -> 0x03` (mission 68 "Defeat Krillin!"). While
+  the talk box is open the stick does not move the player. Mission 68's objective
+  arrival loaded the story battle (ctx state 3 with the About Battle tutorial, then 4).
+  See docs/design/dbztt-memory.md for the story-battle RAM layout and sides.

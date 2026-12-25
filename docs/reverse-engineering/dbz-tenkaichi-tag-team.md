@@ -5652,3 +5652,95 @@ still holds positions (a normal Free Battle knockout) keeps its sides.
 - Conclusion: reaching the story battle needs the mission trigger/encounter entity,
   which is the field-gaps card's objective-direction work; recorded as a blocker rather
   than guessing.
+
+
+# 2026-12-25 — ENCOUNTER TRIGGER session: Dragon Walker mission trigger and the story battle
+
+Card `t_3cadd050`. Adapter change in `Core/dbztt_adapter.cpp` + tests; map in
+`docs/design/dbztt-memory.md`. Live: PPSSPP 1.20.4, ULUS10537, save `ULUS10537DAT0`
+(Dragon Walker temporary session, Age 761, mission 66 "Find Gohan!!").
+
+## How a Dragon Walker story battle starts (LIVE, mission 66 -> 67 -> 68)
+
+The earlier card's flights failed because of the navigation source, not the trigger.
+The field position triple `0x08B6A08C` is NOT the player position: while flying it
+read `0,0,0`, `50944,-3.5e13,...`, `-21,1835`, `188,1877` at random, and at rest it
+settles near `1561,-6,1155`. The **"See a Map" overlay** (field pause -> down ->
+cross) is the reliable navigator: a world map with a cyan player arrow (RGB
+40,236,255) and a pure-blue objective ring (RGB 0,0,254), both measurable from the
+window capture. Calibration: stick right -> arrow +x px, stick up -> arrow -y px,
+~93 px/s at full stick, toroidal wrap period ~1480 px on x and y. The objective also
+exists in the 3D field as a glowing yellow ring (RGB ~248,200-248,40-80).
+
+Trigger sequence observed live, step by step:
+
+1. **Mission 66 "Find Gohan!!"** - the blue ring sat on the northeast city island
+   (map px ~1795,643). Flying there completed the mission by proximity: the UI
+   manager packed mission list `R32(0x08A7F708)+0x4230` changed `0x01 -> 0x02`
+   and the blue ring moved to Kame House (map px ~783,317). (Pause banner then read
+   `Mission / Head for Kame House!`.) No battle in this mission.
+2. **Mission 67 "Head for Kame House!"** - hovering at the map marker alone did NOT
+   advance it, and pressing buttons at the island edge did nothing. The advance
+   happens in the 3D glow around the giant turtle: inside the yellow ring a
+   bottom-right **X button prompt** appears; pressing CROSS opens a field talk event
+   (dialogue node `layer+0x90 -> +0x94`: lines 10969..10992 with speakers 1109,
+   1112, 1163, 1115 (Goku/Bulma/...), then lines 10009/10010; line 10731
+   "Good luck, Goku! Good luck, Krillin!" is a repeatable talk line at the turtle).
+   CROSS through the dialogue: pack went `0x02 -> 0x00 -> 0x03` = mission 68
+   "Defeat Krillin!". While the talk box is up, stick input does not move the player
+   (line 10731 was open during one failed autopilot run).
+3. **Mission 68 "Defeat Krillin!"** - the blue ring moved east (map px ~963,461).
+   Flying to it started the story battle with no button press: `ctx = R32(0x08A7B854)
+   = 0x09C6A2C0`, `ctx+0x80` state **3**, layer vtable **0x08A710F8**. State 3 held an
+   "About Battle" tutorial overlay (page 1 "Reducing your enemy's Health to 0 in
+   battle is your goal."; next pages "[L] + [triangle] Super Attack..."); CROSS
+   through the pages moved 3 -> **4** and the live fight started (Goku vs CPU
+   Krillin; HUD target "CPU Krillin", Goku HP falling under CPU attacks).
+
+So the mechanism is a **scripted field mission event at the objective**: proximity
+to the mission point (mission 66), a talk prompt inside the objective glow
+(mission 67), then the battle scene load at the objective (mission 68: ctx state 3
+with the battle tutorial, then 4). No random-encounter spawn table was found on this
+path. The event-script VM format was also decoded while looking for it: records are
+`[u8 op][u8 flags][u16 argc][u32 args]` (e.g. op 0 flags 0x0c = push message id;
+op 0x2d 4 args = native call `0x10000|n`; the chapter script lives at 0x08FFA03C and
+0x08F9ECFC; mission adds pass msg ids 0x42/0x43/0x44). The field/UI code itself is
+in runtime-loaded modules (dumped at 0x08A81000..0x08AA0000 and 0x08AA0000..0x08B60000
+and imported into a scratch Ghidra project for reference; the EBOOT module alone does
+not contain the field screen code).
+
+## Story battle RAM — team sides CONFIRMED (target rule holds)
+
+Captured live at state 4 (screenshots `story_fight_live.png`, dumps
+`battle_story3.bin` / `battle_story4.bin`):
+
+- Base **0x08FAFF20** (slot 0), stride 0x1A90; manager `base-0x1A90 = 0x08FAE490`,
+  lock target `+0x80/+0x84 = 2,2`.
+- Slots, SPARSE (slots 1/3 at 0/0 HP):
+  - slot 0 `0x08FAFF20`: pno `+0x70`=1, HP 27590/30000 then 7650/30000 (Goku, player),
+    ki 40000/100000, asset ptr 0x091E2280
+  - slot 1 `0x08FB19B0`: pno=2, HP 0/0, ki 0/0 (empty partner; `+0xB0` = -511.7,-2,-387.1)
+  - slot 2 `0x08FB3440`: pno=3, HP 20000/20000 (Krillin, CPU enemy), ki 56950..100000/100000
+  - slot 3 `0x08FB4ED0`: garbage/empty
+- Sides: target 2 -> enemy pair = target/2 = 1 -> slots 2/3; player pair 0 -> slots 0/1.
+  Confirmed by the live fight (player in slot 0 is Goku and lost HP to the CPU;
+  the HUD target is CPU Krillin in slot 2). `+0x70` agrees: 1/2 = player, 3 = CPU.
+  `+0x04` and `+0x2C` are 0 on every slot — no team field there.
+- `+0xB0` read all-zero on the live slots (only empty slot 1 had a position), so
+  Status says "Distance unreadable." in story fights.
+- Adapter fix: `LocateBase`/`ChainOk` now accept a SPARSE array (at least one
+  populated slot per pair, manager target valid and, when 0..3, populated). The old
+  rule required two ADJACENT plausible slots, so the story 1v1 array (0 and 2 only)
+  was missed and the reader said "Not in a battle."
+- Real adapter live proof (`~/dbztt-live-proof` rebuilt from the patched adapter) on
+  `battle_story3.bin` (HP 27590) and `battle_story4.bin` (HP 7650):
+  - `Battle. Your team: Goku. Enemy team: Krillin. No time limit.`
+  - `Battle. Your team: Goku, 25 percent, active. Enemy team: Krillin, 100 percent.
+    Locked on Krillin. No time limit.`
+  - `Battle. Goku, active: 7650 of 30000 health, 40000 of 100000 ki. Krillin, enemy:
+    20000 of 20000 health, 100000 of 100000 ki. Locked on Krillin. Distance
+    unreadable. No time limit.`
+  - LOG `phase=battle ctxState=4 timer=65535 base=0x08FAFF20 target=2 sides=1`
+- Host suite: 405 checks, 0 failed (`scripts/dbztt-adapter-test.sh`), including a new
+  4d sparse-story-battle test (attach, start summary, WhereAmI percent, Status exact
+  HP/ki, refusal when no live HP).

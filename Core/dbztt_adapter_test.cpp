@@ -390,6 +390,49 @@ int main(void) {
     CHECK(strstr(SPOKEN[0], "Your team: Fighter 1, 0 percent, active.") != nullptr,
           "positions keep the sides known after a player knockout");
 
+    // ---- 4d. story-battle SPARSE array (live-captured 2026-12-25, Dragon Walker) ----
+    // Story battle "Defeat Krillin!" (1v1): slots 0 and 2 populated, slots 1/3 empty
+    // at 0/0 HP. Live: slot 0 Goku 20600/30000 ki 40000/100000, slot 2 CPU Krillin
+    // 20000/20000 ki 56950/100000, manager target 2, timer 65535 (no limit), base
+    // 0x08FAFF20. The old "two ADJACENT plausible slots" rule missed this array and
+    // the reader said "Not in a battle".
+    buildBattle();
+    setCtx(4, 65535);
+    setFighterAt(BTL_BASE, 0, 20600, 30000, 40000, 100000);
+    put32(BTL_BASE + 0x70, 1);
+    put32(BTL_BASE + FSTRIDE + 0x08, 0);
+    put32(BTL_BASE + FSTRIDE + 0x14, 0); put32(BTL_BASE + FSTRIDE + 0x18, 0);
+    put32(BTL_BASE + FSTRIDE + 0x20, 0); put32(BTL_BASE + FSTRIDE + 0x24, 0);
+    setFighterAt(BTL_BASE, 2, 20000, 20000, 56950, 100000);
+    put32(BTL_BASE + 2 * FSTRIDE + 0x70, 3);
+    put32(BTL_BASE + 3 * FSTRIDE + 0x08, 0);
+    put32(BTL_BASE + 3 * FSTRIDE + 0x14, 0); put32(BTL_BASE + 3 * FSTRIDE + 0x18, 0);
+    put32(BTL_BASE + 3 * FSTRIDE + 0x20, 0); put32(BTL_BASE + 3 * FSTRIDE + 0x24, 0);
+    setManager(BTL_BASE, 2);
+    CHECK(oga::AT(&h), "attach for sparse story battle");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Battle. Your team: Fighter 1. Enemy team: Fighter 3. No time limit.") == 0,
+          "sparse story array found: target-derived sides (player 0/1, enemy 2/3), no limit");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Your team: Fighter 1, 68 percent, active.") != nullptr &&
+          strstr(SPOKEN[0], "Enemy team: Fighter 3, 100 percent.") != nullptr,
+          "sparse story WhereAmI names the lone active fighter on each side");
+    CHECK(strstr(SPOKEN[0], "Teams not identified.") == nullptr,
+          "sparse story battle does not fail closed");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Fighter 1, active: 20600 of 30000 health, 40000 of 100000 ki.") != nullptr &&
+          strstr(SPOKEN[0], "Fighter 3, enemy: 20000 of 20000 health, 56950 of 100000 ki.") != nullptr,
+          "sparse story Status reads both live slots");
+    // A sparse array whose target is an EMPTY slot is not trusted as the battle array.
+    setManager(BTL_BASE, 1);
+    put32(BTL_BASE + 0x14, 0); put32(BTL_BASE + 0x18, 0);
+    put32(BTL_BASE + 2 * FSTRIDE + 0x14, 0); put32(BTL_BASE + 2 * FSTRIDE + 0x18, 0);
+    CHECK(oga::AT(&h), "attach for sparse array with empty target");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0,
+          "sparse array with no live HP is refused");
+
     // The array MOVES between battles: the same reader finds it at another address.
     buildBattle(BTL_ALT);
     CHECK(oga::AT(&h), "attach for moved array");
