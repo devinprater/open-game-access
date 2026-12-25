@@ -5632,3 +5632,23 @@ still holds positions (a normal Free Battle knockout) keeps its sides.
   functions linked to `DAT_08b48a28`/`0x08B4902C`; we did not exhaustively decompile the
   combat action code, so a per-action voice trigger or a fighter action-id field could
   still exist.
+
+
+### Further story-battle attempts (same session)
+
+- Lawnmower sweep of the field: 10 rows of 4.6 s horizontal legs with 0.65 s north steps
+  covered x ~910..1568 and z 1886..-29 (speed ~140 units/s, not 500); no trigger.
+- Position-targeted flight: found position-like records in the streamed field buffer
+  0x08F00880.. (440,0,1430), (190,0,1630), (1610,0,1175) with w=1.0; flew to x~195, but
+  z wraps across a region seam (1949 -> -632, i.e. the map is split into regions with
+  their own local coordinates), so a global target coordinate is only meaningful inside
+  the region it was read in. The 0x08F00800 region changed completely after a re-entry,
+  so those records are streamed state, not a stable marker table.
+- Fine sweep of the start island (1.4 s legs in x with 0.5 s north steps, cross pressed
+  each leg, tutorial popups dismissed) for 8 repeats: no trigger.
+- Field pause -> Return to Main Menu then Dragon Walker -> temporary-continue always
+  restores the field start position (1561,-6,1155); the chapter-select Details (triangle)
+  screen was not reached because the temporary-data prompt consumed the press.
+- Conclusion: reaching the story battle needs the mission trigger/encounter entity,
+  which is the field-gaps card's objective-direction work; recorded as a blocker rather
+  than guessing.
