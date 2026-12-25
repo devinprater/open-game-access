@@ -5467,3 +5467,39 @@ Dumps `field1.bin` (field, 1568 -6 1148), `mv1.bin` (field, 1435 -16 1341),
 `fb.bin` (field, 839 -17 941), `fp1.bin`/`fp3.bin` (field pause), `map1.bin`
 (field map) through `scripts/dbztt-live-proof` and `scripts/dbztt-live-seq`.
 Host suite: 284 checks, 0 failed.
+
+## Story, tutorial and mission reading (2026-12-24)
+
+The earlier "story text is static, no line cursor" negative was answered by the
+live cutscene objects, not by diffing the text corpus:
+
+- CPU breakpoint on resolver `FUN_0883ee74` during the prologue logged ids
+  10907/10908/10909 from `ra=0x089d09c4` (narration) and 10913 from the dialogue
+  box. The draw routine at `0x08acd800` reads the ids from node fields +0x90
+  (speaker name) and +0x94 (line).
+- Live object chain: `layer = R32(0x08B63CD8)` (vtable +0x40 = 0x08AEC540);
+  `node = R32(layer+0x90)` (vtable +0x40 = 0x08AED040), name id +0x90, line id
+  +0x94; `narr = R32(R32(node+0x0C))` (vtables +0x40/+0x44 = 0x08AEE2F8 /
+  0x08AEF150), segment count +0x98, ids +0x74/+0x78/+0x7C. Prologue page: count 3,
+  ids 10907/10908/10909. Chapter: id 10916 then 10917, then Raditz dialogue
+  (name 1131, line 10913), then Goku (1109) and 10918. Field: ids 0.
+- ⛔ `node+0x18` is NOT an active flag: it was 0x00010000 on the first session's
+  Raditz line and 0 on a re-entry session's identical line. The line id's
+  non-zero value is the liveness signal; a re-entry dump confirmed the reader.
+- Story text lives in `MSG_TABLES[1]` (ids 10000..11208). "Line N of M" comes from
+  the contiguous id run in the loaded chapter script (live run 10907..11062, 156
+  ids); a run must be at least 2 ids because the node's own +0x94 word otherwise
+  reads as a one-line run.
+- Tutorial pages ("About Mission") are a separate object at static 0x08AEF84C
+  (vtable 0x08A762A8, title id +0x38C, body id +0x388); decompiled renderer
+  `FUN_08a39240` at 0x08a39240. Live page 1: title 13, body 23; page 2: body 24;
+  next title "About Movement". Inactive page holds 0xFFFFFFFF.
+- Mission title/objective list: shared UI manager `R32(0x08A7F708)` + 0x4230
+  packed 4-byte list (byte 0 = empty, else id = 0x41 + byte). Script callers
+  `FUN_08849e4c` add / `FUN_08849cb8` remove; pause banner loop at 0x08AD92D4
+  renders it. Live pack 0x01 -> id 66 "Find Gohan!!" on field, tutorial and pause;
+  0 during cutscenes.
+
+Live proof: `dbztt-live-proof` over the cutscene, tutorial and mission dumps reads
+the exact on-screen lines; host suite 350 checks, 0 failed. Full record:
+`docs/research/dbztt-story.md`.

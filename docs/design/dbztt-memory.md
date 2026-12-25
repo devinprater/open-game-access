@@ -431,11 +431,61 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
 - **Field HUD values** — NOT located (scoped negative): the battle array reads 0/0 on
   the field and the field HUD (full health bar, ki gauge, badges 2/0/2) is drawn from
   other data. The adapter speaks none of them.
-- **Mission title / objective text** — NOT spoken (scoped negative): the message table
-  (0x08C73540; resolver FUN_0883ee74) holds the titles (id 66 "Find Gohan!!", 67
-  "Head for Kame House!" ...), and a CPU breakpoint proved the field pause resolves id 66
-  live, but the live mission index/id field was not located. The adapter refuses with
-  "Mission text and field HUD not tracked yet."
+- **Mission title / objective list** — READ from the shared UI manager's packed list:
+  `mgr = R32(0x08A7F708)`; `pack = R32(mgr + 0x4230)`; four bytes, each 0 = empty or
+  message id `0x41 + byte` (count fixed at 4 by accessor `0x08A82534`; getter `0x08A824C8`).
+  The story script adds/removes entries through `0x08A8253C` / `0x08A825F4` (decompiled
+  callers `FUN_08849e4c` add / `FUN_08849cb8` remove), and the field pause banner renders
+  the same list (`0x08AD92D4` loop). Live: pack `0x00000001` -> id 66 "Find Gohan!!"
+  throughout the field, tutorial popup and field pause; cleared to 0 during the story
+  cutscenes. The adapter announces "Mission: <title>" when the list appears/changes on the
+  field, and WhereAmI/Status include "Mission: ..." (refusing "Mission text not readable."
+  for an id that does not resolve).
+- **Story lines / cutscene reader** — READ LIVE. Constants are build-constant; the object
+  addresses are heap and re-derived every call from a static pointer.
+  - Layer: `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (same field screen
+    layer as above).
+  - Dialogue box: `node = R32(layer+0x90)`; `R32(node+0x40) == 0x08AED040`. Speaker name
+    id at `node+0x90`, line id at `node+0x94` (0 = no dialogue box). ⛔ `node+0x18` is
+    NOT the active flag: it read `0x00010000` on the first session's Raditz line and `0`
+    on a re-entry session's identical line. The line id itself is the liveness signal
+    (cleared to 0 when the box closes or narration shows).
+  - Narration box: `link = R32(node+0x0C)`; `narr = R32(link)`; `R32(narr+0x40) ==
+    0x08AEE2F8` and `R32(narr+0x44) == 0x08AEF150`. Active segment count `narr+0x98`
+    (0..3); the page's ids at `+0x74`, `+0x78`, `+0x7C` — only the first `count` are
+    active; the trailing slots keep stale ids, so read the count, not the slots. Live:
+    prologue page count 3 -> 10907/10908/10909; chapter page count 1 -> 10916 then
+    10917; Raditz dialogue name 1131 ("Raditz") line 10913.
+  - Text: the story table is `MSG_TABLES[1]` (ids 10000..11208; header checked exactly
+    like `MsgTableValid`: byte0 100, u16 min/max, language base, offsets from +0x48,
+    offsets must be >= header size). Decoder: UTF-16LE, newlines/whitespace fold to one
+    space, control units and U+2026/U+00AE drop to space, other non-ASCII encoded UTF-8
+    (curly apostrophe U+2019 survives), a line with no letter/digit is skipped. Speaker
+    names resolve through any loaded table, strict ASCII.
+  - Line position "line N of M": the chapter's story ids sit in a contiguous run in the
+    loaded script (measured live run 10907..11062, 156 ids; a second copy at
+    0x08F9ECFC holds the same run). The adapter scans main RAM for aligned u32 words in
+    the story table's range, splits them into ascending-consecutive runs (non-id words
+    between records are ignored), requires a run of at least 2 (the dialogue node's own
+    +0x94 word would otherwise read as a one-line run), and reports the longest run
+    containing the current id. Cached until the id leaves the run or the attach/scene
+    changes. With no run found it says "Story scene." without a number.
+  - Speech: "Story scene." on entry, then each line as it changes (speaker prefix
+    "Speaker: line" when the node's name id resolves). WhereAmI/Status: "Story scene,
+    line N of M." then the line. NextUnactedAlly re-reads the line. MenuNext/MenuPrev
+    preview the adjacent script line without touching the game; past the block edges they
+    say "End of story scene." / "Start of story scene.". An active box whose id/text
+    cannot be read says "Story text not readable."
+- **Tutorial / help popup ("About Mission" pages)** — READ LIVE. Static `0x08AEF84C`
+  holds the page object (moves per session: 0x09A71280, 0x09A712C0); `R32(obj+0x40) ==
+  0x08A762A8`; title message id at `obj+0x38C` (13 = "About Mission"), body message id at
+  `obj+0x388` (23 = "When a number of missions are accomplished, stage is cleared.";
+  24 = "Press the START button at any time to confirm the current Mission."); inactive
+  page holds `0xFFFFFFFF` or 0. Decompiled renderer `FUN_08a39240` reads those two fields
+  and resolves them through the UI table. The adapter announces "Tutorial: <title>.
+  <body>" once per page change over the field map, suppresses field chatter while the
+  popup is up, and repeats/refuses on WhereAmI/Status/NextUnactedAlly ("Tutorial text not
+  readable.").
 - **Objective position** — NOT found (scoped negative): a phase-gated fixed-triple run
   (`scripts/psp-tt-fieldband.mjs`) in the band 0x08B69000-0x08B6C000 found only the Q7
   camera-basis constants; whole-heap constancy gives 25k false candidates. No RAM source

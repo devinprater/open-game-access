@@ -59,12 +59,28 @@
  *     target (the target is an enemy; the other pair is the player's). Verified
  *     live in Free Battle and Training; the story battle itself was not reached
  *     this session (recorded as a scoped negative in docs/design/dbztt-memory.md);
- *   - story dialogue: no current-line cursor, so nothing is spoken from the
- *     resident text corpus;
+ *   - mission title / objective list IS read: the shared UI manager list at +0x4230
+ *     (static 0x08A7F708 -> manager) holds up to four message ids (byte + 0x41) that
+ *     the pause banner renders; live-verified as id 66 "Find Gohan!!" on the field
+ *     and cleared during cutscenes. The story-battle mission id field itself was not
+ *     needed; the list is the live objective. See docs/design/dbztt-memory.md;
+ *   - tutorial overlay text IS read (see below): the "About Mission" help pages;
  *   - Menu rows/cursors were mapped by the menu card; fighter names now come from
  *     the battle-character definitions in battle and on the result screen, while
  *     the Character Select roster speaks the names read off its name plates and
  *     the LOBBY summary still names rows only (its per-slot names were not mapped).
+ *
+ * STORY READER (live-verified in PPSSPP; docs/research/dbztt-story.md): the
+ * cutscene dialogue box (vtable 0x08AED040) carries the speaker name id at +0x90
+ * and the line id at +0x94 while active (+0x18 bit 0x10000); the narration box
+ * (vtable 0x08AEE2F8/0x08AEF150) carries the active segment count at +0x98 and the
+ * page's message ids at +0x74/+0x78/+0x7C. Both are children of the field screen
+ * layer (0x08B63CD8 -> +0x40 vtable 0x08AEC540). Lines resolve through the second
+ * loaded message table (MSG_TABLES[1]; ids 10000..11208). The reader speaks each
+ * new line as the player advances, "Story scene." on entry, says "Story scene,
+ * line N of M." (N/M within the loaded chapter script run), and previews adjacent
+ * lines with the menu keys. It fails closed outside a scene and on an unreadable
+ * box.
  */
 #include "adapter.h"
 
@@ -173,6 +189,41 @@ static const char kFpUiName[]     = "40_stage_select_cursor_%02d";
 
 constexpr uint32_t MENU_SENTINEL  = 0x3F800000u;  // float 1.0 in the legacy fixed array
 
+// ---- story scene / cutscene dialogue (live-verified in PPSSPP) -------------------
+// Researched live (docs/research/dbztt-story.md). The story text is a message table loaded
+// beside the UI table (MSG_TABLES[1] in the measured session: ids 10000..11208, UTF-16LE,
+// sequential per scene block). The game's own cutscene UI exposes which line is showing:
+//   active layer (0x08B63CD8) +0x40 vtable 0x08AEC540 (field/cutscene screen layer)
+//   layer+0x90 -> dialogue node (vtable +0x40 = 0x08AED040)
+//     node+0x90  speaker name message id (e.g. 1131 -> "Raditz"; 0 when unnamed)
+//     node+0x94  line message id (story table; 0 when no dialogue box is showing)
+//     node+0x0C -> link node whose +0x00 is the narration object
+//   narration object (+0x40 vtable 0x08AEE2F8, +0x44 vtable 0x08AEF150)
+//     +0x98      segment count 0..3 (0 = no narration box, 1..3 = message ids active)
+//     +0x74/+0x78/+0x7C  the page's message ids (only the first count are active; the
+//                        trailing slots keep stale ids from earlier pages, so read the count)
+// ⛔ The node's +0x18 word is NOT the active flag: it read 0x00010000 in one session's
+// Raditz line and 0 in a re-entry session's identical line. The line id itself is the
+// liveness signal: it is cleared to 0 when the box closes (field, narration pages,
+// pause) and holds the story message id while a dialogue box is on screen.
+constexpr uint32_t STORY_LAYER_VTABLE = 0x08AEC540u;  // same layer as the field screen
+constexpr uint32_t STORY_NODE_OFF     = 0x90u;        // layer -> dialogue node
+constexpr uint32_t STORY_NODE_VTABLE  = 0x08AED040u;  // node +0x40
+constexpr uint32_t STORY_NODE_NAME    = 0x90u;        // speaker name message id
+constexpr uint32_t STORY_NODE_LINE    = 0x94u;        // line message id (0 = no dialogue)
+constexpr uint32_t STORY_NODE_LINK    = 0x0Cu;        // -> link node
+constexpr uint32_t STORY_NARR_VT1     = 0x08AEE2F8u;  // narration object +0x40
+constexpr uint32_t STORY_NARR_VT2     = 0x08AEF150u;  // narration object +0x44
+constexpr uint32_t STORY_NARR_COUNT   = 0x98u;        // active segment count 0..3
+constexpr uint32_t STORY_NARR_IDS[3]  = { 0x74u, 0x78u, 0x7Cu };
+constexpr size_t   STORY_TEXT_CAP     = 1000u;
+constexpr size_t   STORY_SPEAKER_CAP  = 40u;
+// Story message ids measured live: table[1] min 10000, max 11208. The table header is the
+// authority; these bounds are only the fallback that classifies a line id as "story-shaped"
+// when the table cannot be read, so the reader refuses instead of guessing.
+constexpr uint32_t STORY_ID_LO        = 10000u;
+constexpr uint32_t STORY_ID_HI        = 11208u;
+
 static uint8_t  R8(uint32_t a)  { return g_host ? g_host->read8(g_host->ctx, a) : 0; }
 static uint16_t R16(uint32_t a) { return g_host ? g_host->read16(g_host->ctx, a) : 0; }
 static uint32_t R32(uint32_t a) { return g_host ? g_host->read32(g_host->ctx, a) : 0; }
@@ -219,6 +270,63 @@ struct Result {
     uint32_t health, maxHit, maxDamage, totalScore, points, totalPoints;
 };
 
+enum StoryKind {
+    kStoryNone = 0,     // no story box on screen
+    kStoryDialogue,     // a dialogue box with a line id (+ optional speaker name id)
+    kStoryNarration,    // a narration page with 1..3 message ids and no speaker
+};
+
+struct StorySnap {
+    int state;          // 0 = no story scene, 1 = story box present but unreadable, 2 = live
+    StoryKind kind;
+    uint32_t lineId;    // primary message id (dialogue line, or narration slot 0)
+    uint32_t ids[3];    // active message ids (dialogue: ids[0] = line id)
+    int idCount;
+    uint32_t nameId;    // speaker name message id (0 = unnamed)
+    char speaker[STORY_SPEAKER_CAP];
+    char text[STORY_TEXT_CAP];      // decoded line/page (no speaker)
+    char spoken[STORY_TEXT_CAP + STORY_SPEAKER_CAP + 8];  // speaker prefix + text
+};
+
+// Tutorial / help popup page (the "About Mission" banner over the field map). Live-verified:
+// static 0x08AEF84C holds the page object (moves each session: 0x09A71280, 0x09A712C0);
+// object+0x40 vtable 0x08A762A8; +0x38C title message id (13 = "About Mission"); +0x388
+// body message id (23 = "When a number of missions...", 24 = "Press the START button...").
+// An inactive page holds 0 or 0xFFFFFFFF in both fields. Both ids resolve through the UI
+// message table (table[0]) with the same folding decoder as story lines.
+constexpr uint32_t TUT_PTR       = 0x08AEF84Cu;
+constexpr uint32_t TUT_VTABLE    = 0x08A762A8u;
+constexpr uint32_t TUT_TITLE_OFF = 0x38Cu;
+constexpr uint32_t TUT_BODY_OFF  = 0x388u;
+
+struct TutorialSnap {
+    int state;          // 0 = no tutorial page, 1 = page present but unreadable, 2 = live
+    uint32_t titleId;
+    uint32_t bodyId;
+    char title[128];
+    char body[STORY_TEXT_CAP];
+};
+
+// Mission objective list (title banner / field objective). Live-verified: the shared UI
+// manager object reached from static 0x08A7F708 holds a packed 4-byte list at +0x4230
+// (each byte 0 = empty, else message id = 0x41 + byte; count is fixed at 4 via the
+// accessor 0x08A82534). The story script adds/removes entries through 0x08A8253C/0x08A825F4
+// (decompiled callers FUN_08849e4c "add objective" / FUN_08849cb8 "remove objective"),
+// and the field pause banner renders the same list (0x08AD92D4 loop calls 0x08A824C8).
+// Measured live: [0x01] -> id 66 "Find Gohan!!" throughout the field, tutorial popup and
+// field pause; cleared to 0 during the story cutscenes.
+constexpr uint32_t MISSION_MGR_PTR  = 0x08A7F708u;
+constexpr uint32_t MISSION_LIST_OFF = 0x4230u;
+constexpr uint32_t MISSION_SLOTS    = 4u;
+constexpr uint32_t MISSION_ID_BASE  = 0x41u;
+
+struct MissionSnap {
+    int state;          // 0 = no mission list, 1 = list present but unreadable, 2 = live
+    int count;
+    uint32_t ids[MISSION_SLOTS];
+    char text[STORY_TEXT_CAP];   // objectives joined " then ", without the "Mission: " prefix
+};
+
 struct Snapshot {
     Phase phase;
     bool ctxOk;
@@ -244,6 +352,9 @@ struct Snapshot {
     bool fieldHeadingSeen;     // a heading has been measured at least once this field visit
     float fieldHeadingDeg;     // degrees clockwise from map north (0 N, 90 E)
     uint32_t maxDamageLog, maxHitLog;
+    StorySnap story;           // cutscene / dialogue box state (see ReadStory)
+    TutorialSnap tutorial;     // help/tutorial popup page (see ReadTutorial)
+    MissionSnap mission;       // mission title/objective list (see ReadMission)
 };
 
 static const char* PhaseName(Phase p)
@@ -419,6 +530,349 @@ static bool ResolveMsg(uint32_t id, char* out, size_t cap)
     }
     out[i] = 0;
     return i > 0;
+}
+
+// ---- story text resolution (the story table is a second message table) ----------
+// The engine resolver FUN_0883ee74 scans the same 16-entry pointer array (0x08A78EF8) for a
+// table whose id range holds the id; the UI names live in table[0] (0..6209) and the story
+// script lines in table[1] (10000..11208, measured live). All links fail closed.
+static bool MsgTableValid(uint32_t t, uint32_t* lo, uint32_t* hi)
+{
+    if (!InRam(t) || t + MSG_HDR + 16u >= RAM_FULL_HI) return false;
+    if (R8(t) != 100u) return false;                     // FUN_0883ee18 stores only '*hdr == 100'
+    uint32_t l = R16(t + 2u), h = R16(t + 4u);
+    if (h < l || (h - l) > 0x4000u) return false;
+    uint32_t lang = R32(MSG_LANG);
+    if (lang > 15u) return false;
+    uint32_t base = R16(t + 8u + lang * 4u);
+    uint32_t offAddr = t + MSG_HDR + (base + (h - l)) * 4u;
+    if (!InRam(offAddr) || offAddr + 4u >= RAM_FULL_HI) return false;
+    if (lo) *lo = l;
+    if (hi) *hi = h;
+    return true;
+}
+
+/// The loaded STORY message table (the one whose ids start in the story range). Found from
+/// the header every call: the table pointer moves between boots and the test maps its own.
+static bool FindStoryTable(uint32_t* lo, uint32_t* hi)
+{
+    for (int i = 0; i < 16; i++) {
+        uint32_t t = R32(MSG_TABLES + (uint32_t) i * 4u);
+        uint32_t l, h;
+        if (!MsgTableValid(t, &l, &h)) continue;
+        if (l >= STORY_ID_LO && l <= STORY_ID_HI) { if (lo) *lo = l; if (hi) *hi = h; return true; }
+    }
+    return false;
+}
+
+/// Decode a message string as the game stores it: UTF-16LE, NUL-terminated. Line breaks and
+/// runs of spaces fold to one space; control units and the ellipsis/registered glyphs the
+/// game appends are dropped as spaces; any other non-ASCII unit is UTF-8 encoded so the
+/// curly apostrophes in the script stay intelligible. Returns false when the result has no
+/// letter or digit (a "……" or punctuation-only line is skipped, never spoken).
+static bool DecodeStoryText(uint32_t s, char* out, size_t cap)
+{
+    if (!out || cap < 2) return false;
+    size_t n = 0;
+    int alnum = 0;
+    for (uint32_t k = 0; k < 400u && n + 5 < cap; k++) {
+        uint16_t ch = R16(s + k * 2u);
+        if (!ch) break;
+        if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ' || ch == 0x2026u || ch == 0xAEu) {
+            if (n > 0 && out[n - 1] != ' ') out[n++] = ' ';
+            continue;
+        }
+        if (ch < 0x20u || (ch >= 0x7Fu && ch <= 0x9Fu) || (ch >= 0xD800u && ch <= 0xDFFFu)) continue;
+        if (ch < 0x7Fu) {
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) alnum++;
+            out[n++] = (char) ch;
+        } else {
+            if (ch >= 0xC0u) alnum++;                     // non-ASCII letter/punctuation is text
+            if (ch < 0x800u) {
+                out[n++] = (char) (0xC0 | (ch >> 6));
+                out[n++] = (char) (0x80 | (ch & 0x3F));
+            } else {
+                out[n++] = (char) (0xE0 | (ch >> 12));
+                out[n++] = (char) (0x80 | ((ch >> 6) & 0x3F));
+                out[n++] = (char) (0x80 | (ch & 0x3F));
+            }
+        }
+    }
+    while (n > 0 && out[n - 1] == ' ') n--;
+    out[n] = 0;
+    return n > 0 && alnum > 0;
+}
+
+/// Resolve an id in the story table only. `out` cleared on refusal.
+static bool ResolveStoryLine(uint32_t id, char* out, size_t cap)
+{
+    if (out && cap) out[0] = 0;
+    uint32_t lo, hi;
+    if (!FindStoryTable(&lo, &hi) || id < lo || id > hi) return false;
+    for (int i = 0; i < 16; i++) {
+        uint32_t t = R32(MSG_TABLES + (uint32_t) i * 4u);
+        uint32_t l, h;
+        if (!MsgTableValid(t, &l, &h)) continue;
+        if (id < l || id > h) continue;
+        uint32_t lang = R32(MSG_LANG);
+        uint32_t base = R16(t + 8u + lang * 4u);
+        uint32_t off = R32(t + MSG_HDR + (base + (id - l)) * 4u);
+        if (off < MSG_HDR) return false;   // 0 / header-relative offset is not a string
+        uint32_t s = t + off;
+        if (!InRam(s)) return false;
+        return DecodeStoryText(s, out, cap);
+    }
+    return false;
+}
+
+/// Resolve a speaker name id through any loaded message table, strictly: printable ASCII,
+/// one line, short. The dialogue node carries a real message id for the nameplate (live:
+/// 1131 -> "Raditz", 1109 -> "Goku"); 0 or an unresolvable id means the box is unnamed and
+/// we omit the speaker rather than guess.
+static bool ResolveSpeakerName(uint32_t id, char* out, size_t cap)
+{
+    if (out && cap) out[0] = 0;
+    if (!id || cap < 2) return false;
+    for (int i = 0; i < 16; i++) {
+        uint32_t t = R32(MSG_TABLES + (uint32_t) i * 4u);
+        uint32_t l, h;
+        if (!MsgTableValid(t, &l, &h)) continue;
+        if (id < l || id > h) continue;
+        uint32_t lang = R32(MSG_LANG);
+        uint32_t base = R16(t + 8u + lang * 4u);
+        uint32_t off = R32(t + MSG_HDR + (base + (id - l)) * 4u);
+        if (off < MSG_HDR) return false;   // 0 / header-relative offset is not a string
+        uint32_t s = t + off;
+        if (!InRam(s)) return false;
+        size_t n = 0;
+        for (uint32_t k = 0; k < 40u && n + 1 < cap; k++) {
+            uint16_t ch = R16(s + k * 2u);
+            if (!ch) break;
+            if (ch < 0x20u || ch > 0x7Eu) { out[0] = 0; return false; }  // no newline/non-ASCII in a name
+            out[n++] = (char) ch;
+        }
+        out[n] = 0;
+        while (n > 0 && out[n - 1] == ' ') out[--n] = 0;
+        return n > 0 && n < 30u;
+    }
+    return false;
+}
+
+/// True when the word is a message id inside the story table (or, if the table is missing,
+/// inside the measured id bounds so a live box is reported unreadable).
+static bool IsStoryId(uint32_t id)
+{
+    uint32_t lo, hi;
+    if (FindStoryTable(&lo, &hi)) return id >= lo && id <= hi;
+    return id >= STORY_ID_LO && id <= STORY_ID_HI;
+}
+
+/// Read the live cutscene / dialogue box state (see the constants block above for the
+/// measured layout). Fails closed: an active box with an unresolvable or empty line is
+/// state 1 ("not readable"), never a guessed line; no box is state 0.
+static void ReadStory(StorySnap* st)
+{
+    memset(st, 0, sizeof *st);
+    uint32_t layer = R32(FIELD_LAYER_PTR);
+    if (!InRam(layer) || layer + 0x44u >= RAM_FULL_HI) return;
+    if (R32(layer + 0x40u) != STORY_LAYER_VTABLE) return;
+    uint32_t node = R32(layer + STORY_NODE_OFF);
+    if (!InRam(node) || node + 0xA0u >= RAM_FULL_HI) return;
+    if (R32(node + 0x40u) != STORY_NODE_VTABLE) return;
+    uint32_t link = R32(node + STORY_NODE_LINK);
+    if (!InRam(link) || link + 4u >= RAM_FULL_HI) return;
+    uint32_t narr = R32(link);
+    if (!InRam(narr) || narr + 0xA0u >= RAM_FULL_HI) return;
+    if (R32(narr + 0x40u) != STORY_NARR_VT1 || R32(narr + 0x44u) != STORY_NARR_VT2) return;
+
+    uint32_t lineId = R32(node + STORY_NODE_LINE);
+    if (lineId != 0) {
+        uint32_t nameId = R32(node + STORY_NODE_NAME);
+        st->state = 1;                                  // present, assumed unreadable until decoded
+        st->kind = kStoryDialogue;
+        st->lineId = lineId;
+        st->ids[0] = lineId;
+        st->idCount = 1;
+        st->nameId = nameId;
+        if (!ResolveStoryLine(lineId, st->text, sizeof st->text)) return;  // state stays 1
+        if (nameId && ResolveSpeakerName(nameId, st->speaker, sizeof st->speaker))
+            snprintf(st->spoken, sizeof st->spoken, "%s: %s", st->speaker, st->text);
+        else
+            snprintf(st->spoken, sizeof st->spoken, "%s", st->text);
+        st->state = 2;
+        return;
+    }
+
+    uint32_t count = R32(narr + STORY_NARR_COUNT);
+    if (!count) return;                                  // no narration box: state 0
+    st->state = 1;
+    st->kind = kStoryNarration;
+    if (count > 3u) return;                              // the box has three slots; refuse more
+    st->idCount = (int) count;
+    size_t n = 0;
+    st->text[0] = 0;
+    for (uint32_t k = 0; k < count; k++) {
+        uint32_t id = R32(narr + STORY_NARR_IDS[k]);
+        st->ids[k] = id;
+        if (k == 0) st->lineId = id;
+        char seg[STORY_TEXT_CAP];
+        if (!ResolveStoryLine(id, seg, sizeof seg)) return;  // any bad slot: refuse the page
+        if (n) {
+            if (n + 1 >= sizeof st->text) return;
+            st->text[n++] = ' ';
+            st->text[n] = 0;
+        }
+        int w = snprintf(st->text + n, sizeof st->text - n, "%s", seg);
+        if (w < 0 || (size_t) w >= sizeof st->text - n) return;
+        n += (size_t) w;
+    }
+    if (!n) return;
+    snprintf(st->spoken, sizeof st->spoken, "%s", st->text);
+    st->state = 2;
+}
+
+/// Resolve an id through whichever loaded message table holds it (the engine resolver's
+/// own rule: first table whose range contains the id), with the flexible story decoder.
+static bool ResolveUiLine(uint32_t id, char* out, size_t cap)
+{
+    if (out && cap) out[0] = 0;
+    if (!id || id == 0xFFFFFFFFu) return false;
+    for (int i = 0; i < 16; i++) {
+        uint32_t t = R32(MSG_TABLES + (uint32_t) i * 4u);
+        uint32_t l, h;
+        if (!MsgTableValid(t, &l, &h)) continue;
+        if (id < l || id > h) continue;
+        uint32_t lang = R32(MSG_LANG);
+        uint32_t base = R16(t + 8u + lang * 4u);
+        uint32_t off = R32(t + MSG_HDR + (base + (id - l)) * 4u);
+        if (off < MSG_HDR) return false;   // 0 / header-relative offset is not a string
+        uint32_t s = t + off;
+        if (!InRam(s)) return false;
+        return DecodeStoryText(s, out, cap);
+    }
+    return false;
+}
+
+/// Read the live tutorial/help popup page. Fails closed: no page is state 0; a page whose
+/// title or body id cannot be decoded is state 1 (spoken as "Tutorial text not readable.").
+static void ReadTutorial(TutorialSnap* st)
+{
+    memset(st, 0, sizeof *st);
+    uint32_t obj = R32(TUT_PTR);
+    if (!InRam(obj) || obj + TUT_TITLE_OFF + 4u >= RAM_FULL_HI) return;
+    if (R32(obj + 0x40u) != TUT_VTABLE) return;
+    uint32_t titleId = R32(obj + TUT_TITLE_OFF);
+    uint32_t bodyId = R32(obj + TUT_BODY_OFF);
+    if (titleId == 0xFFFFFFFFu) titleId = 0;
+    if (bodyId == 0xFFFFFFFFu) bodyId = 0;
+    if (!titleId && !bodyId) return;
+    st->state = 1;
+    st->titleId = titleId;
+    st->bodyId = bodyId;
+    if (titleId) {
+        if (!ResolveUiLine(titleId, st->title, sizeof st->title)) return;
+        // keep only the first line of a title (the banner is one line)
+        char* nl = strpbrk(st->title, "\r\n");
+        if (nl) *nl = 0;
+    }
+    if (bodyId) {
+        if (!ResolveUiLine(bodyId, st->body, sizeof st->body)) return;
+    }
+    if (!st->title[0] && !st->body[0]) return;
+    st->state = 2;
+}
+
+/// Read the live mission objective list (see constants above). Fails closed: an empty list
+/// is state 0; a non-empty list whose entries cannot be decoded is state 1.
+static void ReadMission(MissionSnap* st)
+{
+    memset(st, 0, sizeof *st);
+    uint32_t mgr = R32(MISSION_MGR_PTR);
+    if (!InRam(mgr) || mgr + MISSION_LIST_OFF + 4u >= RAM_FULL_HI) return;
+    uint32_t pack = R32(mgr + MISSION_LIST_OFF);
+    for (uint32_t k = 0; k < MISSION_SLOTS; k++) {
+        uint32_t b = (pack >> (k * 8u)) & 0xFFu;
+        if (!b) break;
+        st->ids[st->count++] = MISSION_ID_BASE + b;
+    }
+    if (!st->count) return;
+    st->state = 1;
+    size_t n = 0;
+    for (int k = 0; k < st->count; k++) {
+        char seg[STORY_TEXT_CAP];
+        if (!ResolveUiLine(st->ids[k], seg, sizeof seg)) return;
+        if (n) {
+            int w = snprintf(st->text + n, sizeof st->text - n, " then ");
+            if (w < 0 || (size_t) w >= sizeof st->text - n) return;
+            n += (size_t) w;
+        }
+        int w = snprintf(st->text + n, sizeof st->text - n, "%s", seg);
+        if (w < 0 || (size_t) w >= sizeof st->text - n) return;
+        n += (size_t) w;
+    }
+    st->state = n ? 2 : 1;
+}
+
+static int g_storyBlockGen = 0;   // bumped on attach / scene entry to drop the run cache
+
+/// Locate the contiguous story-script run that CONTAINS `id` and report the line's 1-based
+/// position and the run length ("line N of M"). The story message ids are stored in order in
+/// the loaded chapter script (measured live: a copy at 0x08ffa03c..0x08fff6b0 holds
+/// 10907..11062, and a second copy at 0x08f9ecfc holds the same run). We scan main RAM for
+/// aligned u32 words in the story table's id range and split them into runs of consecutive
+/// ascending ids; the longest run containing the current id wins. Cached until the id leaves
+/// the run or the table range changes.
+static bool StoryBlock(uint32_t id, uint32_t* outLo, uint32_t* outHi, int* outN, int* outM)
+{
+    uint32_t tlo, thi;
+    if (!FindStoryTable(&tlo, &thi)) return false;
+    if (id < tlo || id > thi) return false;
+    static bool cacheOk = false;
+    static int cGen = -1;
+    static uint32_t cIdLo = 0, cIdHi = 0, cTlo = 0, cThi = 0;
+    static uint32_t cLo = 0, cHi = 0;
+    static int cN = 0, cM = 0;
+    if (cacheOk && cGen == g_storyBlockGen && cTlo == tlo && cThi == thi &&
+        id >= cIdLo && id <= cIdHi) {
+        if (outLo) *outLo = cLo;
+        if (outHi) *outHi = cHi;
+        if (outN) *outN = cN;
+        if (outM) *outM = cM;
+        return cM > 0;
+    }
+    uint32_t runStart = 0, prev = 0;
+    int runLen = 0, candIdx = 0, bestM = 0, bestN = 0;
+    uint32_t candStart = 0, bestLo = 0, bestHi = 0;
+    bool inRun = false, candActive = false;
+    for (uint32_t a = RAM_LO; a + 4u <= RAM_HI; a += 4u) {
+        uint32_t v = R32(a);
+        if (v < tlo || v > thi) continue;   // other script words sit between the ids
+        if (inRun && v == prev + 1u) {
+            runLen++;
+        } else {
+            runStart = v; runLen = 1; candActive = false;
+        }
+        inRun = true; prev = v;
+        if (v == id) { candStart = runStart; candIdx = runLen; candActive = true; }
+        if (candActive && runLen > bestM) {
+            bestM = runLen; bestN = candIdx; bestLo = candStart; bestHi = v;
+        }
+    }
+    // A single word is not evidence of a script sequence: the dialogue node's own +0x94
+    // holds the current line id, so requiring at least two consecutive ids keeps that live
+    // field from masquerading as a one-line run (a real chapter run is dozens of lines).
+    if (bestM < 2) {
+        cacheOk = false;
+        return false;
+    }
+    cGen = g_storyBlockGen;
+    cTlo = tlo; cThi = thi; cLo = bestLo; cHi = bestHi; cN = bestN; cM = bestM;
+    cIdLo = bestLo; cIdHi = bestHi; cacheOk = true;
+    if (outLo) *outLo = bestLo;
+    if (outHi) *outHi = bestHi;
+    if (outN) *outN = bestN;
+    if (outM) *outM = bestM;
+    return true;
 }
 
 /// Read the four fighter slots' character names from the game's battle-character
@@ -615,12 +1069,26 @@ static void ReadSnapshot(Snapshot* s)
     // A result state with an unreadable record is a refusal, not "not in a battle".
     if (s->ctxOk && state == STATE_RESULT && !s->result.valid && s->phase == kPhaseInactive)
         s->phase = kPhaseNone;
+
+    // The cutscene / dialogue box is a child of the field screen layer, so read it after the
+    // field phase and let the story watch take precedence over generic screen chatter.
+    ReadStory(&s->story);
+    ReadTutorial(&s->tutorial);
+    ReadMission(&s->mission);
 }
 
 // ---------------------------------------------------------------------------
 // speech
 // ---------------------------------------------------------------------------
+static void SayKey(const char* text, const char* group, oga::Priority prio, const char* dedupKey);
 static void Say(const char* text, const char* group, oga::Priority prio)
+{
+    SayKey(text, group, prio, nullptr);
+}
+
+/// Same as Say, with an explicit dedup key so repeated scene entries can speak the same
+/// line id again (the key carries the scene serial) while identical frames stay collapsed.
+static void SayKey(const char* text, const char* group, oga::Priority prio, const char* dedupKey)
 {
     if (!text || !*text || !g_host) return;
     if (g_host->announce_q) {
@@ -628,7 +1096,7 @@ static void Say(const char* text, const char* group, oga::Priority prio)
         a.text = text;
         a.priority = prio;
         a.group = group;
-        a.dedup_key = nullptr;
+        a.dedup_key = dedupKey;
         a.expiry_ms = oga::kAnnounceDefault;
         a.min_interval_ms = oga::kAnnounceDefault;
         a.player = -1;
@@ -685,7 +1153,7 @@ static void BuildFieldLine(const Snapshot& s, char* out, size_t cap, bool withRe
     else
         n = Append(out, cap, n, "Not moving.");
     if (withRefusals)
-        Append(out, cap, n, " Mission text and field HUD not tracked yet.");
+        Append(out, cap, n, " Field HUD numbers not tracked yet.");
 }
 
 // ---------------------------------------------------------------------------
@@ -1417,12 +1885,263 @@ static void MenuWatch(void)
 }
 
 // ---------------------------------------------------------------------------
+// story watch: "Story scene." on entry, each new line as the player advances
+// ---------------------------------------------------------------------------
+static int      g_storySerial = 0;        // increments per story-scene entry
+static bool     g_storyWasLive = false;
+static int      g_storyLastKind = 0;
+static int      g_storyLastCount = -1;
+static uint32_t g_storyLastIds[3] = { 0, 0, 0 };
+
+static void ResetStoryWatch(void)
+{
+    g_storySerial = 0;
+    g_storyWasLive = false;
+    g_storyLastKind = 0;
+    g_storyLastCount = -1;
+    g_storyLastIds[0] = g_storyLastIds[1] = g_storyLastIds[2] = 0;
+    g_storyBlockGen++;
+}
+
+static bool StorySameLine(const StorySnap& st)
+{
+    if (st.kind != g_storyLastKind || st.idCount != g_storyLastCount) return false;
+    for (int k = 0; k < st.idCount && k < 3; k++)
+        if (st.ids[k] != g_storyLastIds[k]) return false;
+    return true;
+}
+
+static void StoryRememberLine(const StorySnap& st)
+{
+    g_storyLastKind = (int) st.kind;
+    g_storyLastCount = st.idCount;
+    for (int k = 0; k < 3; k++) g_storyLastIds[k] = k < st.idCount ? st.ids[k] : 0;
+}
+
+/// Per-frame story watch. A new scene entry speaks "Story scene." once and then the line
+/// showing now; each later line change speaks the new line. The dedup key carries the scene
+/// serial so re-entering a cutscene speaks its lines again, while a repeated frame cannot.
+static void StoryWatch(const Snapshot& s)
+{
+    const StorySnap& st = s.story;
+    if (st.state != 2) {
+        g_storyWasLive = false;
+        return;
+    }
+    bool entered = !g_storyWasLive;
+    if (entered) {
+        g_storyWasLive = true;
+        g_storySerial++;
+        g_storyBlockGen++;
+        char key[64];
+        snprintf(key, sizeof key, "dbztt-story-head:%d", g_storySerial);
+        SayKey("Story scene.", "story-head", oga::Priority::Normal, key);
+        g_storyLastKind = 0;
+        g_storyLastCount = -1;
+    }
+    if (!entered && StorySameLine(st)) return;
+    char key[96];
+    snprintf(key, sizeof key, "dbztt-story:%d:%d:%u:%u:%u",
+             g_storySerial, (int) st.kind, st.ids[0], st.ids[1], st.ids[2]);
+    SayKey(st.spoken, "story", oga::Priority::Normal, key);
+    StoryRememberLine(st);
+}
+
+/// Story-scene commands. WhereAmI/Status speak the line position (line N of M within the
+/// loaded chapter script run) and the line itself; NextUnactedAlly re-reads the current line;
+/// MenuNext/MenuPrev preview the adjacent script line without changing what the game shows.
+/// Outside a story scene returns false so the menu readers keep their keys. A story box whose
+/// ids/text cannot be read refuses ("Story text not readable.") instead of guessing.
+static bool StoryCmd(Command cmd)
+{
+    Snapshot s;
+    ReadSnapshot(&s);
+    const StorySnap& st = s.story;
+    if (st.state == 0) return false;
+    bool isCmd = cmd == Command::WhereAmI || cmd == Command::Status ||
+                 cmd == Command::NextUnactedAlly || cmd == Command::MenuNext ||
+                 cmd == Command::MenuPrev;
+    if (!isCmd) return false;
+    if (st.state == 1) {
+        Say("Story text not readable.", "story", oga::Priority::High);
+        return true;
+    }
+    switch (cmd) {
+        case Command::WhereAmI:
+        case Command::Status: {
+            uint32_t blo = 0, bhi = 0;
+            int bn = 0, bm = 0;
+            char pos[96];
+            if (StoryBlock(st.lineId, &blo, &bhi, &bn, &bm))
+                snprintf(pos, sizeof pos, "Story scene, line %d of %d.", bn, bm);
+            else
+                snprintf(pos, sizeof pos, "Story scene.");
+            Say(pos, "story-pos", oga::Priority::High);
+            Say(st.spoken, "story", oga::Priority::High);
+            return true;
+        }
+        case Command::NextUnactedAlly:
+            Say(st.spoken, "story", oga::Priority::High);
+            return true;
+        case Command::MenuNext: {
+            uint32_t blo = 0, bhi = 0;
+            int bn = 0, bm = 0;
+            bool haveBlock = StoryBlock(st.lineId, &blo, &bhi, &bn, &bm);
+            uint32_t tlo = 0, thi = 0;
+            if (!FindStoryTable(&tlo, &thi)) { Say("Story text not readable.", "story", oga::Priority::High); return true; }
+            uint32_t end = haveBlock ? bhi : thi;
+            uint32_t next = st.lineId + 1u;
+            char text[STORY_TEXT_CAP];
+            bool found = false;
+            for (uint32_t id = next; id <= end && id >= next; id++) {
+                if (ResolveStoryLine(id, text, sizeof text)) { found = true; break; }
+            }
+            if (found) Say(text, "story", oga::Priority::High);
+            else Say("End of story scene.", "story", oga::Priority::High);
+            return true;
+        }
+        case Command::MenuPrev: {
+            uint32_t blo = 0, bhi = 0;
+            int bn = 0, bm = 0;
+            bool haveBlock = StoryBlock(st.lineId, &blo, &bhi, &bn, &bm);
+            uint32_t tlo = 0, thi = 0;
+            if (!FindStoryTable(&tlo, &thi)) { Say("Story text not readable.", "story", oga::Priority::High); return true; }
+            uint32_t start = haveBlock ? blo : tlo;
+            char text[STORY_TEXT_CAP];
+            bool found = false;
+            if (st.lineId > start) {
+                for (uint32_t id = st.lineId - 1u; id >= start; id--) {
+                    if (ResolveStoryLine(id, text, sizeof text)) { found = true; break; }
+                    if (id == start) break;
+                }
+            }
+            if (found) Say(text, "story", oga::Priority::High);
+            else Say("Start of story scene.", "story", oga::Priority::High);
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// tutorial / help popup watch ("About Mission" pages over the field map)
+// ---------------------------------------------------------------------------
+static bool     g_tutWasLive = false;
+static uint32_t g_tutLastTitle = 0, g_tutLastBody = 0;
+
+static void ResetTutorialWatch(void)
+{
+    g_tutWasLive = false;
+    g_tutLastTitle = 0;
+    g_tutLastBody = 0;
+}
+
+static void TutorialSpeech(const TutorialSnap& st, char* out, size_t cap)
+{
+    if (st.title[0] && st.body[0]) snprintf(out, cap, "Tutorial: %s. %s", st.title, st.body);
+    else if (st.title[0]) snprintf(out, cap, "Tutorial: %s", st.title);
+    else snprintf(out, cap, "Tutorial: %s", st.body);
+}
+
+/// Speak each tutorial page once when it appears or changes. The dedup key carries the two
+/// page ids so the same page cannot be re-announced on later frames, while a new page does.
+static void TutorialWatch(const Snapshot& s)
+{
+    const TutorialSnap& st = s.tutorial;
+    if (st.state != 2) { g_tutWasLive = false; return; }
+    bool changed = !g_tutWasLive || st.titleId != g_tutLastTitle || st.bodyId != g_tutLastBody;
+    g_tutWasLive = true;
+    if (!changed) return;
+    char line[STORY_TEXT_CAP + 160];
+    TutorialSpeech(st, line, sizeof line);
+    char key[80];
+    snprintf(key, sizeof key, "dbztt-tutorial:%u:%u", st.titleId, st.bodyId);
+    SayKey(line, "tutorial", oga::Priority::Normal, key);
+    g_tutLastTitle = st.titleId;
+    g_tutLastBody = st.bodyId;
+}
+
+/// Tutorial popup commands: WhereAmI/Status/NextUnactedAlly speak the current page. Outside
+/// a tutorial returns false so the field/menu readers keep their keys.
+static bool TutorialCmd(Command cmd)
+{
+    Snapshot s;
+    ReadSnapshot(&s);
+    const TutorialSnap& st = s.tutorial;
+    if (st.state == 0) return false;
+    if (cmd != Command::WhereAmI && cmd != Command::Status && cmd != Command::NextUnactedAlly)
+        return false;
+    if (st.state == 1) {
+        Say("Tutorial text not readable.", "tutorial", oga::Priority::High);
+        return true;
+    }
+    char line[STORY_TEXT_CAP + 160];
+    TutorialSpeech(st, line, sizeof line);
+    Say(line, "tutorial", oga::Priority::High);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// mission objective watch: speaks the mission title/list when it appears or changes
+// ---------------------------------------------------------------------------
+static int      g_missionLastCount = 0;
+static uint32_t g_missionLastIds[MISSION_SLOTS] = { 0, 0, 0, 0 };
+
+static void ResetMissionWatch(void)
+{
+    g_missionLastCount = 0;
+    g_missionLastIds[0] = g_missionLastIds[1] = g_missionLastIds[2] = g_missionLastIds[3] = 0;
+}
+
+/// Per-frame mission watch. Announce on change only while the field screen owns the
+/// moment (not during cutscenes, tutorials or battles). The 4-slot list is the live mission
+/// objective list the pause banner renders; entry 0 is the mission title.
+static void MissionWatch(const Snapshot& s)
+{
+    const MissionSnap& m = s.mission;
+    if (s.phase != kPhaseField || s.story.state != 0 || s.tutorial.state != 0) return;
+    if (m.state != 2) return;
+    bool changed = m.count != g_missionLastCount;
+    if (!changed) for (int k = 0; k < m.count; k++) if (m.ids[k] != g_missionLastIds[k]) changed = true;
+    if (!changed) return;
+    char line[STORY_TEXT_CAP + 32];
+    snprintf(line, sizeof line, "Mission: %s", m.text);
+    char key[128];
+    snprintf(key, sizeof key, "dbztt-mission:%u:%u:%u:%u", m.ids[0], m.ids[1], m.ids[2], m.ids[3]);
+    SayKey(line, "mission", oga::Priority::Normal, key);
+    g_missionLastCount = m.count;
+    for (int k = 0; k < MISSION_SLOTS; k++) g_missionLastIds[k] = k < m.count ? m.ids[k] : 0;
+}
+
+/// One-line mission statement for WhereAmI/Status, or a refusal. Returns false when there
+/// is no mission line to speak (no mission, or not on the field screen).
+static bool MissionSay(bool high)
+{
+    Snapshot s;
+    ReadSnapshot(&s);
+    if (s.tutorial.state != 0 || s.story.state != 0) return false;
+    if (s.mission.state == 1) {
+        Say("Mission text not readable.", "mission", high ? oga::Priority::High : oga::Priority::Normal);
+        return true;
+    }
+    if (s.mission.state != 2) return false;
+    char line[STORY_TEXT_CAP + 32];
+    snprintf(line, sizeof line, "Mission: %s", s.mission.text);
+    Say(line, "mission", high ? oga::Priority::High : oga::Priority::Normal);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
 // commands
 // ---------------------------------------------------------------------------
 static void CmdWhereAmI(void)
 {
+    if (StoryCmd(Command::WhereAmI)) return;
+    if (TutorialCmd(Command::WhereAmI)) return;
     Snapshot s;
     ReadSnapshot(&s);
+    MissionSay(true);
     char line[512];
     {
         MenuState ms;
@@ -1483,8 +2202,11 @@ static void CmdWhereAmI(void)
 
 static void CmdStatus(void)
 {
+    if (StoryCmd(Command::Status)) return;
+    if (TutorialCmd(Command::Status)) return;
     Snapshot s;
     ReadSnapshot(&s);
+    MissionSay(true);
     char line[640];
     {
         MenuState ms;
@@ -1569,6 +2291,18 @@ static void CmdDump(void)
                  s.fieldScreen ? 1 : 0, s.fieldLive ? 1 : 0, s.fieldHeadingSeen ? 1 : 0,
                  s.fieldHeadingLive ? 1 : 0, s.fieldHeadingDeg);
         g_host->log(g_host->ctx, line);
+    }
+    {
+        char sline[1600];
+        snprintf(sline, sizeof sline,
+                 "DBZTT story state=%d kind=%d lineId=%u nameId=%u ids=%u,%u,%u speaker=%s text=%s tut=%d tid=%u bid=%u mission=%d mids=%u,%u,%u,%u",
+                 s.story.state, (int) s.story.kind, s.story.lineId, s.story.nameId,
+                 s.story.ids[0], s.story.ids[1], s.story.ids[2],
+                 s.story.speaker[0] ? s.story.speaker : "-",
+                 s.story.text[0] ? s.story.text : "-",
+                 s.tutorial.state, s.tutorial.titleId, s.tutorial.bodyId,
+                 s.mission.state, s.mission.ids[0], s.mission.ids[1], s.mission.ids[2], s.mission.ids[3]);
+        g_host->log(g_host->ctx, sline);
     }
 }
 
@@ -1737,8 +2471,16 @@ static void OnFrame(void)
     Snapshot s;
     ReadSnapshot(&s);
 
+    // Story scene first: the cutscene box owns the screen when it is live, so the generic
+    // field/screen announcements below stay quiet while it talks.
+    StoryWatch(s);
+    TutorialWatch(s);
+    bool storyOwns = s.story.state == 2;
+    bool tutorialOwns = s.tutorial.state == 2;
+    bool popupOwns = storyOwns || tutorialOwns;
+
     // Result announcement on entering the result phase.
-    if (s.phase == kPhaseResult && !g_resultSaid) {
+    if (!storyOwns && s.phase == kPhaseResult && !g_resultSaid) {
         g_resultSaid = true;
         char line[320];
         if (s.result.valid) BuildResultLine(s, line, sizeof line, true);
@@ -1757,7 +2499,7 @@ static void OnFrame(void)
     // Field movement cues: a discrete line when the player starts moving (heading becomes
     // live) and when movement stops (the heading goes stale). Continuous position stays
     // on-demand; nothing chatters while flying.
-    if (s.phase == kPhaseField) {
+    if (s.phase == kPhaseField && !popupOwns) {
         uint64_t now = g_host->now_ms;
         if (s.fieldHeadingLive && !g_fldWasHeadingLive) {
             char fl[64];
@@ -1787,14 +2529,14 @@ static void OnFrame(void)
         g_fldSpokenHeadingDeg = -1.0f;
     }
 
-    MenuWatch();
+    if (!popupOwns) MenuWatch();
 
     if (!g_havePhase || s.phase != g_lastPhase) {
         Phase prev = g_lastPhase;
         bool had = g_havePhase;
         g_havePhase = true;
         g_lastPhase = s.phase;
-        switch (s.phase) {
+        if (!popupOwns) switch (s.phase) {
             case kPhaseBattle:
                 if (prev == kPhasePaused) Say("Battle resumed.", "screen", oga::Priority::Normal);
                 // The start line is spoken by BattleCues on the same frame.
@@ -1831,6 +2573,10 @@ static void OnFrame(void)
                 break;
         }
     }
+
+    // Mission title / objective list: announce on change while the field owns the screen
+    // (after the "Dragon Walker." entry line, so the screen comes first, then the mission).
+    MissionWatch(s);
 }
 
 static void Command(Command cmd)
@@ -1840,11 +2586,18 @@ static void Command(Command cmd)
         case Command::WhereAmI: CmdWhereAmI(); break;
         case Command::Status:   CmdStatus();   break;
         case Command::DumpState: CmdDump();    break;
+        // Story-scene keys: re-read the current line, or preview the adjacent script line.
+        // Outside a story scene they fall through to the menu readers below.
+        case Command::NextUnactedAlly:
+            if (StoryCmd(cmd)) break;
+            if (TutorialCmd(cmd)) break;
+            break;
         // Menu keys re-read the tracked cursor (the D-pad moves it; the reader is read-only).
         case Command::MenuNext:
         case Command::MenuPrev:
         case Command::MenuLeft:
         case Command::MenuRight: {
+            if ((cmd == Command::MenuNext || cmd == Command::MenuPrev) && StoryCmd(cmd)) break;
             MenuState ms;
             ReadMenu(&ms);
             if (ms.kind == kMenuNone) {
@@ -1876,6 +2629,9 @@ static bool Attach(const Host* host)
     ResetBattleWatch();
     ResetMenuWatch();
     ResetFieldTracker();
+    ResetStoryWatch();
+    ResetTutorialWatch();
+    ResetMissionWatch();
     g_fldWasHeadingLive = false;
     g_fldSpokenHeadingDeg = -1.0f;
     if (!host || !BuildOk()) {
@@ -1897,6 +2653,9 @@ static void Detach(void)
     ResetBattleWatch();
     ResetMenuWatch();
     ResetFieldTracker();
+    ResetStoryWatch();
+    ResetTutorialWatch();
+    ResetMissionWatch();
     g_fldWasHeadingLive = false;
     g_fldSpokenHeadingDeg = -1.0f;
 }
@@ -1920,7 +2679,7 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     nullptr,   // no host-side cue snapshot yet
-    "Battle teams (health, ki, lock-on target, timer), fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, and screen changes",
+    "Battle teams (health, ki, lock-on target, timer), fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, and screen changes",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
@@ -1941,9 +2700,16 @@ const Adapter kDbztt = {
     "and the menu keys re-read it. In the Dragon Walker story field the reader speaks "
     "where you are (X, Y, Z) and which way you are moving; the direction is measured "
     "from your recent movement, because the game stores no facing, and it goes stale "
-    "when you stop. Not read yet: character form and colour panels, "
-    "the Map Select match settings rows, the stat gauges, the Lobby summary's "
-    "per-slot fighter names, story dialogue, the current mission title and objective, "
+    "when you stop. In story scenes and cutscenes the reader speaks each new line as "
+    "you advance, with the speaker the game's own nameplate names, announces Story "
+    "scene on entry, reports the line position with Where Am I and Status, and "
+    "previews adjacent lines with the menu keys. Tutorial and help popups such as "
+    "About Mission are read from the live page object and announced with their "
+    "title and body as each page appears. On the field the live mission title and "
+    "objective list is announced when it starts or changes, and Where Am I and Status "
+    "include it. Not read yet: character form and "
+    "colour panels, the Map Select match settings rows, the stat gauges, the Lobby "
+    "summary's per-slot fighter names, "
     "the field health and gauge numbers, and an objective direction, all because those "
     "live values or structures were not located in memory."
 };

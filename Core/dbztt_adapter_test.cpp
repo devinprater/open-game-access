@@ -539,7 +539,7 @@ int main(void) {
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
-                 "Mission text and field HUD not tracked yet.") == 0,
+                 "Field HUD numbers not tracked yet.") == 0,
           "field Status speaks the triple and the refusals");
     // Heading: 15+ units of displacement commits a heading; map axes x east, z south.
     resetSaid(); setFieldPos(1585.0f, -13.0f, 1153.0f); h.now_ms += 100; oga::FR();
@@ -650,7 +650,8 @@ int main(void) {
     resetSaid(); NLOGGED = 0;
     oga::CM(oga::Command::DumpState);
     CHECK(NSPOKEN == 0, "DumpState silent");
-    CHECK(NLOGGED == 8, "DumpState writes phase, four slots, stats and field lines");
+    CHECK(NLOGGED == 9, "DumpState writes phase, four slots, stats, field and story lines");
+    CHECK(NLOGGED > 8 && strstr(LOGGED[8], "DBZTT story state=0"), "dump story line");
     CHECK(NLOGGED > 0 && strstr(LOGGED[0], "phase=battle") && strstr(LOGGED[0], "fingerprint=1") &&
           strstr(LOGGED[0], "base=0x0973CF20") && strstr(LOGGED[0], "target=2") && strstr(LOGGED[0], "sides=1"),
           "dump phase/base/target line");
@@ -1181,7 +1182,7 @@ int main(void) {
         resetSaid(); NLOGGED = 0;
         oga::CM(oga::Command::DumpState);
         CHECK(NSPOKEN == 0, "named dump stays silent");
-        CHECK(NLOGGED == 8, "named dump keeps eight log lines");
+        CHECK(NLOGGED == 9, "named dump keeps nine log lines");
         CHECK(NLOGGED > 1 && strstr(LOGGED[1], "name=Goku") && strstr(LOGGED[2], "name=Dr. Gero") &&
               strstr(LOGGED[3], "name=Android #19") && strstr(LOGGED[4], "name=Saibamen"),
               "dump slot lines carry the resolved names");
@@ -1270,6 +1271,389 @@ int main(void) {
         CHECK(oga::AT(&h), "attach for stale named table");
         resetSaid(); oga::CM(oga::Command::WhereAmI);
         CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "stale named table with no battle context refuses");
+    }
+
+    // ---- 17. story scene reader (live-verified layout; docs/research/dbztt-story.md) ----
+    // Synthetic cutscene UI: layer -> dialogue node -> link node -> narration object, with
+    // the story message table as MSG_TABLES[1] and a planted story-script id run in RAM.
+    {
+        const uint32_t ST_LAYER = 0x08E22000u, ST_NODE = 0x08F10000u;
+        const uint32_t ST_LINK = 0x08F11000u, ST_NARR = 0x08F12000u;
+        const uint32_t ST_TABLE = 0x08C90000u, ST_STR = 0x08C94000u;
+        const uint32_t ST_MIN = 10000u, ST_MAX = 10050u;
+        const uint32_t ST_RUN = 0x08F20000u;   // planted script id run
+        uint32_t stCursor = 0;
+        auto beginStoryTables = [&]() {
+            beginNameTables();
+            put8(MTABLE, 100);            // live table header byte ('d'), checked by the story resolver
+            addMsg(1109, "Goku");
+            addMsg(1131, "Raditz");
+            put32(MSG_TABLES + 4u, ST_TABLE);
+            put8(ST_TABLE, 100);
+            put16(ST_TABLE + 2, (uint16_t) ST_MIN);
+            put16(ST_TABLE + 4, (uint16_t) ST_MAX);
+            put16(ST_TABLE + 8 + 4, 0);
+            stCursor = 0;
+        };
+        auto addStory = [&](uint32_t id, const char* text) {
+            put32(ST_TABLE + 0x48 + (id - ST_MIN) * 4u, 0x4000u + stCursor);
+            pututf16(ST_STR + stCursor, text);
+            stCursor += (uint32_t) (strlen(text) + 1) * 2u;
+        };
+        auto setStoryFrame = [&]() {
+            put32(0x08B63CD8u, ST_LAYER);
+            put32(ST_LAYER + 0x40u, 0x08AEC540u);
+            put32(ST_LAYER + 0x90u, ST_NODE);
+            put32(ST_NODE + 0x40u, 0x08AED040u);
+            put32(ST_NODE + 0x0Cu, ST_LINK);
+            put32(ST_LINK, ST_NARR);
+            put32(ST_NARR + 0x40u, 0x08AEE2F8u);
+            put32(ST_NARR + 0x44u, 0x08AEF150u);
+        };
+        auto setDialogue = [&](uint32_t nameId, uint32_t lineId) {
+            put32(ST_NODE + 0x18u, 0);   // live re-entry read 0 here while the box was showing
+            put32(ST_NODE + 0x90u, nameId);
+            put32(ST_NODE + 0x94u, lineId);
+            put32(ST_NARR + 0x98u, 0);
+        };
+        auto setNarration = [&](int count, uint32_t a, uint32_t b, uint32_t c) {
+            // Live narration pages clear the dialogue node's line/name ids (measured: the
+            // page dumps read node+0x90/0x94 = 0 while the narration box was showing).
+            put32(ST_NODE + 0x18u, 0);
+            put32(ST_NODE + 0x90u, 0);
+            put32(ST_NODE + 0x94u, 0);
+            put32(ST_NARR + 0x98u, (uint32_t) count);
+            put32(ST_NARR + 0x74u, a);
+            put32(ST_NARR + 0x78u, b);
+            put32(ST_NARR + 0x7Cu, c);
+        };
+        auto plantRun = [&]() {
+            for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 10010u + k);
+        };
+        auto buildStory = [&]() {
+            clearRam(); setFingerprints(); beginStoryTables();
+            addStory(10010, "Hello there.");
+            addStory(10011, "Next line.");
+            addStory(10012, "Third line.");
+            addStory(10020, "A long time ago...");
+            addStory(10021, "Goku set out on a journey.");
+            addStory(10022, "He met many people.");
+            { uint32_t start = stCursor; addStory(10023, "Where's he?"); put16(ST_STR + start + 5u * 2u, 0x2019u); }
+            addStory(10024, "Uh-oh, this is\nnot good...");
+            addStory(10025, "Last line.");
+            addStory(10040, "......");
+            addStory(10041, "\n \t\n");
+            plantRun();
+            setStoryFrame();
+        };
+
+        // No story box (field pause / map): the field layer is up but neither box is active.
+        buildStory();
+        setNarration(0, 0, 0, 0);
+        CHECK(oga::AT(&h), "attach for story no-box");
+        resetSaid(); oga::FR();
+        CHECK(strstr(SPOKEN[0], "Story") == nullptr, "no story box speaks no story line");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+              "field layer without a story box keeps the field pause refusal");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "outside a story scene the menu key is not a story command");
+
+        // Dialogue: entry says Story scene. then the line with the game's speaker name.
+        buildStory();
+        setDialogue(1109, 10010);
+        CHECK(oga::AT(&h), "attach for story dialogue");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
+              "story entry announces Story scene and the first named line");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "same story line stays quiet on later frames");
+
+        // Advancing to a new line speaks it once, with the new speaker.
+        setDialogue(1131, 10011);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Raditz: Next line.") == 0,
+              "new story line speaks with its own speaker");
+
+        // WhereAmI: line N of M from the planted run (10011 = line 2 of 16), then the line.
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 2 of 16.") == 0 &&
+              strcmp(SPOKEN[1], "Raditz: Next line.") == 0,
+              "WhereAmI reports line N of M and the current line");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 2 of 16.") == 0,
+              "Status reports the story position too");
+
+        // Re-read key repeats the current line, High (no dedup).
+        resetSaid(); oga::CM(oga::Command::NextUnactedAlly);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Raditz: Next line.") == 0,
+              "re-read repeats the current story line");
+
+        // Menu keys preview adjacent script lines without changing what the game shows.
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Third line.") == 0,
+              "next previews the following line");
+        resetSaid(); oga::CM(oga::Command::MenuPrev);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Hello there.") == 0,
+              "previous previews the preceding line");
+        resetSaid(); setDialogue(1131, 10010); oga::FR();
+        resetSaid(); oga::CM(oga::Command::MenuPrev);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Start of story scene.") == 0,
+              "previous at the start refuses");
+        setDialogue(1131, 10025); oga::FR();
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "End of story scene.") == 0,
+              "next at the end refuses");
+
+        // Narration page: three active segments (the prologue page), joined in order.
+        setNarration(3, 10020, 10021, 10022);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "A long time ago... Goku set out on a journey. He met many people.") == 0,
+              "narration page joins its three active segments without a speaker");
+        // The trailing slots keep stale ids; only the count decides what is active.
+        setNarration(1, 10012, 10021, 10022);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Third line.") == 0,
+              "narration count 1 ignores the stale trailing slots");
+
+        // Newlines fold, the curly apostrophe stays UTF-8, control-only lines are skipped.
+        setNarration(1, 10024, 0, 0);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Uh-oh, this is not good...") == 0,
+              "newlines fold to spaces");
+        setNarration(1, 10023, 0, 0);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Where") && strstr(SPOKEN[0], "s he?") &&
+              strstr(SPOKEN[0], "\xE2\x80\x99") != nullptr,
+              "curly apostrophe encodes as UTF-8");
+        setDialogue(0, 10040);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "punctuation-only line is skipped, not spoken");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
+              "active box with an unreadable line refuses");
+        setDialogue(0, 10041);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "control-only line is skipped");
+        // Nameless dialogue (name id 0 / unresolvable) omits the speaker; bad narration slot refuses.
+        setDialogue(0, 10010);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[1], "Hello there.") == 0,
+              "unnamed dialogue box speaks the line with no speaker prefix");
+        setNarration(2, 10020, 7777, 0);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "narration page with an out-of-table id refuses silently");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
+              "bad narration slot refuses on Status");
+        setNarration(4, 10020, 10021, 10022);
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
+              "narration count above 3 refuses");
+
+        // Wrong vtables / layer: nothing is a story scene.
+        buildStory();
+        setDialogue(1109, 10010);
+        put32(ST_LAYER + 0x40u, 0x08A84748u);   // main menu layer, not the story layer
+        CHECK(oga::AT(&h), "attach for wrong story layer");
+        resetSaid(); oga::FR();
+        CHECK(strstr(SPOKEN[0], "Story") == nullptr, "wrong layer vtable is not a story scene");
+        buildStory();
+        setDialogue(1109, 10010);
+        put32(ST_NODE + 0x40u, 0x12345678u);
+        CHECK(oga::AT(&h), "attach for wrong story node");
+        resetSaid(); oga::FR();
+        CHECK(strstr(SPOKEN[0], "Story") == nullptr, "wrong node vtable is not a story scene");
+
+        // No planted script run: the line still speaks, position falls back honestly.
+        buildStory();
+        for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 0);
+        setDialogue(1109, 10010);
+        CHECK(oga::AT(&h), "attach for story without script run");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
+              "without a script run the position falls back to Story scene.");
+
+        // Re-entering a scene speaks its lines again (dedup key carries the scene serial).
+        buildStory();
+        setDialogue(1109, 10010);
+        CHECK(oga::AT(&h), "attach for story re-entry");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0, "first entry speaks");
+        setNarration(0, 0, 0, 0);   // leave the scene
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "leaving the scene is silent");
+        setDialogue(1109, 10010);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
+              "re-entering the same scene speaks the line again");
+
+        // Story text goes to the log channel in DumpState too.
+        resetSaid(); NLOGGED = 0;
+        oga::CM(oga::Command::DumpState);
+        CHECK(NSPOKEN == 0 && NLOGGED > 0, "story DumpState is silent and logs");
+        bool storyLog = false;
+        for (int i = 0; i < NLOGGED; i++) if (strstr(LOGGED[i], "DBZTT story state=2")) storyLog = true;
+        CHECK(storyLog, "story dump line carries the live state");
+    }
+
+    // ---- 18. tutorial / help popup ("About Mission") ----
+    {
+        const uint32_t TUT_PTR_ = 0x08AEF84Cu;
+        const uint32_t TUT_OBJ = 0x08E24000u;
+        auto buildTutorial = [&]() {
+            clearRam(); setFingerprints(); beginNameTables();
+            put8(MTABLE, 100);
+            addMsg(13, "About Mission");
+            addMsg(23, "When a number of missions are accomplished,\nstage is cleared.");
+            addMsg(24, "Press the START button at any time to confirm the current Mission.");
+            put32(TUT_PTR_, TUT_OBJ);
+            put32(TUT_OBJ + 0x40u, 0x08A762A8u);
+            put32(TUT_OBJ + 0x388u, 0xFFFFFFFFu);
+            put32(TUT_OBJ + 0x38Cu, 0xFFFFFFFFu);
+        };
+        auto setTutorial = [&](uint32_t titleId, uint32_t bodyId) {
+            put32(TUT_OBJ + 0x38Cu, titleId);
+            put32(TUT_OBJ + 0x388u, bodyId);
+        };
+
+        // Inactive page: ids -1/-1 -> no tutorial speech.
+        buildTutorial();
+        CHECK(oga::AT(&h), "attach for tutorial inactive");
+        oga::FR();   // absorb the initial phase line
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "inactive tutorial page is silent");
+
+        // Page 1 appears: title + body in one announcement, once.
+        setTutorial(13, 23);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: About Mission. When a number of missions are accomplished, stage is cleared.") == 0,
+              "tutorial page announces title and body");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "same tutorial page stays quiet");
+        // Page 2: body changes, title same -> new announcement.
+        setTutorial(13, 24);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: About Mission. Press the START button at any time to confirm the current Mission.") == 0,
+              "next tutorial page announces its new body");
+        // WhereAmI / Status / re-read all give the current page; field cues stay quiet.
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: About Mission. Press the START button at any time to confirm the current Mission.") == 0,
+              "WhereAmI reads the current tutorial page");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Tutorial: About Mission.") != nullptr,
+              "Status reads the current tutorial page");
+        resetSaid(); oga::CM(oga::Command::NextUnactedAlly);
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Tutorial: About Mission.") != nullptr,
+              "re-read repeats the tutorial page");
+        // Field position present but tutorial popup owns the screen: no movement chatter.
+        put32(0x08B63CD8u, 0x08E22000u);
+        put32(0x08E22000u + 0x40u, 0x08AEC540u);
+        putf(0x08B6A08Cu, 1568.0f); putf(0x08B6A090u, -6.0f); putf(0x08B6A094u, 1148.0f);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "field movement chatter is suppressed while a tutorial shows");
+
+        // Body-only page (title -1): speaks the body with no title prefix.
+        setTutorial(0xFFFFFFFFu, 23);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: When a number of missions are accomplished, stage is cleared.") == 0,
+              "tutorial page without a title speaks the body only");
+
+        // Unreadable body id -> refusal, silent until asked.
+        setTutorial(13, 7777);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "tutorial page with an unresolvable body is silent");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Tutorial text not readable.") == 0,
+              "unreadable tutorial page refuses when asked");
+
+        // Wrong vtable: not a tutorial page.
+        buildTutorial();
+        setTutorial(13, 23);
+        put32(TUT_OBJ + 0x40u, 0x08AEC540u);
+        CHECK(oga::AT(&h), "attach for tutorial wrong vtable");
+        oga::FR();   // absorb the initial phase line
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "wrong tutorial vtable is silent");
+
+        // Leaving the page is silent and returns to the field reader.
+        buildTutorial();
+        setTutorial(13, 23);
+        CHECK(oga::AT(&h), "attach for tutorial leave");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Tutorial:") != nullptr, "tutorial speaks on entry");
+        setTutorial(0xFFFFFFFFu, 0xFFFFFFFFu);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "leaving the tutorial page is silent");
+    }
+
+    // ---- 19. mission title / objective list ----
+    {
+        const uint32_t MGR = 0x08E0D700u;
+        auto buildMission = [&]() {
+            clearRam(); setFingerprints(); beginNameTables();
+            put8(MTABLE, 100);
+            addMsg(66, "Find Gohan!!");
+            addMsg(67, "Head for Kame House!");
+            put32(0x08A7F708u, MGR);
+            put32(MGR + 0x4230u, 0);
+            // Live field screen: layer vtable plus a plausible position triple.
+            put32(0x08B63CD8u, 0x08E22000u);
+            put32(0x08E22000u + 0x40u, 0x08AEC540u);
+            putf(0x08B6A08Cu, 1568.0f);
+            putf(0x08B6A090u, -6.0f);
+            putf(0x08B6A094u, 1148.0f);
+        };
+        auto setMission = [&](uint32_t pack) { put32(MGR + 0x4230u, pack); };
+
+        // Mission starts on the field: screen line then mission line.
+        buildMission();
+        setMission(0x01u);   // byte 0 = 1 -> id 66
+        CHECK(oga::AT(&h), "attach for mission live");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Dragon Walker.") == 0 &&
+              strcmp(SPOKEN[1], "Mission: Find Gohan!!") == 0,
+              "mission announced on the field after the screen line");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "unchanged mission stays quiet");
+
+        // Ordered list change: two objectives joined in order.
+        setMission(0x0201u);   // ids 66, 67
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Mission: Find Gohan!! then Head for Kame House!") == 0,
+              "mission list change announces the ordered objectives");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 2 && strcmp(SPOKEN[0], "Mission: Find Gohan!! then Head for Kame House!") == 0,
+              "WhereAmI includes the mission line first");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN >= 2 && strcmp(SPOKEN[0], "Mission: Find Gohan!! then Head for Kame House!") == 0,
+              "Status includes the mission line first");
+
+        // Empty list: no mission line, cleared silently.
+        setMission(0u);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "cleared mission list is silent");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving.") == 0,
+              "with no mission WhereAmI is the field line alone");
+
+        // Unreadable id: fail closed.
+        setMission(0x99u);   // id 0xDA = 218, no text planted
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Mission text not readable.") == 0,
+              "unreadable mission id refuses when asked");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "unreadable mission id is not announced");
     }
 
     printf("%d checks, %d failed\n", n, fails);
