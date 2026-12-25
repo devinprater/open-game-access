@@ -180,3 +180,29 @@ the current code and the live docs it links. Companion records:
 - `scripts/gen-android-library.sh --check`: ok, the generated Kotlin matches the registry.
 - `scripts/check-no-roms.sh`: run on a clean archive of the commit.
 - `scripts/build-core.sh`: iOS device core archive builds with the new code.
+
+## Release v0.6.10 (verified 2026-12-24)
+
+Release: https://github.com/devinprater/open-game-access/releases/tag/v0.6.10
+(tag `v0.6.10` = `99c6824`; `git merge-base --is-ancestor` confirmed every adapter
+commit `661a725` through `99c6824` is inside the tag). Both assets were built by CI
+from the tag, downloaded back, and checked on the downloaded bytes:
+
+- `OpenGameAccess-v0.6.10.ipa`: 43,647,967 bytes,
+  sha256 `18561201f9f42ffb74fa6cc6583bdb9d6d3e5c07a63d16e6539178428d07b1d9`.
+  `scripts/verify-ipa.sh` PASS: platform `ios` (device), unsigned, gba-lua 207 files,
+  nes-lua 17 files, 33 cue WAVs, `oga_play_sound` present, no game data. The binary
+  carries 100 `oga::dbztt` symbols (including `kDbztt`) and the dbztt adapter strings
+  and description (126 string hits naming `dbztt` / Tenkaichi / Dragon Walker).
+- `app-gitHub-prod-debug.apk`: 69,675,385 bytes,
+  sha256 `9b4774cea9e6db6ad6054aee26d622025a468dd26d771d9a62583c602d16ef55`.
+  `dbztt` is in `classes16.dex` (the generated `AdapterLibraryData.kt` entry with the
+  Tenkaichi description) and in the arm64-v8a and x86_64
+  `libmelonDS-android-frontend.so` (14 dbztt strings each). The armeabi-v7a library
+  carries no PSP core (the Android PSP core builds for arm64-v8a only, with x86_64
+  present from the same build); the dex entry is ABI-independent.
+- Both files are also in Devin's Windows Downloads as
+  `OpenGameAccess-v0.6.10-dbztt.ipa` and `OpenGameAccess-v0.6.10-dbztt.apk` with the
+  same sha256 values above.
+
+Still not proven on hardware: no phone has run the dbztt reader yet.
