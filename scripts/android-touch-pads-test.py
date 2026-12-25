@@ -50,11 +50,15 @@ if len(sys.argv) > 1:
 os.chdir(ROOT)
 
 RECOGNIZER = "app/src/main/java/com/devin/opengameaccess/TouchPadRecognizer.kt"
+TOUCH_CONTROLS = "app/src/main/java/com/devin/opengameaccess/TouchControls.kt"
 OVERLAY = "app/src/main/java/com/devin/opengameaccess/ui/TouchControlsOverlay.kt"
 LAUNCHER = "app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
+SETTINGS = "app/src/main/java/com/devin/opengameaccess/ui/SettingsScreen.kt"
+GAME_OPTIONS = "app/src/main/java/com/devin/opengameaccess/ui/GameOptionsScreen.kt"
+ACTIVITY = "app/src/main/java/com/devin/opengameaccess/MainActivity.kt"
 TEST_SRC = "scripts/touch-pads-host-test/TouchPadsHostTest.kt"
 
-for rel in (RECOGNIZER, OVERLAY, LAUNCHER, TEST_SRC):
+for rel in (RECOGNIZER, TOUCH_CONTROLS, OVERLAY, LAUNCHER, SETTINGS, GAME_OPTIONS, ACTIVITY, TEST_SRC):
     if not os.path.exists(rel):
         print("!! %s is missing; refusing to report a pass" % rel)
         sys.exit(1)
@@ -137,6 +141,123 @@ def wiring_checks(raw):
             is not None,
         "overlay takes the per-game movement mapping":
             "movementInput: TouchControls.MovementInput" in s and s.count("movementInput") >= 2,
+        "latch changes are announced from the separator status line":
+            "TouchShoulderLatch.announcementText(" in s
+            and "if (line.isNotEmpty()) latestOnAnnounce.value(line)" in s
+            and "onAnnounce: (String) -> Unit" in s,
+    }
+
+
+def separator_slice(raw):
+    """The separator Box alone, between its own markers, comments stripped."""
+    a = raw.find("// Middle separator")
+    b = raw.find("// Right pad")
+    if a < 0 or b < 0 or b <= a:
+        return ""
+    return strip_comments(raw[a:b])
+
+
+def separator_checks(raw):
+    """Card 4's separator contract, returned as an ordered dict so the real
+    file and its mutants run the SAME gate."""
+    s = separator_slice(raw)
+    whole = strip_comments(raw)
+    return {
+        "separator spans the full screen height edge to edge":
+            "fillMaxHeight()" in s
+            and "Row(modifier = modifier.fillMaxSize())" in whole,
+        "separator width comes from a 48-64 dp preset, not a hardcoded dp":
+            "separatorWidth.widthDp.dp" in s
+            and re.search(r"\.width\(\s*\d+\.dp\s*\)", s) is None,
+        "separator is one clickable spoken element that opens options":
+            ".clickable(onClick = onOpenOptions)" in s
+            and "role = Role.Button" in s
+            and "contentDescription = buildString" in s,
+        "separator description is the status line: mode, latch, and the double-tap hint":
+            all(tok in s for tok in (
+                "Touch controls separator. ",
+                "if (status.isNotEmpty()) append(status)",
+                "if (latchLine.isNotEmpty()) append(latchLine)",
+                "Double tap for options.",
+            )),
+        "separator is a polite live region (status changes are spoken)":
+            "liveRegion = LiveRegionMode.Polite" in s,
+        "no adjustment gestures on the play surface or the separator":
+            not any(tok in s for tok in (
+                "pointerInput", "detectDragGestures", "draggable", "swipeable",
+                "detectTapGestures", "awaitPointerEvent",
+            )),
+    }
+
+
+def activity_checks(raw):
+    s = strip_comments(raw)
+    return {
+        "separator double-tap opens the game options menu, not Settings":
+            "onOpenTouchOptions = { showGameOptions = true }" in s
+            and "GameOptionsScreen(" in s
+            and "onOpenTouchOptions = { showSettings = true }" not in s,
+        "system Back leaves the game options menu before the other screens":
+            "BackHandler(enabled = showSettings || showGames || showGameOptions)" in s
+            and "showGameOptions -> showGameOptions = false" in s,
+        "game options announcements go through the app's speech bridge":
+            "announce = { text -> announceLine(text, true) }" in s,
+        "separator width preset changes are persisted from Settings":
+            "TouchControls.setSeparatorWidth(context, width)" in s
+            and "onSeparatorWidthChanged = { width ->" in s,
+    }
+
+
+def game_options_checks(raw):
+    s = strip_comments(raw)
+    return {
+        "game options screen is a titled spoken screen with a way back":
+            'text = "Game options"' in s
+            and "onClick = { onBack() }" in s
+            and "heading()" in s
+            and 'Text("Back to game"' in s,
+        "options screen writes the game's movement override through the hook":
+            "TouchControls.setMovementOverride(context, game!!.id, option)" in s
+            and "TouchControls.setMovementOverride(context, game!!.id, null)" in s
+            and "TouchControls.movementOverride(" in s
+            and "TouchControls.defaultMovementInput(" in s,
+        "options screen offers every movement mapping and use game default":
+            "TouchControls.MovementInput.values()" in s
+            and 'Text("Use game default"' in s,
+        "options screen speaks every change (bridge plus live region)":
+            "fun changed(line: String)" in s
+            and "announce(line)" in s
+            and "liveRegion = LiveRegionMode.Polite" in s
+            and 'changed("Movement pad for $gameName: $label.")' in s,
+        "options screen says so honestly when the game has no per-game options":
+            "This game has no per-game options yet." in s,
+    }
+
+
+def settings_checks(raw):
+    s = strip_comments(raw)
+    return {
+        "separator width presets live in Settings, never on the play surface":
+            "TouchControls.SeparatorWidth.values()" in s
+            and "onSeparatorWidthChanged(preset)" in s
+            and 'changed("Separator width: $label.")' in s,
+        "each width preset names its selected state for the screen reader":
+            'contentDescription =\n                            "Separator width, $label" + if (isSelected) ", selected." else "."' in s,
+    }
+
+
+def width_preset_checks(raw):
+    """The SeparatorWidth enum itself: the three presets, each inside 48-64 dp."""
+    s = strip_comments(raw)
+    m = re.search(r"enum class SeparatorWidth\(val widthDp: Int\)\s*\{(.*?)\}", s, re.S)
+    if not m:
+        return {"SeparatorWidth presets exist": False}
+    values = [int(v) for v in re.findall(r"\(\s*(\d+)\s*\)", m.group(1))]
+    return {
+        "SeparatorWidth has the three presets 48, 56, 64 dp":
+            values == [48, 56, 64],
+        "every SeparatorWidth preset is inside 48-64 dp":
+            len(values) > 0 and all(48 <= v <= 64 for v in values),
     }
 
 
@@ -146,6 +267,29 @@ recognizer_src = strip_comments(open(RECOGNIZER, encoding="utf-8").read())
 
 for name, ok in wiring_checks(overlay_raw).items():
     check(name, ok)
+for name, ok in separator_checks(overlay_raw).items():
+    check(name, ok)
+
+touch_controls_raw = open(TOUCH_CONTROLS, encoding="utf-8").read()
+settings_raw = open(SETTINGS, encoding="utf-8").read()
+game_options_raw = open(GAME_OPTIONS, encoding="utf-8").read()
+activity_raw = open(ACTIVITY, encoding="utf-8").read()
+
+for name, ok in width_preset_checks(touch_controls_raw).items():
+    check(name, ok)
+for name, ok in settings_checks(settings_raw).items():
+    check(name, ok)
+for name, ok in game_options_checks(game_options_raw).items():
+    check(name, ok)
+for name, ok in activity_checks(activity_raw).items():
+    check(name, ok)
+check(
+    "launcher passes the separator width preset and the speech callback to the overlay",
+    "separatorWidth = touchSeparatorWidth" in launcher_src
+    and "onAnnounce = { line -> say(line) }" in launcher_src
+    and "TouchControls.separatorWidth(context)" in launcher_src
+    and "val touchSeparatorWidth = remember(" in launcher_src,
+)
 
 check(
     "launcher resolves the movement mapping and passes it to the overlay",
@@ -375,6 +519,131 @@ try:
         "R2 shoulder mapping disabled",
         "TouchPadShoulder.R2 -> ControllerInput.TouchButton.R2",
         "TouchPadShoulder.R2 -> ControllerInput.TouchButton.R",
+    )
+
+    # ---- 5. mutation pass: the separator and options menu (card 4) ------
+
+    def mutate_gate(label, rel, old, new, gate, label_name):
+        """Mutate one line in another file and require THAT gate to fail.
+        Asserts the pattern matched exactly once and the file hash changed."""
+        path = os.path.join(ROOT, rel)
+        src = open(path, encoding="utf-8").read()
+        count = src.count(old)
+        if count != 1:
+            print("!! mutation %s: pattern matched %d times in %s, expected 1"
+                  % (label, count, rel))
+            fails.append("mutation " + label)
+            return
+        mutated = src.replace(old, new)
+        if hashlib.sha256(src.encode("utf-8")).hexdigest() == hashlib.sha256(mutated.encode("utf-8")).hexdigest():
+            print("!! mutation %s did not change the file" % label)
+            fails.append("mutation " + label)
+            return
+        result = gate(mutated)
+        detected = not all(result.values())
+        caught = [k for k, v in result.items() if not v]
+        check("%s mutation detected: %s" % (label_name, label), detected,
+              "%s gate still passed" % label_name if not detected else "")
+        if detected:
+            print("       caught by: %s" % caught[0])
+
+    mutate_gate(
+        "separator width hardcoded instead of a preset",
+        OVERLAY,
+        ".width(separatorWidth.widthDp.dp)",
+        ".width(56.dp)",
+        separator_checks, "separator",
+    )
+    mutate_gate(
+        "separator no longer spans the full height",
+        OVERLAY,
+        "                .width(separatorWidth.widthDp.dp)\n                .fillMaxHeight()\n                .background(Color(0xFF202020))",
+        "                .width(separatorWidth.widthDp.dp)\n                .height(200.dp)\n                .background(Color(0xFF202020))",
+        separator_checks, "separator",
+    )
+    mutate_gate(
+        "separator double-tap opens nothing",
+        OVERLAY,
+        ".clickable(onClick = onOpenOptions)",
+        ".clickable(onClick = {})",
+        separator_checks, "separator",
+    )
+    mutate_gate(
+        "movement mode dropped from the separator description",
+        OVERLAY,
+        "if (status.isNotEmpty()) append(status).append(' ')",
+        "if (false) append(status).append(' ')",
+        separator_checks, "separator",
+    )
+    mutate_gate(
+        "separator stops being a live region",
+        OVERLAY,
+        "liveRegion = LiveRegionMode.Polite",
+        "",
+        separator_checks, "separator",
+    )
+    mutate_gate(
+        "an adjustment gesture added to the separator",
+        OVERLAY,
+        ".clickable(onClick = onOpenOptions)",
+        ".pointerInput(Unit) {}\n                .clickable(onClick = onOpenOptions)",
+        separator_checks, "separator",
+    )
+    mutate_gate(
+        "latch announcement dropped from the separator",
+        OVERLAY,
+        "if (line.isNotEmpty()) latestOnAnnounce.value(line)",
+        "if (false) latestOnAnnounce.value(line)",
+        wiring_checks, "overlay",
+    )
+    mutate_gate(
+        "options menu reverted to the Settings screen",
+        ACTIVITY,
+        "onOpenTouchOptions = { showGameOptions = true }",
+        "onOpenTouchOptions = { showSettings = true }",
+        activity_checks, "activity",
+    )
+    mutate_gate(
+        "system Back no longer leaves the game options menu",
+        ACTIVITY,
+        "showGameOptions -> showGameOptions = false",
+        "showGameOptions -> Unit",
+        activity_checks, "activity",
+    )
+    mutate_gate(
+        "separator width change not persisted from Settings",
+        ACTIVITY,
+        "TouchControls.setSeparatorWidth(context, width)",
+        "Unit",
+        activity_checks, "activity",
+    )
+    mutate_gate(
+        "width preset outside the 48-64 dp rule",
+        TOUCH_CONTROLS,
+        "WIDE(64)",
+        "WIDE(72)",
+        width_preset_checks, "width preset",
+    )
+    mutate_gate(
+        "movement override write dropped from the options screen",
+        GAME_OPTIONS,
+        "TouchControls.setMovementOverride(context, game!!.id, option)",
+        "Unit",
+        game_options_checks, "game options",
+    )
+    mutate_gate(
+        "movement change no longer spoken from the options screen",
+        GAME_OPTIONS,
+        'changed("Movement pad for $gameName: $label.")',
+        "Unit",
+        game_options_checks, "game options",
+    )
+    mutate_gate(
+        "separator width button stops reporting its change",
+        SETTINGS,
+        "onSeparatorWidthChanged(preset)",
+        "Unit",
+        settings_checks, "settings",
     )
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

@@ -18,9 +18,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,11 +50,15 @@ import kotlinx.coroutines.launch
  *                  swipe-and-hold, and 2-finger tap Start / 3-finger tap
  *                  Select, counted as NEW touches.
  *   Middle strip   a REAL accessibility widget (not direct touch), full
- *                  screen height, 56 dp wide — SandFly speaks it, so the
- *                  player always knows where each side is. Its double-tap
- *                  is the screen reader's ordinary activate gesture and
- *                  opens the game options menu. Its status line also
- *                  carries the shoulder latch state (L/R held).
+ *                  screen height, 48–64 dp wide (a Settings preset, default
+ *                  56 dp) — SandFly speaks it, so the player always knows
+ *                  where each side is. Its double-tap is the screen reader's
+ *                  ordinary activate gesture and opens the game options
+ *                  menu. It is also the status line: the movement mode and
+ *                  the shoulder latch state (L/R held) live in its spoken
+ *                  description, and latch changes are announced as they
+ *                  happen. NO adjustment gestures on the strip or either pad
+ *                  (Devin, 2026-12-24): width is a Settings preset only.
  *   Right zone     a direct-touch face-button pad: swipes follow the
  *                  physical diamond (down = A, right = B, up = Y,
  *                  left = X), finger-count taps give 1 = A, 2 = B, 3 = Y,
@@ -84,6 +90,8 @@ fun TouchControlsOverlay(
     status: String,
     onOpenOptions: () -> Unit,
     movementInput: TouchControls.MovementInput = TouchControls.MovementInput.DPAD,
+    separatorWidth: TouchControls.SeparatorWidth = TouchControls.SeparatorWidth.STANDARD,
+    onAnnounce: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
@@ -92,13 +100,21 @@ fun TouchControlsOverlay(
     // the same wording).
     val shoulderLatch = remember { TouchShoulderLatch() }
     val latchLineState = remember { mutableStateOf("") }
+    val latestOnAnnounce = rememberUpdatedState(onAnnounce)
+    val previousLatched = remember { mutableStateOf(emptySet<TouchPadShoulder>()) }
     DisposableEffect(shoulderLatch) {
         shoulderLatch.onChange = { latched ->
             latchLineState.value = TouchShoulderLatch.statusText(latched)
+            // The strip is the status line, so a latch change is SPOKEN as
+            // it happens — not only when the player lands on the strip.
+            val line = TouchShoulderLatch.announcementText(previousLatched.value, latched)
+            if (line.isNotEmpty()) latestOnAnnounce.value(line)
+            previousLatched.value = latched
         }
         onDispose {
             shoulderLatch.onChange = null
             latchLineState.value = ""
+            previousLatched.value = emptySet()
         }
     }
     val latchLine = latchLineState.value
@@ -117,9 +133,13 @@ fun TouchControlsOverlay(
         )
 
         // Middle separator: the one screen-reader-native element here.
+        // ⛔ NO ADJUSTMENT GESTURES ON THE PLAY SURFACE: this strip answers
+        // the screen reader's activate (double-tap) and nothing else. Its
+        // width comes from a Settings preset and its full height runs edge
+        // to edge so no sideways swipe can slip around it.
         Box(
             modifier = Modifier
-                .width(56.dp)
+                .width(separatorWidth.widthDp.dp)
                 .fillMaxHeight()
                 .background(Color(0xFF202020))
                 .clickable(onClick = onOpenOptions)
@@ -131,6 +151,7 @@ fun TouchControlsOverlay(
                         append("Double tap for options.")
                     }
                     role = Role.Button
+                    liveRegion = LiveRegionMode.Polite
                 },
         )
 

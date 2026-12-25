@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
 import com.devin.opengameaccess.ui.AdapterGamesScreen
+import com.devin.opengameaccess.ui.GameOptionsScreen
 import com.devin.opengameaccess.ui.LauncherScreen
 import com.devin.opengameaccess.ui.ReadingLogScreen
 import com.devin.opengameaccess.ui.SettingsScreen
@@ -232,6 +233,11 @@ class MainActivity : ComponentActivity() {
 
         var showSettings by remember { mutableStateOf(false) }
         var showGames by remember { mutableStateOf(false) }
+        // The touch separator's double-tap target: the running game's spoken
+        // options menu (card 4). Opened from the play surface, never a game
+        // control; Back or "Back to game" returns to the launcher, and the
+        // game keeps running behind it.
+        var showGameOptions by remember { mutableStateOf(false) }
         // A DS library page's Load button (the DS half of the parity
         // program's Stage 2 load flow): the page names the game, the
         // launcher opens its picker for the game's ROM, and the pick
@@ -265,6 +271,7 @@ class MainActivity : ComponentActivity() {
         var gameSound by remember { mutableStateOf(GameSoundSettings.gameSoundEnabled(context)) }
         var showPicture by remember { mutableStateOf(DisplaySettings.showPicture(context)) }
         var touchControls by remember { mutableStateOf(TouchControls.enabled(context)) }
+        var separatorWidth by remember { mutableStateOf(TouchControls.separatorWidth(context)) }
 
         // ⛔ THE SYSTEM BACK BUTTON ENDS HERE FIRST (input parity, stage 1).
         // Until now nothing in the app touched the OnBackPressedDispatcher,
@@ -278,8 +285,24 @@ class MainActivity : ComponentActivity() {
         // are asked first. At the launcher itself nothing is enabled, the
         // dispatcher falls through, and Back leaves the app — the one
         // place that is the right answer.
-        BackHandler(enabled = showSettings || showGames) {
-            if (showSettings) showSettings = false else showGames = false
+        BackHandler(enabled = showSettings || showGames || showGameOptions) {
+            when {
+                showGameOptions -> showGameOptions = false
+                showSettings -> showSettings = false
+                else -> showGames = false
+            }
+        }
+
+        if (showGameOptions) {
+            GameOptionsScreen(
+                onBack = { showGameOptions = false },
+                onOpenSettings = {
+                    showGameOptions = false
+                    showSettings = true
+                },
+                announce = { text -> announceLine(text, true) },
+            )
+            return
         }
 
         if (showSettings) {
@@ -331,6 +354,11 @@ class MainActivity : ComponentActivity() {
                     touchControls = enabled
                     TouchControls.setEnabled(context, enabled)
                 },
+                separatorWidth = separatorWidth,
+                onSeparatorWidthChanged = { width ->
+                    separatorWidth = width
+                    TouchControls.setSeparatorWidth(context, width)
+                },
                 onBack = { showSettings = false },
             )
             return
@@ -358,10 +386,10 @@ class MainActivity : ComponentActivity() {
             onDsLoadRequestConsumed = { dsLoadRequest = null },
             showPicture = showPicture,
             touchControlsEnabled = touchControls,
-            // The overlay's separator double-tap: the game options menu.
-            // Until its own spoken menu lands (card 4), it opens Settings,
-            // which is a real spoken screen and keeps the game running.
-            onOpenTouchOptions = { showSettings = true },
+            // The overlay's separator double-tap: the running game's spoken
+            // options menu (card 4), a real spoken screen that keeps the
+            // game running.
+            onOpenTouchOptions = { showGameOptions = true },
             pendingRom = pendingRom,
             onPendingRomHandled = { pendingRom = null },
             onOpenSettings = { showSettings = true },

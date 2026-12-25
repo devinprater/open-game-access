@@ -675,6 +675,22 @@ class TouchShoulderLatch {
             1 -> "${latched.first().name} held."
             else -> latched.joinToString(" and ") { it.name } + " held."
         }
+
+        /**
+         * The spoken line for a latch CHANGE — the separator's status line
+         * announces this. Empty when nothing changed, so a no-op callback can
+         * never speak. A latch says "L held."; an unlatch says "L released.";
+         * several at once name them all ("L and R held." / "L and R released.").
+         */
+        fun announcementText(previous: Set<TouchPadShoulder>, current: Set<TouchPadShoulder>): String {
+            val added = current.filter { it !in previous }
+            val removed = previous.filter { it !in current }
+            if (added.isEmpty() && removed.isEmpty()) return ""
+            val parts = mutableListOf<String>()
+            if (added.isNotEmpty()) parts.add(added.joinToString(" and ") { it.name } + " held.")
+            if (removed.isNotEmpty()) parts.add(removed.joinToString(" and ") { it.name } + " released.")
+            return parts.joinToString(" ")
+        }
     }
 }
 

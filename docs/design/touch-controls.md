@@ -1,8 +1,8 @@
 # Accessible touch controls: input path and foundation
 
-Status: foundation and the two pads (cards 1–2) and the shoulders and
-system buttons (card 3) landed on branch `touch-controls-sandfly`
-(2026-12-24).
+Status: foundation and the two pads (cards 1–2), the shoulders and
+system buttons (card 3), and the separator strip and game options menu
+(card 4) landed on branch `touch-controls-sandfly` (2026-12-24).
 The design authority is Devin's `/home/devin/oga-touch-handoff/CONTROLS.md`
 from the handoff; this document records what the foundation card found in
 the Android app and what it landed, so the pad, shoulder and separator
@@ -103,11 +103,8 @@ cards build on one shared plumbing layer.
 - Card 2 (pads): landed — see "Card 2: the two pads" below.
 - Card 3 (shoulders): landed — see "Card 3: shoulders and system
   buttons" below.
-- Card 4 (separator and options): the separator's spoken status line and
-  the game options menu, plus any width presets kept in Settings (never
-  on the play surface). Card 4 reads the latch wording from
-  `TouchShoulderLatch.statusText()` (already shown in the separator's
-  content description) and announces changes through SandFly.
+- Card 4 (separator and options): landed — see "Card 4: the separator
+  strip and game options menu" below.
 
 ## Honest limits of this card
 
@@ -260,3 +257,109 @@ the shared latch, and the R2 mapping.
   test.
 - Speech of latch changes is card 4's separator job; this card exposes
   the state and puts it in the separator's content description.
+
+## Card 4: the separator strip and game options menu
+
+The middle separator is the piece that makes the two-pad layout
+trustworthy for a blind player, so it is a real accessibility widget,
+not a direct-touch surface — and nothing else.
+
+- **Full height, edge to edge.** The strip is a `Box` inside the
+  overlay's full-screen `Row`, with `fillMaxHeight()` and the pads
+  `weight(1f)` beside it; no gaps above or below, so a sideways swipe
+  crossing the middle always meets the spoken widget.
+- **Width is a preset, 48–64 dp.** `TouchControls.SeparatorWidth` has
+  exactly three values — `NARROW(48)`, `STANDARD(56)`, `WIDE(64)` — and
+  the enum is the whole range, so no stored value can leave the 48–64 dp
+  rule. `TouchControls.separatorWidth(context)` reads it (default
+  `STANDARD`), `setSeparatorWidth` writes it, and `LauncherScreen` passes
+  it to the overlay. The presets live in Settings under "Separator
+  width" as three named buttons (each saying which one is selected), and
+  every change is announced through the screen's usual live region and
+  speech path. **No adjustment gestures on the play surface** (Devin,
+  2026-12-24): the strip answers the screen reader's activate gesture
+  only.
+- **One spoken, clickable element.** The strip carries
+  `contentDescription`, `role = Role.Button`, a click action wired to
+  `onOpenOptions`, and `liveRegion = LiveRegionMode.Polite`. Its
+  description is the status line: "Touch controls separator." then the
+  movement mode ("Movement: D-pad." / "Movement: analog."), the shoulder
+  latch wording from card 3 ("L held.", "R held.", "L and R held."), and
+  "Double tap for options."
+- **Latch changes are spoken as they happen.** Card 3's
+  `TouchShoulderLatch` fires `onChange` on every latch/unlatch; the
+  overlay turns each change into a line with the pure helper
+  `TouchShoulderLatch.announcementText(previous, current)` ("L held.",
+  "L released.", "R held.", "L and R held.", "L and R released.", and
+  empty when nothing changed) and calls the overlay's `onAnnounce`
+  callback — `LauncherScreen` passes `say`, so the line goes through the
+  app's speech path (and the reading log) like every other launcher line.
+  Mode changes are announced where they are changed, in the options
+  screen below.
+- **Double-tap opens the game options menu.** `MainActivity` owns
+  `showGameOptions`; the strip's `onOpenTouchOptions` sets it, system
+  Back leaves it first, and `ui/GameOptionsScreen.kt` is the standard
+  spoken screen: a "Game options" heading, "Back to game", and the
+  running game's per-game touch option — which control the left pad
+  drives for THIS game (`Movement pad for <game>: D-pad / analog
+  stick`, or "Use game default" to clear the override), written through
+  the foundation card's mapping hook (`TouchControls.movementOverride`,
+  `defaultMovementInput`, `setMovementOverride`). Every change is
+  announced twice, the Per Game Settings pattern: through the app's
+  speech bridge and a polite live-region line. A game with no adapter id
+  says "This game has no per-game options yet." rather than showing dead
+  controls. An "App settings" button leads to the global Settings screen
+  (where the separator width presets live); the game keeps running
+  behind the menu.
+
+### Verification (card 4)
+
+`scripts/android-touch-pads-test.sh` (in `adapter-tests.sh`) now also
+proves the separator contract:
+
+- Host assertions on `TouchShoulderLatch.announcementText`: latching L
+  announces "L held.", no change announces nothing, releasing L
+  announces "L released.", latching R while L is held announces only the
+  new R, releasing one of two names the one released, clearing both
+  names both, and a recorded latch stream (latch L, latch R, release L,
+  clear) speaks "L held. R held. L released. R released.". The host
+  suite now runs 225 assertions.
+- Static gate checks: the strip spans full height edge to edge; its
+  width comes from the `SeparatorWidth` preset, not a hardcoded dp; it is
+  one clickable spoken element with the options action, button role and
+  the status-line description (mode, latch, double-tap hint); it is a
+  polite live region; it carries no adjustment gestures; latch changes
+  are announced; `MainActivity` opens the game options screen (not
+  Settings) from the strip and Back leaves it first; the options screen
+  has a heading and a way back, writes and clears the per-game movement
+  override through the hook, offers every mapping, and announces every
+  change; Settings has the three width presets with selected-state
+  descriptions and persists them; `LauncherScreen` passes the width
+  preset and the speech callback; the enum is exactly 48/56/64 dp and
+  every value is inside 48–64 dp.
+- Mutation pass: seven separator mutations (hardcoded width, height cut
+  short, click action dropped, mode dropped from the description, live
+  region removed, an adjustment gesture added, latch announcement
+  dropped), three activity mutations (options reverted to Settings, Back
+  handler dropped, width not persisted), two options-screen mutations
+  (override write dropped, change not spoken), a Settings mutation
+  (width button stops reporting) and a preset-range mutation
+  (`WIDE(64)` → `WIDE(72)`); the first run of the gate let three
+  mutations through (a substring check matched the mutated line) and the
+  checks were tightened until all of them failed the gate.
+
+### Honest limits of card 4
+
+- Everything here is host- or statically verified: the Compose screens
+  compiled in the local Android build and the APK's dex carries the new
+  classes, but what SandFly/TalkBack actually focus and say on the phone
+  — whether the strip is easy to land on, whether the double-tap is
+  comfortable at each preset width — waits for Devin's hand on the glass.
+- The strip's "mode" line names the movement mapping only; there are no
+  other play-surface modes yet.
+- Speech of the latch and options changes goes through OGA's existing
+  speech path in this card. The SandFly speech channel is card 5; once
+  it lands, these lines ride it like any other app line when SandFly is
+  chosen.
+- Turning touch controls off from the options menu is not offered here;
+  the options screen links to Settings, where the switch lives.

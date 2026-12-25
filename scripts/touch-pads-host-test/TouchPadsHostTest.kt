@@ -797,6 +797,61 @@ private fun shoulderTests() {
     }
 }
 
+// The separator's spoken status line (card 4): the wording for a latch
+// CHANGE. The strip is a live region and announces these as they happen.
+private fun separatorStatusTests() {
+    println("== separator status line ==")
+    val empty = emptySet<TouchPadShoulder>()
+    val l = setOf(TouchPadShoulder.L)
+    val r = setOf(TouchPadShoulder.R)
+    val lr = setOf(TouchPadShoulder.L, TouchPadShoulder.R)
+    expect(
+        "latching L announces L held",
+        TouchShoulderLatch.announcementText(empty, l) == "L held.",
+    )
+    expect(
+        "no latch change announces nothing",
+        TouchShoulderLatch.announcementText(l, l) == "",
+    )
+    expect(
+        "releasing L announces L released",
+        TouchShoulderLatch.announcementText(l, empty) == "L released.",
+    )
+    expect(
+        "latching R while L is held announces only the new R",
+        TouchShoulderLatch.announcementText(l, lr) == "R held.",
+    )
+    expect(
+        "releasing one of two names the one released",
+        TouchShoulderLatch.announcementText(lr, r) == "L released.",
+    )
+    expect(
+        "clearing both latches names both",
+        TouchShoulderLatch.announcementText(lr, empty) == "L and R released.",
+    )
+    expect(
+        "both latched at once names both",
+        TouchShoulderLatch.announcementText(empty, lr) == "L and R held.",
+    )
+    // The latch's own onChange fires the same wording the strip shows.
+    val latch = TouchShoulderLatch()
+    val spoken = ArrayList<String>()
+    var prev: Set<TouchPadShoulder> = emptySet()
+    latch.onChange = { latched ->
+        val line = TouchShoulderLatch.announcementText(prev, latched)
+        if (line.isNotEmpty()) spoken.add(line)
+        prev = latched
+    }
+    latch.latch(TouchPadShoulder.L)
+    latch.latch(TouchPadShoulder.R)
+    latch.release(TouchPadShoulder.L)
+    latch.clear()
+    expect(
+        "latch change stream speaks held, held, released, released",
+        spoken == listOf("L held.", "R held.", "L released.", "R released."),
+    ) { spoken.toString() }
+}
+
 private fun cancelTests() {
     println("== cancel ==")
     val pad = movementPad()
@@ -814,6 +869,7 @@ fun main() {
     movementTests()
     faceTests()
     shoulderTests()
+    separatorStatusTests()
     cancelTests()
     println()
     println("$checks checks, $failures failure(s)")

@@ -79,14 +79,19 @@ object TouchControls {
      * default (N64 is analog-only in practice, every other console here
      * starts on the D-pad).
      */
-    fun movementInput(context: Context, gameId: String?, systemId: Int): MovementInput {
-        if (!gameId.isNullOrBlank()) {
-            val stored = prefs(context).getString(KEY_MOVEMENT_PREFIX + gameId, null)
-            if (stored != null) {
-                MovementInput.values().firstOrNull { it.name == stored }?.let { return it }
-            }
-            defaultMovementByGame[gameId]?.let { return it }
-        }
+    fun movementInput(context: Context, gameId: String?, systemId: Int): MovementInput =
+        movementOverride(context, gameId) ?: defaultMovementInput(gameId, systemId)
+
+    /** The stored per-game override, or null when the game follows its default. */
+    fun movementOverride(context: Context, gameId: String?): MovementInput? {
+        if (gameId.isNullOrBlank()) return null
+        val stored = prefs(context).getString(KEY_MOVEMENT_PREFIX + gameId, null)
+        return MovementInput.values().firstOrNull { it.name == stored }
+    }
+
+    /** The default a game uses with no override: game default, else console default. */
+    fun defaultMovementInput(gameId: String?, systemId: Int): MovementInput {
+        if (!gameId.isNullOrBlank()) defaultMovementByGame[gameId]?.let { return it }
         return when (systemId) {
             SystemRegistry.SYS_N64 -> MovementInput.ANALOG
             else -> MovementInput.DPAD
@@ -102,6 +107,34 @@ object TouchControls {
         val key = KEY_MOVEMENT_PREFIX + gameId
         if (input == null) editor.remove(key) else editor.putString(key, input.name)
         editor.apply()
+    }
+
+    // ---- the separator strip's width preset ---------------------------------
+
+    private const val KEY_SEPARATOR_WIDTH="touch_separator_width"
+
+    /**
+     * The middle separator strip's width, as presets only (48, 56, 64 dp).
+     * Devin's rule (2026-12-24): a reliable double-tap target — 48 dp is
+     * Android's minimum touch target, about 9 mm — small enough not to steal
+     * touch area from the pads, so 48–64 dp in landscape. Width is adjusted
+     * HERE, in Settings, never on the play surface: a mid-game swipe-adjusted
+     * strip could be taken for a button press. The enum values are the whole
+     * range, so no stored value can ever fall outside 48–64 dp.
+     */
+    enum class SeparatorWidth(val widthDp: Int) {
+        NARROW(48),
+        STANDARD(56),
+        WIDE(64),
+    }
+
+    fun separatorWidth(context: Context): SeparatorWidth {
+        val stored = prefs(context).getString(KEY_SEPARATOR_WIDTH, null)
+        return SeparatorWidth.values().firstOrNull { it.name == stored } ?: SeparatorWidth.STANDARD
+    }
+
+    fun setSeparatorWidth(context: Context, width: SeparatorWidth) {
+        prefs(context).edit().putString(KEY_SEPARATOR_WIDTH, width.name).apply()
     }
 
     /** The running game's adapter id, or null when it has no reader. */

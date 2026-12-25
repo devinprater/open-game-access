@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.devin.opengameaccess.TouchControls
 
 /**
  * Settings, mirroring iOS's SettingsView as far as the Android path can honestly go.
@@ -82,6 +83,8 @@ fun SettingsScreen(
     onShowPictureChanged: (Boolean) -> Unit,
     touchControlsEnabled: Boolean = false,
     onTouchControlsChanged: (Boolean) -> Unit = {},
+    separatorWidth: TouchControls.SeparatorWidth = TouchControls.SeparatorWidth.STANDARD,
+    onSeparatorWidthChanged: (TouchControls.SeparatorWidth) -> Unit = {},
     pspRunning: Boolean,
     onSaveState: () -> Boolean,
     onLoadState: () -> Boolean,
@@ -257,6 +260,39 @@ fun SettingsScreen(
             fontSize = 14.sp,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
         )
+
+        Text(
+            text = "Separator width",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = "The spoken strip between the two touch pads. Presets only: " +
+                "48 dp is Android's minimum reliable double-tap target, and 64 dp " +
+                "is the widest the strip may be before it takes touch area from " +
+                "the pads. Width is set here, never on the play surface.",
+            fontSize = 14.sp,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
+        )
+        for (preset in TouchControls.SeparatorWidth.values()) {
+            val isSelected = preset == separatorWidth
+            val label = separatorWidthLabel(preset)
+            Button(
+                onClick = {
+                    onSeparatorWidthChanged(preset)
+                    changed("Separator width: $label.")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        contentDescription =
+                            "Separator width, $label" + if (isSelected) ", selected." else "."
+                    },
+            ) {
+                Text(if (isSelected) "$label — selected" else label, fontSize = 16.sp)
+            }
+        }
 
         Text(
             text = "Battle cues",
@@ -481,4 +517,11 @@ fun SettingsScreen(
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
         )
     }
+}
+
+/** The words a separator-width preset is spoken with. */
+private fun separatorWidthLabel(width: TouchControls.SeparatorWidth): String = when (width) {
+    TouchControls.SeparatorWidth.NARROW -> "Narrow, 48 dp"
+    TouchControls.SeparatorWidth.STANDARD -> "Standard, 56 dp"
+    TouchControls.SeparatorWidth.WIDE -> "Wide, 64 dp"
 }

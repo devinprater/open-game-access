@@ -207,6 +207,12 @@ fun LauncherScreen(
         )
     }
 
+    // The separator strip's width preset (Settings > Touch controls), read
+    // while the overlay is composed so a preset change follows the game.
+    val touchSeparatorWidth = remember(touchControlsEnabled, anyRunning) {
+        TouchControls.separatorWidth(context)
+    }
+
     // The frame clocks: one emulated frame per Compose frame while a
     // game runs, one clock per session. iOS drives its frames from a
     // CADisplayLink the session starts in start() (GameSession's
@@ -1215,6 +1221,8 @@ fun LauncherScreen(
             status = touchStatus,
             onOpenOptions = onOpenTouchOptions,
             movementInput = touchMovementInput,
+            separatorWidth = touchSeparatorWidth,
+            onAnnounce = { line -> say(line) },
             modifier = Modifier.fillMaxSize(),
         )
         DisposableEffect(Unit) {
