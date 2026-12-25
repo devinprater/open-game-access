@@ -166,6 +166,42 @@ twice" note could not be reproduced; treat the block's meaning as unresolved.
 - **Result**: context state 7 + record -> WIN/LOSE and the printed stats (`live` on
   both result dumps).
 
+## Menus — measured map (menu card, live-verified)
+
+Research record with the screenshots and scoped negatives:
+`docs/research/dbztt-menus.md`. Every cursor below was found by stepping the D-pad,
+photographing the highlighted row, and matching the RAM value to that row.
+
+- **Active UI layer** — static `0x08B63CD8` -> layer object (moves). `layer+0x40` is
+  the screen's vtable (build-constant), `layer+0x14` is the screen's main context.
+- **Main Menu** — vtable `0x08A84748`; ctx = `R32(layer+0x14)` (moves: `0x08FE7140`
+  and `0x08FE7100` seen on two entries of the same run). Cursor row = `ctx+0x70`
+  (0..3 within the 4 visible rows); scroll window = `ctx+0x74` (5 slots, `win[0]` =
+  top visible item index); item = `win[row]` — read the pair, the row is not the item
+  index. 6 items: Dragon Walker, Battle Selection, Free Battle, Multiplayer,
+  Customize, Training.
+- **1P pause menu** — ui root `R32(0x08A7B850)`; cursor = `R32(ui+0x7C0)` (0..5).
+  6 rows: Continue Battle, View Skill Data, CPU, Reset standing location, Re-select
+  Character, Return to Main Menu.
+- **Post-battle menu** — state 7; `mc=R32(ui+0x810)`; cursor = `R32(mc+0x6C)` (0..3).
+  4 rows: Rematch, Change Character, Rearrange Team, Return to Main Menu.
+- **Character Select, Customize flow** — vtable `0x08A8E1E8`; `cs=R32(0x08E33C9C)`
+  (moves; `0x095A0500` this session). Mode word `cs+0x78`: 1 = roster grid (cursor
+  `cs+0x90`, 0..47), 4 = Custom panel (cursor `cs+0x9C`, 0..3: Distribute D-Points,
+  Customize 1..3), other = Customize submenu (`cu=R32(0x08E33CC0)`, active
+  `R32(cu+0x90)==4`, cursor `cu+0x8C`, 2 rows: Customize Character, Item Shop).
+  Player name = text node at `R32(cs+0x68)`: id word at +0, UTF-16 text at +4.
+  `FUN_08a02a3c`'s `ctx+0x68` is `cs+0x90` (`ctx = cs+0x28`) — resolved live.
+- **Character Select, Training / Free Battle flow** — vtable `0x08A8FEB8`;
+  `st=R32(R32(layer+0x14)+0xD0)`; `gc=R32(st+0x14)`. Mode word `gc+0x78`: 0 = team
+  setup (focused panel `gc+0x8C`, 0..3: 1P, 2P CPU, 3P CPU, 4P CPU), 1 = roster grid
+  (cursor `gc+0x90`, same 48 cells / 47 names), 2 = Select Form, 3 = Select Color
+  (not mapped — refuse). Player name node `R32(gc+0x68)`.
+- **Roster names** — 47 display slots read off the screen (the RAM table is packed and
+  pointer-free): the full table is in the adapter (`kRosterName`) and
+  `docs/research/dbztt-menus.md`. 18 slots had no name plate ("?" portrait) on the
+  measured save and speak "Locked."; no lock flag was found in RAM.
+
 ## What is NOT in the adapter (honest refusals)
 
 - **Fighter identity** (which character is in which slot): unresolved; fighters are
@@ -173,12 +209,15 @@ twice" note could not be reproduced; treat the block's meaning as unresolved.
   name, but no stable name->slot map was verified.
 - **Story battle team membership**: target-derived rule measured in Free Battle and
   Training; not observed in a story battle (see above).
-- **Menu rows/cursors**: the main menu, the 1P battle pause menu and the post-battle
-  menu (`Rematch / Change Character / Rearrange Team / Return to Main Menu`, reached
-  live) have no confirmed cursor address; the four menu commands answer
-  `Menu rows are not tracked yet.` The post-battle menu also could still show
-  context state 7 in the captured dump, so the adapter cannot separate it from the
-  result screen yet.
+- **Menus not mapped**: Select Form and Select Color sub-panels, the Training mode
+  menu (Battle Guide / Free Training), Battle Selection, Free Battle, Multiplayer,
+  stage select, Dragon Walker chapter select, the Customize stat gauges (attack /
+  defense / technic / DP) and the tutorial overlay pages refuse with
+  `This menu is not tracked yet.` or are silent. Menus are read only for: Main Menu,
+  1P pause, post-battle, Customize submenu, Character Select (roster grid, Custom
+  panel, team setup panel row). The post-battle menu and the result screen share
+  context state 7; the adapter announces the result line and then the post-battle
+  menu row when the menu context `ui+0x810` holds a valid cursor.
 - **Story dialogue / current-line cursor**: unresolved; the resident script region
   is not spoken from.
 - **Cue snapshot**: none yet (no host-side audio cue data).
@@ -204,6 +243,13 @@ twice" note could not be reproduced; treat the block's meaning as unresolved.
 | `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` |
 | `FP_UI_NAME` / `FP_ROSTER` | `0x08A73AD0` / `0x08C85C82` |
 | `MENU_SENTINEL` | `0x3F800000` (legacy fixed array only) |
+| `LAYER_PTR` | `0x08B63CD8` (static -> active UI layer) |
+| `VT_MAINMENU` / `VT_CHARSEL` / `VT_LOBBYFLOW` | `0x08A84748` / `0x08A8E1E8` / `0x08A8FEB8` (`layer+0x40`) |
+| `M_CTX` / `M_ROW` / `M_WIN` / `M_MODE` | `+0x14` / `+0x70` / `+0x74` / `+0x78` |
+| `M_NAMEPTR` / `M_PANEL` / `M_SEL` / `M_CUSTCUR` | `+0x68` / `+0x8C` / `+0x90` / `+0x9C` |
+| `M_STATE` / `M_STATE_GRID` | `+0xD0` / `+0x14` |
+| `CS_CTX_PTR` / `CU_CTX_PTR` / `CU_ACTIVE` / `CU_CUR` | `0x08E33C9C` / `0x08E33CC0` / `+0x90` / `+0x8C` |
+| `PAUSE_CUR` / `MENU_CTX_UI` / `POST_CUR` | `0x7C0` (ui root) / `0x810` (ui root) / `+0x6C` |
 
 ## Live verification reached (battle-reader card, 2026-12-24)
 

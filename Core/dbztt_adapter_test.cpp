@@ -410,8 +410,8 @@ int main(void) {
     resetSaid(); oga::FR();
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
           "Battle paused. Continue Battle, View Skill Data, CPU, Reset standing location, "
-          "Re-select Character, Return to Main Menu. Menu rows are not tracked yet.") == 0,
-          "pause entry names the pause menu");
+          "Re-select Character, Return to Main Menu.") == 0,
+          "pause entry names the pause menu (no ui root: no cursor row)");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strncmp(SPOKEN[0], "Battle paused.", 13) == 0, "WhereAmI while paused");
     put32(BTL_BASE + 0x610, 0);
@@ -569,6 +569,238 @@ int main(void) {
             oga::DT();
             oga::announce_destroy(q);
         }
+    }
+
+    // ---- 14. menu readers (measured live in PPSSPP; docs/research/dbztt-menus.md) ----
+    {
+        // Main Menu: layer -> ctx -> row (+0x70) and the 5-slot scroll window (+0x74).
+        // Fixture helper: put a Main Menu state in synthetic RAM.
+        auto buildMainMenu = [](int row, int selIndex) {
+            uint32_t layer = 0x08E33A00u, ctx = 0x08FE7100u;
+            put32(0x08B63CD8u, layer);
+            put32(layer + 0x40, 0x08A84748u);
+            put32(layer + 0x14, ctx);
+            int top = selIndex - row;
+            if (top < 0) top = 0;
+            put32(ctx + 0x70, (uint32_t) row);
+            for (int i = 0; i < 5; i++) put32(ctx + 0x74 + i * 4, (uint32_t) (top + i));
+        };
+        clearRam(); setFingerprints(); buildMainMenu(0, 0);
+        CHECK(oga::AT(&h), "attach for main menu");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Dragon Walker, 1 of 6.") == 0,
+              "main menu entry names the row");
+        buildMainMenu(1, 1); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle Selection.") == 0,
+              "main menu row change speaks the row only");
+        buildMainMenu(3, 3); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Multiplayer.") == 0, "main menu row 4");
+        buildMainMenu(3, 4); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Customize.") == 0,
+              "main menu scrolled window resolves the item index");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Customize, 5 of 6.") == 0,
+              "menu key re-reads the main menu row");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Customize, 5 of 6.") == 0,
+              "WhereAmI on the main menu");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "main menu does not repeat");
+        // A non-consecutive window is not a main menu (refuses).
+        clearRam(); setFingerprints();
+        put32(0x08B63CD8u, 0x08E33A00u);
+        put32(0x08E33A00u + 0x40, 0x08A84748u);
+        put32(0x08E33A00u + 0x14, 0x08FE7100u);
+        put32(0x08FE7100u + 0x70, 0);
+        put32(0x08FE7100u + 0x74, 0); put32(0x08FE7100u + 0x78, 1); put32(0x08FE7100u + 0x7C, 2);
+        put32(0x08FE7100u + 0x80, 9); put32(0x08FE7100u + 0x84, 4);
+        CHECK(oga::AT(&h), "attach for bad window");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "non-consecutive scroll window is not a main menu");
+
+        // 1P pause menu: ui root + 0x7C0 cursor (6 rows), battle still live (state 4).
+        buildBattle();
+        put32(UI_PTR, UI);
+        put32(UI + 0x7C0, 0);
+        put32(BTL_BASE + 0x610, 8);
+        CHECK(oga::AT(&h), "attach for pause cursor");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. Continue Battle, 1 of 6.") == 0,
+              "pause entry names the cursor row");
+        put32(UI + 0x7C0, 5); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Return to Main Menu.") == 0,
+              "pause cursor row change");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. Return to Main Menu, 6 of 6.") == 0,
+              "pause WhereAmI names the row");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. Return to Main Menu, 6 of 6.") == 0,
+              "pause menu key re-reads the row");
+        put32(UI + 0x7C0, 9); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "an out-of-range pause cursor refuses instead of guessing");
+        // Paused with no UI root: the phase line still names the rows, and the menu keys refuse.
+        clearRam(); setFingerprints();
+        put32(CTX_PTR, CTX); setCtx(4, 60);
+        setFighterAt(BTL_BASE, 0, 29060, 30000, 40040, 100000);
+        setFighterAt(BTL_BASE, 1, 15000, 30000, 1000, 100000);
+        setFighterAt(BTL_BASE, 2, 28690, 30000, 86060, 100000);
+        setFighterAt(BTL_BASE, 3, 12840, 30000, 79920, 100000);
+        setManager(BTL_BASE, 2);
+        put32(BTL_BASE + 0x610, 8);
+        CHECK(oga::AT(&h), "attach for pause without ui root");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Battle paused. Continue Battle, View Skill Data, CPU, Reset standing location, "
+              "Re-select Character, Return to Main Menu.") == 0,
+              "pause without a readable cursor still names the rows");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "pause without a readable cursor refuses the menu key");
+
+        // Post-battle menu: state 7, result record, ui+0x810 -> menu ctx, cursor at +0x6C.
+        clearRam(); setFingerprints();
+        put32(CTX_PTR, CTX); setCtx(7, 0);
+        put32(UI_PTR, UI);
+        setResult(false, 39, 7, 9050, 11209, 112, 3079);
+        put32(UI + 0x810, 0x09A4F880u);
+        put32(0x09A4F880u + 0x6C, 2);
+        CHECK(oga::AT(&h), "attach for post-battle menu");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strncmp(SPOKEN[0], "Result. You lose.", 17) == 0 &&
+              strcmp(SPOKEN[1], "Post-battle menu. Rearrange Team, 3 of 4.") == 0,
+              "post-battle menu entry follows the result line");
+        put32(0x09A4F880u + 0x6C, 3); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Return to Main Menu.") == 0,
+              "post-battle cursor row change");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strncmp(SPOKEN[0], "Result. You lose.", 17) == 0 &&
+              strstr(SPOKEN[0], "Post-battle menu. Return to Main Menu, 4 of 4.") != nullptr,
+              "WhereAmI keeps the result and names the post-battle row");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Post-battle menu. Return to Main Menu, 4 of 4.") == 0,
+              "post-battle menu key re-reads the row");
+        put32(0x09A4F880u + 0x6C, 7); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range post-battle cursor refuses");
+
+        // Character Select, Customize flow: static 0x08E33C9C -> ctx (moves),
+        // mode +0x78, selection +0x90, custom-panel cursor +0x9C, player name +0x68.
+        auto buildCustSelect = [](int mode, int sel, int customCur, const char* pname) {
+            uint32_t layer = 0x08E33A00u, cs = 0x095A0500u;
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, layer);
+            put32(layer + 0x40, 0x08A8E1E8u);
+            put32(layer + 0x14, 0x0959BB80u);
+            put32(0x08E33C9C, cs);
+            put32(cs + 0x78, (uint32_t) mode);
+            put32(cs + 0x90, (uint32_t) sel);
+            put32(cs + 0x9C, (uint32_t) customCur);
+            put32(cs + 0x68, 0x08E33A74u);
+            if (pname) pututf16(0x08E33A74u + 4u, pname); else put32(cs + 0x68, 0u);
+            put32(0x08E33CC0, 0x0959BD00u);
+            put32(0x0959BD00u + 0x90, 1);
+        };
+        buildCustSelect(1, 0, 0, "1111111111");
+        CHECK(oga::AT(&h), "attach for customize roster");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Character Select. Goku, 1 of 48, player 1111111111.") == 0,
+              "roster entry names the character and the player name");
+        buildCustSelect(1, 23, 0, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Nappa.") == 0,
+              "roster cursor change speaks the character name");
+        buildCustSelect(1, 3, 0, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Locked.") == 0,
+              "a slot with no measured name speaks as locked");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Character Select. Locked, 4 of 48, player 1111111111.") == 0,
+              "roster menu key re-reads the character");
+        buildCustSelect(1, 26, 0, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Zarbon.") == 0,
+              "roster Zarbon");
+        buildCustSelect(1, 47, 0, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Locked.") == 0,
+              "roster slot 48 (past the name table) speaks as locked");
+        buildCustSelect(1, 0, 0, nullptr); resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "roster without a readable player name refuses");
+        // Custom panel (mode 4): 4 rows, cursor at +0x9C.
+        buildCustSelect(4, 0, 2, "1111111111");
+        CHECK(oga::AT(&h), "attach for custom panel");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Character Select, Custom. Customize 2, 3 of 4.") == 0,
+              "custom panel entry names the row");
+        buildCustSelect(4, 0, 3, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Customize 3.") == 0, "custom panel row change");
+        // Customize submenu: ctx 0x08E33CC0, active flag +0x90 == 4, cursor +0x8C (2 rows).
+        buildCustSelect(0xFFFFFFFF, 0, 0, "1111111111");
+        put32(0x0959BD00u + 0x90, 4); put32(0x0959BD00u + 0x8C, 1);
+        CHECK(oga::AT(&h), "attach for customize submenu");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Customize. Item Shop, 2 of 2.") == 0,
+              "customize submenu entry names the row");
+        put32(0x0959BD00u + 0x8C, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Customize Character.") == 0,
+              "customize submenu row change");
+        // Select Form / Select Color sub-panels: untracked, refuse in words.
+        buildCustSelect(2, 0, 0, "1111111111");
+        CHECK(oga::AT(&h), "attach for select form");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "select form announces itself as untracked");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "select form menu key refuses in words");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "untracked menu does not repeat");
+
+        // Character Select, Training / Free Battle flow: layer vtable 0x08A8FEB8,
+        // layer ctx +0xD0 -> state, state +0x14 -> grid ctx (mode +0x78, panel +0x8C,
+        // selection +0x90, player name +0x68).
+        auto buildLobbyFlow = [](int mode, int panel, int sel, const char* pname) {
+            uint32_t layer = 0x08E33A80u, ctx0 = 0x08E33B00u, st = 0x097CDF40u, gc = 0x097CFA80u;
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, layer);
+            put32(layer + 0x40, 0x08A8FEB8u);
+            put32(layer + 0x14, ctx0);
+            put32(ctx0 + 0xD0, st);
+            put32(st + 0x14, gc);
+            put32(gc + 0x78, (uint32_t) mode);
+            put32(gc + 0x8C, (uint32_t) panel);
+            put32(gc + 0x90, (uint32_t) sel);
+            put32(gc + 0x68, 0x097CFE80u);
+            if (pname) pututf16(0x097CFE80u + 4u, pname); else put32(gc + 0x68, 0u);
+        };
+        buildLobbyFlow(0, 0, 0, "1111111111");
+        CHECK(oga::AT(&h), "attach for team setup");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Team Setup. 1P, panel 1 of 4, player 1111111111.") == 0,
+              "team setup entry names the focused panel");
+        buildLobbyFlow(0, 2, 0, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "3P CPU.") == 0,
+              "team setup panel change speaks the panel row");
+        buildLobbyFlow(1, 1, 1, "1111111111");
+        CHECK(oga::AT(&h), "attach for training roster");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Character Select. Vegeta, 2 of 48, player 1111111111.") == 0,
+              "training-flow roster grid reads the same name table");
+        buildLobbyFlow(1, 1, 17, "1111111111"); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Videl.") == 0, "training-flow roster row change");
+        buildLobbyFlow(2, 1, 0, "1111111111");
+        CHECK(oga::AT(&h), "attach for select form in lobby flow");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "lobby-flow select form refuses the menu key");
+        // An unknown layer vtable is not a menu.
+        clearRam(); setFingerprints();
+        put32(0x08B63CD8u, 0x08E33A00u);
+        put32(0x08E33A00u + 0x40, 0x08A00000u);
+        CHECK(oga::AT(&h), "attach for unknown vtable");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "unknown screen keeps the general menu refusal");
     }
 
     printf("%d checks, %d failed\n", n, fails);

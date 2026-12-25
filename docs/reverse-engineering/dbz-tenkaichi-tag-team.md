@@ -5319,3 +5319,54 @@ twice" match is not reproduced; the block's meaning is unresolved.
 `scripts/dbztt-live-proof.cpp` and `scripts/dbztt-live-seq.cpp` run the real adapter
 over captured RAM dumps (battle, result WIN/LOSE, paused, field, and sequences
 42s->25s and target 2->3). The adapter output matched the screenshots at each step.
+
+
+# 2026-12-24 — MENU READER session: cursors located, character select solved, ctx resolved
+
+This is the menu card. The measured map and the scoped negatives live in
+`docs/research/dbztt-menus.md` and `docs/design/dbztt-memory.md`; this is what changed
+in the research record.
+
+## Corrections to earlier statuses in this log
+
+- **"Character-select navigation not solved (right/down do not move the plate)" is
+  retracted.** Right and down DO move the roster grid cursor; the earlier probes were
+  on the Customize entry, where the right panel starts as the 4-row Custom list and the
+  roster grid only appears after leaving it. In the Training / Free Battle flow the
+  roster grid is the active panel and right/down move it immediately (screenshots:
+  Goku -> Vegeta -> Vegeta (Scouter) -> Gohan).
+- **"`ctx+0x68` unresolved" is resolved.** The character-select context is reached
+  through static `0x08E33C9C` -> context (moves; `0x095A0500` this session). The
+  decompiled `FUN_08a02a3c`'s `param_1` is `ctx+0x28`, so its `+0x68` is the live grid
+  selection `0x095A0590`, matched to the photographed cell (1,1),(1,2),(1,3),(2,3) =
+  0,1,2,6.
+- **The screen is a stack of contexts under static `0x08B63CD8` -> active layer**;
+  `layer+0x40` is a per-flow vtable and `layer+0x14` the screen context. The Main Menu
+  context moves between entries (`0x08FE7140` -> `0x08FE7100`), so the earlier
+  "static global" reading of `0x08FE7150` was the previous allocation.
+
+## What was measured live
+
+- Main Menu cursor: row at `ctx+0x70` (0..3 within the 4 visible rows) and the 5-slot
+  scroll window at `ctx+0x74`; the item index is `window[row]` (the row alone names the
+  wrong item once the list scrolled). Six items.
+- 1P pause cursor `ui+0x7C0` (0..5, six rows); post-battle cursor `R32(ui+0x810)+0x6C`
+  (0..3, four rows). Pause and post-battle were already named in the battle card; the
+  cursors now speak.
+- Character-select flows: Customize-flow vtable `0x08A8E1E8`, mode word `ctx+0x78`
+  (1 roster, 4 Custom panel, else Customize submenu), cursors at `+0x90`, `+0x9C`, and
+  the Customize submenu ctx `0x08E33CC0` at `+0x8C`; Training/Free Battle-flow vtable
+  `0x08A8FEB8`, `layer+0x14` -> `+0xD0` -> state -> `+0x14` -> grid ctx with mode at
+  `+0x78` (0 team setup, 1 roster, 2 Select Form, 3 Select Color), panel at `+0x8C`,
+  selection at `+0x90`.
+- The 48-cell roster grid was walked cell by cell (screenshots) and the 47-entry name
+  table transcribed from the name plates; the player name is a LUI text node (`+4`).
+- Decompile cross-check: `FUN_08a02a3c`, `FUN_08a3c458` (stat gauges resolved by node
+  name; node values not walked).
+
+## Still open (scoped negatives)
+
+Select Form / Select Color cursors, the roster lock flag (no array found in RAM;
+locked slots have no name plate), the Training mode / Battle Selection / Free Battle /
+Multiplayer / stage-select / Dragon Walker / stat-gauge screens, and the first-run
+profile-entry flow (recorded as an accessibility gap).

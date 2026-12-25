@@ -570,7 +570,391 @@ static void BuildResultLine(const Result& r, char* line, size_t cap, bool full)
 
 static const char* kPausedLine =
     "Battle paused. Continue Battle, View Skill Data, CPU, Reset standing location, "
-    "Re-select Character, Return to Main Menu. Menu rows are not tracked yet.";
+    "Re-select Character, Return to Main Menu.";
+
+// ---------------------------------------------------------------------------
+// menu readers (measured live; docs/research/dbztt-menus.md)
+//
+// Every menu cursor below was located by stepping the real D-pad in PPSSPP,
+// screenshotting the highlighted row at each step, and matching the RAM value
+// to the photographed row. The addresses are reached through pointers because
+// the contexts are heap-allocated and MOVE between screen entries.
+// ---------------------------------------------------------------------------
+constexpr uint32_t LAYER_PTR      = 0x08B63CD8u;  // static -> active UI layer (screen ctx)
+constexpr uint32_t VT_MAINMENU    = 0x08A84748u;  // layer+0x40 vtable: Main Menu
+constexpr uint32_t VT_CHARSEL     = 0x08A8E1E8u;  // Customize-flow screen vtable
+constexpr uint32_t VT_LOBBYFLOW   = 0x08A8FEB8u;  // Training / Free Battle flow vtable
+constexpr uint32_t CS_CTX_PTR     = 0x08E33C9Cu;  // static -> character-select ctx (Customize flow)
+constexpr uint32_t CU_CTX_PTR     = 0x08E33CC0u;  // static -> Customize submenu ctx
+constexpr uint32_t M_CTX          = 0x14u;        // layer -> active screen context
+constexpr uint32_t M_ROW          = 0x70u;        // main-menu cursor row (0..3 within the 4 visible rows)
+constexpr uint32_t M_WIN          = 0x74u;        // 5-slot scroll window; win[0] = first visible item index
+constexpr uint32_t M_MODE         = 0x78u;        // Customize flow: 1 roster grid, 4 Custom list; lobby flow: 0 lobby, 1 roster, 2 Select Form
+constexpr uint32_t M_NAMEPTR      = 0x68u;        // UTF-16 player-name string pointer
+constexpr uint32_t M_PANEL        = 0x8Cu;        // lobby focused panel 0..3 (Customize submenu ctx: its cursor)
+constexpr uint32_t M_SEL          = 0x90u;        // roster selection index 0..47
+constexpr uint32_t M_CUSTCUR      = 0x9Cu;        // Custom panel cursor 0..3
+constexpr uint32_t M_STATE        = 0xD0u;        // layer ctx -> flow state object (lobby flow)
+constexpr uint32_t M_STATE_GRID   = 0x14u;        // flow state -> grid ctx
+constexpr uint32_t CU_ACTIVE      = 0x90u;        // 4 = Customize submenu is the active screen
+constexpr uint32_t CU_CUR         = 0x8Cu;        // Customize submenu cursor 0..1
+constexpr uint32_t PAUSE_CUR      = 0x7C0u;       // ui root + 0x7C0: 1P pause cursor 0..5
+constexpr uint32_t MENU_CTX_UI    = 0x810u;       // ui root -> post-battle menu ctx
+constexpr uint32_t POST_CUR       = 0x6Cu;        // post-battle menu ctx -> cursor 0..3
+constexpr int      ROSTER_SLOTS   = 48;           // 4 columns x 12 rows of the roster grid
+
+static const char* const kMainRows[6] = {
+    "Dragon Walker", "Battle Selection", "Free Battle", "Multiplayer", "Customize", "Training" };
+static const char* const kPauseRows[6] = {
+    "Continue Battle", "View Skill Data", "CPU", "Reset standing location",
+    "Re-select Character", "Return to Main Menu" };
+static const char* const kPostRows[4] = {
+    "Rematch", "Change Character", "Rearrange Team", "Return to Main Menu" };
+static const char* const kCustomRows[4] = {
+    "Distribute D-Points", "Customize 1", "Customize 2", "Customize 3" };
+static const char* const kCustMenuRows[2] = { "Customize Character", "Item Shop" };
+static const char* const kLobbyPanels[4] = { "1P", "2P CPU", "3P CPU", "4P CPU" };
+
+// Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
+// and reading each name plate photographed at the highlighted cell (the roster
+// table in RAM is packed and not pointer-indexed, so the order was measured on
+// screen). nullptr = that slot had no name plate on the measured save (locked).
+static const char* const kRosterName[47] = {
+    /* 0*/ "Goku",                    /* 1*/ "Vegeta",            /* 2*/ "Vegeta (Scouter)",
+    /* 3*/ nullptr,                   /* 4*/ "Kid Gohan",         /* 5*/ "Teen Gohan",
+    /* 6*/ "Gohan",                   /* 7*/ nullptr,             /* 8*/ nullptr,
+    /* 9*/ "Trunks (Fighting Teen)",  /*10*/ "Kid Trunks",        /*11*/ "Goten",
+    /*12*/ "Piccolo",                 /*13*/ "Krillin",           /*14*/ "Tien",
+    /*15*/ "Chiaotzu",                /*16*/ "Yamcha",            /*17*/ "Videl",
+    /*18*/ nullptr,                   /*19*/ nullptr,             /*20*/ nullptr,
+    /*21*/ nullptr,                   /*22*/ "Raditz",            /*23*/ "Nappa",
+    /*24*/ "Saibamen",                /*25*/ "Cui",               /*26*/ "Zarbon",
+    /*27*/ "Dodoria",                 /*28*/ "Recoome",           /*29*/ nullptr,
+    /*30*/ nullptr,                   /*31*/ "Guldo",             /*32*/ nullptr,
+    /*33*/ "Frieza",                  /*34*/ nullptr,             /*35*/ "Dr. Gero",
+    /*36*/ nullptr,                   /*37*/ nullptr,             /*38*/ nullptr,
+    /*39*/ "Android #19",             /*40*/ "Cell",              /*41*/ nullptr,
+    /*42*/ "Demon King Dabura",       /*43*/ "Majin Buu",         /*44*/ nullptr,
+    /*45*/ nullptr,                   /*46*/ nullptr };
+
+enum MenuKind {
+    kMenuNone = 0,
+    kMenuMain,         // Main Menu: 6 rows, scrolling window of 4 visible
+    kMenuPause,        // 1P pause menu in battle: 6 rows
+    kMenuPostBattle,   // post-battle menu: 4 rows
+    kMenuRoster,       // CHARACTER SELECT roster grid: 48 cells (names for 47)
+    kMenuCharCustom,   // CHARACTER SELECT right panel "Custom": 4 rows
+    kMenuCustomize,    // Customize submenu: 2 rows
+    kMenuLobby,        // team setup (Training / Free Battle): 4 player panels
+    kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
+};
+
+struct MenuState {
+    MenuKind kind;
+    int cursor;        // 0-based row within the visible list
+    int count;         // rows in that list
+    int itemIndex;     // main menu: absolute item index (window[cursor]); else == cursor
+    int panel;         // lobby: focused player panel 0..3
+    char playerName[24];
+    const char* row;   // resolved row text (may be nullptr for a locked roster slot)
+};
+
+static void ReadU16Ascii(uint32_t node, char* out, size_t cap)
+{
+    // The player-name field is a LUI text node: an id word at +0 (0xFFFFFFFF in the
+    // Customize flow, 7 in the Training flow) and the UTF-16 text from +4.
+    out[0] = 0;
+    if (!InRam(node) || !cap) return;
+    uint32_t addr = node + 4u;
+    size_t i = 0;
+    for (; i + 1 < cap && i < 20; i++) {
+        uint16_t c = R16(addr + (uint32_t)(i * 2));
+        if (!c) break;
+        if (c < 0x20 || c > 0x7e) { out[0] = 0; return; }
+        out[i] = (char) c;
+    }
+    out[i] = 0;
+}
+
+static void ReadMenu(MenuState* m)
+{
+    memset(m, 0, sizeof *m);
+    m->kind = kMenuNone;
+    if (!g_host || !BuildOk()) return;
+
+    // --- the battle UI root: pause cursor and post-battle menu ---
+    uint32_t ui = R32(UI_PTR);
+    if (InRam(ui)) {
+        uint32_t state = 0, timer = 0;
+        ReadCtx(&state, &timer);
+        uint32_t base = CachedBase();
+        bool paused = false;
+        if (state == STATE_FIGHT && base) {
+            bool any = false;
+            for (int i = 0; i < FIGHTER_SLOTS; i++)
+                if (SlotPlausible(base + (uint32_t) i * FIGHTER_STRIDE, nullptr)) any = true;
+            if (any) paused = R32(base + OFF_PAUSE_FLAG) == 8u;
+        }
+        if (paused) {
+            uint32_t c = R32(ui + PAUSE_CUR);
+            if (c < 6u) {
+                m->kind = kMenuPause;
+                m->cursor = (int) c;
+                m->count = 6;
+                m->itemIndex = (int) c;
+                m->row = kPauseRows[c];
+                return;
+            }
+        }
+        if (state == STATE_RESULT) {
+            uint32_t mc = R32(ui + MENU_CTX_UI);
+            if (InRam(mc)) {
+                uint32_t c = R32(mc + POST_CUR);
+                if (c < 4u) {
+                    m->kind = kMenuPostBattle;
+                    m->cursor = (int) c;
+                    m->count = 4;
+                    m->itemIndex = (int) c;
+                    m->row = kPostRows[c];
+                    return;
+                }
+            }
+        }
+    }
+
+    // --- the active UI layer decides the screen family ---
+    uint32_t layer = R32(LAYER_PTR);
+    if (!InRam(layer)) return;
+    uint32_t vt = R32(layer + 0x40);
+    if (vt == VT_MAINMENU) {
+        uint32_t ctx = R32(layer + M_CTX);
+        if (!InRam(ctx)) return;
+        uint32_t row = R32(ctx + M_ROW);
+        if (row >= 4u) return;
+        uint32_t w0 = R32(ctx + M_WIN);
+        if (w0 > 5u) return;
+        for (uint32_t i = 1; i < 5; i++)
+            if (R32(ctx + M_WIN + i * 4u) != w0 + i) return;   // the scroll window is consecutive
+        uint32_t idx = w0 + row;
+        if (idx >= 6u) return;
+        m->kind = kMenuMain;
+        m->cursor = (int) row;
+        m->count = 6;
+        m->itemIndex = (int) idx;
+        m->row = kMainRows[idx];
+        return;
+    }
+    if (vt == VT_CHARSEL) {
+        uint32_t cs = R32(CS_CTX_PTR);
+        if (!InRam(cs)) return;
+        uint32_t mode = R32(cs + M_MODE);
+        if (mode == 1u) {
+            uint32_t sel = R32(cs + M_SEL);
+            if (sel >= (uint32_t) ROSTER_SLOTS) return;
+            uint32_t np = R32(cs + M_NAMEPTR);
+            if (InRam(np)) ReadU16Ascii(np, m->playerName, sizeof m->playerName);
+            if (m->playerName[0] == 0) return;               // no readable player name: refuse
+            m->kind = kMenuRoster;
+            m->cursor = (int) sel;
+            m->count = ROSTER_SLOTS;
+            m->itemIndex = (int) sel;
+            m->row = (sel < (uint32_t) (sizeof kRosterName / sizeof kRosterName[0]))
+                         ? kRosterName[sel] : nullptr;
+            return;
+        }
+        if (mode == 4u) {
+            uint32_t c = R32(cs + M_CUSTCUR);
+            if (c >= 4u) return;
+            uint32_t np = R32(cs + M_NAMEPTR);
+            if (InRam(np)) ReadU16Ascii(np, m->playerName, sizeof m->playerName);
+            if (m->playerName[0] == 0) return;
+            m->kind = kMenuCharCustom;
+            m->cursor = (int) c;
+            m->count = 4;
+            m->itemIndex = (int) c;
+            m->row = kCustomRows[c];
+            return;
+        }
+        // Customize submenu (Customize Character / Item Shop): the character-select
+        // ctx is resident but neither list mode is active; its own ctx carries the cursor.
+        uint32_t cu = R32(CU_CTX_PTR);
+        if (InRam(cu) && R32(cu + CU_ACTIVE) == 4u) {
+            uint32_t c = R32(cu + CU_CUR);
+            if (c < 2u) {
+                m->kind = kMenuCustomize;
+                m->cursor = (int) c;
+                m->count = 2;
+                m->itemIndex = (int) c;
+                m->row = kCustMenuRows[c];
+                return;
+            }
+        }
+        m->kind = kMenuUntracked;   // Select Form / Select Color and other sub-panels
+        return;
+    }
+    if (vt == VT_LOBBYFLOW) {
+        uint32_t ctx0 = R32(layer + M_CTX);
+        if (!InRam(ctx0)) return;
+        uint32_t st = R32(ctx0 + M_STATE);
+        if (!InRam(st)) return;
+        uint32_t gc = R32(st + M_STATE_GRID);
+        if (!InRam(gc)) return;
+        uint32_t mode = R32(gc + M_MODE);
+        if (mode == 0u) {
+            uint32_t p = R32(gc + M_PANEL);
+            if (p >= 4u) return;
+            uint32_t np = R32(gc + M_NAMEPTR);
+            if (InRam(np)) ReadU16Ascii(np, m->playerName, sizeof m->playerName);
+            m->kind = kMenuLobby;
+            m->cursor = (int) p;
+            m->count = 4;
+            m->itemIndex = (int) p;
+            m->panel = (int) p;
+            m->row = kLobbyPanels[p];
+            return;
+        }
+        if (mode == 1u) {
+            uint32_t sel = R32(gc + M_SEL);
+            if (sel >= (uint32_t) ROSTER_SLOTS) return;
+            uint32_t np = R32(gc + M_NAMEPTR);
+            if (InRam(np)) ReadU16Ascii(np, m->playerName, sizeof m->playerName);
+            if (m->playerName[0] == 0) return;
+            m->kind = kMenuRoster;
+            m->cursor = (int) sel;
+            m->count = ROSTER_SLOTS;
+            m->itemIndex = (int) sel;
+            m->row = (sel < (uint32_t) (sizeof kRosterName / sizeof kRosterName[0]))
+                         ? kRosterName[sel] : nullptr;
+            return;
+        }
+        uint32_t pf = R32(gc + M_PANEL);
+        m->kind = kMenuUntracked;   // Select Form (2) / Select Color (3)
+        m->panel = (int) (pf < 4u ? pf : 0u);
+        return;
+    }
+}
+
+static const char* MenuScreenName(const MenuState& m)
+{
+    switch (m.kind) {
+        case kMenuMain:       return "Main Menu";
+        case kMenuPause:      return "Battle paused";
+        case kMenuPostBattle: return "Post-battle menu";
+        case kMenuRoster:     return "Character Select";
+        case kMenuCharCustom: return "Character Select, Custom";
+        case kMenuCustomize:  return "Customize";
+        case kMenuLobby:      return "Team Setup";
+        case kMenuUntracked:  return "Menu not tracked";
+        default:              return "";
+    }
+}
+
+/// The row line for the current selection, e.g. "Free Battle." or "Locked.".
+static void MenuRowLine(const MenuState& m, char* out, size_t cap)
+{
+    if (m.kind == kMenuRoster) {
+        if (m.row) snprintf(out, cap, "%s.", m.row);
+        else snprintf(out, cap, "Locked.");          // slot with no name plate on the measured save
+        return;
+    }
+    if (m.kind == kMenuMain) {
+        snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
+        return;
+    }
+    if (m.kind == kMenuUntracked) {
+        if (m.cursor == 0 && m.row == nullptr) snprintf(out, cap, "This menu is not tracked yet.");
+        else snprintf(out, cap, "Not tracked yet.");
+        return;
+    }
+    snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
+}
+
+/// The full state line for WhereAmI / entry: screen name, row, player name where known.
+static void MenuStateLine(const MenuState& m, char* out, size_t cap)
+{
+    switch (m.kind) {
+        case kMenuMain:
+            snprintf(out, cap, "Main Menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.itemIndex + 1, m.count);
+            return;
+        case kMenuPause:
+            snprintf(out, cap, "Battle paused. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1, m.count);
+            return;
+        case kMenuPostBattle:
+            snprintf(out, cap, "Post-battle menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1, m.count);
+            return;
+        case kMenuRoster: {
+            const char* n = m.row ? m.row : "Locked";
+            snprintf(out, cap, "Character Select. %s, %d of %d%s%s%s.", n, m.cursor + 1,
+                     m.count, m.playerName[0] ? ", player " : "", m.playerName[0] ? m.playerName : "",
+                     "");
+            return;
+        }
+        case kMenuCharCustom:
+            snprintf(out, cap, "Character Select, Custom. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1, m.count);
+            return;
+        case kMenuCustomize:
+            snprintf(out, cap, "Customize. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1, m.count);
+            return;
+        case kMenuLobby:
+            snprintf(out, cap, "Team Setup. %s, panel %d of 4%s%s.", m.row ? m.row : "Unknown",
+                     m.panel + 1, m.playerName[0] ? ", player " : "",
+                     m.playerName[0] ? m.playerName : "");
+            return;
+        case kMenuUntracked:
+            snprintf(out, cap, "This menu is not tracked yet.");
+            return;
+        default:
+            snprintf(out, cap, "No menu.");
+            return;
+    }
+}
+
+static MenuKind g_menuKind = kMenuNone;
+static int g_menuCursor = -1, g_menuItem = -1, g_menuPanel = -1;
+
+static void ResetMenuWatch(void)
+{
+    g_menuKind = kMenuNone;
+    g_menuCursor = g_menuItem = g_menuPanel = -1;
+}
+
+/// One-time entry announcement on screen change, and the row line on cursor change.
+static void MenuWatch(void)
+{
+    static bool s_primed = false; (void) s_primed;
+    MenuState m;
+    ReadMenu(&m);
+    if (m.kind == kMenuNone) {
+        g_menuKind = kMenuNone;
+        g_menuCursor = g_menuItem = g_menuPanel = -1;
+        return;
+    }
+    bool entered = g_menuKind != m.kind;
+    bool moved = entered || m.cursor != g_menuCursor || m.itemIndex != g_menuItem ||
+                 m.panel != g_menuPanel;
+    g_menuKind = m.kind;
+    g_menuCursor = m.cursor;
+    g_menuItem = m.itemIndex;
+    g_menuPanel = m.panel;
+    if (!moved) return;
+    char line[256];
+    if (entered) {
+        if (m.kind == kMenuPause) MenuStateLine(m, line, sizeof line);
+        else if (m.kind == kMenuRoster || m.kind == kMenuCharCustom || m.kind == kMenuCustomize ||
+                 m.kind == kMenuPostBattle || m.kind == kMenuLobby)
+            MenuStateLine(m, line, sizeof line);
+        else MenuStateLine(m, line, sizeof line);
+        Say(line, "menu", oga::Priority::Normal);
+    } else {
+        MenuRowLine(m, line, sizeof line);
+        Say(line, "menu", oga::Priority::Normal);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // commands
@@ -580,6 +964,15 @@ static void CmdWhereAmI(void)
     Snapshot s;
     ReadSnapshot(&s);
     char line[512];
+    {
+        MenuState ms;
+        ReadMenu(&ms);
+        if (ms.kind != kMenuNone && ms.kind != kMenuPostBattle) {
+            MenuStateLine(ms, line, sizeof line);
+            Say(line, "whereami", oga::Priority::High);
+            return;
+        }
+    }
     switch (s.phase) {
         case kPhaseBattle:
             BuildWhereLine(s, line, sizeof line);
@@ -588,11 +981,24 @@ static void CmdWhereAmI(void)
         case kPhasePaused:
             Say(kPausedLine, "whereami", oga::Priority::High);
             return;
-        case kPhaseResult:
-            if (s.result.valid) BuildResultLine(s.result, line, sizeof line, true);
-            else snprintf(line, sizeof line, "Result. Result data unreadable.");
+        case kPhaseResult: {
+            MenuState ms;
+            ReadMenu(&ms);
+            size_t n = 0;
+            if (s.result.valid) {
+                BuildResultLine(s.result, line, sizeof line - 96, true);
+                n = strlen(line);
+            } else {
+                n = (size_t) snprintf(line, sizeof line, "Result. Result data unreadable.");
+            }
+            if (ms.kind == kMenuPostBattle) {
+                char ml[128];
+                MenuStateLine(ms, ml, sizeof ml);
+                Append(line, sizeof line, n, " %s", ml);
+            }
             Say(line, "whereami", oga::Priority::High);
             return;
+        }
         case kPhaseField:
             Say("Field.", "whereami", oga::Priority::High);
             return;
@@ -614,6 +1020,15 @@ static void CmdStatus(void)
     Snapshot s;
     ReadSnapshot(&s);
     char line[640];
+    {
+        MenuState ms;
+        ReadMenu(&ms);
+        if (ms.kind != kMenuNone && ms.kind != kMenuPostBattle) {
+            MenuStateLine(ms, line, sizeof line);
+            Say(line, "status", oga::Priority::High);
+            return;
+        }
+    }
     switch (s.phase) {
         case kPhaseBattle:
             BuildStatusLine(s, line, sizeof line);
@@ -854,6 +1269,8 @@ static void OnFrame(void)
     if (s.phase != kPhaseBattle) ResetBattleWatch();
     if (s.phase != kPhaseResult) g_resultSaid = false;
 
+    MenuWatch();
+
     if (!g_havePhase || s.phase != g_lastPhase) {
         Phase prev = g_lastPhase;
         bool had = g_havePhase;
@@ -865,22 +1282,26 @@ static void OnFrame(void)
                 // The start line is spoken by BattleCues on the same frame.
                 break;
             case kPhasePaused:
-                Say(kPausedLine, "screen", oga::Priority::Normal);
+                if (g_menuKind != kMenuPause) Say(kPausedLine, "screen", oga::Priority::Normal);
                 break;
             case kPhaseResult:
                 break;   // spoken above as the result line
             case kPhaseField:
-                Say("Field.", "screen", oga::Priority::Normal);
+                if (g_menuKind == kMenuNone) Say("Field.", "screen", oga::Priority::Normal);
                 break;
             case kPhaseMenu:
-                Say("Menu.", "screen", oga::Priority::Normal);
+                if (g_menuKind == kMenuNone) Say("Menu.", "screen", oga::Priority::Normal);
                 break;
             case kPhaseInactive:
-                if (!(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
+                // A tracked menu owns the announcement; the generic "not in a battle"
+                // filler would otherwise talk over the Main Menu and the roster.
+                if (g_menuKind == kMenuNone &&
+                    !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
                     Say("Not in a battle.", "screen", oga::Priority::Normal);
                 break;
             default:
-                if (!(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
+                if (g_menuKind == kMenuNone &&
+                    !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
                     Say("Screen not recognized.", "screen", oga::Priority::Normal);
                 break;
         }
@@ -894,14 +1315,24 @@ static void Command(Command cmd)
         case Command::WhereAmI: CmdWhereAmI(); break;
         case Command::Status:   CmdStatus();   break;
         case Command::DumpState: CmdDump();    break;
-        // Menus: no cursor address is confirmed for this game yet, so a menu command
-        // refuses in words rather than stepping a guessed cursor.
+        // Menu keys re-read the tracked cursor (the D-pad moves it; the reader is read-only).
         case Command::MenuNext:
         case Command::MenuPrev:
         case Command::MenuLeft:
-        case Command::MenuRight:
-            Say("Menu rows are not tracked yet.", "menu", oga::Priority::High);
+        case Command::MenuRight: {
+            MenuState ms;
+            ReadMenu(&ms);
+            if (ms.kind == kMenuNone) {
+                Say("Menu rows are not tracked yet.", "menu", oga::Priority::High);
+            } else if (ms.kind == kMenuUntracked) {
+                Say("This menu is not tracked yet.", "menu", oga::Priority::High);
+            } else {
+                char ml[256];
+                MenuStateLine(ms, ml, sizeof ml);
+                Say(ml, "menu", oga::Priority::High);
+            }
             break;
+        }
         default:
             break;   // every other command is silently not ours
     }
@@ -918,6 +1349,7 @@ static bool Attach(const Host* host)
     g_baseCache = 0;
     g_resultSaid = false;
     ResetBattleWatch();
+    ResetMenuWatch();
     if (!host || !BuildOk()) {
         if (host && host->log) host->log(host->ctx, "dbztt: build fingerprint mismatch");
         g_host = nullptr;
@@ -935,6 +1367,7 @@ static void Detach(void)
     g_baseCache = 0;
     g_resultSaid = false;
     ResetBattleWatch();
+    ResetMenuWatch();
 }
 
 static bool Ready(void)
@@ -965,9 +1398,13 @@ const Adapter kDbztt = {
     "lose result with health percent, max damage, max hits, total score and points. "
     "Where Am I gives the battle summary; Status gives each fighter's exact health "
     "and ki. The fighter array is located at runtime because it moves between "
-    "battles. The 1P pause menu and post-battle options are detected and named; "
-    "menu rows are not tracked yet, so the menu keys say so. Not read yet: fighter "
-    "names (fighters are numbered one to four), menu cursors, and story dialogue."
+    "battles. Menus are read live: the Main Menu's six rows, the 1P pause menu's six "
+    "rows, the post-battle menu's four rows, the Customize menu, the Customize "
+    "character panel, and the Character Select roster grid with each character's "
+    "name and the player name, plus the team setup panel row. The selected row is "
+    "spoken when it changes, and the menu keys re-read it. Not read yet: character "
+    "form and colour panels, stage select, the stat gauges, fighter names in battle, "
+    "and story dialogue."
 };
 
 } // namespace oga
