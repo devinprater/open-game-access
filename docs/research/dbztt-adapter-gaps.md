@@ -1,0 +1,182 @@
+# DBZ: Tenkaichi Tag Team — what is left before a blind player can finish the game
+
+This is the working gap map for the Tenkaichi Tag Team adapter (`Core/dbztt_adapter.cpp`,
+`ULUS10537`, registry id `dbztt`). It exists to be checked and amended, not trusted: read
+the current code and the live docs it links. Companion records:
+`docs/design/dbztt-memory.md` (the adapter constants and evidence grades),
+`docs/research/dbztt-menus.md`, `docs/research/dbztt-identity.md`,
+`docs/research/dbztt-field.md`, `docs/research/dbztt-story.md`, and the chronological log
+`docs/reverse-engineering/dbz-tenkaichi-tag-team.md`.
+
+## Status at the app-wiring pass (2026-12-24, pre-release)
+
+- 1. Battle (2v2 tag teams): DONE; live-verified in Free Battle and Training and on the
+  WIN and LOSE result screens. Open: story-battle team membership (never observed live),
+  Fight intro calls, guard-breaks, counters, ring-out bounds, in-fight distance.
+- 2. Fighter identity: DONE; live-verified (four names from the game's own chain in two
+  Free Battles, Training and on the result screen). Open: LOBBY summary per-slot fighter
+  names, story battle, locked roster cells on the measured save.
+- 3. Menus: DONE for the mapped screens; live-verified. Open: Select Form and Select
+  Color sub-panels, Multiplayer (WLAN), the Map Select settings VALUES, Dragon Walker
+  chapter select, Customize stat gauges, LOBBY summary per-slot values, tutorial pages
+  inside battle screens.
+- 4. Dragon Walker field: DONE for position, measured heading, screen predicate and
+  mission text; live-verified. Open: field HUD numbers, an objective position or
+  direction, a host-side cue snapshot.
+- 5. Story / cutscene, tutorial popups and mission list: DONE; live-verified. Open:
+  narration pages carry no speaker, multi-objective "then" join is host-tested only,
+  tutorial pages inside battle not reached.
+- 6. App integration: DONE on iOS and Android — the command allowlists, library text and
+  this map ship in the same commit; release is the next card. OPEN: on-device speech
+  check (no phone has run this reader).
+
+## What already works (measured)
+
+- Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
+  `+0x194`), the four-fighter heap array located by its measured layout on every battle
+  entry (observed bases `0x0973E660`, `0x0973D260`, `0x0973CF20`; stride `0x1A90`; HP
+  `+0x14/+0x18`, ki `+0x20/+0x24`), the manager's lock-on target (`base - 0x1A90`,
+  `+0x80/+0x84`), sides derived from the lock, the result record (`UI root + 0x8E0`:
+  outcome, health percent, max hits, max damage, acquired points, total points, total
+  score) verified against the printed LOSE and WIN screens. Speech covers the battle
+  summary (Where Am I), exact health and ki (Status), the lock-on target, timer with
+  30/10/5-second callouts and "Time up.", below-half, critical, knocked-out and partner
+  down bands with hysteresis, and the ki full/empty/low bands.
+- Fighter identity: the game's own chain `0x08B61178[i]` (marker `+4 == 0x101`, character
+  id `+8`, 0-based slot `+0xC`) -> variant table `0x08A69720` -> message-id table
+  `0x08A72100` -> the loaded message table. Live names measured: Goku, Vegeta, Saibamen,
+  Dodoria, Android #19, Dr. Gero. Every link fails closed: an unresolved slot is
+  "Fighter N", never a guessed name.
+- Menu readers: Main Menu (7 rows, 4-row window), Battle Selection (3), Training (2),
+  Yes/No confirm, post-battle menu (4), 1P pause (6), Customize submenu (2), Character
+  Select roster grid (48 cells, 47 names from the screen's own name plates) and Custom
+  panel (4), team setup (4 panels) and Free Battle LOBBY summary (5 rows), MAP SELECT
+  stage carousel (11 slots), and the MAP SELECT settings row names. Each cursor was
+  found by stepping the D-pad and matching the RAM value to the photographed row; rows
+  are announced when they change and re-read on the menu keys.
+- Dragon Walker field: the field screen layer predicate (`0x08B63CD8` -> layer,
+  `layer+0x40 == 0x08AEC540`) plus a bounded position triple (`0x08B6A08C`). The
+  position triple is INTERMITTENT while flying, so the pair fails closed with
+  "Dragon Walker. Position unreadable." Heading is measured from recent movement (15
+  units of displacement commits a heading; 1.5 s without it makes it stale and "Stopped."
+  is spoken).
+- Story, tutorial and mission readers: cutscene dialogue (speaker name id `node+0x90`,
+  line id `node+0x94`) and narration (segment count `narr+0x98`, ids at `+0x74/+0x78/+0x7C`)
+  resolved from `MSG_TABLES[1]`; "Story scene." on entry, each new line as the player
+  advances, "line N of M" from the contiguous id run (measured 156 ids, 10907..11062),
+  adjacent preview with Next/Previous item (and Left/Right in a cutscene). Field
+  tutorial pages from the live page object (`0x08AEF84C`, title `+0x38C`, body `+0x388`).
+  Mission title/objective list from the shared UI manager (`0x08A7F708 -> +0x4230`, id
+  `0x41 + byte`; live id 66 "Find Gohan!!").
+- App wiring: iOS `AdapterCommand.supported("dbztt")` and the generated Android
+  `AdapterLibraryData.kt` expose Where Am I, Next/Previous item, Previous/Next value,
+  Status, Next waiting ally (the re-read key) and Copy state to log. The pad echoes and
+  the stick clicks reach the same commands. The allowlist sweep also found DQ9's
+  adapter had no case in the Swift switch, so its full command set is exposed too.
+- Host suite: `scripts/dbztt-adapter-test.sh`, 353 checks, 0 failed. Live proof scripts:
+  `scripts/dbztt-live-proof.cpp`, `scripts/dbztt-live-seq.cpp` and
+  `scripts/psp-tt-live-proof-main.cpp`.
+
+## What a blind player can do now
+
+- Start a battle and hear the matchup, then ask Where Am I for both teams' health and
+  the timer, or Status for exact health and ki per fighter. Every fighter is named from
+  the game itself when its definition resolves. Damage bands, partner down, knockouts,
+  ki full/empty/low and the countdown are announced as they cross.
+- Win or lose a fight and hear the result panel's outcome, health percent, max damage,
+  max hits, total score and points, then the post-battle menu row.
+- Move through the front-end menus and hear the screen, the highlighted row and its
+  place; character select and the team setup screens name the character under the
+  cursor; MAP SELECT names the stage under the cursor.
+- Fly the Dragon Walker field and ask Where Am I or Status for position, measured
+  heading and the live mission title/objectives; movement start, direction changes and
+  stopping are announced.
+- Read story cutscenes and narration line by line with the game's own speaker names;
+  preview the next or previous line with the item keys. Read "About Mission" tutorial
+  pages when they appear, and ask for them again.
+
+## What a blind player still cannot do (and the scope of each negative)
+
+- Story-battle team membership: the target-derived side rule is measured in Free Battle
+  and Training, not observed in a story battle. A story battle still reads slots and
+  health, but which pair is the player's team is unverified there.
+- Battle events: Ready/Fight intro calls, guard-breaks, counters, ring-out bounds and
+  in-fight distance are not detected; the mapped battle state holds no positions or such
+  flags for them.
+- Field HUD numbers: the field's health bar, ki gauge and badge counts were not located
+  in memory. The field Status line appends "Field HUD numbers not tracked yet."
+- Objective position/direction: no RAM source was found for the field objective or the
+  chevron (a phase-gated fixed-triple scan of the band 0x08B69000-0x08B6C000 found only
+  Q7 camera constants; whole-heap constancy gives about 25,000 false candidates). The
+  chevron-bearing template estimator in `scripts/psp-tt-bearing.py` and the beacon in
+  `scripts/psp-tt-beacon.py` stay host-side/screenshot-based and are not wired into the
+  adapter, which reads no pixels.
+- No host-side cue snapshot: `kDbztt.cue_snapshot` is NULL, so neither platform shows
+  Battle cue sounds for this game and no positional audio cue exists yet.
+- Menus not mapped: Select Form and Select Color sub-panels refuse ("This menu is not
+  tracked yet."); Multiplayer was not reached (it raises the game's WLAN-off dialog; Ad
+  Hoc needs a peer and a WLAN switch this emulator session does not have); the MAP
+  SELECT settings values (Time Limit, Senzu Team A/B, Music) are spoken as row names
+  only; Dragon Walker chapter select is not mapped; the Customize stat gauges (attack,
+  defense, technic, DP) are not read; the LOBBY summary's per-slot fighter names, CPU
+  levels and team letters are not read; tutorial pages shown inside battle screens were
+  not reached.
+- Story narration pages never carry a speaker name id, so narration is spoken without a
+  speaker. Multi-objective "then" joining is host-tested on synthetic two-entry data
+  only — every live dump held one objective entry.
+- "Line N of M" depends on the contiguous story-id run found in the loaded chapter
+  script; when no run is found the reader says "Story scene." without a number rather
+  than guessing.
+- Roster cells with no name plate on the measured save are spoken "Locked."; no lock
+  flag was found in RAM. No player-name entry or text-input reader exists for this title.
+- On-device speech: no iPhone or Android phone has run this reader yet. Every claim
+  above is host-tested and live-verified in PPSSPP on the development machine, not
+  heard on hardware.
+
+## Evidence grades
+
+- Live-verified in PPSSPP 1.20.4 (RAM dumps plus screenshots of the same instants):
+  battle state, fighter array layout and moving bases, lock-on target, result record,
+  fighter identity chain (two Free Battles, Training, WIN result screen, LOBBY),
+  every menu listed above, the field predicate/position/heading and its refusals, story
+  dialogue and narration lines, "line N of M" run, tutorial pages, mission list.
+- Host-only (synthetic RAM in `Core/dbztt_adapter_test.cpp`): most refusal paths,
+  edge cases and state transitions, including multi-objective joining, unreadable-box
+  refusals, queue routing, and the command allowlist behaviour.
+- Not proven anywhere yet: on-device speech, story-battle team membership, field HUD
+  numbers, in-fight distance and battle event calls, and the audio cue path (which does
+  not exist for this game yet).
+
+## Ground rules that keep biting on this title
+
+- The ELF is pre-linked (`RAM = ELF vaddr`), but the fighter array, story objects, tutorial
+  page, menu contexts and UI root are HEAP objects reached through static pointers and
+  move between entries and sessions. Never pin a heap address.
+- `EBOOT.dec` is relocatable for static code references: read LIVE instructions, not
+  static immediates (the DBZ Another Road rule, same engine family).
+- The field predicate is the layer vtable PLUS a bounded position triple; the triple is
+  intermittent while flying and garbage on the field pause and map overlay. Fail closed.
+- `node+0x18` is NOT a story-box active flag; the line id at `node+0x94` is the liveness
+  signal. `node+0x94` alone can also read as a one-line run, so a run needs at least two
+  consecutive ids.
+- Menus are a stack of screen contexts: read `layer+0x40` vtable and the cursor from the
+  current context; never assume a cursor pair on another screen is the same screen's.
+- The host suite uses synthetic RAM and stub hosts; a passing host test is not a live
+  proof. Grade claims as loads / reads real state / speaks separately.
+- Never commit ROMs, saves, BIOS files or decompiler output. Research constants live in
+  `docs/design/dbztt-memory.md`; the public repo carries derived facts only.
+- The vision-model traps apply here: trust transcribed strings and counts, magnify crops
+  before believing a negative, and settle screen identity from RAM or a pixel diff.
+
+## Gates run at this pass (2026-12-24)
+
+- `scripts/dbztt-adapter-test.sh`: 353 checks, 0 failed.
+- `scripts/adapter-tests.sh`: all suites PASS, 0 FAIL lines (including the launcher
+  contract and the announcement-queue mutation suites).
+- `scripts/test-strength-check.py`: PASS (dbztt floor 348, now 351 assertion sites).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- `scripts/oga-ops-check.py`: PASS (all ops tables hold 26 entries).
+- `scripts/verify-core-lists.sh`: PASS (every source list word-splits into real paths).
+- `scripts/gen-android-library.sh --check`: ok, the generated Kotlin matches the registry.
+- `scripts/check-no-roms.sh`: run on a clean archive of the commit.
+- `scripts/build-core.sh`: iOS device core archive builds with the new code.

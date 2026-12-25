@@ -1949,9 +1949,10 @@ static void StoryWatch(const Snapshot& s)
 
 /// Story-scene commands. WhereAmI/Status speak the line position (line N of M within the
 /// loaded chapter script run) and the line itself; NextUnactedAlly re-reads the current line;
-/// MenuNext/MenuPrev preview the adjacent script line without changing what the game shows.
-/// Outside a story scene returns false so the menu readers keep their keys. A story box whose
-/// ids/text cannot be read refuses ("Story text not readable.") instead of guessing.
+/// MenuNext/MenuRight preview the following script line and MenuPrev/MenuLeft the preceding
+/// one, without changing what the game shows. Outside a story scene returns false so the menu
+/// readers keep their keys. A story box whose ids/text cannot be read refuses ("Story text not
+/// readable.") instead of guessing.
 static bool StoryCmd(Command cmd)
 {
     Snapshot s;
@@ -1960,7 +1961,8 @@ static bool StoryCmd(Command cmd)
     if (st.state == 0) return false;
     bool isCmd = cmd == Command::WhereAmI || cmd == Command::Status ||
                  cmd == Command::NextUnactedAlly || cmd == Command::MenuNext ||
-                 cmd == Command::MenuPrev;
+                 cmd == Command::MenuPrev || cmd == Command::MenuLeft ||
+                 cmd == Command::MenuRight;
     if (!isCmd) return false;
     if (st.state == 1) {
         Say("Story text not readable.", "story", oga::Priority::High);
@@ -1983,7 +1985,8 @@ static bool StoryCmd(Command cmd)
         case Command::NextUnactedAlly:
             Say(st.spoken, "story", oga::Priority::High);
             return true;
-        case Command::MenuNext: {
+        case Command::MenuNext:
+        case Command::MenuRight: {
             uint32_t blo = 0, bhi = 0;
             int bn = 0, bm = 0;
             bool haveBlock = StoryBlock(st.lineId, &blo, &bhi, &bn, &bm);
@@ -2000,7 +2003,8 @@ static bool StoryCmd(Command cmd)
             else Say("End of story scene.", "story", oga::Priority::High);
             return true;
         }
-        case Command::MenuPrev: {
+        case Command::MenuPrev:
+        case Command::MenuLeft: {
             uint32_t blo = 0, bhi = 0;
             int bn = 0, bm = 0;
             bool haveBlock = StoryBlock(st.lineId, &blo, &bhi, &bn, &bm);
@@ -2589,15 +2593,18 @@ static void Command(Command cmd)
         // Story-scene keys: re-read the current line, or preview the adjacent script line.
         // Outside a story scene they fall through to the menu readers below.
         case Command::NextUnactedAlly:
+            // The re-read key: the current story line or tutorial page, else the current
+            // screen's own WhereAmI summary, so the button is never silent.
             if (StoryCmd(cmd)) break;
             if (TutorialCmd(cmd)) break;
+            CmdWhereAmI();
             break;
         // Menu keys re-read the tracked cursor (the D-pad moves it; the reader is read-only).
         case Command::MenuNext:
         case Command::MenuPrev:
         case Command::MenuLeft:
         case Command::MenuRight: {
-            if ((cmd == Command::MenuNext || cmd == Command::MenuPrev) && StoryCmd(cmd)) break;
+            if (StoryCmd(cmd)) break;
             MenuState ms;
             ReadMenu(&ms);
             if (ms.kind == kMenuNone) {
@@ -2708,10 +2715,13 @@ const Adapter kDbztt = {
     "title and body as each page appears. On the field the live mission title and "
     "objective list is announced when it starts or changes, and Where Am I and Status "
     "include it. Not read yet: character form and "
-    "colour panels, the Map Select match settings rows, the stat gauges, the Lobby "
+    "colour panels, the Map Select match settings values, the stat gauges, the Lobby "
     "summary's per-slot fighter names, "
-    "the field health and gauge numbers, and an objective direction, all because those "
-    "live values or structures were not located in memory."
+    "the field health and gauge numbers, tutorial pages inside battle screens, the "
+    "Multiplayer screen, the Dragon Walker chapter select, and an objective direction "
+    "or distance, all because those live values or structures were not located in memory. "
+    "In a story battle the sides are inferred from the lock-on target; that rule is "
+    "verified in Free Battle and Training but not yet observed in a story battle."
 };
 
 } // namespace oga

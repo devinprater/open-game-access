@@ -5,8 +5,9 @@ research log: the full record, with retractions; its older status blocks are sta
 This file is the MAP THE ADAPTER USES: every constant in `Core/dbztt_adapter.cpp`,
 how it was observed, and which grade of evidence stands behind it.
 
-Updated by the battle-reader card (2026-12-24), the menu card and the fighter-identity
-card (2026-12-24). The battle map below was measured
+Updated by the battle-reader card (2026-12-24), the menu card, the fighter-identity card,
+the Dragon Walker field card and the story/tutorial/mission card (2026-12-24). The battle
+map below was measured
 against a live PPSSPP 1.20.4 session driving Free Battle, Training and Dragon Walker
 from the existing save, with RAM dumps through the debugger and screenshots of the
 same instants. The identity map was measured the same way in a second session (two
@@ -297,9 +298,9 @@ Scoped negatives for identity:
   menu (entering it raises the game's WLAN-off dialog; Ad Hoc needs a peer and a
   WLAN switch this emulator session does not have), the VALUES of the MAP SELECT
   settings rows (Time Limit 60, Senzu 1/1, music title), Dragon Walker chapter
-  select, the Customize stat gauges (attack / defense / technic / DP), the tutorial
-  overlay pages, and the LOBBY summary's per-slot values (fighter name, CPU level,
-  team letter) refuse with `This menu is not tracked yet.` or are silent.
+  select, the Customize stat gauges (attack / defense / technic / DP), and the
+  LOBBY summary's per-slot values (fighter name, CPU level, team letter) refuse
+  with `This menu is not tracked yet.` or are silent.
   Menus read live: Main Menu (7 rows), 1P pause (6), post-battle menu (4), Battle
   Selection (3), Training mode menu (2), Yes/No confirm dialog, Customize submenu
   (2), Character Select (roster grid, Custom panel, team setup panel row), Free
@@ -307,11 +308,16 @@ Scoped negatives for identity:
   carousel (11 slots). The post-battle
   menu and the result screen share context state 7; the adapter announces the result
   line and then the post-battle menu row when `ui+0x810` holds a valid cursor.
-- **Story dialogue / current-line cursor**: unresolved; the resident script region
-  is not spoken from.
+- **Story dialogue / current-line cursor**: READ LIVE (story card; see the story
+  section below). The resident script region is not spoken from; the live line is
+  read from the cutscene dialogue/narration objects and resolved from `MSG_TABLES[1]`.
+- **Tutorial / help pages**: READ LIVE (story card; see below). The field
+  "About ..." popup is read; tutorial pages shown inside battle screens were not
+  reached.
 - **Cue snapshot**: none yet (no host-side audio cue data). The Dragon Walker field
-  adds: field mission title/objective text, field HUD numbers, and an objective
-  direction/distance cue (objective position not in RAM; see the field section).
+  provides the player position and measured heading; the field HUD numbers are not
+  located, and an objective direction/distance cue is not in RAM (the chevron-bearing
+  beacon stays host-side/screenshot-based; see the field section).
 - **Stats block meaning**: unresolved (see correction above).
 
 ## Adapter constants — `Core/dbztt_adapter.cpp`

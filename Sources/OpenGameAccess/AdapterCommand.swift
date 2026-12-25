@@ -434,11 +434,29 @@ enum AdapterCommand: Int32, CaseIterable {
             return [.whereAmI, .menuState]
 
         case "dbztt":
-            // Dragon Ball Z: Tenkaichi Tag Team. The foundation reader answers
-            // where you are (battle, field, menu, or not in a battle), the
-            // battle/field status, and the debug dump. Its four menu commands
-            // only refuse ("not tracked yet"), so no menu buttons are shown.
-            return [.whereAmI, .status, .dumpState]
+            // Dragon Ball Z: Tenkaichi Tag Team. Where Am I and Status read the
+            // current screen: battle summary or full fighter health and ki, the
+            // Dragon Walker position and heading plus mission, a story line or a
+            // tutorial page, a tracked menu row, or the win/lose result. Next and
+            // Previous item re-read a tracked menu row and preview adjacent story
+            // lines (Left/Right do the same preview in a cutscene); Previous and
+            // Next value re-read a tracked menu row; Next Waiting Ally is the
+            // re-read key (current line, page, or screen); Copy state writes the
+            // debug log. No Menu status: the reader has no menuState command and
+            // tracks menus from RAM directly.
+            return [.whereAmI, .menuNext, .menuPrev, .menuLeft, .menuRight,
+                    .status, .nextUnactedAlly, .dumpState]
+
+        case "dq9":
+            // Dragon Quest IX: Sentinels of the Starry Skies. The adapter
+            // implements its whole command switch: Where Am I (map code and
+            // position), Menu status (the live menu read, same as the cursor
+            // watch), the party steps (Next/Previous ally; Next Waiting Ally is
+            // the forward step), the nearby scan (Next/Previous enemy), and the
+            // debug dump. Found by the dbztt allowlist sweep: the adapter had
+            // these commands all along with no case here.
+            return [.whereAmI, .menuState, .nextAlly, .prevAlly,
+                    .nextEnemy, .prevEnemy, .nextUnactedAlly, .dumpState]
 
         default:
             return []

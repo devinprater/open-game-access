@@ -494,7 +494,7 @@ overlay_sh = read(OVERLAY_SH)
 # the PSP adapters, Core/story and PspSessionJNI.cpp in section 9, and the
 # retired Android-only PspAdapterHost must stay gone.
 psp_glue_names = ("announce", "osk_echo", "dissidia_adapter",
-                  "dissidia012_adapter", "dbzar_adapter",
+                  "dissidia012_adapter", "dbzar_adapter", "dbztt_adapter",
                   "mku_adapter", "khbbs_adapter")
 ds_loop_m = re.search(r'DS_GLUE="\$FRONTEND/app/ds-glue".*?\nfor f in (.*?); do',
                       overlay_sh, re.S)

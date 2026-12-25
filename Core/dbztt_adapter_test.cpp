@@ -1359,6 +1359,9 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
               "outside a story scene the menu key is not a story command");
+        resetSaid(); oga::CM(oga::Command::NextUnactedAlly);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+              "re-read key outside a story scene repeats the current screen");
 
         // Dialogue: entry says Story scene. then the line with the game's speaker name.
         buildStory();
@@ -1398,6 +1401,12 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::MenuPrev);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Hello there.") == 0,
               "previous previews the preceding line");
+        resetSaid(); oga::CM(oga::Command::MenuRight);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Third line.") == 0,
+              "right also previews the following line");
+        resetSaid(); oga::CM(oga::Command::MenuLeft);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Hello there.") == 0,
+              "left also previews the preceding line");
         resetSaid(); setDialogue(1131, 10010); oga::FR();
         resetSaid(); oga::CM(oga::Command::MenuPrev);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Start of story scene.") == 0,

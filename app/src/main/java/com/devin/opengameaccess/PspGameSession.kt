@@ -27,10 +27,11 @@ import java.io.File
  * session's behavior is untouched by this file's existence; the launcher
  * keeps the two apart by the picked file's extension.
  *
- * ⛔ THE READER IS THE NATIVE HOST'S, DRIVEN FROM HERE (stage 4). The
- * PSP game adapters (Dissidia, Birth by Sleep, Mortal Kombat:
- * Unchained, DBZ: Another Road) attach in PspAdapterHost.cpp, which
- * selects by DISC_ID at load and owns the oga::Host; this session's
+ * ⛔ THE READER IS THE SHARED CORE'S, DRIVEN FROM HERE (stage 4, now
+ * through pokecore). The PSP game adapters (Dissidia, Dissidia 012,
+ * Birth by Sleep, Mortal Kombat: Unchained, DBZ: Another Road, DBZ:
+ * Tenkaichi Tag Team) attach through the shared registry in
+ * Core/adapters.cpp, selected by DISC_ID at load; this session's
  * part is the lifecycle around it: the shared speech bridge is
  * registered with the host when a session lands, readiness is polled
  * once a frame in [runFrame], pad presses are forwarded as adapter
