@@ -1,8 +1,10 @@
 # Accessible touch controls: input path and foundation
 
 Status: foundation and the two pads (cards 1–2), the shoulders and
-system buttons (card 3), and the separator strip and game options menu
-(card 4) landed on branch `touch-controls-sandfly` (2026-12-24).
+system buttons (card 3), the separator strip and game options menu
+(card 4) and the SandFly speech channel (card 5) landed on branch
+`touch-controls-sandfly` (2026-12-24); the build and handoff report is
+`docs/design/touch-controls-build-report.md` (card 6).
 The design authority is Devin's `/home/devin/oga-touch-handoff/CONTROLS.md`
 from the handoff; this document records what the foundation card found in
 the Android app and what it landed, so the pad, shoulder and separator
