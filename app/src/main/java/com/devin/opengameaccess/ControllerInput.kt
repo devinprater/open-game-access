@@ -219,7 +219,13 @@ object ControllerInput {
         val pads = InputDevice.getDeviceIds()
             .map { id -> InputDevice.getDevice(id) }
             .filterNotNull()
-            .filter { it.isGameController() }
+            // A combo device (a keyboard that also declares the
+            // joystick class, like the ProtoArc XK04) passes the pad
+            // test, but it is a keyboard the player is typing on: it
+            // must not be named the connected controller or hide the
+            // on-screen pad. A real pad never declares the keyboard
+            // class, so pad detection is unchanged.
+            .filter { it.isGameController() && !it.isKeyboard() }
         val name = pads.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: pads.firstOrNull()?.let { "Game controller" }
         if (name == null && connectedName != null) releaseAll()
         connectedName = name
@@ -341,6 +347,22 @@ object ControllerInput {
             if (isKeyboardEvent(event.device)) return handleKeyboardKeyEvent(event)
             return false
         }
+        // ⛔ A COMBO DEVICE IS BOTH. A Bluetooth keyboard that declares
+        // the joystick source class too (ProtoArc XK04: KEYBOARD | DPAD |
+        // JOYSTICK) passes isGameController(), so its key events enter
+        // the pad branch above and its letters die at the pad when's
+        // else. Its keyboard-only keycodes (letters, Enter, Shift, Space,
+        // Tab — everything in the keyboard map that is NOT a gamepad
+        // keycode) route to the keyboard handler instead. The pad test
+        // comes first here; the keyboard route is taken only for a
+        // device that passes BOTH tests, so a real gamepad — which never
+        // declares the keyboard class and never sends letter
+        // keycodes — keeps the pad branch untouched. The arrows
+        // (DPAD_*) stay on the pad path: both paths call direction()
+        // with the same "key:<device>:<code>" source.
+        if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {
+            return handleKeyboardKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0) {
             return event.keyCode in handledKeyCodes
         }
@@ -416,6 +438,15 @@ object ControllerInput {
         KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_P,
         KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_TAB,
     )
+
+    /**
+     * The keyboard map minus the gamepad's own keycodes: the codes only
+     * a keyboard sends. A combo keyboard/joystick device (see
+     * [handleKeyEvent]) is routed to the keyboard handler for these
+     * codes only; the shared arrows (DPAD_*) and BUTTON_* codes stay on
+     * the pad path. A real gamepad never sends any code in this set.
+     */
+    private val keyboardOnlyKeyCodes = keyboardKeyCodes - handledKeyCodes
 
     /**
      * One keyboard key event from the Activity funnel, while a session

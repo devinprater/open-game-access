@@ -79,9 +79,78 @@ grep -qF 'if (isKeyboardEvent(event.device)) return handleKeyboardKeyEvent(event
 grep -qF 'if (!sessionActive) return false' "$CI" \
   && ok "the funnel refuses all input outside a session (keyboards included: the gate precedes routing)" \
   || bad "the session gate is missing from handleKeyEvent"
-grep -qF '.filter { it.isGameController() }' "$CI" \
-  && ok "connectedName still scans game controllers only: a keyboard never hides the on-screen pad" \
-  || bad "refresh() no longer filters to game controllers: a keyboard could be named the connected controller"
+grep -qF '.filter { it.isGameController() && !it.isKeyboard() }' "$CI" \
+  && ok "connectedName scans real game controllers only: a combo keyboard/joystick device never hides the on-screen pad" \
+  || bad "refresh() no longer excludes keyboard-classified devices from connectedName: a combo keyboard would be named the connected controller and hide the on-screen pad"
+
+echo
+echo "== a combo keyboard/joystick device: letters reach the keyboard handler, the pad path is untouched"
+grep -qF 'private val keyboardOnlyKeyCodes = keyboardKeyCodes - handledKeyCodes' "$CI" \
+  && ok "keyboardOnlyKeyCodes is the keyboard map minus the gamepad's own keycodes" \
+  || bad "keyboardOnlyKeyCodes is missing or is not keyboardKeyCodes - handledKeyCodes: the combo route has no keyboard-only set to test"
+grep -qF 'if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {' "$CI" \
+  && ok "a combo device's keyboard-only keycodes route to the keyboard handler inside handleKeyEvent" \
+  || bad "the combo keyboard route is missing: a keyboard that declares the joystick class dies in the pad branch"
+# The combo route must be guarded by BOTH tests so a real gamepad (which
+# never declares the keyboard class) cannot take it.
+grep -qF 'if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {' "$CI" \
+  && ok "the combo route is guarded by isKeyboardEvent: a real gamepad never enters the keyboard handler" \
+  || bad "the combo route is not guarded by isKeyboardEvent: real gamepad behavior could change"
+# Set arithmetic on the actual source: keyboardOnlyKeyCodes must contain
+# every letter/command key and NO gamepad code (DPAD_*, BUTTON_*), so a
+# gamepad's keycodes can never be routed to the keyboard handler.
+SETCHECK="$(mktemp)"
+cat > "$SETCHECK" <<'PYEOF'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+def codes(name):
+    m = re.search(r"private val " + name + r" = setOf\((.*?)\n    \)", src, re.S)
+    if not m:
+        return None
+    body = re.sub(r"//[^\n]*", "", m.group(1))
+    return set(re.findall(r"KEYCODE_[A-Z0-9_]+", body))
+kb = codes("keyboardKeyCodes")
+gp = codes("handledKeyCodes")
+if kb is None or gp is None:
+    print("FAIL: keyboardKeyCodes or handledKeyCodes not found")
+    sys.exit(1)
+m = re.search(r"private val keyboardOnlyKeyCodes\s*=\s*([^\n]+)", src)
+expr = m.group(1).strip() if m else ""
+if expr == "keyboardKeyCodes - handledKeyCodes":
+    only = kb - gp
+elif expr == "keyboardKeyCodes":
+    only = kb
+elif expr == "keyboardKeyCodes + handledKeyCodes":
+    only = kb | gp
+else:
+    print("FAIL: keyboardOnlyKeyCodes is not keyboardKeyCodes - handledKeyCodes (found: %r)" % expr)
+    sys.exit(1)
+want = {
+    "KEYCODE_Z", "KEYCODE_X", "KEYCODE_A", "KEYCODE_S",
+    "KEYCODE_Q", "KEYCODE_W", "KEYCODE_ENTER",
+    "KEYCODE_SHIFT_LEFT", "KEYCODE_SHIFT_RIGHT",
+    "KEYCODE_J", "KEYCODE_K", "KEYCODE_L", "KEYCODE_P",
+    "KEYCODE_SPACE", "KEYCODE_TAB",
+}
+bad = []
+if only != want:
+    bad.append("keyboardOnlyKeyCodes = %s, expected the %d keyboard-only codes" % (sorted(only), len(want)))
+if any(c.startswith(("KEYCODE_DPAD_", "KEYCODE_BUTTON_")) for c in only):
+    bad.append("a gamepad keycode (DPAD_*/BUTTON_*) is in keyboardOnlyKeyCodes: a real gamepad's presses could reach the keyboard handler")
+for c in sorted(want):
+    if c not in only:
+        bad.append("%s would not reach the keyboard handler on a combo device" % c)
+if bad:
+    for b in bad:
+        print("FAIL: " + b)
+    sys.exit(1)
+print("ok: the combo route covers exactly the %d keyboard-only codes (Z/X/A/S, Q/W, Enter, Shift, J/K/L/P, Space, Tab) and no DPAD_*/BUTTON_* code" % len(want))
+PYEOF
+if python3 "$SETCHECK" "$CI"; then
+  :
+else
+  bad "keyboardOnlyKeyCodes set arithmetic failed: the combo route does not cover exactly the keyboard-only codes"
+fi
 
 echo
 echo "== directions: the arrow keys"
@@ -165,14 +234,40 @@ if grep -qF 'if (isKeyboardEvent(event.device)) return handleKeyboardKeyEvent(ev
 else
   ok "deleting the keyboard route is detectable"
 fi
+# Combo routing controls: dropping the route, or dropping its
+# isKeyboardEvent guard, must each fail the same greps.
+sed '/event.keyCode in keyboardOnlyKeyCodes/d' "$CI" > "$MUT"
+if grep -qF 'if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {' "$MUT"; then
+  bad "the control mutation did not remove the combo route"
+else
+  ok "deleting the combo route is detectable"
+fi
+sed 's|if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {|if (event.keyCode in keyboardOnlyKeyCodes) {|' "$CI" > "$MUT"
+if grep -qF 'if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {' "$MUT"; then
+  bad "the control mutation did not drop the isKeyboardEvent guard"
+else
+  ok "dropping the combo route's isKeyboardEvent guard is detectable"
+fi
+sed 's|\.filter { it.isGameController() && !it.isKeyboard() }|.filter { it.isGameController() }|' "$CI" > "$MUT"
+if grep -qF '.filter { it.isGameController() && !it.isKeyboard() }' "$MUT"; then
+  bad "the control mutation did not revert the refresh filter"
+else
+  ok "reverting refresh() to scan combo keyboards as controllers is detectable"
+fi
+sed 's|private val keyboardOnlyKeyCodes = keyboardKeyCodes - handledKeyCodes|private val keyboardOnlyKeyCodes = keyboardKeyCodes|' "$CI" > "$MUT"
+if python3 "$SETCHECK" "$MUT" > /dev/null 2>&1; then
+  bad "keyboardOnlyKeyCodes = keyboardKeyCodes (gamepad codes included) still passed the set check"
+else
+  ok "putting DPAD_*/BUTTON_* into keyboardOnlyKeyCodes fails the set check (a real gamepad keycode could reach the keyboard handler)"
+fi
 sed 's|KeyEvent.KEYCODE_TAB -> { if (pressed) perform(Slot.MENU_STATUS); true }|KeyEvent.KEYCODE_E -> { setModifier(askHeld, source, pressed); true }|' "$CI" > "$MUT"
 if body_of "$MUT" 'private fun handleKeyboardKeyEvent' | grep -qE 'KeyEvent\.KEYCODE_[ER] ->'; then
   ok "re-adding an E/R modifier row is detectable (the dropped-keys assertion can fail)"
 else
   bad "the control mutation did not re-add an E row where Tab was"
 fi
-rm -rf "$TMP"
+rm -rf "$TMP" "$SETCHECK"
 
 echo
 [ "$fail" -eq 0 ] || exit 1
-echo "PASS: a physical keyboard is accepted in-session and every mapped key routes where the table says"
+echo "PASS: a physical keyboard (alone or as a combo keyboard/joystick device) is accepted in-session and every mapped key routes where the table says"
