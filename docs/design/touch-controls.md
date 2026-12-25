@@ -363,3 +363,121 @@ proves the separator contract:
   chosen.
 - Turning touch controls off from the options menu is not offered here;
   the options screen links to Settings, where the switch lives.
+
+## Card 5 — the SandFly speech channel
+
+### What it is
+
+SandFly (Aaron Hewitt's screen reader, `io.github.aaron_gh.sandfly`) exposes a
+bound AIDL service that lets an allowed app speak in the user's own SandFly
+voice and speech settings (`docs/speech-api.md` in aaron-gh/SandFly). OGA now
+offers it as a **choice** beside Android's own TextToSpeech: Settings >
+Speech holds two buttons, **Android text to speech** (the default) and
+**SandFly**, stored in the shared `oga_settings` preferences under
+`speech_voice` (`SpeechSettings.kt`, `SpeechVoice` enum in
+`SpeechCoalescer.kt`).
+
+### The interface, both names
+
+- Current: action `io.github.aaron_gh.sandfly.action.SPEECH_CONTROL`, package
+  `io.github.aaron_gh.sandfly`, interface
+  `io.github.aaron_gh.sandfly.speech.ISpeechControl`.
+- Deprecated (SandFly 0.7 and earlier, and still answered by 0.8.0+):
+  action `fyi.quin.backtalk.action.SPEECH_CONTROL`, interface
+  `fyi.quin.backtalk.speech.ISpeechControl` — the names the handoff research
+  found in Dragon Fury. SandFly's own docs say to change action and interface
+  together and to try the new action first, falling back to the deprecated
+  one when `bindService` returns false. `SandFlySpeech.kt` does exactly that.
+- Both AIDLs are copied verbatim from aaron-gh/SandFly into
+  `app/src/main/aidl/...`. They declare the same three oneway methods in the
+  same order: `speak(String text, boolean interrupt, float rate, float pitch,
+  float volume)`, `stop()`, `setTypingSpoken(boolean)` — order matters because
+  binder transaction codes are declaration order, so the gate compares the two
+  method lists.
+- Manifest: `<uses-permission
+  android:name="io.github.aaron_gh.sandfly.permission.SPEAK" />` (SandFly
+  checks the client's manifest for it) and a `<queries>` entry for the SandFly
+  package (Android 11+ visibility). Added to the repo manifest and patched
+  into the upstream frontend manifest by `scripts/android-apply-overlay.sh`
+  section 3b, idempotently with assert-anchored inserts.
+- AIDL compilation: AGP 8 defaults `buildFeatures.aidl` to false, so the
+  overlay's section 6c turns it on (`aidl = true`) beside `viewBinding` and
+  `compose`.
+- Speech is sent at rate, pitch and volume **1.0** so the player's own SandFly
+  voice, rate and pitch apply unchanged.
+
+### The rate budget
+
+SandFly allows another app a burst of 5 utterances, then about 1 per second,
+and **silently drops** the excess (its own `SpeechControlPolicy.RateLimiter`
+is burst 5, 1 per 1000 ms). OGA mirrors Dragon Fury's client-side budget in
+`SpeechCoalescer`: a token bucket, burst 5, refilling 1 token per **1035 ms**
+(a hair slower than SandFly's own). A line with a token available is sent at
+once with its own interrupt flag; waiting non-interrupting lines **merge into
+one utterance** (joined with one space after `.`/`!`/`?`, otherwise `. `); an
+interrupting line **replaces** what is waiting; each token schedules one
+main-looper wake-up for when it lands. Blank lines cost nothing. In a
+sustained burst a line can arrive up to about 1 s late — the price of never
+being dropped.
+
+### Fallback discipline
+
+- While the service is binding, lines are held in `SandFlySubmissionQueue`
+  (cap 32). An interrupting line clears the queue first; on overflow the
+  **oldest** waiting line is dropped so the newest speech survives. On bind
+  the queue drains through the coalescer in arrival order.
+- If the bind fails (SandFly not installed, refused, or no answer within
+  5000 ms), the channel marks the session failed, the lines already waiting
+  go to the fallback voice, and every later line goes straight there. The
+  fallback is `AccessibilitySpeech.speakWithoutSandFly` — exactly the voice
+  OGA had before: the screen reader's live region while one runs, otherwise
+  Android TextToSpeech.
+- If an individual `speak()` throws, that line alone goes to the fallback and
+  the SandFly handle is dropped; the rest of the session falls back too.
+- `stop()` clears what is waiting and calls SandFly's `stop()` (which only
+  stops other apps' speech, never SandFly's own); `shutdown()` unbinds.
+
+### Routing
+
+Every reader line and every app line already crosses one funnel,
+`AccessibilitySpeech.speakImmediately`, which records spoken history there.
+The voice choice is read at speak time from `SpeechSettings`: when it is
+SandFly, the line goes to `SandFlySpeech` and returns. SandFly is then the
+ONLY voice — announcing through the view as well would put SandFly's own
+screen-reader speech on top of its own speech-service speech, two voices from
+one reader. The SandFly channel is built lazily on the first line that needs
+it, so nothing binds while the setting is Android TTS; flipping the setting
+takes effect on the next line.
+
+### Evidence (card 5)
+
+- `scripts/android-sandfly-test.sh`: 66 gate checks pass (AIDL package and
+  method order, bind of both actions with `BIND_AUTO_CREATE`, 1.0
+  rate/pitch/volume, coalescer and queue wiring, fallback lines, settings
+  UI and persistence, overlay script code lines), plus a 67-assertion JVM
+  host test of `SpeechCoalescer.kt` with a fake clock and recording sink.
+- Mutation pass: 10 behavioural mutants of the coalescer (burst, refill,
+  token check, interrupt replacement, merge punctuation, wait arithmetic,
+  queue cap, overflow policy, interrupt clearing the queue, unknown-voice
+  default) and 11 static mutants (aidl flag, manifest permission and query,
+  bridge routing, stop, legacy bind action, rate, throwing-speak fallback,
+  settings persistence, selected-state semantics, AIDL method order) all
+  detected. One check had to be tightened during the pass: the overlay is a
+  bash script full of `/*` globs, and C-comment stripping ate it, so overlay
+  checks now match code lines only.
+
+### Honest limits of card 5
+
+- Not run against a live SandFly service on a device: the bind, the SPEAK
+  permission grant and SandFly's Allow prompt are untested end to end.
+  SandFly also never confirms a line was spoken, so logs can only say
+  "sent".
+- The host tests cover the coalescer and queue (pure Kotlin), not the
+  Android state machine in `SandFlySpeech.kt`; that compiled in the local
+  build and its wiring is gated statically, but a device run with SandFly is
+  what proves the bind on glass.
+- The AIDL method order was verified against aaron-gh/SandFly's AIDL files,
+  not against the installed SandFly binary.
+- SandFly's own sound-before-other-apps option, its off/paused state and the
+  screen-locked rule are SandFly's behaviour; the app does not declare
+  `SPEAK_WHEN_LOCKED`, so nothing is said through SandFly while locked.

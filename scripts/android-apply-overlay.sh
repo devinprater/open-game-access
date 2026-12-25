@@ -34,6 +34,13 @@ cp -r "$OVERLAY/app/src/main/java/me/magnum/melonds/accessibility/." \
 cp -r "$MAIN/java/com" "$FRONTEND/app/src/main/java/" 2>/dev/null || true
 cp -r "$MAIN/assets/." "$FRONTEND/app/src/main/assets/" 2>/dev/null || true
 cp -r "$MAIN/cpp/." "$FRONTEND/app/src/main/cpp/" 2>/dev/null || true
+# The SandFly speech service's AIDL (both the current SandFly package and the
+# deprecated Backtalk package SandFly still answers, for SandFly 0.7 and
+# earlier). Copied like the other NEW files above; upstream has no aidl dir
+# with these names. Needs buildFeatures { aidl = true } in app/build.gradle.kts
+# -- section 6c below.
+mkdir -p "$FRONTEND/app/src/main/aidl"
+cp -r "$MAIN/aidl/." "$FRONTEND/app/src/main/aidl/"
 
 # ---------------------------------------------------------------------------
 # 1b. STAGE the Game Boy / GBA reader set from its SINGLE source of truth.
@@ -198,6 +205,45 @@ print("   inserted our activity before </application>")
 PY
 
 # ---------------------------------------------------------------------------
+# 3b. SandFly speech: the SPEAK permission and package visibility.
+#
+# The SandFly speech service (io.github.aaron_gh.sandfly) checks a client app's
+# MANIFEST for its SPEAK permission before accepting speech, and on Android 11+
+# the app must also declare the SandFly package in <queries> to see and bind
+# it. APPENDED to the upstream manifest, never replacing it, and idempotent.
+# The anchor asserts: an upstream shape that changed turns into a loud failure
+# instead of a silent no-op (the skill's rule).
+# ---------------------------------------------------------------------------
+say "adding the SandFly speech permission and package visibility to the manifest"
+python3 - "$FRONTEND" <<'PY'
+import sys, os
+m = os.path.join(sys.argv[1], "app/src/main/AndroidManifest.xml")
+s = open(m, encoding="utf-8").read()
+orig = s
+
+PERM = '<uses-permission android:name="io.github.aaron_gh.sandfly.permission.SPEAK" />'
+if PERM in s:
+    print("   SandFly SPEAK permission already present")
+else:
+    assert s.count("</application>") == 1, "manifest shape changed: expected one </application>"
+    anchor = '    <queries>'
+    assert s.count(anchor) == 1, "manifest shape changed: expected one <queries> block"
+    s = s.replace(anchor, '    <!-- SandFly speech service (see docs/speech-api.md in aaron-gh/SandFly). -->\n    ' + PERM + '\n\n' + anchor, 1)
+    print("   added the SandFly SPEAK permission")
+
+QUERY = '<package android:name="io.github.aaron_gh.sandfly" />'
+if QUERY in s:
+    print("   SandFly package query already present")
+else:
+    assert s.count("</queries>") == 1, "manifest shape changed: expected one </queries>"
+    s = s.replace("    </queries>", "        " + QUERY + "\n    </queries>", 1)
+    print("   added the SandFly package to <queries>")
+
+if s != orig:
+    open(m, "w", encoding="utf-8").write(s)
+PY
+
+# ---------------------------------------------------------------------------
 # 4. The core swap breaks the network CMake file. The Lua fork's
 #    src/net/CMakeLists.txt calls pkg_check_modules(ENet ...) unconditionally,
 #    and neither tree ever calls find_package(PkgConfig) -- hence
@@ -357,6 +403,34 @@ ins = ('    // Open Game Access: the PlayStation 2 wrapper dlopen()s its\n'
        '    }\n')
 open(p, "w", encoding="utf-8").write(s[:m.end()] + ins + s[m.end():])
 print("   set useLegacyPackaging = true")
+PY
+fi
+
+# ---------------------------------------------------------------------------
+# 6c. AIDL for the SandFly speech service.
+#
+# AGP 8 defaults buildFeatures.aidl to false, so the AIDL copied in section 1
+# would sit there uncompiled and SandFlySpeech.kt would fail with
+# "Unresolved reference: ISpeechControl". Turn it on beside the features
+# upstream already enables, idempotently, anchored with an assert.
+# ---------------------------------------------------------------------------
+say "enabling AIDL compilation for the SandFly speech interface"
+if grep -q 'aidl = true' "$GRADLE"; then
+  echo "   already enabled; nothing to do"
+else
+  python3 - "$GRADLE" <<'PY'
+import sys, re
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+m = re.search(r'^    buildFeatures \{\n', s, re.M)
+assert m, "app/build.gradle.kts has no buildFeatures block"
+assert s.count("    buildFeatures {\n") == 1, "expected one buildFeatures block"
+ins = ("        // Open Game Access: the SandFly speech service's AIDL\n"
+       "        // (section 1 copies it; section 6c turns the compiler on).\n"
+       "        aidl = true\n")
+s = s[:m.end()] + ins + s[m.end():]
+open(p, "w", encoding="utf-8").write(s)
+print("   enabled buildFeatures.aidl")
 PY
 fi
 

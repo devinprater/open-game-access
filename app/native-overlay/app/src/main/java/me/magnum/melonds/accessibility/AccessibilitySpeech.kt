@@ -7,6 +7,8 @@ import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.devin.opengameaccess.SpeechSettings
+import com.devin.opengameaccess.SpeechVoice
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -45,6 +47,13 @@ class AccessibilitySpeech(private val context: Context)
     private var tts: TextToSpeech? = null
     private val ready = AtomicBoolean(false)
     private val pendingSpeech = ArrayDeque<Pair<String, Boolean>>()
+
+    /**
+     * The SandFly speech channel, built lazily on the first line sent to it
+     * (see [sandFly]). Null until the player has chosen SandFly and a line
+     * has been spoken.
+     */
+    private var sandFlyChannel: SandFlySpeech? = null
 
     /**
      * Everything this bridge has spoken, in order, newest last: the
@@ -217,6 +226,7 @@ class AccessibilitySpeech(private val context: Context)
     @Suppress("unused")
     fun stop()
     {
+        sandFlyChannel?.stop()
         try
         {
             tts?.stop()
@@ -330,6 +340,55 @@ class AccessibilitySpeech(private val context: Context)
             }
         }
 
+        // ⛔ SANDFLY IS A USER CHOICE, NOT A REPLACEMENT (the speech card).
+        // When the player picked SandFly in Settings, the line goes to the
+        // SandFly speech service in the player's own SandFly voice. SandFly is
+        // then the ONLY voice this bridge uses: announcing through the view as
+        // well would put SandFly's own screen-reader speech on top of its own
+        // speech-service speech, two voices from one reader. The SandFly
+        // channel falls back to [speakWithoutSandFly] when SandFly is missing
+        // or refuses to bind, and its coalescer keeps lines inside SandFly's
+        // burst-5-then-1-per-second budget.
+        if (SpeechSettings.voice(context) == SpeechVoice.SANDFLY)
+        {
+            sandFly().speak(text, interrupt)
+            return
+        }
+        speakWithoutSandFly(text, interrupt)
+    }
+
+    /**
+     * The SandFly speech channel, built on the first line that asks for it.
+     * Synchronized because speak() arrives from emulator threads; the channel
+     * itself is thread-safe and binds lazily, so nothing binds until a line
+     * actually needs SandFly.
+     */
+    private fun sandFly(): SandFlySpeech
+    {
+        val existing = sandFlyChannel
+        if (existing != null) return existing
+        synchronized(this)
+        {
+            val again = sandFlyChannel
+            if (again != null) return again
+            val channel = SandFlySpeech(
+                context = context.applicationContext,
+                fallback = { text, interrupt -> speakWithoutSandFly(text, interrupt) },
+                log = { message -> Log.i(TAG, message) },
+            )
+            sandFlyChannel = channel
+            return channel
+        }
+    }
+
+    /**
+     * The voice OGA had before SandFly: the screen reader's live region while
+     * one runs, otherwise Android's TextToSpeech. Also the fallback voice for
+     * the SandFly channel, so a missing or broken SandFly service never
+     * leaves the reader silent.
+     */
+    private fun speakWithoutSandFly(text: String, interrupt: Boolean)
+    {
         // A screen reader is running: let IT be the voice, exactly as iOS hands
         // announcements to VoiceOver. Speaking through TextToSpeech as well would
         // put two voices on the same output, each interrupting the other.
@@ -556,6 +615,8 @@ class AccessibilitySpeech(private val context: Context)
     fun shutdown()
     {
         ready.set(false)
+        sandFlyChannel?.shutdown()
+        sandFlyChannel = null
         try
         {
             tts?.stop()

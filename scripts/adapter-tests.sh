@@ -24,6 +24,7 @@ TESTS=(
   osk-echo-test.sh
   android-compose-launcher-test.sh
   android-touch-pads-test.sh
+  android-sandfly-test.sh
 )
 
 JOBS="${OGA_TEST_JOBS:-$(nproc 2>/dev/null || echo 4)}"

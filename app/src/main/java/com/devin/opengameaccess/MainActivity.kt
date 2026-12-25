@@ -272,6 +272,7 @@ class MainActivity : ComponentActivity() {
         var showPicture by remember { mutableStateOf(DisplaySettings.showPicture(context)) }
         var touchControls by remember { mutableStateOf(TouchControls.enabled(context)) }
         var separatorWidth by remember { mutableStateOf(TouchControls.separatorWidth(context)) }
+        var speechVoice by remember { mutableStateOf(SpeechSettings.voice(context)) }
 
         // ⛔ THE SYSTEM BACK BUTTON ENDS HERE FIRST (input parity, stage 1).
         // Until now nothing in the app touched the OnBackPressedDispatcher,
@@ -358,6 +359,11 @@ class MainActivity : ComponentActivity() {
                 onSeparatorWidthChanged = { width ->
                     separatorWidth = width
                     TouchControls.setSeparatorWidth(context, width)
+                },
+                speechVoice = speechVoice,
+                onSpeechVoiceChanged = { voice ->
+                    speechVoice = voice
+                    SpeechSettings.setVoice(context, voice)
                 },
                 onBack = { showSettings = false },
             )

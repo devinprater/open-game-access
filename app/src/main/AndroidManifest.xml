@@ -6,6 +6,14 @@
          on Android. HTTP keeps WebViewSession happy. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The SandFly speech service: lets Open Game Access speak through SandFly
+         once the player allows it inside SandFly (Speech > Let other apps speak).
+         See docs/speech-api.md in aaron-gh/SandFly. -->
+    <uses-permission android:name="io.github.aaron_gh.sandfly.permission.SPEAK" />
+
+    <queries>
+        <package android:name="io.github.aaron_gh.sandfly" />
+    </queries>
 
     <application
         android:label="@string/app_name"

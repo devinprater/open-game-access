@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.devin.opengameaccess.SpeechVoice
 import com.devin.opengameaccess.TouchControls
 
 /**
@@ -85,6 +86,8 @@ fun SettingsScreen(
     onTouchControlsChanged: (Boolean) -> Unit = {},
     separatorWidth: TouchControls.SeparatorWidth = TouchControls.SeparatorWidth.STANDARD,
     onSeparatorWidthChanged: (TouchControls.SeparatorWidth) -> Unit = {},
+    speechVoice: SpeechVoice = SpeechVoice.ANDROID_TTS,
+    onSpeechVoiceChanged: (SpeechVoice) -> Unit = {},
     pspRunning: Boolean,
     onSaveState: () -> Boolean,
     onLoadState: () -> Boolean,
@@ -288,6 +291,47 @@ fun SettingsScreen(
                     .semantics {
                         contentDescription =
                             "Separator width, $label" + if (isSelected) ", selected." else "."
+                    },
+            ) {
+                Text(if (isSelected) "$label — selected" else label, fontSize = 16.sp)
+            }
+        }
+
+        Text(
+            text = "Speech",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = "Which voice speaks the reader's lines. Android text to " +
+                "speech is the phone's own voice, the same one the rest of the " +
+                "system uses. SandFly speaks in your own SandFly voice, " +
+                "language, rate and pitch, and never cuts off SandFly's own " +
+                "speech. To use SandFly, in SandFly open Speech, then Let other " +
+                "apps speak, and allow Open Game Access when SandFly asks: " +
+                "until you allow it, SandFly says nothing from this app, and " +
+                "nothing while SandFly is off, paused or the phone is locked. " +
+                "If SandFly is not installed or cannot be reached, lines come " +
+                "out through Android text to speech instead, so you are never " +
+                "left in silence. SandFly may hold a burst of lines for up to " +
+                "about a second so none are lost.",
+            fontSize = 14.sp,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
+        )
+        for (voice in SpeechVoice.values()) {
+            val isSelected = voice == speechVoice
+            val label = speechVoiceLabel(voice)
+            Button(
+                onClick = {
+                    onSpeechVoiceChanged(voice)
+                    changed("Speech voice: $label.")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        contentDescription =
+                            "Speech voice, $label" + if (isSelected) ", selected." else "."
                     },
             ) {
                 Text(if (isSelected) "$label — selected" else label, fontSize = 16.sp)
@@ -517,6 +561,12 @@ fun SettingsScreen(
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
         )
     }
+}
+
+/** The words a speech voice is spoken with. */
+private fun speechVoiceLabel(voice: SpeechVoice): String = when (voice) {
+    SpeechVoice.ANDROID_TTS -> "Android text to speech"
+    SpeechVoice.SANDFLY -> "SandFly"
 }
 
 /** The words a separator-width preset is spoken with. */
