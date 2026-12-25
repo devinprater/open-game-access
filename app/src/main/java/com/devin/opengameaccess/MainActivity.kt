@@ -170,12 +170,11 @@ class MainActivity : ComponentActivity() {
         }
 
         // Ask the display for its fastest mode. Every host's frame clock
-        // in this app is vsync-driven, and a panel idling at 60 Hz
-        // starves the PSP core's audio outright (see
-        // rememberPspFrameClock for the measured math). Best-effort and
-        // guarded: a single-mode panel, or a device that refuses the
-        // request, simply changes nothing -- the PSP clock's accumulator
-        // does not depend on the panel honouring this.
+        // in this app is vsync-driven, so a high-refresh panel lets each
+        // clock hit its console's frame slot with less tick jitter.
+        // Best-effort and guarded: a single-mode panel, or a device that
+        // refuses the request, simply changes nothing -- each clock
+        // accumulates wall time and paces to the console, not the panel.
         androidx.compose.runtime.LaunchedEffect(Unit) {
             try {
                 val window = (context as? android.app.Activity)?.window

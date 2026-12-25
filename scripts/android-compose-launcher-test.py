@@ -430,6 +430,19 @@ else:
         "UnsatisfiedLinkError catch; the GB zip probe cannot tell the "
         "cores apart")
 
+# PSP speed: the frame clock paces the PSP at its own 60 Hz, never 120
+# steps a second. 120 shipped once and was a real bug: one psp_frame is
+# 1/60 s of emulation (Core/psp_core.cpp), so 120 steps a wall second
+# ran every PSP game at 2x with sped-up, raised-pitch audio.
+psp_clock = re.search(r"fun\s+rememberPspFrameClock.*?\n\}", psp_session, re.S)
+if (psp_clock and re.search(r"\*\s*60\.0\b", psp_clock.group(0))
+        and "120.0" not in psp_clock.group(0)):
+    ok("the PSP frame clock paces the console at 60 frames a second")
+else:
+    bad("the PSP frame clock paces the console at 60 frames a second",
+        "the clock must run 60 steps per wall second, not 120 (2x speed "
+        "and sped-up audio)")
+
 # ⛔ THIS ONE READS THE RAW SCREEN, NOT THE STRIPPED ONE. The picker's MIME
 # string ("*/*") contains a "/*", which the comment stripper above reads as
 # a block-comment opener; everything from the Select Game button to the next

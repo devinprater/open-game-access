@@ -785,8 +785,9 @@ object PspGameSession {
      * The drain: ring -> cue mix -> AudioTrack, for the session's life.
      *
      * ⛔ THE LEAD OVER PLAYBACK IS BOUND, OR PRESSES ANSWER LATE. The
-     * core produces ~3% faster than the track consumes (the frame
-     * clock's 120 steps a second at ~282 samples a step), so an
+     * core produces audio at the track's own rate (60 emulated steps a
+     * second, ~548 samples a step at 32768 Hz), but the frame clock's
+     * batching and the resampler's rounding leave a small surplus, so an
      * ungated drain fills every buffer it is given and stands there:
      * before this bound, the native ring (371 ms at capacity) plus a
      * ~0.5 s track buffer meant a cursor blip the core made on a press
@@ -1077,26 +1078,30 @@ object PspAdapterCommands {
 }
 
 /**
- * Drives the PSP core while a PSP game runs: 120 emulated frames per
- * wall-clock second, accumulated against the Compose frame signal.
+ * Drives the PSP core while a PSP game runs: 60 emulated frames per
+ * wall-clock second -- the PSP's own 60 Hz rate -- accumulated against
+ * the Compose frame signal.
  *
- * The twin of GbGameSession.kt's rememberFrameClock, kept beside its own
- * session for the same reason that one is beside its, but NOT one frame
- * per vsync like its twin: the PSP core's audio does not survive that.
- * One runFrame() advances exactly one emulated frame (psp_frame runs
- * 1/60 s chunks to the next vblank), and the core yields only ~280-306
- * audio samples per frame at the app's 32768 Hz (measured on device,
- * 2026-11-11, across builds and games states) -- so a 60 Hz vsync
- * cadence produces ~17-18k samples a second against the 32768 the
- * AudioTrack consumes, and the track starves into audible stutter for
- * as long as the session runs. The same phone undocked ticked ~117
- * times a second (120 Hz panel) and the identical build fed the track
- * fully. The cadence is therefore owed by the clock, not by the panel:
- * 120 steps per wall second, paid out in small batches per vsync tick
- * (at a true 120 Hz panel, exactly one step per tick -- the old
- * behaviour). MainActivity separately asks the display for its fastest
- * mode; this accumulator is what makes the session independent of
- * whether the panel honours it.
+ * The twin of GbGameSession.kt's rememberFrameClock, kept beside its
+ * own session for the same reason that one is beside its. One
+ * runFrame() advances exactly one emulated 1/60 s frame (psp_frame
+ * runs 1/60 s chunks to the next vblank), and the core produces ~548
+ * audio samples per step at the app's 32768 Hz (measured with a host
+ * probe against this core: 548.3 samples per psp_frame over 300
+ * frames of Dissidia). 60 steps a second is ~32,900 samples a second
+ * against the 32768 the AudioTrack consumes: real time, with a small
+ * surplus the drain's lead bound and ring drop absorb.
+ *
+ * ⛔ NOT 120 STEPS A SECOND. An earlier version drove 120, reasoning
+ * from a device heartbeat that divided capped-drain audio frames by
+ * frame count at a ~117 Hz panel and read ~282 samples per step. That
+ * number was the AudioTrack's consumption over the emulated frame
+ * rate, not the core's production -- it can never be met by 60 steps
+ * because it is derived FROM the step rate -- so the "fix" doubled
+ * emulation: 120 steps/s is two seconds of game time per wall second,
+ * which the player hears as sped-up, raised-pitch audio while the
+ * ring drops the overflow (Devin's 2026-12-25 report: PPSSPP audio
+ * sped up). The console's own frame rate is the only correct pace.
  */
 @Composable
 fun rememberPspFrameClock(running: Boolean) {
@@ -1107,7 +1112,7 @@ fun rememberPspFrameClock(running: Boolean) {
         while (true) {
             val now = androidx.compose.runtime.withFrameNanos { it }
             if (lastNanos != 0L) {
-                owed += (now - lastNanos) / 1_000_000_000.0 * 120.0
+                owed += (now - lastNanos) / 1_000_000_000.0 * 60.0
             }
             lastNanos = now
             var steps = 0
