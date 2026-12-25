@@ -5370,3 +5370,55 @@ Select Form / Select Color cursors, the roster lock flag (no array found in RAM;
 locked slots have no name plate), the Training mode / Battle Selection / Free Battle /
 Multiplayer / stage-select / Dragon Walker / stat-gauge screens, and the first-run
 profile-entry flow (recorded as an accessibility gap).
+
+# 2026-12-24 — FIGHTER IDENTITY session: the character -> name chain, live-verified
+
+This is the fighter-identity card. Full record and evidence: `docs/research/dbztt-identity.md`;
+adapter constants: `docs/design/dbztt-memory.md`. This section is what changed in the
+research record and what was retracted.
+
+## RETRACTION: "fighter identity unresolved / no index field exists" was a wrong search
+
+The earlier status ("identity has no pointers and no index field — proven NOT in RAM")
+held only for the fighter slot structs (`base + N*0x1A90`) and the name text table.
+The character id is **not** in the fighter slot struct; it is in the battle module's
+own **battle-character definition table** at static `0x08B61178`, reached by the
+engine with `(&DAT_08b61178)[entity+0x2c]` (decompiled `FUN_089e6604`). Each live
+definition carries `+0x04 = 0x101` (marker), `+0x08 =` character id, `+0x0C =` the
+0-based fighter slot. Menus leave unrelated pool objects in the same eight slots, so
+the marker and the battle/result phase gate are both required.
+
+## The chain (all static constants in the pre-linked ELF)
+
+| step | address | content |
+|---|---|---|
+| def table | `0x08B61178` | 8 pointers; live defs `+4 == 0x101`, `+8` char id, `+0xC` slot |
+| char id -> variant | `0x08A69720` | 161-byte table, values 0..68, 255 = none (`FUN_08852b58`) |
+| variant -> message id | `0x08A72100` | 69-entry u32 table (`FUN_089e6604`, `FUN_089e5d54`) |
+| message id -> text | `0x08A78EF8[0]` (ptr), `0x08A78F38` (lang) | loaded message table; header min/max/base at +2/+4/+8, offsets at +0x48 (`FUN_0883ee74`) |
+
+The name message ids are blocks 1050..1095 and 1109..1154 (46 fighters), not the old
+843-based ordinals; ids 843/848/854/876/883/891 resolve to unrelated strings in the
+running table (reaffirming the earlier retraction of that map). Live def examples:
+3→0→1109 Goku, 34→18→1120 Vegeta, 79→37→1132 Saibamen, 84→42→1135 Dodoria,
+103→56→1146 Android #19, 104→57→1147 Dr. Gero.
+
+## Live evidence
+
+Frozen debugger dumps fed to the real adapter (`scripts/dbztt-live-proof.cpp`):
+Free Battle #1 (Vegeta, Dr. Gero, Android #19), Free Battle #2 (Goku, Dr. Gero,
+Android #19), Training (Vegeta, Dr. Gero, Dodoria, Saibamen — the two random enemies
+the LOBBY showed as `?`), the WIN result screen of #2 (defs and fighter array still
+live at state 7), and a LOBBY dump (stale pool objects, no `0x101` marker, no names
+spoken). Cross-checks: LOBBY screenshots printed the same names; the battle HUD name
+plate showed `Android #19` and, after R in Training, `Saibamen`.
+
+## What stands / what remains open
+
+- **Stands:** fighters are named from the game's own chain in battle, on the result
+  screen and (via the screen-read roster grid) in menus; every link fails closed to
+  `Fighter N` and is host-tested with synthetic RAM.
+- **Scoped negatives:** a story battle was not reached live this session (the
+  overworld was not flown to an encounter); the LOBBY summary's per-slot fighter names
+  are still not read (rows only); the roster grid keeps the names measured off its
+  name plates.

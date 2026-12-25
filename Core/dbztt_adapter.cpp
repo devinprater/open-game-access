@@ -44,18 +44,27 @@
  *   at character select; all-zero at boot) is still used for the Menu/Inactive
  *   phases, but it is NOT the live battle array and never classifies a battle.
  *
+ * FIGHTER IDENTITY (live-verified in Free Battle, Training and the result screen;
+ * docs/research/dbztt-identity.md): the battle-character definitions at the static
+ * table 0x08B61178 carry, per fighter, a character id (+8) and the 0-based slot
+ * (+0xC), with 0x101 at +4 as the live marker. The id indexes the 161-byte table
+ * 0x08A69720 to a 0..68 variant (255 = none), the variant indexes the 69-entry
+ * message-id table 0x08A72100, and the message id resolves through the loaded
+ * message table (static pointer 0x08A78EF8[0], language 0x08A78F38) to the UTF-16
+ * name the game itself shows on the HUD name plate. Every link fails closed:
+ * an unresolved slot is spoken as "Fighter N", never a guessed character.
+ *
  * ⛔ WHAT THIS ADAPTER DOES NOT DO YET (honest):
- *   - fighter identity (which character is in which slot): unresolved, so fighters
- *     are spoken by number (Fighter 1..4), never by name;
  *   - story-mode team membership: sides are derived from the game's own lock-on
  *     target (the target is an enemy; the other pair is the player's). Verified
  *     live in Free Battle and Training; the story battle itself was not reached
  *     this session (recorded as a scoped negative in docs/design/dbztt-memory.md);
- *   - menu rows/cursors: the main menu, battle pause menu and post-battle menu
- *     were reached live but no cursor address is confirmed, so the four menu
- *     commands still answer "Menu rows are not tracked yet.";
  *   - story dialogue: no current-line cursor, so nothing is spoken from the
- *     resident text corpus.
+ *     resident text corpus;
+ *   - Menu rows/cursors were mapped by the menu card; fighter names now come from
+ *     the battle-character definitions in battle and on the result screen, while
+ *     the Character Select roster speaks the names read off its name plates and
+ *     the LOBBY summary still names rows only (its per-slot names were not mapped).
  */
 #include "adapter.h"
 
@@ -117,6 +126,30 @@ constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;
 constexpr uint32_t RAM_LO         = 0x08800000u;
 constexpr uint32_t RAM_HI         = 0x09800000u;
 constexpr uint32_t RAM_FULL_HI    = 0x0A000000u;
+
+// ---- fighter identity: the game's own character -> name chain -------------------
+// Researched live in PPSSPP (docs/research/dbztt-identity.md). The battle module
+// keeps one battle-character definition per fighter in a static pointer table:
+// the engine looks a fighter's character up with (&DAT_08b61178)[entity+0x2c]
+// (FUN_089e6604), and the definition carries the character id at +0x08 and the
+// 0-based fighter slot at +0x0C. Verified live in Free Battle (two battles), the
+// WIN/LOSE result screen and Training; menus leave other objects in the same pool
+// (no 0x101 marker), so the marker is the liveness gate. Read only in battle and
+// result phases; every step fails closed to "Fighter N".
+constexpr uint32_t DEF_TABLE      = 0x08B61178u;  // static -> 8 battle-character defs
+constexpr int      DEF_TABLE_MAX  = 8;
+constexpr uint32_t DEF_MARKER     = 0x04u;        // 0x101 on live battle character defs
+constexpr uint32_t DEF_MARKER_VAL = 0x101u;
+constexpr uint32_t DEF_CHARID     = 0x08u;        // char id -> CHID_VARIANT byte table
+constexpr uint32_t DEF_SLOT       = 0x0Cu;        // 0-based fighter slot (0..3)
+constexpr uint32_t CHID_VARIANT   = 0x08A69720u;  // 161-byte table: char id -> variant (255 none)
+constexpr uint32_t CHID_TABLE_LEN = 161u;
+constexpr uint32_t VAR_MSG        = 0x08A72100u;  // 69-entry variant -> message-id table
+constexpr uint32_t VAR_COUNT      = 69u;
+constexpr uint32_t MSG_TABLES     = 0x08A78EF8u;  // static array of 16 message-table ptrs
+constexpr uint32_t MSG_LANG       = 0x08A78F38u;  // language index
+constexpr uint32_t MSG_HDR        = 0x48u;        // offset table after the message header
+constexpr size_t   MSG_MAX_LEN    = 32u;          // name buffer (longest name is 22 chars)
 
 // The build fingerprints: resident strings from this EBOOT. A different build (or a
 // different disc image) fails closed, exactly like the Dissidia 012 instruction-word
@@ -185,6 +218,11 @@ struct Snapshot {
     bool sidesKnown;          // target derived the enemy pair
     int playerPair;           // 0 or 1: slots [pair*2], [pair*2+1] are the player's team
     Result result;
+    // Fighter identity: the name the game itself resolved for each occupied slot.
+    // nameOk[i] is false whenever any link in the chain was refused, so speech falls
+    // back to "Fighter N" and never invents a character.
+    char name[FIGHTER_SLOTS][MSG_MAX_LEN];
+    bool nameOk[FIGHTER_SLOTS];
     bool posOk;
     float px, py, pz;
     uint32_t maxDamageLog, maxHitLog;
@@ -322,6 +360,73 @@ static Result ReadResult(void)
     return r;
 }
 
+/// Resolve one message id through the game's resident message table (the engine's
+/// FUN_0883ee74): static 0x08A78EF8[0] points at the loaded table, whose header
+/// holds the id range (+2 min, +4 max), per-language base indices (+8, u16 each)
+/// and an offset table at +0x48. Returns false (and clears out) on any malformed
+/// header, out-of-range id, non-printable byte or empty string.
+static bool ResolveMsg(uint32_t id, char* out, size_t cap)
+{
+    if (out && cap) out[0] = 0;
+    if (!g_host || !out || !cap) return false;
+    uint32_t t = R32(MSG_TABLES);
+    if (!InRam(t) || t + MSG_HDR >= RAM_FULL_HI) return false;
+    uint32_t lang = R32(MSG_LANG);
+    if (lang > 15u) return false;
+    uint32_t lo = R16(t + 2u), hi = R16(t + 4u);
+    if (hi < lo || id < lo || id > hi) return false;
+    uint32_t base = R16(t + 8u + lang * 4u);
+    uint32_t idx = base + (id - lo);
+    if (idx > (uint32_t) (hi - lo) + base) return false;
+    uint32_t offAddr = t + MSG_HDR + idx * 4u;
+    if (!InRam(offAddr) || offAddr + 4u >= RAM_FULL_HI) return false;
+    uint32_t s = t + R32(offAddr);
+    if (!InRam(s)) return false;
+    size_t i = 0;
+    for (; i + 1 < cap && i < MSG_MAX_LEN; i++) {
+        uint16_t c = R16(s + (uint32_t) (i * 2));
+        if (!c) break;
+        if (c < 0x20u || c > 0x7Eu) { out[0] = 0; return false; }
+        out[i] = (char) c;
+    }
+    out[i] = 0;
+    return i > 0;
+}
+
+/// Read the four fighter slots' character names from the game's battle-character
+/// definitions. Only called for battle and result phases. A definition must carry
+/// the live marker 0x101; the character id must map through the byte table to a
+/// variant < 69 (255 = no character), and the variant through the static 69-entry
+/// message-id table to a resolvable name. Any refusal, or two definitions claiming
+/// the same slot, leaves that slot unnamed (spoken as "Fighter N").
+static void ReadLineup(Snapshot* s)
+{
+    bool seen[FIGHTER_SLOTS] = { false, false, false, false };
+    for (int i = 0; i < DEF_TABLE_MAX; i++) {
+        uint32_t p = R32(DEF_TABLE + (uint32_t) i * 4u);
+        if (!p) continue;
+        if (!InRam(p) || p + DEF_SLOT + 4u >= RAM_FULL_HI) continue;
+        if (R32(p + DEF_MARKER) != DEF_MARKER_VAL) continue;   // pool/UI object, not a def
+        uint32_t slot = R32(p + DEF_SLOT);
+        if (slot >= (uint32_t) FIGHTER_SLOTS) continue;
+        uint32_t charId = R32(p + DEF_CHARID);
+        if (charId >= CHID_TABLE_LEN) continue;
+        uint8_t variant = R8(CHID_VARIANT + charId);
+        if (variant >= VAR_COUNT) continue;                    // 255 = no character
+        uint32_t msg = R32(VAR_MSG + (uint32_t) variant * 4u);
+        char name[MSG_MAX_LEN];
+        if (!ResolveMsg(msg, name, sizeof name)) continue;
+        if (seen[slot]) {                                      // ambiguous: refuse the slot
+            s->nameOk[slot] = false;
+            s->name[slot][0] = 0;
+            continue;
+        }
+        seen[slot] = true;
+        snprintf(s->name[slot], sizeof s->name[slot], "%s", name);
+        s->nameOk[slot] = true;
+    }
+}
+
 static void ReadSnapshot(Snapshot* s)
 {
     memset(s, 0, sizeof *s);
@@ -377,11 +482,37 @@ static void ReadSnapshot(Snapshot* s)
                     s->sidesKnown = true;
                 }
                 s->phase = (s->f[0].pauseFlag == 8u) ? kPhasePaused : kPhaseBattle;
+                if (s->phase == kPhaseBattle || s->phase == kPhasePaused) ReadLineup(s);
             }
         }
     } else if (s->ctxOk && state == STATE_RESULT) {
         s->result = ReadResult();
-        if (s->result.valid) s->phase = kPhaseResult;
+        if (s->result.valid) {
+            s->phase = kPhaseResult;
+            // The fighter array and its manager target survive onto the result screen
+            // (measured live at state 7), so re-derive the sides the same way as in
+            // battle and let the result line name both teams.
+            uint32_t base = CachedBase();
+            if (base) {
+                s->base = base;
+                for (int i = 0; i < FIGHTER_SLOTS; i++) {
+                    Fighter f{};
+                    if (SlotPlausible(base + (uint32_t) i * FIGHTER_STRIDE, &f)) {
+                        s->f[i] = f;
+                        s->populatedCount++;
+                    }
+                }
+                uint32_t mgr = base - FIGHTER_STRIDE;
+                uint32_t t1 = R32(mgr + OFF_TARGET), t2 = R32(mgr + OFF_TARGET_DUP);
+                if (t1 == t2 && t1 < (uint32_t) FIGHTER_SLOTS) {
+                    s->targetValid = true;
+                    s->target = (int) t1;
+                    s->playerPair = 1 - (int) (t1 / 2);
+                    s->sidesKnown = true;
+                }
+            }
+            ReadLineup(s);
+        }
     }
 
     s->maxDamageLog = R32(BATTLE_STATS + OFF_MAX_DAMAGE);
@@ -456,6 +587,16 @@ static bool IsPlayerPair(const Snapshot& s, int i)
     return s.sidesKnown && (i / 2) == s.playerPair;
 }
 
+/// The spoken label for a fighter: the name the game resolved for its slot when the
+/// whole chain held, else the honest slot number ("Fighter N"). Never invents a name.
+static void FighterLabel(const Snapshot& s, int i, char* out, size_t cap)
+{
+    if (i >= 0 && i < FIGHTER_SLOTS && s.nameOk[i] && s.name[i][0])
+        snprintf(out, cap, "%s", s.name[i]);
+    else
+        snprintf(out, cap, "Fighter %d", i + 1);
+}
+
 /// Role suffix for a fighter in a line ("active", "partner", "enemy"), empty when
 /// the sides are not identified.
 static const char* RoleWord(const Snapshot& s, int i)
@@ -469,8 +610,9 @@ static const char* RoleWord(const Snapshot& s, int i)
 
 static bool TeamLine(const Snapshot& s, bool percents, char* out, size_t cap, size_t* n)
 {
-    // "Your team: Fighter 1, 98 percent, active. Fighter 2, 57 percent, partner. "
-    // "Enemy team: Fighter 3, 98 percent. Fighter 4, 26 percent."
+    // "Your team: Vegeta, 98 percent, active. Dr. Gero, 57 percent, partner. "
+    // "Enemy team: Android #19, 98 percent. Saibamen, 26 percent."
+    // (Unresolved slots speak as "Fighter N".)
     const char* names[2] = { "Your team: ", "Enemy team: " };
     int enemyPair = 1 - s.playerPair;
     for (int team = 0; team < 2; team++) {
@@ -482,17 +624,19 @@ static bool TeamLine(const Snapshot& s, bool percents, char* out, size_t cap, si
             if (!s.f[i].populated) continue;
             unsigned pct = Percent(s.f[i].cur, s.f[i].max);
             const char* role = (s.sidesKnown && (i / 2) == s.playerPair) ? RoleWord(s, i) : "";
+            char label[MSG_MAX_LEN + 8];
+            FighterLabel(s, i, label, sizeof label);
             if (!first) *n = Append(out, cap, *n, " ");
             first = false;
             if (percents) {
                 if (s.sidesKnown && i == s.playerPair * 2 + 1 && s.f[i].cur == 0) {
-                    *n = Append(out, cap, *n, "Fighter %d, partner down.", i + 1);
+                    *n = Append(out, cap, *n, "%s, partner down.", label);
                 } else {
-                    *n = Append(out, cap, *n, "Fighter %d, %u percent%s%s.", i + 1, pct,
+                    *n = Append(out, cap, *n, "%s, %u percent%s%s.", label, pct,
                                 role[0] ? ", " : "", role);
                 }
             } else {
-                *n = Append(out, cap, *n, "Fighter %d%s%s.", i + 1,
+                *n = Append(out, cap, *n, "%s%s%s.", label,
                             role[0] ? ", " : "", role);
             }
         }
@@ -511,11 +655,13 @@ static void TimerWords(const Snapshot& s, char* out, size_t cap, size_t* n)
 static void BuildWhereLine(const Snapshot& s, char* line, size_t cap)
 {
     size_t n = 0;
+    char lbl[MSG_MAX_LEN + 8];
     if (!s.sidesKnown) {
         n = Append(line, cap, n, "Battle.");
         for (int i = 0; i < FIGHTER_SLOTS; i++) {
             if (!s.f[i].populated) continue;
-            n = Append(line, cap, n, " Fighter %d, %u percent.", i + 1,
+            FighterLabel(s, i, lbl, sizeof lbl);
+            n = Append(line, cap, n, " %s, %u percent.", lbl,
                        Percent(s.f[i].cur, s.f[i].max));
         }
         n = Append(line, cap, n, " Teams not identified. ");
@@ -524,24 +670,50 @@ static void BuildWhereLine(const Snapshot& s, char* line, size_t cap)
     }
     n = Append(line, cap, n, "Battle. ");
     TeamLine(s, true, line, cap, &n);
-    if (s.targetValid) n = Append(line, cap, n, "Locked on Fighter %d. ", s.target + 1);
+    if (s.targetValid) {
+        FighterLabel(s, s.target, lbl, sizeof lbl);
+        n = Append(line, cap, n, "Locked on %s. ", lbl);
+    }
     TimerWords(s, line, cap, &n);
 }
 
 static void BuildStatusLine(const Snapshot& s, char* line, size_t cap)
 {
     size_t n = 0;
+    char lbl[MSG_MAX_LEN + 8];
     n = Append(line, cap, n, "Battle. ");
     for (int i = 0; i < FIGHTER_SLOTS; i++) {
         if (!s.f[i].populated) continue;
         const char* role = RoleWord(s, i);
-        n = Append(line, cap, n, "Fighter %d%s%s: %u of %u health, %u of %u ki.",
-                   i + 1, role[0] ? ", " : "", role, s.f[i].cur, s.f[i].max,
+        FighterLabel(s, i, lbl, sizeof lbl);
+        n = Append(line, cap, n, "%s%s%s: %u of %u health, %u of %u ki.",
+                   lbl, role[0] ? ", " : "", role, s.f[i].cur, s.f[i].max,
                    s.f[i].ki, s.f[i].kiMax);
         n = Append(line, cap, n, " ");
     }
-    if (s.targetValid) n = Append(line, cap, n, "Locked on Fighter %d. ", s.target + 1);
+    if (s.targetValid) {
+        FighterLabel(s, s.target, lbl, sizeof lbl);
+        n = Append(line, cap, n, "Locked on %s. ", lbl);
+    }
     TimerWords(s, line, cap, &n);
+}
+
+/// Join the populated slots of one pair with " and ". Returns false when the pair
+/// has no populated fighter.
+static bool PairNames(const Snapshot& s, int pair, char* out, size_t cap)
+{
+    out[0] = 0;
+    size_t n = 0;
+    bool first = true;
+    for (int k = 0; k < 2; k++) {
+        int i = pair * 2 + k;
+        if (!s.f[i].populated) continue;
+        char lbl[MSG_MAX_LEN + 8];
+        FighterLabel(s, i, lbl, sizeof lbl);
+        n = Append(out, cap, n, "%s%s", first ? "" : " and ", lbl);
+        first = false;
+    }
+    return !first;
 }
 
 static void BuildStartLine(const Snapshot& s, char* line, size_t cap)
@@ -549,22 +721,38 @@ static void BuildStartLine(const Snapshot& s, char* line, size_t cap)
     size_t n = 0;
     n = Append(line, cap, n, "Battle.");
     if (s.sidesKnown) {
-        int pp = s.playerPair;
-        char a[24], b[24];
-        snprintf(a, sizeof a, "Fighter %d", pp * 2 + 1);
-        snprintf(b, sizeof b, "Fighter %d", pp * 2 + 2);
-        n = Append(line, cap, n, " Your team: %s and %s. Enemy team: Fighter %d and Fighter %d.",
-                   a, b, (1 - pp) * 2 + 1, (1 - pp) * 2 + 2);
+        char a[2 * (MSG_MAX_LEN + 8) + 8], b[2 * (MSG_MAX_LEN + 8) + 8];
+        if (PairNames(s, s.playerPair, a, sizeof a) && PairNames(s, 1 - s.playerPair, b, sizeof b))
+            n = Append(line, cap, n, " Your team: %s. Enemy team: %s.", a, b);
+        else
+            n = Append(line, cap, n, " Your team: %s. Enemy team: %s.",
+                       PairNames(s, s.playerPair, a, sizeof a) ? a : "none",
+                       PairNames(s, 1 - s.playerPair, b, sizeof b) ? b : "none");
     }
     n = Append(line, cap, n, " ");
     TimerWords(s, line, cap, &n);
 }
 
-static void BuildResultLine(const Result& r, char* line, size_t cap, bool full)
+static bool PairHasName(const Snapshot& s, int pair)
 {
+    return (s.nameOk[pair * 2] && s.name[pair * 2][0]) ||
+           (s.nameOk[pair * 2 + 1] && s.name[pair * 2 + 1][0]);
+}
+
+static void BuildResultLine(const Snapshot& s, char* line, size_t cap, bool full)
+{
+    const Result& r = s.result;
     size_t n = 0;
-    n = Append(line, cap, n, "Result. %s. Health %u percent. Max damage %u. Max hits %u. Total score %u.",
-               r.win ? "You win" : "You lose", r.health, r.maxDamage, r.maxHit, r.totalScore);
+    n = Append(line, cap, n, "Result. %s.", r.win ? "You win" : "You lose");
+    if (s.sidesKnown) {
+        char a[2 * (MSG_MAX_LEN + 8) + 8], b[2 * (MSG_MAX_LEN + 8) + 8];
+        if (PairHasName(s, s.playerPair) && PairNames(s, s.playerPair, a, sizeof a))
+            n = Append(line, cap, n, " Your team: %s.", a);
+        if (PairHasName(s, 1 - s.playerPair) && PairNames(s, 1 - s.playerPair, b, sizeof b))
+            n = Append(line, cap, n, " Enemy team: %s.", b);
+    }
+    n = Append(line, cap, n, " Health %u percent. Max damage %u. Max hits %u. Total score %u.",
+               r.health, r.maxDamage, r.maxHit, r.totalScore);
     if (full) n = Append(line, cap, n, " Points %u, total %u.", r.points, r.totalPoints);
 }
 
@@ -1149,7 +1337,7 @@ static void CmdWhereAmI(void)
             ReadMenu(&ms);
             size_t n = 0;
             if (s.result.valid) {
-                BuildResultLine(s.result, line, sizeof line - 96, true);
+                BuildResultLine(s, line, sizeof line - 96, true);
                 n = strlen(line);
             } else {
                 n = (size_t) snprintf(line, sizeof line, "Result. Result data unreadable.");
@@ -1201,7 +1389,7 @@ static void CmdStatus(void)
             Say(kPausedLine, "status", oga::Priority::High);
             return;
         case kPhaseResult:
-            if (s.result.valid) BuildResultLine(s.result, line, sizeof line, true);
+            if (s.result.valid) BuildResultLine(s, line, sizeof line, true);
             else snprintf(line, sizeof line, "Result. Result data unreadable.");
             Say(line, "status", oga::Priority::High);
             return;
@@ -1241,9 +1429,10 @@ static void CmdDump(void)
     g_host->log(g_host->ctx, line);
     for (int i = 0; i < FIGHTER_SLOTS; i++) {
         snprintf(line, sizeof line,
-                 "DBZTT slot[%d] cur=%u max=%u ki=%u kiMax=%u populated=%d pauseFlag=%u",
+                 "DBZTT slot[%d] cur=%u max=%u ki=%u kiMax=%u populated=%d pauseFlag=%u name=%s",
                  i, s.f[i].cur, s.f[i].max, s.f[i].ki, s.f[i].kiMax,
-                 s.f[i].populated ? 1 : 0, i == 0 ? s.f[0].pauseFlag : 0u);
+                 s.f[i].populated ? 1 : 0, i == 0 ? s.f[0].pauseFlag : 0u,
+                 s.nameOk[i] && s.name[i][0] ? s.name[i] : "-");
         g_host->log(g_host->ctx, line);
     }
     snprintf(line, sizeof line,
@@ -1300,6 +1489,7 @@ static void ResetBattleWatch(void)
 static void BattleCues(Snapshot* s)
 {
     char line[256];
+    char lbl[MSG_MAX_LEN + 8];
     if (!g_announced) {
         g_announced = true;
         if (!g_resumedThisFrame) {
@@ -1313,7 +1503,8 @@ static void BattleCues(Snapshot* s)
     // Lock-on target changes.
     if (s->targetValid && s->target != g_lastTarget) {
         if (g_lastTarget >= 0) {
-            snprintf(line, sizeof line, "Locked on Fighter %d.", s->target + 1);
+            FighterLabel(*s, s->target, lbl, sizeof lbl);
+            snprintf(line, sizeof line, "Locked on %s.", lbl);
             Say(line, "battle", oga::Priority::Normal);
         }
         g_lastTarget = s->target;
@@ -1358,9 +1549,15 @@ static void BattleCues(Snapshot* s)
             if (!g_bandDown[i]) {
                 g_bandDown[i] = true;
                 if (IsPlayerPair(*s, i) && i == s->playerPair * 2 + 1) {
-                    Say("Partner down.", "battle", oga::Priority::Normal);
+                    if (s->nameOk[i] && s->name[i][0]) {
+                        snprintf(line, sizeof line, "%s, partner down.", s->name[i]);
+                        Say(line, "battle", oga::Priority::Normal);
+                    } else {
+                        Say("Partner down.", "battle", oga::Priority::Normal);
+                    }
                 } else {
-                    snprintf(line, sizeof line, "Fighter %d knocked out.", i + 1);
+                    FighterLabel(*s, i, lbl, sizeof lbl);
+                    snprintf(line, sizeof line, "%s knocked out.", lbl);
                     Say(line, "battle", oga::Priority::Normal);
                 }
             }
@@ -1378,12 +1575,14 @@ static void BattleCues(Snapshot* s)
         if (r > 0.25f) g_bandCrit[i] = false;
         if (r < 0.50f && !g_bandHalf[i]) {
             g_bandHalf[i] = true;
-            snprintf(line, sizeof line, "Fighter %d below half.", i + 1);
+            FighterLabel(*s, i, lbl, sizeof lbl);
+            snprintf(line, sizeof line, "%s below half.", lbl);
             Say(line, "battle", oga::Priority::Normal);
         }
         if (r < 0.20f && !g_bandCrit[i]) {
             g_bandCrit[i] = true;
-            snprintf(line, sizeof line, "Fighter %d critical.", i + 1);
+            FighterLabel(*s, i, lbl, sizeof lbl);
+            snprintf(line, sizeof line, "%s critical.", lbl);
             Say(line, "battle", oga::Priority::Normal);
         }
     }
@@ -1419,7 +1618,7 @@ static void OnFrame(void)
     if (s.phase == kPhaseResult && !g_resultSaid) {
         g_resultSaid = true;
         char line[320];
-        if (s.result.valid) BuildResultLine(s.result, line, sizeof line, true);
+        if (s.result.valid) BuildResultLine(s, line, sizeof line, true);
         else snprintf(line, sizeof line, "Result. Result data unreadable.");
         Say(line, "result", oga::Priority::Normal);
     }
@@ -1553,13 +1752,16 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     nullptr,   // no host-side cue snapshot yet
-    "Battle teams (health, ki, lock-on target, timer), combat bands, win/loss and result stats, the field position, and screen changes",
+    "Battle teams (health, ki, lock-on target, timer), fighter identity names, combat bands, win/loss and result stats, the field position, and screen changes",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
     "the health and ki of the active fighter, the countdown when the match has one, "
     "damage bands (below half, critical, knocked out), the ki bands, and the win or "
     "lose result with health percent, max damage, max hits, total score and points. "
+    "Each fighter is named from the game's own battle-character definition: the "
+    "name the HUD name plate shows (Goku, Vegeta, Android #19, Dr. Gero ...), not a "
+    "transcribed list, and an unresolved slot is spoken as Fighter N instead. "
     "Where Am I gives the battle summary; Status gives each fighter's exact health "
     "and ki. The fighter array is located at runtime because it moves between "
     "battles. Menus are read live: the Main Menu's seven rows, the 1P pause menu's six "
@@ -1569,8 +1771,8 @@ const Adapter kDbztt = {
     "the player name, the team setup panel row, the Free Battle lobby summary row, "
     "and the Map Select stage carousel. The selected row is spoken when it changes, "
     "and the menu keys re-read it. Not read yet: character form and colour panels, "
-    "the Map Select match settings rows, the stat gauges, fighter names in battle, "
-    "and story dialogue."
+    "the Map Select match settings rows, the stat gauges, the Lobby summary's "
+    "per-slot fighter names, and story dialogue."
 };
 
 } // namespace oga

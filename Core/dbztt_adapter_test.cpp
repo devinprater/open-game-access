@@ -166,6 +166,53 @@ static void buildBattle(uint32_t base = BTL_BASE) {
 }
 static void resetSaid(void) { NSPOKEN = 0; }
 
+// ---- fighter identity synthetic tables (the live chain, docs/research/dbztt-identity.md) ----
+static const uint32_t DEF_TABLE   = 0x08B61178u;  // static -> 8 battle-character defs
+static const uint32_t DEF_MARKER  = 0x04u, DEF_CHARID = 0x08u, DEF_SLOT = 0x0Cu;
+static const uint32_t CHID_VARIANT = 0x08A69720u; // 161-byte table: char id -> variant (255 none)
+static const uint32_t VAR_MSG     = 0x08A72100u;  // 69-entry variant -> message-id table
+static const uint32_t MSG_TABLES  = 0x08A78EF8u, MSG_LANG = 0x08A78F38u, MTABLE = 0x08C73540u;
+static const uint32_t MT_STR      = MTABLE + 0x3000u;   // strings after the offset table
+static const uint32_t MT_MAXID    = 2000u;
+static const uint32_t DEFS_AT     = 0x09A00000u;        // synthetic def structs, 0x40 apart
+static uint32_t mtCursor = 0;
+
+// Start an empty identity chain: no defs, a message table with no strings yet.
+static void beginNameTables(void) {
+    for (uint32_t i = 0; i < 161; i++) put8(CHID_VARIANT + i, 255);
+    put32(MSG_TABLES, MTABLE);
+    put32(MSG_LANG, 1);
+    put16(MTABLE + 2, 0);
+    put16(MTABLE + 4, (uint16_t) MT_MAXID);
+    put16(MTABLE + 8 + 4, 0);        // language 1: base index 0
+    mtCursor = 0;
+}
+static void addMsg(uint32_t id, const char* text) {
+    put32(MTABLE + 0x48 + id * 4, 0x3000u + mtCursor);
+    pututf16(MT_STR + mtCursor, text);
+    mtCursor += (uint32_t) (strlen(text) + 1) * 2;
+}
+// One live battle-character def: table entry i -> def struct -> {0x101, charId, slot}.
+static void setNameDef(int i, uint32_t charId, uint8_t variant, uint32_t slot, uint32_t msgId, const char* name) {
+    uint32_t d = DEFS_AT + (uint32_t) i * 0x40u;
+    put32(DEF_TABLE + (uint32_t) i * 4u, d);
+    put32(d + DEF_MARKER, 0x101u);
+    put32(d + DEF_CHARID, charId);
+    put32(d + DEF_SLOT, slot);
+    put8(CHID_VARIANT + charId, variant);
+    put32(VAR_MSG + (uint32_t) variant * 4u, msgId);
+    addMsg(msgId, name);
+}
+// The measured live Free Battle / Training lineup shape: Goku, Dr. Gero, Android #19, Saibaman.
+static void buildNamedBattle(uint32_t base = BTL_BASE) {
+    buildBattle(base);
+    beginNameTables();
+    setNameDef(0, 3, 0, 0, 1109, "Goku");
+    setNameDef(1, 104, 57, 1, 1147, "Dr. Gero");
+    setNameDef(2, 103, 56, 2, 1146, "Android #19");
+    setNameDef(3, 79, 37, 3, 1132, "Saibamen");
+}
+
 int main(void) {
     oga::Host h{};
     h.read8 = r8; h.read16 = r16; h.read32 = r32; h.speak = spk; h.log = lg;
@@ -978,6 +1025,165 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
               "unknown free battle mode refuses");
+    }
+
+    // ---- 16. fighter identity: names from the game's own character -> name chain ----
+    {
+        buildNamedBattle();
+        CHECK(oga::AT(&h), "attach for named battle");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0],
+                     "Battle. Your team: Goku and Dr. Gero. Enemy team: Android #19 and Saibamen. 60 seconds left.") == 0,
+              "match start names both teams from the game's defs");
+        setCtx(4, 42);
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0],
+                     "Battle. Your team: Goku, 96 percent, active. Dr. Gero, 50 percent, partner. "
+                     "Enemy team: Android #19, 95 percent. Saibamen, 42 percent. "
+                     "Locked on Android #19. 42 seconds left.") == 0,
+              "WhereAmI names every fighter and the lock target");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0],
+                     "Battle. Goku, active: 29060 of 30000 health, 40040 of 100000 ki. "
+                     "Dr. Gero, partner: 15000 of 30000 health, 1000 of 100000 ki. "
+                     "Android #19, enemy: 28690 of 30000 health, 86060 of 100000 ki. "
+                     "Saibamen, enemy: 12840 of 30000 health, 79920 of 100000 ki. "
+                     "Locked on Android #19. 42 seconds left.") == 0,
+              "Status names every fighter with exact health and ki");
+
+        // Cues carry the real names: lock target, bands, knockout, partner down.
+        buildNamedBattle();
+        CHECK(oga::AT(&h), "attach for named cues");
+        resetSaid(); oga::FR();
+        setManager(BTL_BASE, 3);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Locked on Saibamen.") == 0, "named lock-on change");
+        setFighterAt(BTL_BASE, 0, 14000, 30000, 40040, 100000);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Goku below half.") == 0, "named below half");
+        setFighterAt(BTL_BASE, 0, 5000, 30000, 40040, 100000);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Goku critical.") == 0, "named critical");
+        setFighterAt(BTL_BASE, 0, 0, 30000, 40040, 100000);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Goku knocked out.") == 0, "named knockout");
+        setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dr. Gero, partner down.") == 0, "named partner down cue");
+        setFighterAt(BTL_BASE, 2, 0, 30000, 0, 100000);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Android #19 knocked out.") == 0, "named enemy knockout");
+
+        // Result screen names both teams (the defs survive at state 7, measured live).
+        buildNamedBattle();
+        setCtx(7, 0);
+        setResult(true, 94, 5, 3250, 12925, 129, 3208);
+        CHECK(oga::AT(&h), "attach for named result");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0],
+                     "Result. You win. Your team: Goku and Dr. Gero. Enemy team: Android #19 and Saibamen. "
+                     "Health 94 percent. Max damage 3250. Max hits 5. Total score 12925. Points 129, total 3208.") == 0,
+              "result line names both teams");
+
+        // DumpState logs the resolved names on the slot lines (diagnostics only).
+        buildNamedBattle();
+        CHECK(oga::AT(&h), "attach for named dump");
+        resetSaid(); NLOGGED = 0;
+        oga::CM(oga::Command::DumpState);
+        CHECK(NSPOKEN == 0, "named dump stays silent");
+        CHECK(NLOGGED == 7, "named dump keeps seven log lines");
+        CHECK(NLOGGED > 1 && strstr(LOGGED[1], "name=Goku") && strstr(LOGGED[2], "name=Dr. Gero") &&
+              strstr(LOGGED[3], "name=Android #19") && strstr(LOGGED[4], "name=Saibamen"),
+              "dump slot lines carry the resolved names");
+
+        // --- refusals: every link fails closed to Fighter N, never a guessed name ---
+        // Unknown character id (past the 161-byte table).
+        buildNamedBattle();
+        put32(DEFS_AT + 2u * 0x40u + DEF_CHARID, 200);
+        CHECK(oga::AT(&h), "attach for unknown char id");
+        setCtx(4, 42);
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Enemy team: Fighter 3, 95 percent. Saibamen, 42 percent.") != nullptr,
+              "unknown character id falls back to Fighter 3 only");
+        CHECK(strstr(SPOKEN[0], "Locked on Fighter 3.") != nullptr, "lock target falls back too");
+
+        // Variant 255 (no character).
+        buildNamedBattle();
+        put8(CHID_VARIANT + 103, 255);
+        CHECK(oga::AT(&h), "attach for variant 255");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Enemy team: Fighter 3, 95 percent. Saibamen") != nullptr && strstr(SPOKEN[0], "Android #19") == nullptr,
+              "variant 255 refuses the slot");
+
+        // Empty slot: the definition is simply absent.
+        buildNamedBattle();
+        put32(DEF_TABLE + 3u * 4u, 0);
+        CHECK(oga::AT(&h), "attach for empty def slot");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Saibamen") == nullptr && strstr(SPOKEN[0], "Fighter 4, 42 percent.") != nullptr,
+              "empty slot speaks as Fighter 4");
+
+        // Stale table: definitions without the 0x101 live marker are ignored.
+        buildNamedBattle();
+        put32(DEFS_AT + 0u * 0x40u + DEF_MARKER, 0);
+        CHECK(oga::AT(&h), "attach for stale marker");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Goku") == nullptr && strstr(SPOKEN[0], "Fighter 1, 96 percent, active.") != nullptr,
+              "stale def marker refuses that slot");
+        for (int i = 0; i < 8; i++) put32(DEFS_AT + (uint32_t) i * 0x40u + DEF_MARKER, 0);
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Your team: Fighter 1, 96 percent, active. Fighter 2, 50 percent, partner.") != nullptr,
+              "all-stale table speaks slot numbers");
+
+        // Duplicate slot: two defs claiming one slot makes that slot ambiguous.
+        buildNamedBattle();
+        put32(DEFS_AT + 3u * 0x40u + DEF_SLOT, 0);
+        CHECK(oga::AT(&h), "attach for duplicate slot");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Goku") == nullptr && strstr(SPOKEN[0], "Fighter 1, 96 percent, active.") != nullptr,
+              "duplicate slot refuses the ambiguous slot");
+        CHECK(strstr(SPOKEN[0], "Fighter 4") != nullptr, "the displaced slot is not invented");
+
+        // Message id out of the table's declared range.
+        buildNamedBattle();
+        put32(VAR_MSG + 37u * 4u, 5000);
+        CHECK(oga::AT(&h), "attach for bad message id");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Saibamen") == nullptr && strstr(SPOKEN[0], "Fighter 4, 42 percent.") != nullptr,
+              "out-of-range message id refuses the slot");
+
+        // Corrupt message table pointer / language index.
+        buildNamedBattle();
+        put32(MSG_TABLES, 0);
+        CHECK(oga::AT(&h), "attach for missing message table");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Goku") == nullptr && strstr(SPOKEN[0], "Your team: Fighter 1, 96 percent") != nullptr,
+              "missing message table refuses every name");
+        buildNamedBattle();
+        put32(MSG_LANG, 20);
+        CHECK(oga::AT(&h), "attach for bad language index");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Goku") == nullptr, "bad language index refuses every name");
+
+        // Def pointer outside RAM.
+        buildNamedBattle();
+        put32(DEF_TABLE, 0x00000010u);
+        CHECK(oga::AT(&h), "attach for wild def pointer");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strstr(SPOKEN[0], "Goku") == nullptr && strstr(SPOKEN[0], "Fighter 1") != nullptr,
+              "wild def pointer is ignored");
+
+        // Names are never read outside battle/result: a stale named table with no
+        // battle context says nothing (it does not leak old names into menus).
+        buildNamedBattle();
+        put32(CTX_PTR, 0);
+        CHECK(oga::AT(&h), "attach for stale named table");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "stale named table with no battle context refuses");
     }
 
     printf("%d checks, %d failed\n", n, fails);

@@ -5,10 +5,12 @@ research log: the full record, with retractions; its older status blocks are sta
 This file is the MAP THE ADAPTER USES: every constant in `Core/dbztt_adapter.cpp`,
 how it was observed, and which grade of evidence stands behind it.
 
-Updated by the battle-reader card (2026-12-24). The battle map below was measured
+Updated by the battle-reader card (2026-12-24), the menu card and the fighter-identity
+card (2026-12-24). The battle map below was measured
 against a live PPSSPP 1.20.4 session driving Free Battle, Training and Dragon Walker
 from the existing save, with RAM dumps through the debugger and screenshots of the
-same instants.
+same instants. The identity map was measured the same way in a second session (two
+Free Battle entries, Training, the WIN result screen and a LOBBY dump).
 
 ## Evidence grades
 
@@ -221,11 +223,74 @@ photographing the highlighted row, and matching the RAM value to that row.
   `docs/research/dbztt-menus.md`. 18 slots had no name plate ("?" portrait) on the
   measured save and speak "Locked."; no lock flag was found in RAM.
 
+## Fighter identity — measured map (identity card, live-verified)
+
+Research record with the discovery path and evidence: `docs/research/dbztt-identity.md`.
+Every constant below is static data in the pre-linked ELF (fixed address across boots);
+the message table itself is reached through a pointer and moves.
+
+The chain from a fighter slot to the name the game prints:
+
+1. **Battle-character definitions** — static `0x08B61178` is an 8-entry pointer table.
+   In a battle each entry is a definition struct: `+0x04` = `0x101` (live marker;
+   menu/pool objects in the same slots lack it), `+0x08` = character id, `+0x0C` =
+   0-based fighter slot (0..3). The engine looks one up with
+   `(&DAT_08b61178)[entity+0x2c]` (`FUN_089e6604`).
+2. **Character id → variant** — static 161-byte table `0x08A69720`; index = character
+   id (3 = Goku, 34 = Vegeta, 103 = Android #19, 104 = Dr. Gero, 79 = Saibamen measured),
+   value = 0..68 variant index, 255 = no character.
+3. **Variant → message id** — static 69-entry u32 table `0x08A72100`; measured
+   examples: 0 → 1109 (Goku), 18 → 1120 (Vegeta), 37 → 1132 (Saibamen),
+   56 → 1146 (Android #19), 57 → 1147 (Dr. Gero).
+4. **Message id → text** — the engine's resolver `FUN_0883ee74`: static
+   `0x08A78EF8` is the 16-entry message-table pointer array (slot 0 populated in this
+   build), `0x08A78F38` is the language index (1 = English here). The table header has
+   min id at `+2` (u16), max id at `+4` (u16), per-language base index at `+8 + lang*4`
+   (u16), and an offset table at `+0x48`; the string at `table + offset` is UTF-16LE
+   NUL-terminated (names live at ids 1050..1095 and 1109..1154).
+
+Live-verified instances (frozen debugger dumps run through the real adapter):
+
+| dump / mode | defs (char id, slot) | spoken |
+|---|---|---|
+| Free Battle #1 (2v2: Vegeta, Dr. Gero, Android #19) | 34→18→1120 / 104→57→1147 / 103→56→1146 | Vegeta, Dr. Gero, Android #19 |
+| Free Battle #2 (2v2: Goku, Dr. Gero, Android #19) | 3→0→1109 / 104→57→1147 / 103→56→1146 | Goku, Dr. Gero, Android #19 |
+| Training (2v2: Vegeta, Dr. Gero, Dodoria, Saibamen) | 34→18→1120 / 104→57→1147 / 84→42→1135 / 79→37→1132 | Vegeta, Dr. Gero, Dodoria, Saibamen |
+| WIN result screen (same battle as #2) | defs still live at state 7 | Result. You win. Your team: Goku and Dr. Gero. Enemy team: Android #19. … |
+| Free Battle LOBBY summary (menu) | pool objects, no `0x101` marker | no names (menu rows only) |
+
+Cross-checks: the LOBBY summary screen printed the same names for Free Battle #2
+(`1P Vegeta`, `2P Dr. Gero`, `4P Android #19`), the battle HUD name plates printed
+`Android #19` (Free Battle #2) and `Saibamen` (Training, after R locked onto slot 3),
+and the Training LOBBY left 3P/4P as `?` (random) while the defs named Dodoria and
+Saibamen for those slots. In the result screen the fighter array and its manager lock
+target are still readable (measured in `res1`: HP 15410/30000 etc., target 2,2), so
+the adapter re-derives the sides there the same way as in battle and names both teams.
+
+Refusals: the adapter reads the lineup only in battle/paused/result phases, requires
+the `0x101` marker and the `0x101`-def/table bounds (char id < 161, variant < 69),
+resolves the name strictly (id range, printable UTF-16), and refuses a slot claimed by
+two defs. Any failure speaks `Fighter N`, never a guessed name. Menus leave stale
+pool objects in the same table (measured in the LOBBY dump), which is why the marker
+and the phase gate both exist.
+
+Scoped negatives for identity:
+- **Story battle**: not reached live this session (same limitation as the battle card:
+  the overworld requires flying to an encounter). The mechanism is the battle module's
+  own, and it worked in Free Battle and Training, but a story battle was not observed.
+  The adapter keeps working slot numbers when nothing resolves.
+- **LOBBY summary per-slot fighter names** remain unread (row labels only); the roster
+  grid still speaks the names measured off its name plates (`kRosterName`).
+- The variant table lists each character's forms under the same name message id; the
+  HUD name plate shows the character name only, and the adapter speaks that name.
+
 ## What is NOT in the adapter (honest refusals)
 
-- **Fighter identity** (which character is in which slot): unresolved; fighters are
-  spoken by number (Fighter 1..4), never by name. The HUD nameplate shows the target
-  name, but no stable name->slot map was verified.
+- **Story battle**: mechanism verified in Free Battle and Training, not observed in a
+  story battle (see above).
+- **LOBBY summary per-slot fighter names**: rows are named, the fighter names shown on
+  those rows are not read (the adapter names fighters in battle, on the result screen
+  and on the Character Select roster).
 - **Story battle team membership**: target-derived rule measured in Free Battle and
   Training; not observed in a story battle (see above).
 - **Menus not mapped**: Select Form and Select Color sub-panels, the Multiplayer
@@ -274,6 +339,11 @@ photographing the highlighted row, and matching the RAM value to that row.
 | `M_STATE` / `M_STATE_GRID` | `+0xD0` / `+0x14` |
 | `CS_CTX_PTR` / `CU_CTX_PTR` / `CU_ACTIVE` / `CU_CUR` | `0x08E33C9C` / `0x08E33CC0` / `+0x90` / `+0x8C` |
 | `PAUSE_CUR` / `MENU_CTX_UI` / `POST_CUR` | `0x7C0` (ui root) / `0x810` (ui root) / `+0x6C` |
+| `DEF_TABLE` / `DEF_MARKER` / `DEF_MARKER_VAL` | `0x08B61178` / `+0x04` / `0x101` |
+| `DEF_CHARID` / `DEF_SLOT` | `+0x08` / `+0x0C` |
+| `CHID_VARIANT` / `CHID_TABLE_LEN` | `0x08A69720` / `161` (255 = no character) |
+| `VAR_MSG` / `VAR_COUNT` | `0x08A72100` / `69` |
+| `MSG_TABLES` / `MSG_LANG` / `MSG_HDR` | `0x08A78EF8` / `0x08A78F38` / `0x48` |
 
 ## Live verification reached (battle-reader card, 2026-12-24)
 
@@ -328,10 +398,13 @@ sequence train -> paused: Battle paused. ...
 
 **Grades**: attach, battle predicate, both teams and roles, timer, lock-on change,
 below-half band, pause menu line, WIN/LOSE result with printed stats, and field
-position are live-verified against captured RAM + screenshots. Critical/KO bands,
-partner-down, ki bands and the pause-resume line remain synthetic-only. Story-battle
-team membership, fighter identity, menu cursors and the stats block's meaning remain
-open (scoped negatives above).
+position are live-verified against captured RAM + screenshots. The fighter-identity
+card adds: names for every occupied slot in Free Battle (two battles), Training and
+the WIN result screen, verified against captured RAM dumps run through the real
+adapter and against the LOBBY/HUD name plates; the LOBBY summary's per-slot names and
+a story battle remain scoped negatives. Critical/KO bands,
+partner-down, ki bands and the pause-resume line remain synthetic-only. Menu cursors
+and the stats block's meaning remain open (scoped negatives above).
 
 ## Field (Dragon Walker flight) position
 
