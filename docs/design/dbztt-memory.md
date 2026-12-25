@@ -178,8 +178,20 @@ photographing the highlighted row, and matching the RAM value to that row.
   and `0x08FE7100` seen on two entries of the same run). Cursor row = `ctx+0x70`
   (0..3 within the 4 visible rows); scroll window = `ctx+0x74` (5 slots, `win[0]` =
   top visible item index); item = `win[row]` — read the pair, the row is not the item
-  index. 6 items: Dragon Walker, Battle Selection, Free Battle, Multiplayer,
-  Customize, Training.
+  index; the window wraps modulo 7 (`(win[0] + row) % 7`). 7 items: Dragon Walker,
+  Battle Selection, Free Battle, Multiplayer, Customize, Training, Option.
+- **Battle Selection** — vtable `0x08AA7298`; cursor `layer+0x6C` (0..2). 3 rows:
+  Battle 100, Survival, Score Ranking.
+- **Training mode menu** — Training/Free Battle flow layer; static ctx
+  `0x08E33C00` (vtable `+0` = `0x08A90748`, back-link `+0x64 == layer+0x14`, cursor
+  `+0x54`, 2 rows: Battle Guide, Free Training), live only when the flow state
+  `R32(layer+0x14)+0xD0` reads `+0x4C == 0xFFFFFFFF` (0 on every other screen).
+- **Confirm dialog (Yes/No)** — static `0x08B63D14` -> P (0 in menus); dialog ctx at
+  `P+0x40` with vtable `0x08A763E8`; cursor `P+0x7C` (0 = Yes, 1 = No); the prompt
+  text is a message id, so the adapter speaks the options, not the question.
+- **Free Battle flow** — vtable `0x08A83C50`; ctx = `R32(layer+0x70)`; mode `+0x78`:
+  0 team setup (panel `+0x8C`), 1 roster grid (selection `+0x90`), 5 LOBBY summary
+  (cursor `+0xA0`, 5 rows: 1P..4P, OK?). No player-name node in this flow.
 - **1P pause menu** — ui root `R32(0x08A7B850)`; cursor = `R32(ui+0x7C0)` (0..5).
   6 rows: Continue Battle, View Skill Data, CPU, Reset standing location, Re-select
   Character, Return to Main Menu.
@@ -209,15 +221,17 @@ photographing the highlighted row, and matching the RAM value to that row.
   name, but no stable name->slot map was verified.
 - **Story battle team membership**: target-derived rule measured in Free Battle and
   Training; not observed in a story battle (see above).
-- **Menus not mapped**: Select Form and Select Color sub-panels, the Training mode
-  menu (Battle Guide / Free Training), Battle Selection, Free Battle, Multiplayer,
-  stage select, Dragon Walker chapter select, the Customize stat gauges (attack /
-  defense / technic / DP) and the tutorial overlay pages refuse with
-  `This menu is not tracked yet.` or are silent. Menus are read only for: Main Menu,
-  1P pause, post-battle, Customize submenu, Character Select (roster grid, Custom
-  panel, team setup panel row). The post-battle menu and the result screen share
-  context state 7; the adapter announces the result line and then the post-battle
-  menu row when the menu context `ui+0x810` holds a valid cursor.
+- **Menus not mapped**: Select Form and Select Color sub-panels, Multiplayer, stage
+  select (never reached; scoped negative in `docs/research/dbztt-menus.md`), Dragon
+  Walker chapter select, the Customize stat gauges (attack / defense / technic / DP),
+  the tutorial overlay pages, and the LOBBY summary's per-slot values (fighter name,
+  CPU level, team letter) refuse with `This menu is not tracked yet.` or are silent.
+  Menus read live: Main Menu (7 rows), 1P pause (6), post-battle menu (4), Battle
+  Selection (3), Training mode menu (2), Yes/No confirm dialog, Customize submenu
+  (2), Character Select (roster grid, Custom panel, team setup panel row), Free
+  Battle lobby (4 panels), Free Battle LOBBY summary row (5 rows). The post-battle
+  menu and the result screen share context state 7; the adapter announces the result
+  line and then the post-battle menu row when `ui+0x810` holds a valid cursor.
 - **Story dialogue / current-line cursor**: unresolved; the resident script region
   is not spoken from.
 - **Cue snapshot**: none yet (no host-side audio cue data).

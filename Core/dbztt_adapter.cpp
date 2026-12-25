@@ -601,10 +601,24 @@ constexpr uint32_t CU_CUR         = 0x8Cu;        // Customize submenu cursor 0.
 constexpr uint32_t PAUSE_CUR      = 0x7C0u;       // ui root + 0x7C0: 1P pause cursor 0..5
 constexpr uint32_t MENU_CTX_UI    = 0x810u;       // ui root -> post-battle menu ctx
 constexpr uint32_t POST_CUR       = 0x6Cu;        // post-battle menu ctx -> cursor 0..3
+constexpr uint32_t DIALOG_PTR     = 0x08B63D14u;  // static -> active modal ctx (0 in menus)
+constexpr uint32_t VT_CONFIRM     = 0x08A763E8u;  // P+0x40 vtable of the Yes/No confirm dialog
+constexpr uint32_t DIALOG_CUR     = 0x7Cu;        // P+0x7C confirm cursor: 0 Yes, 1 No
+constexpr uint32_t VT_BATTLESEL   = 0x08AA7298u;  // Battle Selection layer vtable
+constexpr uint32_t BS_CUR         = 0x6Cu;        // Battle Selection layer +0x6C cursor 0..2
+constexpr uint32_t TR_MENU_CTX    = 0x08E33C00u;  // Training mode menu context (static)
+constexpr uint32_t VT_TRMENU      = 0x08A90748u;  // its vtable at +0
+constexpr uint32_t TRM_CUR        = 0x54u;        // Training mode menu cursor 0..1
+constexpr uint32_t TRM_PARENT     = 0x64u;        // its back-link == layer+0x14
+constexpr uint32_t TRM_HIDDEN     = 0x4Cu;        // flow state +0x4C: 0xFFFFFFFF only while this menu is up
+constexpr uint32_t VT_FREEBTL     = 0x08A83C50u;  // Free Battle flow layer vtable
+constexpr uint32_t FB_CTX_OFF     = 0x70u;        // layer -> Free Battle flow context
+constexpr uint32_t OK_CUR         = 0xA0u;        // LOBBY "OK?" cursor 0..4
 constexpr int      ROSTER_SLOTS   = 48;           // 4 columns x 12 rows of the roster grid
 
-static const char* const kMainRows[6] = {
-    "Dragon Walker", "Battle Selection", "Free Battle", "Multiplayer", "Customize", "Training" };
+static const char* const kMainRows[7] = {
+    "Dragon Walker", "Battle Selection", "Free Battle", "Multiplayer", "Customize", "Training",
+    "Option" };
 static const char* const kPauseRows[6] = {
     "Continue Battle", "View Skill Data", "CPU", "Reset standing location",
     "Re-select Character", "Return to Main Menu" };
@@ -614,6 +628,10 @@ static const char* const kCustomRows[4] = {
     "Distribute D-Points", "Customize 1", "Customize 2", "Customize 3" };
 static const char* const kCustMenuRows[2] = { "Customize Character", "Item Shop" };
 static const char* const kLobbyPanels[4] = { "1P", "2P CPU", "3P CPU", "4P CPU" };
+static const char* const kBattleSelRows[3] = { "Battle 100", "Survival", "Score Ranking" };
+static const char* const kTrainingMenuRows[2] = { "Battle Guide", "Free Training" };
+static const char* const kYesNoRows[2] = { "Yes", "No" };
+static const char* const kLobbyOkRows[5] = { "1P", "2P CPU", "3P CPU", "4P CPU", "OK?" };
 
 // Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
 // and reading each name plate photographed at the highlighted cell (the roster
@@ -645,7 +663,11 @@ enum MenuKind {
     kMenuRoster,       // CHARACTER SELECT roster grid: 48 cells (names for 47)
     kMenuCharCustom,   // CHARACTER SELECT right panel "Custom": 4 rows
     kMenuCustomize,    // Customize submenu: 2 rows
-    kMenuLobby,        // team setup (Training / Free Battle): 4 player panels
+    kMenuLobby,        // team setup (Training / Free Battle / Free Battle flow): 4 player panels
+    kMenuBattleSel,    // Battle Selection: 3 rows (Battle 100, Survival, Score Ranking)
+    kMenuTrainingMenu, // Training mode menu: 2 rows (Battle Guide, Free Training)
+    kMenuConfirm,      // Yes/No confirm dialog ("Exit? Yes / No" measured)
+    kMenuLobbyOk,      // Free Battle LOBBY summary: 1P..4P, OK? (5 rows)
     kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
 };
 
@@ -681,6 +703,22 @@ static void ReadMenu(MenuState* m)
     memset(m, 0, sizeof *m);
     m->kind = kMenuNone;
     if (!g_host || !BuildOk()) return;
+
+    // --- modal confirm dialog (drawn over the battle, the lobby or a menu) ---
+    {
+        uint32_t p = R32(DIALOG_PTR);
+        if (InRam(p) && R32(p + 0x40) == VT_CONFIRM) {
+            uint32_t c = R32(p + DIALOG_CUR);
+            if (c < 2u) {
+                m->kind = kMenuConfirm;
+                m->cursor = (int) c;
+                m->count = 2;
+                m->itemIndex = (int) c;
+                m->row = kYesNoRows[c];
+                return;
+            }
+        }
+    }
 
     // --- the battle UI root: pause cursor and post-battle menu ---
     uint32_t ui = R32(UI_PTR);
@@ -732,14 +770,13 @@ static void ReadMenu(MenuState* m)
         uint32_t row = R32(ctx + M_ROW);
         if (row >= 4u) return;
         uint32_t w0 = R32(ctx + M_WIN);
-        if (w0 > 5u) return;
+        if (w0 > 6u) return;
         for (uint32_t i = 1; i < 5; i++)
-            if (R32(ctx + M_WIN + i * 4u) != w0 + i) return;   // the scroll window is consecutive
-        uint32_t idx = w0 + row;
-        if (idx >= 6u) return;
+            if (R32(ctx + M_WIN + i * 4u) != (w0 + i) % 7u) return;   // window is consecutive mod 7
+        uint32_t idx = (w0 + row) % 7u;   // the window wraps with the list (live: [6,0,1,2,3])
         m->kind = kMenuMain;
         m->cursor = (int) row;
-        m->count = 6;
+        m->count = 7;
         m->itemIndex = (int) idx;
         m->row = kMainRows[idx];
         return;
@@ -792,10 +829,74 @@ static void ReadMenu(MenuState* m)
         m->kind = kMenuUntracked;   // Select Form / Select Color and other sub-panels
         return;
     }
+    if (vt == VT_BATTLESEL) {
+        uint32_t c = R32(layer + BS_CUR);
+        if (c >= 3u) return;
+        m->kind = kMenuBattleSel;
+        m->cursor = (int) c;
+        m->count = 3;
+        m->itemIndex = (int) c;
+        m->row = kBattleSelRows[c];
+        return;
+    }
+    if (vt == VT_FREEBTL) {
+        uint32_t fc = R32(layer + FB_CTX_OFF);
+        if (!InRam(fc)) return;
+        uint32_t mode = R32(fc + M_MODE);
+        if (mode == 0u) {
+            uint32_t p = R32(fc + M_PANEL);
+            if (p >= 4u) return;
+            m->kind = kMenuLobby;
+            m->cursor = (int) p;
+            m->count = 4;
+            m->itemIndex = (int) p;
+            m->panel = (int) p;
+            m->row = kLobbyPanels[p];
+            return;
+        }
+        if (mode == 1u) {
+            uint32_t sel = R32(fc + M_SEL);
+            if (sel >= (uint32_t) ROSTER_SLOTS) return;
+            m->kind = kMenuRoster;
+            m->cursor = (int) sel;
+            m->count = ROSTER_SLOTS;
+            m->itemIndex = (int) sel;
+            m->row = (sel < (uint32_t) (sizeof kRosterName / sizeof kRosterName[0]))
+                         ? kRosterName[sel] : nullptr;
+            return;
+        }
+        if (mode == 5u) {
+            uint32_t c = R32(fc + OK_CUR);
+            if (c >= 5u) return;
+            m->kind = kMenuLobbyOk;
+            m->cursor = (int) c;
+            m->count = 5;
+            m->itemIndex = (int) c;
+            m->row = kLobbyOkRows[c];
+            return;
+        }
+        m->kind = kMenuUntracked;
+        return;
+    }
     if (vt == VT_LOBBYFLOW) {
         uint32_t ctx0 = R32(layer + M_CTX);
         if (!InRam(ctx0)) return;
+        // The Training mode menu (Battle Guide / Free Training) is a statically
+        // placed context in the same layer; its vtable and back-link identify it,
+        // and the flow state marks it hidden (0xFFFFFFFF) on every other screen
+        // of this flow (measured in 10 dumps: mode menu vs lobby / roster / form).
         uint32_t st = R32(ctx0 + M_STATE);
+        if (R32(TR_MENU_CTX) == VT_TRMENU && R32(TR_MENU_CTX + TRM_PARENT) == ctx0 &&
+            InRam(st) && R32(st + TRM_HIDDEN) == 0xFFFFFFFFu &&
+            R32(TR_MENU_CTX + TRM_CUR) < 2u) {
+            uint32_t c = R32(TR_MENU_CTX + TRM_CUR);
+            m->kind = kMenuTrainingMenu;
+            m->cursor = (int) c;
+            m->count = 2;
+            m->itemIndex = (int) c;
+            m->row = kTrainingMenuRows[c];
+            return;
+        }
         if (!InRam(st)) return;
         uint32_t gc = R32(st + M_STATE_GRID);
         if (!InRam(gc)) return;
@@ -844,6 +945,10 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuCharCustom: return "Character Select, Custom";
         case kMenuCustomize:  return "Customize";
         case kMenuLobby:      return "Team Setup";
+        case kMenuBattleSel:  return "Battle Selection";
+        case kMenuTrainingMenu: return "Training";
+        case kMenuConfirm:    return "Confirm";
+        case kMenuLobbyOk:    return "Lobby";
         case kMenuUntracked:  return "Menu not tracked";
         default:              return "";
     }
@@ -904,6 +1009,22 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
             snprintf(out, cap, "Team Setup. %s, panel %d of 4%s%s.", m.row ? m.row : "Unknown",
                      m.panel + 1, m.playerName[0] ? ", player " : "",
                      m.playerName[0] ? m.playerName : "");
+            return;
+        case kMenuBattleSel:
+            snprintf(out, cap, "Battle Selection. %s, %d of 3.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1);
+            return;
+        case kMenuTrainingMenu:
+            snprintf(out, cap, "Training. %s, %d of 2.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1);
+            return;
+        case kMenuConfirm:
+            snprintf(out, cap, "Confirm. Yes or No. %s is selected.",
+                     m.row ? m.row : "Unknown");
+            return;
+        case kMenuLobbyOk:
+            snprintf(out, cap, "Lobby. %s, %d of 5.", m.row ? m.row : "Unknown row",
+                     m.cursor + 1);
             return;
         case kMenuUntracked:
             snprintf(out, cap, "This menu is not tracked yet.");
@@ -1273,7 +1394,8 @@ static void OnFrame(void)
                 // The start line is spoken by BattleCues on the same frame.
                 break;
             case kPhasePaused:
-                if (g_menuKind != kMenuPause) Say(kPausedLine, "screen", oga::Priority::Normal);
+                if (g_menuKind != kMenuPause && g_menuKind != kMenuConfirm)
+                    Say(kPausedLine, "screen", oga::Priority::Normal);
                 break;
             case kPhaseResult:
                 break;   // spoken above as the result line
@@ -1389,13 +1511,14 @@ const Adapter kDbztt = {
     "lose result with health percent, max damage, max hits, total score and points. "
     "Where Am I gives the battle summary; Status gives each fighter's exact health "
     "and ki. The fighter array is located at runtime because it moves between "
-    "battles. Menus are read live: the Main Menu's six rows, the 1P pause menu's six "
-    "rows, the post-battle menu's four rows, the Customize menu, the Customize "
-    "character panel, and the Character Select roster grid with each character's "
-    "name and the player name, plus the team setup panel row. The selected row is "
-    "spoken when it changes, and the menu keys re-read it. Not read yet: character "
-    "form and colour panels, stage select, the stat gauges, fighter names in battle, "
-    "and story dialogue."
+    "battles. Menus are read live: the Main Menu's seven rows, the 1P pause menu's six " 
+    "rows, the post-battle menu's four rows, the Battle Selection menu, the Training " 
+    "mode menu, the Yes or No confirm dialog, the Customize menu, the Customize " 
+    "character panel, the Character Select roster grid with each character's name and " 
+    "the player name, the team setup panel row, and the Free Battle lobby summary " 
+    "row. The selected row is spoken when it changes, and the menu keys re-read it. " 
+    "Not read yet: character form and colour panels, stage select, the stat gauges, " 
+    "fighter names in battle, and story dialogue."
 };
 
 } // namespace oga

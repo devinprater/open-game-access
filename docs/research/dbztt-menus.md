@@ -166,3 +166,51 @@ and compares it with each panel's `+0x58` char id, indexing a per-panel flag arr
 Customize-flow context `0x095A0500`); `ctx+0x68` = `0x095A0590` = the measured grid
 selection. The function is reached only through a vtable, which is why no direct
 callers or literal references exist.
+
+## Added screens (same session, after the first commit of this card)
+
+- **Main Menu has SEVEN items, not six**: Dragon Walker, Battle Selection, Free Battle,
+  Multiplayer, Customize, Training, **Option** (index 6). Live-verified: at "Option" the
+  scroll window read `[5,6,0,1,2]` and at "Free Battle" after wrapping it read
+  `[6,0,1,2,3]` — the window is consecutive MODULO 7, and the item index is
+  `(win[0] + row) % 7`. The first adapter pass had six rows and refused index 6; the live
+  dump `r3` (Option highlighted) caught it.
+- **Battle Selection** — layer vtable `0x08AA7298` (layer `0x08E21200` this session);
+  cursor `layer+0x6C` (0..2, wraps). 3 rows: Battle 100, Survival, Score Ranking
+  (screenshots + dumps bs1..bs4; cursor 0,1,2,0).
+- **Training mode menu** — inside the Training/Free Battle flow layer
+  (`0x08E33A80`, vtable `0x08A8FEB8`): a statically placed context at `0x08E33C00`
+  with vtable `0x08A90748` at +0, back-link `+0x64 == layer+0x14`, cursor `+0x54`
+  (0..1). 2 rows: Battle Guide, Free Training (dumps t2/t3). ⛔ The context is NOT
+  cleared on leaving the screen, so the vtable + back-link alone made the dormant menu
+  speak over the roster; the discriminator is the flow state `R32(layer+0x14)+0xD0` ->
+  `+0x4C == 0xFFFFFFFF`, measured `0xFFFFFFFF` on t2/t3 and 0 on the ten lobby /
+  roster / Select Form dumps t4..t13.
+- **Yes/No confirm dialog** (measured on the pause menu's "Return to Main Menu":
+  "Exit? Yes / No") — static `0x08B63D14` -> P (0 in menus); the dialog context is at
+  `P+0x40` whose vtable is `0x08A763E8`; cursor at `P+0x7C` (0 = Yes, 1 = No;
+  dumps q1 = No, q3 after left = Yes; screenshot crops confirm Yes/No positions). The
+  prompt text ("Exit?") is drawn from a message id, not readable in the dump, so the
+  adapter speaks "Confirm. Yes or No. <option> is selected." and never invents the
+  question. The dialog is checked before the pause flag: the battle is still state 4
+  with the pause flag set underneath.
+- **Free Battle flow** — layer vtable `0x08A83C50` (layer `0x08E33B80`);
+  `ctx = R32(layer+0x70)` (moves; `0x09624040` this session); mode `ctx+0x78`:
+  0 = team setup (panel cursor `ctx+0x8C`, 0..3), 1 = roster grid (selection
+  `ctx+0x90`, 0..47; right wraps inside the row as in the Training flow, dump sequence
+  6,7,4,8), 5 = LOBBY summary (`ctx+0xA0`, 0..4: 1P, 2P CPU, 3P CPU, 4P CPU, OK?).
+  No player-name text node was located in this flow (the name field reads 0), so the
+  roster line in this flow names the character without the player name.
+- **LOBBY summary** (header "LOBBY", reached after picking characters in Free Battle:
+  `1P 1111111111 A Kid Gohan`, `2P CPU:Normal A Dr. Gero`, `3P` empty,
+  `4P CPU:Normal B ?`; "OK?" highlighted): only the row cursor is read (row labels
+  1P..4P, OK?); the per-slot fighter names, CPU levels and team letters are NOT read.
+  Screenshot fs1, dumps fs1..fs3 (cursor 4 -> 0 -> 1).
+
+## Stage select — scoped negative (not reached)
+
+Not reached in this session. Searched: Free Battle lobby -> character select (1P..4P)
+-> LOBBY summary -> OK? -> character select for the next slot; the stage-select element
+name `40_stage_select_cursor_%02d` is resident at `0x08A73AD0` (the attach
+fingerprint) but no live stage-select screen was entered, so no predicate or cursor is
+claimed. The stage-select rows and cursor remain unknown; the adapter refuses.

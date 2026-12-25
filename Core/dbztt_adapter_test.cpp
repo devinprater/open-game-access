@@ -588,7 +588,7 @@ int main(void) {
         clearRam(); setFingerprints(); buildMainMenu(0, 0);
         CHECK(oga::AT(&h), "attach for main menu");
         resetSaid(); oga::FR();
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Dragon Walker, 1 of 6.") == 0,
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Dragon Walker, 1 of 7.") == 0,
               "main menu entry names the row");
         buildMainMenu(1, 1); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle Selection.") == 0,
@@ -599,10 +599,10 @@ int main(void) {
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Customize.") == 0,
               "main menu scrolled window resolves the item index");
         resetSaid(); oga::CM(oga::Command::MenuNext);
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Customize, 5 of 6.") == 0,
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Customize, 5 of 7.") == 0,
               "menu key re-reads the main menu row");
         resetSaid(); oga::CM(oga::Command::WhereAmI);
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Customize, 5 of 6.") == 0,
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Customize, 5 of 7.") == 0,
               "WhereAmI on the main menu");
         resetSaid(); oga::FR();
         CHECK(NSPOKEN == 0, "main menu does not repeat");
@@ -801,6 +801,139 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
               "unknown screen keeps the general menu refusal");
+    }
+
+    // ---- 15. more menus: Option row, Battle Selection, Training menu, confirm dialog, Free Battle flow ----
+    {
+        uint32_t layer = 0x08E21000u, ctx = 0x08FE7140u;
+        // Main Menu with 7 items: Option (6) is selectable, the window wraps.
+        clearRam(); setFingerprints();
+        put32(0x08B63CD8u, layer);
+        put32(layer + 0x40, 0x08A84748u);
+        put32(layer + 0x14, ctx);
+        put32(ctx + 0x70, 1);
+        put32(ctx + 0x74, 5); put32(ctx + 0x78, 6); put32(ctx + 0x7C, 0);
+        put32(ctx + 0x80, 1); put32(ctx + 0x84, 2);
+        CHECK(oga::AT(&h), "attach for option row");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Main Menu. Option, 7 of 7.") == 0,
+              "main menu option row is the seventh item");
+
+        // Out-of-range item index (7) refuses rather than wrapping on its own.
+        put32(ctx + 0x70, 1);
+        put32(ctx + 0x74, 6); put32(ctx + 0x78, 7); put32(ctx + 0x7C, 0);
+        put32(ctx + 0x80, 1); put32(ctx + 0x84, 2);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "item index past the table refuses");
+
+        // Battle Selection: vtable 0x08AA7298, cursor at layer+0x6C (3 rows).
+        clearRam(); setFingerprints();
+        put32(0x08B63CD8u, 0x08E21200u);
+        put32(0x08E21200u + 0x40, 0x08AA7298u);
+        put32(0x08E21200u + 0x6C, 1);
+        CHECK(oga::AT(&h), "attach for battle selection");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle Selection. Survival, 2 of 3.") == 0,
+              "battle selection entry names the row");
+        put32(0x08E21200u + 0x6C, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Score Ranking.") == 0, "battle selection row change");
+        put32(0x08E21200u + 0x6C, 3); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range battle selection cursor refuses");
+
+        // Training mode menu: the static context 0x08E33C00 inside the Training flow layer.
+        clearRam(); setFingerprints();
+        put32(0x08B63CD8u, 0x08E33A80u);
+        put32(0x08E33A80u + 0x40, 0x08A8FEB8u);
+        put32(0x08E33A80u + 0x14, 0x08E33B00u);
+        put32(0x08E33B00u + 0xD0, 0x097CDF40u);
+        put32(0x097CDF40u + 0x4C, 0xFFFFFFFFu);      // flow state marks the menu hidden on other screens
+        put32(0x08E33C00u, 0x08A90748u);
+        put32(0x08E33C00u + 0x64, 0x08E33B00u);
+        put32(0x08E33C00u + 0x54, 0);
+        CHECK(oga::AT(&h), "attach for training menu");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Training. Battle Guide, 1 of 2.") == 0,
+              "training menu entry names the row");
+        put32(0x08E33C00u + 0x54, 1); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Free Training.") == 0, "training menu row change");
+        // Wrong back-link (stale context from another layer) refuses.
+        put32(0x08E33C00u + 0x64, 0x08E33F00u); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "stale training menu back-link refuses");
+        put32(0x08E33C00u + 0x64, 0x08E33B00u);
+        put32(0x097CDF40u + 0x4C, 0);                 // menu hidden: the roster chain owns the screen
+        put32(0x097CDF40u + 0x14, 0x097CFA80u);
+        put32(0x097CFA80u + 0x78, 1);
+        put32(0x097CFA80u + 0x90, 2);
+        put32(0x097CFA80u + 0x68, 0x097CFE80u);
+        pututf16(0x097CFE80u + 4u, "1111111111");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Character Select. Vegeta (Scouter), 3 of 48, player 1111111111.") == 0,
+              "dormant training menu does not mask the roster (flow-state marker)");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Character Select. Vegeta (Scouter), 3 of 48, player 1111111111.") == 0,
+              "menu key reads the roster once the training menu is dormant");
+
+        // Yes/No confirm dialog over a live battle: static 0x08B63D14 -> P, vtable P+0x40,
+        // cursor P+0x7C (0 = Yes, 1 = No). The dialog wins over the pause flag.
+        buildBattle();
+        put32(0x08B63D14u, 0);
+        CHECK(oga::AT(&h), "attach for confirm dialog");
+        resetSaid(); oga::FR();            // the battle is already running: prime the battle watch
+        put32(UI_PTR, UI); put32(BTL_BASE + 0x610, 8);
+        put32(0x08B63D14u, 0x09C891C0u);
+        put32(0x09C891C0u + 0x40, 0x08A763E8u);
+        put32(0x09C891C0u + 0x7C, 1);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Confirm. Yes or No. No is selected.") == 0,
+              "confirm dialog entry names the selected option");
+        put32(0x09C891C0u + 0x7C, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Yes.") == 0, "confirm dialog cursor change");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Confirm. Yes or No. Yes is selected.") == 0,
+              "confirm dialog menu key re-reads the option");
+        // Not the confirm vtable at P+0x40: the dialog is not claimed.
+        put32(0x09C891C0u + 0x40, 0x08A74D00u); resetSaid(); oga::FR();
+        CHECK(strncmp(SPOKEN[0], "Confirm.", 8) != 0, "other modal context is not the confirm dialog");
+
+        // Free Battle flow: vtable 0x08A83C50, ctx = R32(layer+0x70), mode at +0x78.
+        auto buildFreeFlow = [](int mode, int panel, int sel, int okcur) {
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, 0x08E33B80u);
+            put32(0x08E33B80u + 0x40, 0x08A83C50u);
+            put32(0x08E33B80u + 0x70, 0x09624040u);
+            put32(0x09624040u + 0x78, (uint32_t) mode);
+            put32(0x09624040u + 0x8C, (uint32_t) panel);
+            put32(0x09624040u + 0x90, (uint32_t) sel);
+            put32(0x09624040u + 0xA0, (uint32_t) okcur);
+        };
+        buildFreeFlow(0, 0, 0, 0);
+        CHECK(oga::AT(&h), "attach for free battle lobby");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Team Setup. 1P, panel 1 of 4.") == 0,
+              "free battle lobby entry names the panel");
+        buildFreeFlow(0, 2, 0, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "3P CPU.") == 0, "free battle lobby panel change");
+        buildFreeFlow(1, 2, 7, 0);
+        CHECK(oga::AT(&h), "attach for free battle roster");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Character Select. Locked, 8 of 48.") == 0,
+              "free battle roster names the cell (no player name in this flow)");
+        buildFreeFlow(1, 2, 4, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Kid Gohan.") == 0, "free battle roster row change");
+        buildFreeFlow(5, 0, 4, 4);
+        CHECK(oga::AT(&h), "attach for lobby ok screen");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Lobby. OK?, 5 of 5.") == 0,
+              "lobby summary entry names OK?");
+        buildFreeFlow(5, 0, 4, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "1P.") == 0, "lobby summary row change");
+        buildFreeFlow(9, 0, 0, 0);
+        CHECK(oga::AT(&h), "attach for unknown free battle mode");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "unknown free battle mode refuses");
     }
 
     printf("%d checks, %d failed\n", n, fails);
