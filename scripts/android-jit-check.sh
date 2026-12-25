@@ -206,14 +206,16 @@ echo
 echo "== pacing and the announcement lifecycle stay repaired"
 PSPCLOCK="$ROOT/app/src/main/java/com/devin/opengameaccess/PspGameSession.kt"
 MAINACT="$ROOT/app/src/main/java/com/devin/opengameaccess/MainActivity.kt"
-# The PSP frame clock owes the core 120 steps per wall second (the
-# core yields ~280-306 audio samples per frame; at a 60 Hz vsync
-# cadence that is half what the AudioTrack consumes -- the 2026-11-11
-# docked-session stutter). One-frame-per-vsync must not come back.
+# The PSP frame clock must pace at the console's own 60 Hz, independent of
+# the panel: one runFrame() is one 1/60 s emulated frame, so 120 steps a
+# second ran the game at 2x tempo with raised-pitch audio (Devin's
+# 2026-12-25 report; measured 548 samples/frame at 32768 Hz, which is
+# 60 frames/s of real-time audio). Neither one-frame-per-vsync (which the
+# old 2026-11-11 note misread as starvation) nor 120 may come back.
 grep -qF 'while (owed >= 1.0 && steps < 4)' "$PSPCLOCK" \
-  && grep -qF '* 120.0' "$PSPCLOCK" \
-  && ok "the PSP frame clock accumulates 120 steps per wall second, independent of the panel" \
-  || bad "the PSP frame clock is back to one frame per vsync: at 60 Hz the audio starves again"
+  && grep -qF '* 60.0' "$PSPCLOCK" \
+  && ok "the PSP frame clock paces at the console 60 Hz, independent of the panel (not 120: that runs the PSP at 2x tempo)" \
+  || bad "the PSP frame clock does not pace at the console 60 Hz: 120 steps a second runs the PSP at 2x tempo with sped-up audio, and the accumulator loop must stay"
 grep -qF 'AUDIO_MAX_LEAD_FRAMES' "$PSPCLOCK" \
   && grep -qF 'playbackHeadPosition' "$PSPCLOCK" \
   && ok "the PSP audio drain bounds its lead over the track's playback head" \
