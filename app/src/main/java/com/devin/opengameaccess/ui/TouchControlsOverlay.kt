@@ -27,7 +27,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -36,6 +38,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.devin.opengameaccess.ControllerInput
+import com.devin.opengameaccess.SeparatorActions
 import com.devin.opengameaccess.TouchControls
 import com.devin.opengameaccess.TouchPadAction
 import com.devin.opengameaccess.TouchPadDirection
@@ -98,6 +101,13 @@ import kotlinx.coroutines.launch
  * The middle strip's width is inside Android's 48 dp minimum touch target
  * and the 48–64 dp rule Devin set, and it spans the full height edge to
  * edge so no sideways swipe can slip around it.
+ *
+ * ⛔ ADAPTER ACTIONS ARE PUBLISHED, NOT HARDCODED. The strip carries the
+ * running adapter's published actions as custom accessibility actions
+ * ([SeparatorActions]) — the player focuses the strip, opens its actions
+ * and picks one. Its default click (double-tap) is still the game options
+ * menu, and an adapter that publishes nothing leaves the strip with only
+ * that default.
  */
 @Composable
 fun TouchControlsOverlay(
@@ -105,6 +115,8 @@ fun TouchControlsOverlay(
     onOpenOptions: () -> Unit,
     movementInput: TouchControls.MovementInput = TouchControls.MovementInput.DPAD,
     separatorWidth: TouchControls.SeparatorWidth = TouchControls.SeparatorWidth.STANDARD,
+    adapterActions: List<SeparatorActions.AdapterAction> = emptyList(),
+    onAdapterAction: (SeparatorActions.AdapterAction) -> Unit = {},
     onAnnounce: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -160,6 +172,7 @@ fun TouchControlsOverlay(
         }
     }
     val latchLine = latchLineState.value
+    val latestOnAdapterAction = rememberUpdatedState(onAdapterAction)
 
     Row(modifier = modifier.fillMaxSize()) {
         // Left pad: movement + Start/Select + shoulder grammar.
@@ -195,6 +208,19 @@ fun TouchControlsOverlay(
                     }
                     role = Role.Button
                     liveRegion = LiveRegionMode.Polite
+                    // The current adapter's published actions. Nothing
+                    // adapter-specific is named here: the labels and
+                    // behaviour come from the running adapter's provider
+                    // through SeparatorActions. The click above stays the
+                    // default double-tap (open the game options menu).
+                    if (adapterActions.isNotEmpty()) {
+                        customActions = adapterActions.map { action ->
+                            CustomAccessibilityAction(label = action.label) {
+                                latestOnAdapterAction.value(action)
+                                true
+                            }
+                        }
+                    }
                 },
         )
 

@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
+import com.devin.opengameaccess.adapters.AdapterActionProviders
 import com.devin.opengameaccess.ui.AdapterGamesScreen
 import com.devin.opengameaccess.ui.GameOptionsScreen
 import com.devin.opengameaccess.ui.LauncherScreen
@@ -72,6 +73,11 @@ class MainActivity : ComponentActivity() {
         // which the launcher observes to announce changes and to hide the
         // on-screen pad while a pad is connected.
         ControllerInput.start(this)
+
+        // Install each adapter's published separator actions into the
+        // shell's registration surface (Devin, 2026-12-25). Inert until a
+        // game with an adapter runs; platform calls only, no native library.
+        AdapterActionProviders.install()
 
         // ⛔ DO NOT INITIALISE THE SPEECH BRIDGE HERE.
         // `AccessibilityScript.initialize()` reaches a JNI method (`setSpeechBridge`),

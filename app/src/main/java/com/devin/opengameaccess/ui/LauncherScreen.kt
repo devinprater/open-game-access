@@ -80,6 +80,7 @@ import com.devin.opengameaccess.Ps2Keys
 import com.devin.opengameaccess.PspAdapterCommands
 import com.devin.opengameaccess.PspGameSession
 import com.devin.opengameaccess.PspKeys
+import com.devin.opengameaccess.SeparatorActions
 import com.devin.opengameaccess.rememberDsFrameClock
 import com.devin.opengameaccess.rememberMesenFrameClock
 import com.devin.opengameaccess.rememberFrameClock
@@ -919,6 +920,16 @@ fun LauncherScreen(
         ""
     }
 
+    // The current adapter's separator actions (Devin, 2026-12-25): asked of
+    // the shell's registration surface by the running adapter's id, so no
+    // adapter-specific action is named here. An adapter with no provider
+    // returns an empty list and the strip keeps only its default double-tap.
+    val separatorActions = if (anyRunning) {
+        SeparatorActions.actionsFor(TouchControls.currentAdapterId())
+    } else {
+        emptyList()
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -1263,6 +1274,8 @@ fun LauncherScreen(
             onOpenOptions = onOpenTouchOptions,
             movementInput = touchMovementInput,
             separatorWidth = touchSeparatorWidth,
+            adapterActions = separatorActions,
+            onAdapterAction = { action -> action.perform { line -> say(line) } },
             onAnnounce = { line -> say(line) },
             modifier = Modifier.fillMaxSize(),
         )

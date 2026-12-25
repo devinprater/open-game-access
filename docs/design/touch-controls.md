@@ -6,7 +6,9 @@ system buttons (card 3), the separator strip and game options menu
 `touch-controls-sandfly` (2026-12-24); the build and handoff report is
 `docs/design/touch-controls-build-report.md` (card 6). SandFly direct touch
 for the two pads and landscape orientation while touch controls are active
-landed on the branch on 2026-12-25 (card 7, below).
+landed on the branch on 2026-12-25 (card 7, below). Custom accessibility
+actions on the separator strip for the running adapter — Devin's design —
+landed the same day (card 8, below).
 The design authority is Devin's `/home/devin/oga-touch-handoff/CONTROLS.md`
 from the handoff; this document records what the foundation card found in
 the Android app and what it landed, so the pad, shoulder and separator
@@ -588,3 +590,90 @@ because the Kotlin `AccessibilitySpeech` bridge exists. The bridge is actually
 registered with the DS host through `DsAccessibilityScript.setSpeechBridge`
 -> JNI `Java_me_magnum_melonds_accessibility_DsAccessibilityScript_setDsSpeechBridge`
 in `DsSessionJNI.cpp`. No change was needed.
+
+## Card 8 — the separator's accessibility actions for the current adapter
+
+Devin's design (2026-12-25): adapter features do not get game-input gestures.
+The middle separator strip is already the one screen-reader-native widget on
+the play surface, so it carries **custom accessibility actions** — the
+standard `AccessibilityNodeInfo` custom-action mechanism a TalkBack-family
+reader presents on a focused element. The player focuses the strip, opens its
+actions, and picks one. The strip's default activation (double-tap) is
+unchanged: it still opens the game options menu.
+
+### The shell's side
+
+- `SeparatorActions.kt` is the registration surface: `register(adapterId,
+  provider)`, `unregister`, `clear`, `registeredAdapterIds`, and
+  `actionsFor(adapterId)`. A provider is a function evaluated on every lookup,
+  so an adapter's list follows its running state. An unknown or blank adapter
+  id returns an empty list; a provider that throws publishes nothing rather
+  than taking the strip down; the returned list is a snapshot.
+- Each `AdapterAction` has a spoken `label` and a `perform` function that is
+  handed the app's speech callback, so an adapter can speak a refusal in its
+  own words (the controller layer's "Not ready yet." / "No reader." lines for
+  the first two) instead of going silent.
+- **Nothing adapter-specific is hardcoded in the shell.** The registry, the
+  overlay and the launcher contain no adapter id or action label: the overlay
+  turns whatever list it is given into `CustomAccessibilityAction(label =
+  action.label)` entries on the separator's existing semantics node, keeping
+  the click, button role, live region and status-line description intact.
+  `LauncherScreen` asks `SeparatorActions.actionsFor(TouchControls
+  .currentAdapterId())` only while a game runs, and passes
+  `adapterActions`/`onAdapterAction` to `TouchControlsOverlay`.
+- `adapters/AdapterActionProviders.install()` is the one wiring point, called
+  in `MainActivity.onCreate` (platform calls only, safe before the native
+  library loads). Each adapter module registers its own provider through the
+  surface.
+
+### The first registrations: Another Road
+
+`adapters/AnotherRoadActions.kt` publishes for registry id `dbzar`:
+
+- **Where am I** — sends `PspAdapterCommands.WHERE_AM_I` (the adapter's
+  `Command::WhereAmI`), the same readout the other Where Am I doors ask for.
+- **Change beacon tracking** — sends `PspAdapterCommands.GUIDE` (the R3/Guide
+  target selection, stepping the beacon through enemies, cities and allies).
+
+Both use `PspGameSession.sendAdapterCommand`, the ordinary adapter-command
+path every other button and pad uses, and speak the controller layer's
+refusal lines if the adapter is not ready or absent. An adapter with no
+provider leaves the strip with only its default menu activation.
+
+### Verification (card 8)
+
+`scripts/android-separator-actions-test.sh` (in `adapter-tests.sh`):
+
+- Host behaviour: `SeparatorActions.kt` is compiled with a real Kotlin
+  compiler (1.9.24) with `scripts/separator-actions-host-test` and run on the
+  JVM — 16 checks covering per-adapter lookup, label order, no leakage
+  between adapters, provider evaluation on every call, perform with the
+  speech callback, replacement/unregister/clear, a throwing provider, the
+  snapshot copy and ignored blank ids. Seven Kotlin mutants (always empty,
+  id ignored, no snapshot, propagating throw, blank accepted, unregister
+  clears all, re-register no-op) each fail the host test.
+- Static wiring gates: 29 checks on the overlay (custom actions built from the
+  published labels, offered only when non-empty, default click and status
+  line unchanged, no adapter literals), the registry (pure Kotlin, full
+  surface, lookup by id, runtime provider, throw safety, no adapter
+  literals), Another Road (id `dbzar`, both labels in order mapped to
+  WhereAmI and Guide, refusal lines, ordinary command path), the providers
+  bootstrap, the launcher (lookup by running adapter id, only while a game
+  runs, actions and speech handler passed) and `MainActivity`'s install call.
+  Sixteen static mutations are each detected by the same gates.
+- Existing suites still pass (android-touch-pads 83 checks,
+  android-direct-touch 40 checks) and the local Android build compiles the
+  new Compose and Kotlin code.
+
+### Honest limits of card 8
+
+- Host- and statically verified only. Whether SandFly actually presents the
+  strip's custom actions (and in what order, with what spoken labels) and
+  whether the adapter's answer rides the SandFly speech channel on the phone
+  waits for Devin's hand on the glass; no phone install was made.
+- The actions are published while Another Road runs regardless of screen
+  state; the adapter's own command handling answers honestly outside the
+  field (Guide and WhereAmI are routed through the same command switch as
+  the on-screen buttons).
+- Changing beacon tracking is the existing R3/Guide step through every
+  target; it does not offer direct enemy/city/ally category jumps.
