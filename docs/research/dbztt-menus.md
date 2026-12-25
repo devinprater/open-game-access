@@ -249,3 +249,31 @@ cross on a slot row, which opens that slot's character select instead.)
   "1. Dragon Claw") in mode 9 are NOT mapped: the adapter says "This menu is not
   tracked yet." for mode 9. Scoped negative.
 - Multiplayer menu: never entered in this session; scoped negative.
+
+## MAP SELECT settings rows — mapped (row names only)
+
+The flow context mode `R32(layer+0x70)+0x78` also names the focused right-hand row,
+measured by stepping up/down from the stage carousel (mode 7): up -> 11 -> 10 -> 8
+(stops at 8), down -> 9 (stops at 9). The panel's visual order is Time Limit,
+Senzu Team A, Senzu Team B; the music row sits below the carousel. So:
+
+```
+8  Time Limit          10 Senzu Beans, Team A      11 Senzu Beans, Team B      9 Music
+```
+
+(Pressing right while mode 10 is focused changed the Team A value 1 -> 2, and mode 8
+shows Time Limit 60 focused; screenshots w0..w3, x0..x3, dumps y0, x3.) The adapter
+speaks the focused row ("Map Select settings. Time Limit, 1 of 4." / "Senzu Beans,
+Team A." etc.). **The VALUES are not read** (Time Limit 60, Senzu 1/1, music
+"1. Dragon Claw"): a targeted search for the 60/2/1 backing fields found no clean
+candidate, so the adapter names the row and never guesses a number.
+
+## Multiplayer — scoped negative (needs WLAN, not reachable in single-instance emulation)
+
+Entering Multiplayer (main menu item 3) raises the game's own dialog
+"Communication error occurred. The WLAN switch is turned off. Please turn the WLAN
+switch on to connect." (screenshot mpm1, dump mpm1: the layer stays the Main Menu
+vtable 0x08A84748 with the dialog overlay). PPSSPP's WLAN switch is off and the
+Ad Hoc mode needs a peer, so the Multiplayer menu itself was not entered and nothing
+about its screens is claimed. The main menu row and its description ARE read; the
+refusal is honest.

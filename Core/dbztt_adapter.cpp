@@ -640,6 +640,11 @@ static const char* const kLobbyOkRows[5] = { "1P", "2P CPU", "3P CPU", "4P CPU",
 static const char* const kStageRows[11] = {
     "Wasteland", "Rocky Area", "Island", "City Ruins", "Planet Namek (Land)",
     "Planet Namek (Village)", "Planet Namek Destroyed", nullptr, nullptr, nullptr, "Random" };
+// MAP SELECT right-hand settings rows: the flow context's mode word names the focused
+// row (8 Time Limit, 10 Senzu Team A, 11 Senzu Team B, 9 Music), measured by stepping
+// up/down and watching the highlight photograph (dumps w0..w3, x0..x3, y0).
+static const char* const kStageSettingRows[4] = {
+    "Time Limit", "Senzu Beans, Team A", "Senzu Beans, Team B", "Music" };
 
 // Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
 // and reading each name plate photographed at the highlighted cell (the roster
@@ -677,6 +682,7 @@ enum MenuKind {
     kMenuConfirm,      // Yes/No confirm dialog ("Exit? Yes / No" measured)
     kMenuLobbyOk,      // Free Battle LOBBY summary: 1P..4P, OK? (5 rows)
     kMenuStageSel,     // MAP SELECT stage carousel: 11 stage slots
+    kMenuStageSettings,// MAP SELECT right-hand settings rows (4 rows, values not read)
     kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
 };
 
@@ -894,7 +900,18 @@ static void ReadMenu(MenuState* m)
             m->row = kStageRows[c];
             return;
         }
-        m->kind = kMenuUntracked;   // 9 = MAP SELECT settings rows (not mapped)
+        {
+            int row = (mode == 8u) ? 0 : (mode == 10u) ? 1 : (mode == 11u) ? 2 : (mode == 9u) ? 3 : -1;
+            if (row >= 0) {
+                m->kind = kMenuStageSettings;
+                m->cursor = row;
+                m->count = 4;
+                m->itemIndex = row;
+                m->row = kStageSettingRows[row];
+                return;
+            }
+        }
+        m->kind = kMenuUntracked;
         return;
     }
     if (vt == VT_LOBBYFLOW) {
@@ -969,6 +986,7 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuConfirm:    return "Confirm";
         case kMenuLobbyOk:    return "Lobby";
         case kMenuStageSel:   return "Map Select";
+        case kMenuStageSettings: return "Map Select settings";
         case kMenuUntracked:  return "Menu not tracked";
         default:              return "";
     }
@@ -1054,6 +1072,10 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
         case kMenuStageSel:
             snprintf(out, cap, "Map Select. %s, %d of %d.", m.row ? m.row : "Locked",
                      m.cursor + 1, m.count);
+            return;
+        case kMenuStageSettings:
+            snprintf(out, cap, "Map Select settings. %s, %d of 4.",
+                     m.row ? m.row : "Unknown row", m.cursor + 1);
             return;
         case kMenuUntracked:
             snprintf(out, cap, "This menu is not tracked yet.");

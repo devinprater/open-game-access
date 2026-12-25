@@ -950,13 +950,30 @@ int main(void) {
         put32(0x08E33E4Cu, 11); resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
               "out-of-range stage cursor refuses");
-        // Mode 9 is the MAP SELECT settings panel, not mapped.
-        buildFreeFlow(9, 0, 0, 0);
+        // MAP SELECT right-hand settings rows: mode 8 Time Limit, 10 Senzu Team A,
+        // 11 Senzu Team B, 9 Music (measured by stepping up/down, dumps w0..w3, x0..x3, y0).
+        buildFreeFlow(8, 0, 0, 0);
         CHECK(oga::AT(&h), "attach for map select settings");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Time Limit, 1 of 4.") == 0,
+              "map select settings entry names Time Limit");
+        buildFreeFlow(10, 0, 0, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Senzu Beans, Team A.") == 0,
+              "settings row change to Senzu Team A");
+        buildFreeFlow(11, 0, 0, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Senzu Beans, Team B.") == 0,
+              "settings row change to Senzu Team B");
+        buildFreeFlow(9, 0, 0, 0); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Music.") == 0, "settings row change to Music");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Music, 4 of 4.") == 0,
+              "settings menu key re-reads the row");
+        buildFreeFlow(12, 0, 0, 0);
+        CHECK(oga::AT(&h), "attach for unknown map select mode");
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
-              "map select settings panel refuses");
-        buildFreeFlow(9, 0, 0, 0);
+              "unknown map select mode refuses");
+        buildFreeFlow(13, 0, 0, 0);
         CHECK(oga::AT(&h), "attach for unknown free battle mode");
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,

@@ -192,7 +192,8 @@ photographing the highlighted row, and matching the RAM value to that row.
 - **Free Battle flow** — vtable `0x08A83C50`; ctx = `R32(layer+0x70)`; mode `+0x78`:
   0 team setup (panel `+0x8C`), 1 roster grid (selection `+0x90`), 5 LOBBY summary
   (cursor `+0xA0`, 5 rows: 1P..4P, OK?), 7 MAP SELECT stage carousel (cursor static
-  `0x08E33E4C`, 11 slots), 9 MAP SELECT settings rows (not mapped). No player-name
+  `0x08E33E4C`, 11 slots), 8/10/11/9 MAP SELECT settings rows (Time Limit / Senzu
+  Team A / Senzu Team B / Music — row names only, values not read). No player-name
   node in this flow.
 - **MAP SELECT stages** — 0 Wasteland, 1 Rocky Area, 2 Island, 3 City Ruins,
   4 Planet Namek (Land), 5 Planet Namek (Village), 6 Planet Namek Destroyed, 7..9
@@ -227,11 +228,13 @@ photographing the highlighted row, and matching the RAM value to that row.
   name, but no stable name->slot map was verified.
 - **Story battle team membership**: target-derived rule measured in Free Battle and
   Training; not observed in a story battle (see above).
-- **Menus not mapped**: Select Form and Select Color sub-panels, Multiplayer (never
-  entered), the MAP SELECT match settings rows (Time Limit / Senzu / music), Dragon
-  Walker chapter select, the Customize stat gauges (attack / defense / technic / DP),
-  the tutorial overlay pages, and the LOBBY summary's per-slot values (fighter name,
-  CPU level, team letter) refuse with `This menu is not tracked yet.` or are silent.
+- **Menus not mapped**: Select Form and Select Color sub-panels, the Multiplayer
+  menu (entering it raises the game's WLAN-off dialog; Ad Hoc needs a peer and a
+  WLAN switch this emulator session does not have), the VALUES of the MAP SELECT
+  settings rows (Time Limit 60, Senzu 1/1, music title), Dragon Walker chapter
+  select, the Customize stat gauges (attack / defense / technic / DP), the tutorial
+  overlay pages, and the LOBBY summary's per-slot values (fighter name, CPU level,
+  team letter) refuse with `This menu is not tracked yet.` or are silent.
   Menus read live: Main Menu (7 rows), 1P pause (6), post-battle menu (4), Battle
   Selection (3), Training mode menu (2), Yes/No confirm dialog, Customize submenu
   (2), Character Select (roster grid, Custom panel, team setup panel row), Free
