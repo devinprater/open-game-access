@@ -45,6 +45,14 @@ jobs:
         run: |
           python3 scripts/adapter-sources-check.py
           bash scripts/adapter-sources-test.sh
+      # The touch-pad host tests compile pure Kotlin with a pinned Kotlin
+      # compiler (the app's 1.9.24). Cache it so CI pays the ~80 MB download
+      # once instead of on every run; the script itself fetches it if absent.
+      - name: Cache Kotlin compiler for the touch-pad host tests
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/oga-kotlin
+          key: kotlin-compiler-1.9.24
       - name: Run standalone adapter tests
         run: bash scripts/adapter-tests.sh
       - name: Announcement queue (tests + sabotage verification)

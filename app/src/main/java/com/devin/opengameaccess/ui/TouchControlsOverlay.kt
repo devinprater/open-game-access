@@ -1,5 +1,6 @@
 package com.devin.opengameaccess.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -8,64 +9,84 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.devin.opengameaccess.ControllerInput
+import com.devin.opengameaccess.TouchControls
+import com.devin.opengameaccess.TouchPadAction
+import com.devin.opengameaccess.TouchPadDirection
+import com.devin.opengameaccess.TouchPadFace
+import com.devin.opengameaccess.TouchPadRecognizer
+import com.devin.opengameaccess.TouchPadSystemButton
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
- * Accessible onscreen touch controls: the three-zone skeleton.
+ * Accessible onscreen touch controls: the three-zone overlay.
  *
- * The layout is the whole of what this card lands (2026-12-24 design):
+ * The layout is Devin's 2026-12-24 design:
  *
- *   Left zone      a direct-touch surface for the movement pad
+ *   Left zone      a direct-touch movement pad: swipes for D-pad
+ *                  directions (diagonals decompose into two cardinals),
+ *                  swipe-and-hold, and 2-finger tap Start / 3-finger tap
+ *                  Select, counted as NEW touches.
  *   Middle strip   a REAL accessibility widget (not direct touch), full
  *                  screen height, 56 dp wide — SandFly speaks it, so the
  *                  player always knows where each side is. Its double-tap
  *                  is the screen reader's ordinary activate gesture and
  *                  opens the game options menu.
- *   Right zone     a direct-touch surface for the face-button pad
+ *   Right zone     a direct-touch face-button pad: swipes follow the
+ *                  physical diamond (down = A, right = B, up = Y,
+ *                  left = X), finger-count taps give 1 = A, 2 = B, 3 = Y,
+ *                  4 = X, and either path holds while the finger(s) stay
+ *                  down (hold-B-to-run).
  *
- * ⛔ NO GESTURE LOGIC YET, ON PURPOSE. Cards 2–4 fill this in: the left
- * pad's swipes, holds, diagonals and Start/Select taps; the right pad's
- * face-button swipes and finger-count taps; the shoulder latches; and
- * the separator's spoken status line (latch state and kin). The pads are
- * direct-touch surfaces so the app reads raw touch itself — a running
- * screen reader claims multi-finger gestures for itself — and carry no
+ * ⛔ THE PADS ARE DIRECT-TOUCH SURFACES: raw pointer events, read by the
+ * app itself (the SandFly / Dragon Fury arrangement), because a running
+ * screen reader claims multi-finger gestures for itself. They carry no
  * semantics of their own (TalkBack must not turn a whole pad into one
- * focus stop). The overlay is composed only while a game runs and the
- * Touch controls switch is on.
+ * focus stop). All gesture logic lives in [TouchPadRecognizer], which is
+ * pure Kotlin and host-tested; this file only feeds it pointer events,
+ * ticks its clock and maps the actions onto TouchControls/ControllerInput
+ * — the same input path a physical controller uses, so reader echoes see
+ * a touch press exactly as they see any other.
  *
- * The middle strip's width is inside Android's 48 dp minimum touch
- * target and the 48–64 dp rule Devin set, and it spans the full height
- * edge to edge so no sideways swipe can slip around it.
+ * The middle strip's width is inside Android's 48 dp minimum touch target
+ * and the 48–64 dp rule Devin set, and it spans the full height edge to
+ * edge so no sideways swipe can slip around it.
  */
 @Composable
 fun TouchControlsOverlay(
     status: String,
     onOpenOptions: () -> Unit,
+    movementInput: TouchControls.MovementInput = TouchControls.MovementInput.DPAD,
     modifier: Modifier = Modifier,
 ) {
+    val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+
     Row(modifier = modifier.fillMaxSize()) {
-        // Left pad: direct-touch surface. Placeholder pointer loop only;
-        // the movement gestures land in card 2.
-        Box(
+        // Left pad: movement. Direct-touch surface, no semantics.
+        TouchPadSurface(
+            mode = TouchPadRecognizer.Mode.MOVEMENT,
+            swipeThresholdPx = swipeThresholdPx,
+            onAction = { action -> dispatchMovement(action, movementInput) },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .clearAndSetSemantics { }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent()
-                        }
-                    }
-                },
+                .clearAndSetSemantics { },
         )
 
         // Middle separator: the one screen-reader-native element here.
@@ -82,20 +103,118 @@ fun TouchControlsOverlay(
                 },
         )
 
-        // Right pad: direct-touch surface. Placeholder pointer loop only;
-        // the face-button gestures land in card 2.
-        Box(
+        // Right pad: face buttons. Direct-touch surface, no semantics.
+        TouchPadSurface(
+            mode = TouchPadRecognizer.Mode.FACE,
+            swipeThresholdPx = swipeThresholdPx,
+            onAction = { action -> dispatchFace(action) },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .clearAndSetSemantics { }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent()
-                        }
-                    }
-                },
+                .clearAndSetSemantics { },
         )
     }
+}
+
+/** A direct-touch pad: feeds Compose pointer events to one recogniser and ticks its clock. */
+@Composable
+private fun TouchPadSurface(
+    mode: TouchPadRecognizer.Mode,
+    swipeThresholdPx: Float,
+    onAction: (TouchPadAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val recognizer = remember(mode, swipeThresholdPx) {
+        TouchPadRecognizer(
+            mode = mode,
+            config = TouchPadRecognizer.Config(swipeThresholdPx = swipeThresholdPx),
+        )
+    }
+    val latestOnAction = rememberUpdatedState(onAction)
+    Box(
+        modifier = modifier.pointerInput(recognizer) {
+            coroutineScope {
+                // The recogniser's only timed work: closing a tap's landing
+                // window and firing a minimum-pulse release. 8 ms keeps both
+                // inside a couple of frames without a busy loop.
+                launch {
+                    while (isActive) {
+                        delay(TICK_MS)
+                        val actions = recognizer.tick(SystemClock.uptimeMillis())
+                        if (actions.isNotEmpty()) actions.forEach { latestOnAction.value(it) }
+                    }
+                }
+                try {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val time = SystemClock.uptimeMillis()
+                            for (change in event.changes) {
+                                val id = change.id.value.toInt()
+                                val wasPressed = change.previousPressed
+                                val pressed = change.pressed
+                                val actions = when {
+                                    !wasPressed && pressed ->
+                                        recognizer.onDown(id, change.position.x, change.position.y, time)
+                                    wasPressed && pressed ->
+                                        recognizer.onMove(id, change.position.x, change.position.y, time)
+                                    wasPressed && !pressed -> recognizer.onUp(id, time)
+                                    else -> emptyList()
+                                }
+                                change.consume()
+                                if (actions.isNotEmpty()) actions.forEach { latestOnAction.value(it) }
+                            }
+                        }
+                    }
+                } finally {
+                    // Overlay leaving composition (toggle off, game quit,
+                    // controller connected): never leave a touch input held.
+                    recognizer.cancel().forEach { latestOnAction.value(it) }
+                }
+            }
+        },
+    )
+}
+
+private const val TICK_MS = 8L
+
+private fun dispatchMovement(action: TouchPadAction, input: TouchControls.MovementInput) {
+    when (action) {
+        is TouchPadAction.PressDirection ->
+            TouchControls.pressMovement(action.direction.toTouchDirection(), pressed = true, input = input)
+        is TouchPadAction.ReleaseDirection ->
+            TouchControls.pressMovement(action.direction.toTouchDirection(), pressed = false, input = input)
+        is TouchPadAction.PressSystem ->
+            ControllerInput.touchButton(action.button.toTouchButton(), pressed = true)
+        is TouchPadAction.ReleaseSystem ->
+            ControllerInput.touchButton(action.button.toTouchButton(), pressed = false)
+        else -> Unit // face actions never come from the movement pad
+    }
+}
+
+private fun dispatchFace(action: TouchPadAction) {
+    when (action) {
+        is TouchPadAction.PressFace -> ControllerInput.touchFace(action.face.toTouchFace(), pressed = true)
+        is TouchPadAction.ReleaseFace -> ControllerInput.touchFace(action.face.toTouchFace(), pressed = false)
+        else -> Unit // directions and system buttons come from the movement pad
+    }
+}
+
+private fun TouchPadDirection.toTouchDirection(): ControllerInput.TouchDirection = when (this) {
+    TouchPadDirection.UP -> ControllerInput.TouchDirection.UP
+    TouchPadDirection.DOWN -> ControllerInput.TouchDirection.DOWN
+    TouchPadDirection.LEFT -> ControllerInput.TouchDirection.LEFT
+    TouchPadDirection.RIGHT -> ControllerInput.TouchDirection.RIGHT
+}
+
+private fun TouchPadFace.toTouchFace(): ControllerInput.TouchFace = when (this) {
+    TouchPadFace.SOUTH -> ControllerInput.TouchFace.SOUTH
+    TouchPadFace.EAST -> ControllerInput.TouchFace.EAST
+    TouchPadFace.WEST -> ControllerInput.TouchFace.WEST
+    TouchPadFace.NORTH -> ControllerInput.TouchFace.NORTH
+}
+
+private fun TouchPadSystemButton.toTouchButton(): ControllerInput.TouchButton = when (this) {
+    TouchPadSystemButton.START -> ControllerInput.TouchButton.START
+    TouchPadSystemButton.SELECT -> ControllerInput.TouchButton.SELECT
 }

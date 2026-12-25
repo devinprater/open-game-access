@@ -1,6 +1,7 @@
 # Accessible touch controls: input path and foundation
 
-Status: foundation landed on branch `touch-controls-sandfly` (2026-12-24).
+Status: foundation and the two pads (cards 1–2) landed on branch
+`touch-controls-sandfly` (2026-12-24).
 The design authority is Devin's `/home/devin/oga-touch-handoff/CONTROLS.md`
 from the handoff; this document records what the foundation card found in
 the Android app and what it landed, so the pad, shoulder and separator
@@ -98,9 +99,7 @@ cards build on one shared plumbing layer.
 
 ## What the next cards fill in
 
-- Card 2 (pads): the left pad's swipe threshold, swipe-and-hold, diagonal
-  decomposition and Start/Select taps; the right pad's face-button swipe
-  compass and finger-count tap window, plus a face-button hold path.
+- Card 2 (pads): landed — see "Card 2: the two pads" below.
 - Card 3 (shoulders): L/R and L2/R2 swipes and the latch grammar, with
   latch state surfaced for speech.
 - Card 4 (separator and options): the separator's spoken status line and
@@ -109,7 +108,89 @@ cards build on one shared plumbing layer.
 
 ## Honest limits of this card
 
-- No gesture logic is present yet, so turning the switch on shows the zone
-  skeleton and the spoken separator only.
+- The shoulder swipes (2-finger left/right for L/R, 3-finger for L2/R2) and
+  the latch grammar belong to card 3; on the face pad a multi-finger move
+  deliberately produces nothing yet (and never resolves as a face tap).
 - The feel and timing of the scheme cannot be judged without Devin's hand
   on the glass; that waits for a build he approves and installs.
+
+## Card 2: the two pads
+
+The gesture logic lives in `TouchPadRecognizer.kt`: pure Kotlin, no Android
+imports, so a host test can drive it with synthetic pointer events and a
+fake clock. `ui/TouchControlsOverlay.kt` is the thin Compose adapter: it
+feeds pointer events to one recogniser per pad, ticks an 8 ms timer for
+the timed transitions, and maps each returned action onto
+`TouchControls.pressMovement` (directions), `ControllerInput.touchFace`
+(face buttons) or `ControllerInput.touchButton` (Start/Select) — the same
+input path a physical controller uses, so reader echoes see a touch press
+exactly as any other.
+
+Left pad = movement (per-game D-pad or analog via the foundation card's
+mapping hook, resolved in `LauncherScreen` and passed to the overlay):
+
+- Swipe up / left / down / right presses that direction on the short
+  distance threshold (24 dp), not on finger-lift — a flick fires as fast as
+  a tap.
+- Swipe-and-hold holds the direction until lift.
+- Diagonals decompose into their two cardinals pressed together (up-right =
+  up + right), the TalkBack way; the diagonal band is 45° ± 22.5°. A
+  direction set is latched at the threshold, so a wobbling thumb never
+  re-aims a held direction.
+- A 2-finger tap is Start, a 3-finger tap is Select. Taps count NEW touches
+  landing inside the 100 ms landing window, so tapping with two new fingers
+  while a movement finger is held still means Start. The 1-finger and
+  4-finger left taps are open slots and fire nothing.
+- A quick swipe (lift before the 250 ms dwell) is a STEP; staying down past
+  it is a HOLD. The press is held until lift either way; the classification
+  is reported through the recogniser's gesture callback for later speech or
+  haptics.
+
+Right pad = face buttons:
+
+- Swipes follow the physical diamond: down = A (south), right = B (east),
+  up = Y (north), left = X (west). A diagonal swipe takes the dominant axis.
+- Finger-count taps: 1 = A, 2 = B, 3 = Y, 4 = X. Fingers land staggered, so
+  the count is taken over the same 100 ms landing window and resolves when
+  the window closes (fingers still down) or when every finger in the batch
+  lifts (a fast tap). Five or more fingers fire nothing.
+- Hold path for a face button (Pokémon's hold-B-to-run): a swipe that stays
+  down holds its button, and a tap that stays down past the window holds
+  its button until lift. A quick swipe or tap that lifts before the 60 ms
+  minimum pulse keeps the press for the pulse, so the emulated game cannot
+  miss a flick between two frames.
+- A pointer that crosses the swipe threshold stops being a tap candidate,
+  so a swipe never also fires a tap on lift; a resolved tap (held) never
+  fires a second face button when its finger drags.
+
+### Verification
+
+`scripts/android-touch-pads-test.sh` (in `adapter-tests.sh`):
+
+- compiles `TouchPadRecognizer.kt` + `scripts/touch-pads-host-test/TouchPadsHostTest.kt`
+  with Kotlin 1.9.24 (the app's compiler version; `OGA_KOTLINC`, PATH or the
+  script's `~/.cache/oga-kotlin` fetch) and runs 104 assertions on the JVM:
+  threshold fire, minimum pulse, swipe-and-hold, all four cardinals, all
+  four diagonal decompositions, the diagonal band edges, direction latching,
+  multi-pointer direction refcounting, Start/Select on new touches, the
+  landing-window boundary at 100 vs 101 ms, face swipes A/B/Y/X, face hold,
+  finger-count taps 1–4, fast taps, the 110 ms boundary, 5 fingers, the
+  tap-and-hold path, multi-finger move not becoming a face tap, and cancel.
+- runs a static wiring gate over `TouchControlsOverlay.kt` and
+  `LauncherScreen.kt` (both pads constructed, pointer events fed, clock
+  ticked, cancel on dispose, placeholder loop gone, every action kind
+  dispatched, threshold derived from dp, movement mapping passed through,
+  recogniser free of Android imports).
+- proves both halves can fail: seven behavioural mutations and three static
+  mutations must each be detected, with the pattern match and file hash
+  asserted.
+
+### Honest limits of this card
+
+- Everything above is host-verified. What has NOT been checked is the
+  overlay compiling and running on the phone — that is the APK build and
+  Devin's install — and how the gestures feel on glass: thresholds (24 dp,
+  100 ms window, 250 ms dwell, 60 ms pulse) are engineering starting values
+  and may need tuning by hand.
+- The face pad's multi-finger move is inert until card 3 lands the shoulder
+  swipes; it is deliberately never read as a face tap.

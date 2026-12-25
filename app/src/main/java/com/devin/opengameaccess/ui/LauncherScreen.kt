@@ -195,6 +195,18 @@ fun LauncherScreen(
     // still branch on which session it is.
     val anyRunning = running || pspRunning || dsRunning || mesenRunning || genesisRunning || ps1Running || ps2Running || n64Running
 
+    // The touch pads' per-game movement mapping: the left pad drives the
+    // D-pad or the analog stick per the foundation card's hook (Dissidia's
+    // D-pad is camera, so it gets the stick). Resolved when a game starts or
+    // stops so a mapping change follows the running title.
+    val touchMovementInput = remember(touchControlsEnabled, anyRunning) {
+        TouchControls.movementInput(
+            context,
+            TouchControls.currentAdapterId(),
+            TouchControls.currentSystemId(),
+        )
+    }
+
     // The frame clocks: one emulated frame per Compose frame while a
     // game runs, one clock per session. iOS drives its frames from a
     // CADisplayLink the session starts in start() (GameSession's
@@ -1202,6 +1214,7 @@ fun LauncherScreen(
         TouchControlsOverlay(
             status = touchStatus,
             onOpenOptions = onOpenTouchOptions,
+            movementInput = touchMovementInput,
             modifier = Modifier.fillMaxSize(),
         )
         DisposableEffect(Unit) {
