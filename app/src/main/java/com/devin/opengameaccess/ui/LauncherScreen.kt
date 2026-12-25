@@ -403,10 +403,22 @@ fun LauncherScreen(
         val previous = previousControllerName
         previousControllerName = controllerName
         if (previous == controllerName) return@LaunchedEffect
+        // ⛔ A CONNECTED CONTROLLER HIDES THE TOUCH CONTROLS, SO SAY IT.
+        // The overlay only composes while the switch is on, a game runs and
+        // no physical controller is connected. Hiding it silently left a
+        // blind player with a switch that is on and no way to tell why
+        // nothing appeared; the connection line now names the consequence.
+        val hidesTouch = touchControlsEnabled && anyRunning
         if (controllerName != null) {
-            say("Controller connected: $controllerName")
+            say(
+                if (hidesTouch) "Controller connected: $controllerName. Touch controls hidden."
+                else "Controller connected: $controllerName"
+            )
         } else {
-            say("Controller disconnected.")
+            say(
+                if (hidesTouch) "Controller disconnected. Touch controls shown."
+                else "Controller disconnected."
+            )
         }
     }
 
@@ -924,7 +936,16 @@ fun LauncherScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 12.dp)
                 .semantics {
-                    contentDescription = "Game screen. $statusLine"
+                    contentDescription = "Game screen. $statusLine" +
+                        when {
+                            touchControlsEnabled && anyRunning && controllerConnected ->
+                                " Touch controls hidden while a controller is connected."
+                            touchControlsEnabled && anyRunning ->
+                                " Touch controls on."
+                            touchControlsEnabled ->
+                                " Touch controls on, shown once a game starts."
+                            else -> ""
+                        }
                     // The magic-tap equivalent (see whereAmI above):
                     // offered only while a game runs, as on iOS, where
                     // the gesture exists only on the game screen.

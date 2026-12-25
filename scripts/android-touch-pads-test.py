@@ -56,6 +56,7 @@ LAUNCHER = "app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
 SETTINGS = "app/src/main/java/com/devin/opengameaccess/ui/SettingsScreen.kt"
 GAME_OPTIONS = "app/src/main/java/com/devin/opengameaccess/ui/GameOptionsScreen.kt"
 ACTIVITY = "app/src/main/java/com/devin/opengameaccess/MainActivity.kt"
+OVERLAY_REL = "scripts/android-apply-overlay.sh"
 TEST_SRC = "scripts/touch-pads-host-test/TouchPadsHostTest.kt"
 
 for rel in (RECOGNIZER, TOUCH_CONTROLS, OVERLAY, LAUNCHER, SETTINGS, GAME_OPTIONS, ACTIVITY, TEST_SRC):
@@ -234,9 +235,72 @@ def game_options_checks(raw):
     }
 
 
+def launcher_touch_state_checks(raw):
+    """The overlay's conditions must be discoverable, not silent: a
+    connected controller hides the overlay, and the player is told.
+    Checked on the RAW source: the file's "*/*" extension literal contains
+    "/*", which unbalances the shared comment stripper and would eat this
+    description (measured: the tokens vanished only after stripping)."""
+    s = raw
+    return {
+        "a connected controller hides the overlay AND says so":
+            "val hidesTouch = touchControlsEnabled && anyRunning" in s
+            and "Controller connected: $controllerName. Touch controls hidden." in s
+            and "Controller disconnected. Touch controls shown." in s,
+        "game screen description states touch controls on, hidden, or pending a game":
+            '" Touch controls hidden while a controller is connected."' in s
+            and '" Touch controls on."' in s
+            and '" Touch controls on, shown once a game starts."' in s,
+    }
+
+
+def single_launcher_checks(raw):
+    """The overlay must leave ONE launcher entry: the upstream ROM list's
+    LAUNCHER filter shares our label, so two identical icons appeared and the
+    blind player who opened the wrong one found a Settings with no switch."""
+    o = raw
+    return {
+        "overlay strips the upstream ROM list's LAUNCHER entry (one icon, one Settings)":
+            "RomListActivity" in o
+            and "removed the upstream ROM list's LAUNCHER intent-filter" in o
+            and "expected exactly one LAUNCHER activity left (ours)" in o
+            and "upstream ROM list is already not a launcher entry" in o,
+        "overlay keeps our MainActivity as the launcher entry":
+            "com.devin.opengameaccess.MainActivity" in o
+            and "android.intent.category.LAUNCHER" in o,
+    }
+
+
+def launcher_gate_checks():
+    """Both places that verify the built APK must carry the one-launcher gate
+    (the skill's rule: fix every copy of a gate; a CI gate and a local gate
+    that differ are two different programs)."""
+    files = {
+        "scripts/android-build-local.sh": "",
+        ".github/workflows/android-apk.yml": "",
+    }
+    for rel in list(files):
+        if os.path.exists(rel):
+            files[rel] = open(rel, encoding="utf-8").read()
+    return {
+        "%s checks the built APK has exactly one launcher activity" % rel:
+            "launchable-activity:" in text
+            and "com.devin.opengameaccess.MainActivity" in text
+            and 'AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2' in text
+            for rel, text in files.items()
+    }
+
+
 def settings_checks(raw):
     s = strip_comments(raw)
     return {
+        "Touch controls is the first section of Settings, before Core":
+            s.count('text = "Touch controls",') >= 2
+            and s.index('text = "Touch controls",') < s.index('text = "Core",'),
+        "Settings says a connected controller hides the touch controls":
+            '"If a physical controller is connected while a game is " +' in s
+            and '"running, the touch controls are hidden, and the game " +' in s
+            and '"screen says so.",' in s,
         "separator width presets live in Settings, never on the play surface":
             "TouchControls.SeparatorWidth.values()" in s
             and "onSeparatorWidthChanged(preset)" in s
@@ -263,6 +327,7 @@ def width_preset_checks(raw):
 
 overlay_raw = open(OVERLAY, encoding="utf-8").read()
 launcher_src = strip_comments(open(LAUNCHER, encoding="utf-8").read())
+launcher_raw = open(LAUNCHER, encoding="utf-8").read()
 recognizer_src = strip_comments(open(RECOGNIZER, encoding="utf-8").read())
 
 for name, ok in wiring_checks(overlay_raw).items():
@@ -278,6 +343,15 @@ activity_raw = open(ACTIVITY, encoding="utf-8").read()
 for name, ok in width_preset_checks(touch_controls_raw).items():
     check(name, ok)
 for name, ok in settings_checks(settings_raw).items():
+    check(name, ok)
+for name, ok in launcher_touch_state_checks(launcher_raw).items():
+    check(name, ok)
+overlay_script_raw = ""
+if os.path.exists(OVERLAY_REL):
+    overlay_script_raw = open(OVERLAY_REL, encoding="utf-8").read()
+for name, ok in single_launcher_checks(overlay_script_raw).items():
+    check(name, ok)
+for name, ok in launcher_gate_checks().items():
     check(name, ok)
 for name, ok in game_options_checks(game_options_raw).items():
     check(name, ok)
@@ -643,6 +717,27 @@ try:
         SETTINGS,
         "onSeparatorWidthChanged(preset)",
         "Unit",
+        settings_checks, "settings",
+    )
+    mutate_gate(
+        "controller connection no longer says the touch controls are hidden",
+        LAUNCHER,
+        "Controller connected: $controllerName. Touch controls hidden.",
+        "Controller connected: $controllerName",
+        launcher_touch_state_checks, "launcher touch state",
+    )
+    mutate_gate(
+        "overlay stops stripping the upstream ROM list's launcher entry",
+        OVERLAY_REL,
+        "removed the upstream ROM list's LAUNCHER intent-filter",
+        "left the upstream ROM list as a second launcher entry",
+        single_launcher_checks, "single launcher",
+    )
+    mutate_gate(
+        "Touch controls section moved back below Core",
+        SETTINGS,
+        '        Text(\n            text = "Touch controls",\n            fontSize = 18.sp,',
+        '        Text(\n            text = "Moved",\n            fontSize = 18.sp,',
         settings_checks, "settings",
     )
 finally:

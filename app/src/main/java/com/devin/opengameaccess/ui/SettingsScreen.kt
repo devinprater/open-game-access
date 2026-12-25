@@ -146,6 +146,45 @@ fun SettingsScreen(
         }
 
         Text(
+            text = "Touch controls",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = "Touch controls", fontSize = 16.sp)
+            Switch(
+                checked = touchControlsEnabled,
+                onCheckedChange = { enabled ->
+                    onTouchControlsChanged(enabled)
+                    changed(if (enabled) "Touch controls on." else "Touch controls off.")
+                },
+                modifier = Modifier.semantics { contentDescription = "Touch controls" },
+            )
+        }
+        Text(
+            text = "Off by default. When on, the game screen shows the " +
+                "accessible touch layout: a direct-touch movement pad on the " +
+                "left, a spoken separator strip in the middle, and a " +
+                "direct-touch face-button pad on the right. The pads read raw " +
+                "touch themselves so a screen reader cannot claim their " +
+                "gestures. The swipe, hold and tap gestures are still being " +
+                "built, so turning this on shows the layout's zones before " +
+                "they answer input. The left pad drives each game's movement " +
+                "control: the D-pad where the game moves by D-pad, the analog " +
+                "stick where it moves by stick, as Dissidia does. " +
+                "If a physical controller is connected while a game is " +
+                "running, the touch controls are hidden, and the game " +
+                "screen says so.",
+            fontSize = 14.sp,
+            color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
+        )
+
+        Text(
             text = "Core",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -224,42 +263,6 @@ fun SettingsScreen(
                 "runs, the screen shows nothing, and no time is spent " +
                 "copying frames. Off by default while a screen reader's " +
                 "touch exploration is on, as on iOS.",
-            fontSize = 14.sp,
-            color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
-        )
-
-        Text(
-            text = "Touch controls",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.semantics { heading() },
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = "Touch controls", fontSize = 16.sp)
-            Switch(
-                checked = touchControlsEnabled,
-                onCheckedChange = { enabled ->
-                    onTouchControlsChanged(enabled)
-                    changed(if (enabled) "Touch controls on." else "Touch controls off.")
-                },
-                modifier = Modifier.semantics { contentDescription = "Touch controls" },
-            )
-        }
-        Text(
-            text = "Off by default. When on, the game screen shows the " +
-                "accessible touch layout: a direct-touch movement pad on the " +
-                "left, a spoken separator strip in the middle, and a " +
-                "direct-touch face-button pad on the right. The pads read raw " +
-                "touch themselves so a screen reader cannot claim their " +
-                "gestures. The swipe, hold and tap gestures are still being " +
-                "built, so turning this on shows the layout's zones before " +
-                "they answer input. The left pad drives each game's movement " +
-                "control: the D-pad where the game moves by D-pad, the analog " +
-                "stick where it moves by stick, as Dissidia does.",
             fontSize = 14.sp,
             color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
         )

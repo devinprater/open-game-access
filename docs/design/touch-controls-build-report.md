@@ -215,3 +215,14 @@ Local build on the Legion WSL (Ubuntu-24.04, JDK 21, Android SDK 36.0.0):
 - `.github/workflows/android-apk.yml` runs on pushes to `main` (path-filtered)
   and tags, so pushing this branch did not trigger CI; the local build above
   is the build evidence.
+
+## Addendum (2026-12-25): the switch was unfindable after install
+
+Devin's first hands-on report: no switch to turn touch controls on. The switch
+was in this build; the merged manifest carried TWO launcher activities with the
+same label ("Open Game Access"), and the upstream ROM list's icon opened a
+Settings with none of OGA's switches. Fixed on the branch: the overlay strips
+the upstream LAUNCHER entry (one icon), Touch controls is now the first
+section of Settings, and a connected controller that hides the overlay is
+announced. Full root cause, evidence and the screen-reader path:
+docs/design/touch-controls-switch-fix.md.

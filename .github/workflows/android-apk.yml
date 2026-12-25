@@ -240,6 +240,26 @@ jobs:
           # works, so the check cannot be satisfied by an unrelated .lua.
           unzip -l "$APK" > "$RUNNER_TEMP/apk-list.txt" || true
 
+          # ONE LAUNCHER ENTRY, AND IT IS OURS (mirrors android-build-local.sh).
+          # The upstream melonDS ROM list shares our app label, so a second
+          # LAUNCHER filter shows two identical "Open Game Access" icons and the
+          # wrong one opens a Settings with none of OGA's switches. Checked on
+          # the BUILT APK's merged manifest.
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | tail -1)
+          [ -n "$AAPT2" ] || { echo "!! no aapt2 under $ANDROID_HOME/build-tools" >&2; exit 1; }
+          launchable=$("$AAPT2" dump badging "$APK" 2>/dev/null | grep '^launchable-activity:' || true)
+          launchable_n=$(printf '%s\n' "$launchable" | grep -c '^launchable-activity:' || true)
+          if [ "$launchable_n" -ne 1 ]; then
+            echo "!! the APK exposes $launchable_n launcher activities:" >&2
+            printf '%s\n' "$launchable" | sed 's/^/!!   /' >&2
+            echo "!! expected exactly ONE launcher activity (com.devin.opengameaccess.MainActivity)" >&2
+            exit 1
+          fi
+          case "$launchable" in
+            *"com.devin.opengameaccess.MainActivity"*) echo "ok: one launcher entry, our MainActivity" ;;
+            *) echo "!! the APK's single launcher activity is not com.devin.opengameaccess.MainActivity" >&2; exit 1 ;;
+          esac
+
           # oga_bootstrap.lua is "the ONE file to load" (its own header) and
           # mgba_compat.lua is the mGBA<-BizHawk API shim the readers require.
           # Both were ADDED to the reader set on 2026-09-20; the APK's copy of

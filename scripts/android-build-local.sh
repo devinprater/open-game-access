@@ -118,6 +118,27 @@ echo "== APK: $APK ($(stat -c%s "$APK") bytes)"
 # ---- step 8: the same verifications CI does --------------------------------
 echo "== step 8: verifying the APK"
 unzip -l "$APK" > /tmp/apk-list.txt 2>/dev/null || true
+# ⛔ ONE LAUNCHER ENTRY, AND IT IS OURS. The upstream melonDS ROM list shares
+# our app label (@string/oga_app_name), so if the overlay stops stripping its
+# LAUNCHER filter, Android shows TWO identical "Open Game Access" icons and the
+# wrong one opens the upstream ROM list, whose Settings has none of OGA's
+# switches. That is how a blind player reported "there is no toggle to turn the
+# touch controls on" in the build of 2026-12-24. Checked on the BUILT APK (the
+# merged manifest Android installs), not the source manifest, and the pre-fix
+# APK (2 launchable activities) is the known-bad fixture: this gate fails on it.
+AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | tail -1)
+[ -n "$AAPT2" ] || fail "no aapt2 under $ANDROID_HOME/build-tools to check the APK manifest"
+launchable=$("$AAPT2" dump badging "$APK" 2>/dev/null | grep '^launchable-activity:' || true)
+launchable_n=$(printf '%s\n' "$launchable" | grep -c '^launchable-activity:' || true)
+if [ "$launchable_n" -ne 1 ]; then
+  echo "!! the APK exposes $launchable_n launcher activities:" >&2
+  printf '%s\n' "$launchable" | sed 's/^/!!   /' >&2
+  fail "expected exactly ONE launcher activity (com.devin.opengameaccess.MainActivity); a second, identically labelled icon opens a Settings with no OGA switches"
+fi
+case "$launchable" in
+  *"com.devin.opengameaccess.MainActivity"*) echo "   ok: one launcher entry, our MainActivity" ;;
+  *) fail "the APK's single launcher activity is not com.devin.opengameaccess.MainActivity" ;;
+esac
 # ⛔ `grep -qi lua` WAS NOT A GATE. It matches main.lua (the DS reader), any
 # vintage of the reader tree, and the core's own Lua engine -- so it passed while
 # the APK was shipping a reader set with no bootstrap and no mGBA shim. Assert

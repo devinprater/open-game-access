@@ -205,6 +205,59 @@ print("   inserted our activity before </application>")
 PY
 
 # ---------------------------------------------------------------------------
+# 3a. ONE LAUNCHER ICON, ONE SETTINGS SCREEN.
+#
+# The upstream melonDS manifest declares RomListActivity as a LAUNCHER entry,
+# and section 3 above gives it the SAME label ("Open Game Access") as our
+# MainActivity. Android therefore shows TWO identical "Open Game Access" icons
+# on the home screen: one opens the OGA launcher (with Settings > Touch
+# controls), the other opens the upstream ROM list, whose Settings has none of
+# OGA's switches. That is how a blind player reports "there is no toggle to
+# turn the touch controls on" while the switch is present in the APK.
+#
+# Strip the LAUNCHER intent-filter from the UPSTREAM RomListActivity only.
+# Our MainActivity keeps its MAIN/LAUNCHER filter and becomes the app's single
+# launcher entry. Patch by anchor with an assert, and skip when already
+# stripped so a second run changes nothing (the skill's rule).
+# ---------------------------------------------------------------------------
+say "removing the upstream ROM list's launcher entry so the app has one icon"
+python3 - "$FRONTEND" <<'PY'
+import sys, os, re
+m = os.path.join(sys.argv[1], "app/src/main/AndroidManifest.xml")
+s = open(m, encoding="utf-8").read()
+orig = s
+
+pat = re.compile(r'(<activity\b[^>]*android:name="\.ui\.romlist\.RomListActivity"[\s\S]*?</activity>)')
+blocks = pat.findall(s)
+assert len(blocks) == 1, (
+    "manifest shape changed: expected exactly one RomListActivity block, found %d" % len(blocks)
+)
+block = blocks[0]
+if "android.intent.category.LAUNCHER" not in block:
+    print("   upstream ROM list is already not a launcher entry")
+else:
+    filters = re.findall(r'<intent-filter>[\s\S]*?</intent-filter>', block)
+    launcher = [f for f in filters if "android.intent.category.LAUNCHER" in f]
+    assert len(launcher) == 1, (
+        "manifest shape changed: expected one LAUNCHER intent-filter on RomListActivity, found %d"
+        % len(launcher)
+    )
+    assert "android.intent.action.MAIN" in launcher[0], (
+        "manifest shape changed: the LAUNCHER intent-filter is not the MAIN one"
+    )
+    new_block = block.replace(launcher[0], "")
+    assert "android.intent.category.LAUNCHER" not in new_block
+    s = s.replace(block, new_block, 1)
+    assert s != orig
+    count = s.count("android.intent.category.LAUNCHER")
+    assert count == 1, (
+        "expected exactly one LAUNCHER activity left (ours), found %d" % count
+    )
+    open(m, "w", encoding="utf-8").write(s)
+    print("   removed the upstream ROM list's LAUNCHER intent-filter")
+PY
+
+# ---------------------------------------------------------------------------
 # 3b. SandFly speech: the SPEAK permission and package visibility.
 #
 # The SandFly speech service (io.github.aaron_gh.sandfly) checks a client app's
