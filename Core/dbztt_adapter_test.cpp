@@ -102,6 +102,7 @@ static int fails = 0, n = 0;
 static const uint32_t FBASE = 0x0973CEE0u, FSTRIDE = 0x1A90u;   // LEGACY fixed array
 static const uint32_t FP_UI_NAME = 0x08A73AD0u, FP_ROSTER = 0x08C85C82u;
 static const uint32_t STATS = 0x08B49000u, FIELD_POS = 0x08B6A08Cu, FIELD_ALT = 0x08B69E0Cu;
+static const uint32_t FIELD_LAYER_PTR = 0x08B63CD8u, FIELD_LAYER = 0x08F004C0u, FIELD_VTABLE = 0x08AEC540u;
 static const uint32_t CTX_PTR = 0x08A7B854u, UI_PTR = 0x08A7B850u;
 static const uint32_t CTX = 0x09CD4C00u;        // measured session address; read via CTX_PTR
 static const uint32_t UI  = 0x09747480u;        // measured UI root; result record at +0x8E0
@@ -113,6 +114,15 @@ static void clearRam(void) { memset(RAM, 0, sizeof RAM); NSPOKEN = NLOGGED = 0; 
 static void setFingerprints(void) {
     putstr(FP_UI_NAME, "40_stage_select_cursor_%02d");
     pututf16(FP_ROSTER, "Goku");
+}
+// The Dragon Walker field screen layer: the live field layer (0x08F004C0) carries
+// vtable 0x08AEC540 at +0x40 (measured live; docs/design/dbztt-memory.md).
+static void setFieldLayer(void) {
+    put32(FIELD_LAYER_PTR, FIELD_LAYER);
+    put32(FIELD_LAYER + 0x40u, FIELD_VTABLE);
+}
+static void setFieldPos(float x, float y, float z) {
+    putf(FIELD_POS, x); putf(FIELD_POS + 4u, y); putf(FIELD_POS + 8u, z);
 }
 // Legacy fixed array (menu sentinel / inactive only).
 static void setLegacySlot(int i, uint32_t cur, uint32_t max, uint32_t gc, uint32_t gm) {
@@ -508,24 +518,99 @@ int main(void) {
     CHECK(strcmp(SPOKEN[0], "Result. You lose.") != 0 && strcmp(SPOKEN[0], "Result data unreadable.") == 0,
           "result state with no record refuses");
 
-    // ---- 8. field phase (unchanged) ----
+    // ---- 8. Dragon Walker field phase ----
+    // The predicate is the field screen layer (liveness) AND a plausible position triple
+    // (data sanity). Without the layer the triple alone is NOT field: the same addresses
+    // read plausible-looking constants on other screens.
     clearRam(); setFingerprints();
     putf(FIELD_POS, 1565.0f); putf(FIELD_POS + 4, -13.0f); putf(FIELD_POS + 8, 1153.0f);
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field.") == 0, "field entry announced");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field.") == 0, "field WhereAmI");
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0,
+          "a plausible triple without the field screen layer is not field");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    h.now_ms = 1000;
+    CHECK(oga::AT(&h), "attach for field");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker.") == 0, "field entry announced");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving.") == 0,
+          "field WhereAmI names the triple and that the player is not moving");
     resetSaid(); oga::CM(oga::Command::Status);
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field. Position X 1565, Y minus 13, Z 1153.") == 0,
-          "field Status names the triple");
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
+                 "Mission text and field HUD not tracked yet.") == 0,
+          "field Status speaks the triple and the refusals");
+    // Heading: 15+ units of displacement commits a heading; map axes x east, z south.
+    resetSaid(); setFieldPos(1585.0f, -13.0f, 1153.0f); h.now_ms += 100; oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Moving east.") == 0, "east displacement speaks Moving east.");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Moving east.") != nullptr, "WhereAmI repeats the live heading");
+    // A heading change 100 ms later stays silent (the hysteresis: no chattering while turning).
+    resetSaid(); setFieldPos(1585.0f, -13.0f, 1125.0f); h.now_ms += 100; oga::FR();
+    CHECK(NSPOKEN == 0, "a direction change inside the 1.5 s guard stays silent");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Moving north.") != nullptr,
+          "WhereAmI already reports the new live heading");
+    // Still inside the 1.5 s window: heading stays live, no speech.
+    resetSaid(); h.now_ms += 800; oga::FR();
+    CHECK(NSPOKEN == 0, "fresh heading stays quiet while flying");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Moving north.") != nullptr, "heading still live within the window");
+    // After the guard: a fresh >=60 degree turn announces once.
+    resetSaid(); h.now_ms += 700; setFieldPos(1585.0f, -13.0f, 1155.0f); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Moving south.") == 0,
+          "a real turn after the guard speaks the new direction once");
+    // Past the window with too little movement: stale, spoken as stale, then Stopped.
+    resetSaid(); h.now_ms += 1600; oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Stopped.") == 0, "heading going stale speaks Stopped.");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Direction stale. Move to refresh.") != nullptr,
+          "stale heading is named stale, not repeated with confidence");
+    // Field pause / map overlay: the layer stays the field screen but the triple is garbage.
+    clearRam(); setFingerprints(); setFieldLayer();
+    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, -2305844658481135616.0f);
+    CHECK(oga::AT(&h), "attach for field pause");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "field screen with unreadable triple refuses as paused");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "field pause refusal on Status too");
+    // Off-field garbage (no field layer) is not field.
     clearRam(); setFingerprints();
     putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, -2199023255552.0f); putf(FIELD_POS + 8, -9087579324416.0f);
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "exponent garbage is not field");
-    clearRam(); setFingerprints();
+    clearRam(); setFingerprints(); setFieldLayer();
     putf(FIELD_POS, NAN); putf(FIELD_POS + 4, 1.0f); putf(FIELD_POS + 8, 1153.0f);
+    CHECK(oga::AT(&h), "attach for NaN field");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "NaN is not field");
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0, "NaN triple refuses on the field screen");
+    // The camera-basis constant (-512, -32, -128) is never a world position.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(-512.0f, -32.0f, -128.0f);
+    CHECK(oga::AT(&h), "attach for camera constant");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "camera-basis constant is rejected");
+    // A field TRANSITION was captured live reading (0, 1592, 50944): garbage that the old
+    // bounds accepted. Both horizontal axes must be non-tiny and y bounded.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1.5e-36f, 1592.0f, 50944.0f);
+    CHECK(oga::AT(&h), "attach for transition garbage");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "transition garbage (0, 1592, 50944) is refused");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, 5000.0f, 1153.0f);
+    CHECK(oga::AT(&h), "attach for high-y garbage");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "y outside the altitude bound is refused");
+    // Main menu state seen live: layer is the main menu, triple reads (0,0,-2.5e38).
+    clearRam(); setFingerprints();
+    put32(FIELD_LAYER_PTR, FIELD_LAYER); put32(FIELD_LAYER + 0x40u, 0x08A84748u);
+    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, -2.5554538e38f);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "main menu with garbage triple is not field");
 
     // ---- 9. legacy menu sentinel and precedence ----
     clearRam(); setFingerprints();
@@ -565,7 +650,7 @@ int main(void) {
     resetSaid(); NLOGGED = 0;
     oga::CM(oga::Command::DumpState);
     CHECK(NSPOKEN == 0, "DumpState silent");
-    CHECK(NLOGGED == 7, "DumpState writes phase, four slots, stats and field lines");
+    CHECK(NLOGGED == 8, "DumpState writes phase, four slots, stats and field lines");
     CHECK(NLOGGED > 0 && strstr(LOGGED[0], "phase=battle") && strstr(LOGGED[0], "fingerprint=1") &&
           strstr(LOGGED[0], "base=0x0973CF20") && strstr(LOGGED[0], "target=2") && strstr(LOGGED[0], "sides=1"),
           "dump phase/base/target line");
@@ -575,6 +660,7 @@ int main(void) {
           "dump slot numbering");
     CHECK(NLOGGED > 6 && strstr(LOGGED[6], "plausible=0") && strstr(LOGGED[6], "alt 0x08B69E0C=1565.00 -13.00 1153.00"),
           "dump field lines");
+    CHECK(NLOGGED > 7 && strstr(LOGGED[7], "fieldgate screen=0 live=0"), "dump field gate line");
 
     // ---- 12. detach and re-attach ----
     resetSaid(); oga::DT();
@@ -1095,7 +1181,7 @@ int main(void) {
         resetSaid(); NLOGGED = 0;
         oga::CM(oga::Command::DumpState);
         CHECK(NSPOKEN == 0, "named dump stays silent");
-        CHECK(NLOGGED == 7, "named dump keeps seven log lines");
+        CHECK(NLOGGED == 8, "named dump keeps eight log lines");
         CHECK(NLOGGED > 1 && strstr(LOGGED[1], "name=Goku") && strstr(LOGGED[2], "name=Dr. Gero") &&
               strstr(LOGGED[3], "name=Android #19") && strstr(LOGGED[4], "name=Saibamen"),
               "dump slot lines carry the resolved names");

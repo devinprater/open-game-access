@@ -309,7 +309,9 @@ Scoped negatives for identity:
   line and then the post-battle menu row when `ui+0x810` holds a valid cursor.
 - **Story dialogue / current-line cursor**: unresolved; the resident script region
   is not spoken from.
-- **Cue snapshot**: none yet (no host-side audio cue data).
+- **Cue snapshot**: none yet (no host-side audio cue data). The Dragon Walker field
+  adds: field mission title/objective text, field HUD numbers, and an objective
+  direction/distance cue (objective position not in RAM; see the field section).
 - **Stats block meaning**: unresolved (see correction above).
 
 ## Adapter constants — `Core/dbztt_adapter.cpp`
@@ -330,6 +332,8 @@ Scoped negatives for identity:
 | `R_HEALTH` / `R_MAX_HIT` / `R_MAX_DMG` / `R_TOTAL_SCORE` / `R_ACQUIRED` / `R_TOTAL_PTS` | `+0x0C` / `+0x84` / `+0xFC` / `+0x1EC` / `+0x174` / `+0x1B0` |
 | `BATTLE_STATS` | `0x08B49000` (logged only) |
 | `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` |
+| `FIELD_LAYER_PTR` / `FIELD_VTABLE` | `0x08B63CD8` (static -> layer) / `0x08AEC540` (`layer+0x40`) |
+| `FIELD_HEADING_MIN_MOVE` / `FIELD_HEADING_STALE_MS` | `15.0` units / `1500` ms |
 | `FP_UI_NAME` / `FP_ROSTER` | `0x08A73AD0` / `0x08C85C82` |
 | `MENU_SENTINEL` | `0x3F800000` (legacy fixed array only) |
 | `LAYER_PTR` | `0x08B63CD8` (static -> active UI layer) |
@@ -406,15 +410,41 @@ a story battle remain scoped negatives. Critical/KO bands,
 partner-down, ki bands and the pause-resume line remain synthetic-only. Menu cursors
 and the stats block's meaning remain open (scoped negatives above).
 
-## Field (Dragon Walker flight) position
+## Dragon Walker field — measured map (field card, live-verified)
 
-| address | grade |
-|---|---|
-| `0x08B6A08C` | the field phase gate; live-this-session read 1575, -7, 1141 in the story overworld (alt copy 1556, -6, 1164) |
-| `0x08B69E0C` | second copy, logged only |
+Research record with measurements and scoped negatives: `docs/research/dbztt-field.md`.
 
-The objective position is not found in RAM; the chevron bearing estimator (~92%,
-discrete 180° flip) is not part of this adapter.
+- **Field predicate** = the active UI layer is the field screen AND the position triple is
+  plausible. `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (field screen
+  vtable, build-constant; live on field, pause and map; Main Menu is `0x08A84748`).
+  `WorldTriple(0x08B6A08C)`: finite, |x|,|z| <= 20000, |y| <= 1000, both horizontal axes
+  >= 1, and not the Q7 camera-basis constant (-512, -32, -128).
+- **Position `0x08B6A08C`** (player world position; rest-to-rest cross-validated; live:
+  1568, -6, 1148; 1435, -16, 1341). ⛔ **Intermittent while flying**: streaming into
+  another region reads (0, 1592, 50944), (0, 0, 0) or exponent garbage while the field
+  screen and chevron remain live, then recovers. The adapter refuses position when
+  unreadable ("Dragon Walker. Position unreadable.") and does not claim the game paused.
+- **Heading** — measured from recent positions; the game stores no facing. Map axes x east,
+  z south; north = -z. Commits at 15 units of displacement from an anchor; stale after
+  1.5 s; a direction change is announced only when >= 60 degrees off the last spoken
+  direction and >= 1.5 s since it; stopping speaks "Stopped."
+- **Field HUD values** — NOT located (scoped negative): the battle array reads 0/0 on
+  the field and the field HUD (full health bar, ki gauge, badges 2/0/2) is drawn from
+  other data. The adapter speaks none of them.
+- **Mission title / objective text** — NOT spoken (scoped negative): the message table
+  (0x08C73540; resolver FUN_0883ee74) holds the titles (id 66 "Find Gohan!!", 67
+  "Head for Kame House!" ...), and a CPU breakpoint proved the field pause resolves id 66
+  live, but the live mission index/id field was not located. The adapter refuses with
+  "Mission text and field HUD not tracked yet."
+- **Objective position** — NOT found (scoped negative): a phase-gated fixed-triple run
+  (`scripts/psp-tt-fieldband.mjs`) in the band 0x08B69000-0x08B6C000 found only the Q7
+  camera-basis constants; whole-heap constancy gives 25k false candidates. No RAM source
+  for the chevron either; the bearing cue stays host-side/screenshot-based.
+- **Objective chevron bearing** — the old PCA estimator read a live right-pointing frame as
+  -168.8 deg. `scripts/psp-tt-bearing.py` (template rotation, 61x61 up template) validated
+  9/9 on known rotations and reads live frames +0.0 (up) and +90.0 (right); used by
+  `psp-tt-beacon.py` with a 3-sample circular median. Not wired into the adapter (it reads
+  no pixels).
 
 ## Read-only
 

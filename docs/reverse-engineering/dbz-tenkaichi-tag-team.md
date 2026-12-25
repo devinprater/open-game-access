@@ -5422,3 +5422,48 @@ plate showed `Android #19` and, after R in Training, `Saibamen`.
   overworld was not flown to an encounter); the LOBBY summary's per-slot fighter names
   are still not read (rows only); the roster grid keeps the names measured off its
   name plates.
+
+
+# 2026-12-24 — DRAGON WALKER FIELD session: field predicate, heading, chevron estimator fixed
+
+This is the field card. Full measurements and scoped negatives live in
+`docs/research/dbztt-field.md`; the adapter map is `docs/design/dbztt-memory.md`.
+
+## What changed
+
+- **Field predicate** is now the field screen layer vtable (`0x08B63CD8` -> layer,
+  `+0x40 == 0x08AEC540`) AND a plausible position triple at `0x08B6A08C`. The
+  layer stays the field screen during pause and the map overlay; the triple is
+  overwritten there with garbage, so the pair fails closed. Main Menu is vtable
+  `0x08A84748`; the attract battle has its own layer.
+- **The position triple is INTERMITTENT while flying** (new correction to "only
+  off-field it reads garbage"): streaming into another region reads
+  `(0, 1592, 50944)` or `(0, 0, 0)` or exponent garbage for seconds while the
+  field and chevron are still live, then recovers. `WorldTriple` now bounds the
+  world (|x|,|z| <= 20000, |y| <= 1000, both horizontal axes non-tiny) and
+  rejects the Q7 camera-basis constant (-512, -32, -128).
+- **Heading** measured from movement (anchor 15 units, stale 1.5 s); live-dump
+  sequence field1 -> mv1 speaks "Moving south-west." (214.6 deg).
+- **Field pause / map** are NOT tracked menus (the pause layer is stack-allocated,
+  `0x09FFE8C0`, vtable `0x08AEDAA0`, template `CMN_PAUSE_WINDOW_S`); the fields
+  refuse position with "Dragon Walker. Position unreadable.".
+- **Objective position** negative, cleanly phase-gated this time: in the band
+  0x08B69000-0x08B6C000 the only fixed triples across four stick legs are the Q7
+  camera constants (8 of them). Whole-heap constancy gives 25k false candidates.
+- **Old chevron estimator retracted for rotated glyphs**: a live right-pointing
+  frame read -168.8 deg with PCA `sparse-perp` (covariance nearly isotropic at
+  90 deg). New template-rotation estimator `scripts/psp-tt-bearing.py` validated
+  9/9 on known rotations and reads live frames +0.0 (up) / +90.0 (right); the
+  beacon now uses it with a circular median.
+- **Mission title id**: message table id 66 = "Find Gohan!!", 67 = "Head for
+  Kame House!"; a CPU breakpoint on resolver `0x0883ee74` hit when the field
+  pause opened, proving the pause resolves id 66 live. The live mission id field
+  was NOT located (the resolved string pointer is transient stack data), so the
+  adapter refuses mission text. Scoped negative.
+
+## Live verification
+
+Dumps `field1.bin` (field, 1568 -6 1148), `mv1.bin` (field, 1435 -16 1341),
+`fb.bin` (field, 839 -17 941), `fp1.bin`/`fp3.bin` (field pause), `map1.bin`
+(field map) through `scripts/dbztt-live-proof` and `scripts/dbztt-live-seq`.
+Host suite: 284 checks, 0 failed.

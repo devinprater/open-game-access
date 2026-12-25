@@ -117,8 +117,21 @@ constexpr uint32_t BATTLE_STATS   = 0x08B49000u;  // logged only (did not match 
 constexpr uint32_t OFF_MAX_DAMAGE = 0x44u;
 constexpr uint32_t OFF_MAX_HIT    = 0x54u;
 
-constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;
-constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;
+constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;  // player world position (rest-to-rest cross-validated)
+constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;  // second copy, logged only (does not track the player)
+// The Dragon Walker field screen is a UI layer whose vtable is build-constant. Measured live
+// on the flying field (0x08F004C0 -> +0x40 = 0x08AEC540) and stable across pause/map overlays;
+// it is the LIVENESS half of the field predicate (the screen object exists only while the field
+// state is resident). The position triple validity is the DATA half (pause and map screens
+// overwrite it with garbage, so the pair fails closed).
+constexpr uint32_t FIELD_LAYER_PTR = 0x08B63CD8u;  // static -> active UI layer object
+constexpr uint32_t FIELD_VTABLE    = 0x08AEC540u;  // field screen layer vtable (build-constant)
+// Heading is MEASURED from the player recent positions (the game stores no facing). The
+// field moves the player ~45-50 world units a second; 15 units of displacement is a heading,
+// and 1.5 s without that much movement makes the heading stale. Live-measured: stick legs of
+// 2.2 s displaced 63-105 units (scripts live proof, field dump field1).
+constexpr float    FIELD_HEADING_MIN_MOVE = 15.0f;
+constexpr uint64_t FIELD_HEADING_STALE_MS = 1500;  // plain ms arithmetic
 
 // Main RAM window the array scan covers. Live main RAM is 0x08800000..0x0A000000;
 // every fighter array observed in live dumps sat at 0x0973xxxx, and the host test
@@ -225,6 +238,11 @@ struct Snapshot {
     bool nameOk[FIGHTER_SLOTS];
     bool posOk;
     float px, py, pz;
+    bool fieldScreen;          // the active UI layer is the Dragon Walker field screen
+    bool fieldLive;            // fieldScreen && posOk: the field state is live and readable
+    bool fieldHeadingLive;     // heading measured from recent movement and still fresh
+    bool fieldHeadingSeen;     // a heading has been measured at least once this field visit
+    float fieldHeadingDeg;     // degrees clockwise from map north (0 N, 90 E)
     uint32_t maxDamageLog, maxHitLog;
 };
 
@@ -247,9 +265,19 @@ static const char* PhaseName(Phase p)
 static bool WorldTriple(uint32_t addr, float* x, float* y, float* z)
 {
     float a = Rf(addr), b = Rf(addr + 4u), c = Rf(addr + 8u);
+    // Measured Dragon Walker world: x/z in the hundreds to low thousands, y between
+    // about -25 and a few hundred (altitude). Off-field and transitional states read
+    // zeroed axes or scaled values (0, 1592, 50944 was observed live at a field
+    // transition), so require BOTH horizontal axes non-tiny and all three bounded:
+    // |x|,|z| <= 20000, |y| <= 1000, finite.
     if (!isfinite(a) || !isfinite(b) || !isfinite(c)) return false;
-    if (fabsf(a) > 100000.0f || fabsf(b) > 100000.0f || fabsf(c) > 100000.0f) return false;
-    if (fabsf(a) < 1.0f && fabsf(c) < 1.0f) return false;
+    if (fabsf(a) > 20000.0f || fabsf(c) > 20000.0f || fabsf(b) > 1000.0f) return false;
+    if (fabsf(a) < 1.0f || fabsf(c) < 1.0f) return false;
+    // The Q7 camera-basis constant (-512, -32, -128) repeats across the same BSS band;
+    // reject it so a stray read can never classify as a world position (live-measured: the
+    // only fixed triple left in the band on a clean field run, see docs/research/dbztt-field.md).
+    if (fabsf(a + 512.0f) < 0.5f && fabsf(b + 32.0f) < 0.5f && fabsf(c + 128.0f) < 0.5f)
+        return false;
     *x = a; *y = b; *z = c;
     return true;
 }
@@ -427,6 +455,37 @@ static void ReadLineup(Snapshot* s)
     }
 }
 
+// Field heading tracker: anchor-based so a per-frame poll (0.8 units/frame) still accumulates
+// a real displacement before it commits to a heading.
+static bool     g_fldHaveAnchor = false;
+static float    g_fldAnchorX = 0, g_fldAnchorZ = 0;
+static float    g_fldHeadingDeg = 0;
+static bool     g_fldHeadingLive = false;
+static uint64_t g_fldHeadingStamp = 0;
+
+static void ResetFieldTracker(void)
+{
+    g_fldHaveAnchor = false;
+    g_fldAnchorX = g_fldAnchorZ = 0;
+    g_fldHeadingDeg = 0;
+    g_fldHeadingLive = false;
+    g_fldHeadingStamp = 0;
+}
+
+/// Degrees clockwise from map north: the map axes are x east, z south (a right-handed pair
+/// with y up), so north = -z.
+static const char* CompassWord(float deg)
+{
+    static const char* const kNames[8] = {
+        "north", "north-east", "east", "south-east",
+        "south", "south-west", "west", "north-west"
+    };
+    int i = (int) floorf((deg + 22.5f) / 45.0f);
+    i %= 8;
+    if (i < 0) i += 8;
+    return kNames[i];
+}
+
 static void ReadSnapshot(Snapshot* s)
 {
     memset(s, 0, sizeof *s);
@@ -518,9 +577,37 @@ static void ReadSnapshot(Snapshot* s)
     s->maxDamageLog = R32(BATTLE_STATS + OFF_MAX_DAMAGE);
     s->maxHitLog    = R32(BATTLE_STATS + OFF_MAX_HIT);
     s->posOk = WorldTriple(FIELD_POS, &s->px, &s->py, &s->pz);
+    {
+        uint32_t layer = R32(FIELD_LAYER_PTR);
+        s->fieldScreen = InRam(layer) && layer + 0x44u < RAM_FULL_HI &&
+                         R32(layer + 0x40u) == FIELD_VTABLE;
+        s->fieldLive = s->fieldScreen && s->posOk;
+        if (s->fieldLive) {
+            uint64_t now = g_host ? g_host->now_ms : 0;
+            if (!g_fldHaveAnchor) {
+                g_fldAnchorX = s->px; g_fldAnchorZ = s->pz;
+                g_fldHaveAnchor = true;
+            }
+            float dx = s->px - g_fldAnchorX, dz = s->pz - g_fldAnchorZ;
+            if (sqrtf(dx * dx + dz * dz) >= FIELD_HEADING_MIN_MOVE) {
+                float deg = atan2f(dx, -dz) * 57.29578f;
+                if (deg < 0) deg += 360.0f;
+                g_fldHeadingDeg = deg;
+                g_fldHeadingStamp = now;
+                g_fldHeadingLive = true;
+                g_fldAnchorX = s->px; g_fldAnchorZ = s->pz;
+            } else {
+                g_fldHeadingLive = g_fldHeadingStamp != 0 &&
+                                   (now - g_fldHeadingStamp) < FIELD_HEADING_STALE_MS;
+            }
+            s->fieldHeadingLive = g_fldHeadingLive;
+            s->fieldHeadingSeen = g_fldHeadingStamp != 0;
+            s->fieldHeadingDeg = g_fldHeadingDeg;
+        }
+    }
 
     if (s->phase == kPhaseNone) {
-        if (s->posOk)          s->phase = kPhaseField;
+        if (s->fieldLive)      s->phase = kPhaseField;
         else if (anySentinel)  s->phase = kPhaseMenu;
         else if (legacyAllZero) s->phase = kPhaseInactive;
         else                   s->phase = kPhaseNone;
@@ -577,6 +664,28 @@ static void Coord(char* out, size_t cap, float v)
     long r = lroundf(v);
     if (r < 0) snprintf(out, cap, "minus %ld", -r);
     else snprintf(out, cap, "%ld", r);
+}
+
+/// The Dragon Walker field answer: where the player is, then which way they are moving.
+/// Direction is MEASURED from recent movement (the game stores no facing) and reported as
+/// a compass word rather than raw degrees; a stale heading is named as stale instead of
+/// being repeated with confidence. withRefusals adds the two things the reader cannot yet
+/// prove (mission text, field HUD numbers) so a player never wonders whether they were read.
+static void BuildFieldLine(const Snapshot& s, char* out, size_t cap, bool withRefusals)
+{
+    char x[24], y[24], z[24];
+    Coord(x, sizeof x, s.px);
+    Coord(y, sizeof y, s.py);
+    Coord(z, sizeof z, s.pz);
+    size_t n = (size_t) snprintf(out, cap, "Dragon Walker. Position X %s, Y %s, Z %s. ", x, y, z);
+    if (s.fieldHeadingLive)
+        n = Append(out, cap, n, "Moving %s.", CompassWord(s.fieldHeadingDeg));
+    else if (s.fieldHeadingSeen)
+        n = Append(out, cap, n, "Direction stale. Move to refresh.");
+    else
+        n = Append(out, cap, n, "Not moving.");
+    if (withRefusals)
+        Append(out, cap, n, " Mission text and field HUD not tracked yet.");
 }
 
 // ---------------------------------------------------------------------------
@@ -1324,6 +1433,10 @@ static void CmdWhereAmI(void)
             return;
         }
     }
+    if (s.fieldScreen && !s.fieldLive) {
+        Say("Dragon Walker. Position unreadable.", "whereami", oga::Priority::High);
+        return;
+    }
     switch (s.phase) {
         case kPhaseBattle:
             BuildWhereLine(s, line, sizeof line);
@@ -1351,7 +1464,8 @@ static void CmdWhereAmI(void)
             return;
         }
         case kPhaseField:
-            Say("Field.", "whereami", oga::Priority::High);
+            BuildFieldLine(s, line, sizeof line, false);
+            Say(line, "whereami", oga::Priority::High);
             return;
         case kPhaseMenu:
             Say("Menu.", "whereami", oga::Priority::High);
@@ -1361,6 +1475,7 @@ static void CmdWhereAmI(void)
             return;
         default:
             if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "whereami", oga::Priority::High);
+            else if (s.fieldScreen) Say("Dragon Walker. Position unreadable.", "whereami", oga::Priority::High);
             else Say("Screen not recognized.", "whereami", oga::Priority::High);
             return;
     }
@@ -1380,6 +1495,10 @@ static void CmdStatus(void)
             return;
         }
     }
+    if (s.fieldScreen && !s.fieldLive) {
+        Say("Dragon Walker. Position unreadable.", "status", oga::Priority::High);
+        return;
+    }
     switch (s.phase) {
         case kPhaseBattle:
             BuildStatusLine(s, line, sizeof line);
@@ -1393,15 +1512,10 @@ static void CmdStatus(void)
             else snprintf(line, sizeof line, "Result. Result data unreadable.");
             Say(line, "status", oga::Priority::High);
             return;
-        case kPhaseField: {
-            char x[24], y[24], z[24];
-            Coord(x, sizeof x, s.px);
-            Coord(y, sizeof y, s.py);
-            Coord(z, sizeof z, s.pz);
-            snprintf(line, sizeof line, "Field. Position X %s, Y %s, Z %s.", x, y, z);
+        case kPhaseField:
+            BuildFieldLine(s, line, sizeof line, true);
             Say(line, "status", oga::Priority::High);
             return;
-        }
         case kPhaseMenu:
             Say("Menu.", "status", oga::Priority::High);
             return;
@@ -1410,6 +1524,7 @@ static void CmdStatus(void)
             return;
         default:
             if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "status", oga::Priority::High);
+            else if (s.fieldScreen) Say("Dragon Walker. Position unreadable.", "status", oga::Priority::High);
             else Say("Screen not recognized.", "status", oga::Priority::High);
             return;
     }
@@ -1449,6 +1564,11 @@ static void CmdDump(void)
                  (unsigned) FIELD_POS, ax, ay, az, s.posOk ? 1 : 0,
                  (unsigned) FIELD_POS_ALT, bx, by, bz);
         g_host->log(g_host->ctx, line);
+        snprintf(line, sizeof line,
+                 "DBZTT fieldgate screen=%d live=%d headingSeen=%d headingLive=%d heading=%.1f",
+                 s.fieldScreen ? 1 : 0, s.fieldLive ? 1 : 0, s.fieldHeadingSeen ? 1 : 0,
+                 s.fieldHeadingLive ? 1 : 0, s.fieldHeadingDeg);
+        g_host->log(g_host->ctx, line);
     }
 }
 
@@ -1458,6 +1578,9 @@ static void CmdDump(void)
 static bool  g_havePhase = false;
 static Phase g_lastPhase = kPhaseNone;
 static bool  g_resumedThisFrame = false;
+static bool  g_fldWasHeadingLive = false;
+static float g_fldSpokenHeadingDeg = -1.0f;
+static uint64_t g_fldSpokeHeadingAt = 0;
 
 // combat cues (all reset when the battle ends)
 static bool g_announced = false;
@@ -1631,6 +1754,39 @@ static void OnFrame(void)
     if (s.phase != kPhaseBattle) ResetBattleWatch();
     if (s.phase != kPhaseResult) g_resultSaid = false;
 
+    // Field movement cues: a discrete line when the player starts moving (heading becomes
+    // live) and when movement stops (the heading goes stale). Continuous position stays
+    // on-demand; nothing chatters while flying.
+    if (s.phase == kPhaseField) {
+        uint64_t now = g_host->now_ms;
+        if (s.fieldHeadingLive && !g_fldWasHeadingLive) {
+            char fl[64];
+            snprintf(fl, sizeof fl, "Moving %s.", CompassWord(s.fieldHeadingDeg));
+            Say(fl, "field", oga::Priority::Normal);
+            g_fldSpokenHeadingDeg = s.fieldHeadingDeg;
+            g_fldSpokeHeadingAt = now;
+        } else if (s.fieldHeadingLive && g_fldSpokenHeadingDeg >= 0.0f &&
+                   (now - g_fldSpokeHeadingAt) >= 1500 &&
+                   fabsf(s.fieldHeadingDeg - g_fldSpokenHeadingDeg) >= 60.0f &&
+                   fabsf(s.fieldHeadingDeg - g_fldSpokenHeadingDeg) <= 300.0f) {
+            // A real change of direction while flying: at least 60 degrees off the last
+            // direction spoken and at least 1.5 s since it, so a sweeping turn reads as
+            // one or two lines instead of a stream.
+            char fl[64];
+            snprintf(fl, sizeof fl, "Moving %s.", CompassWord(s.fieldHeadingDeg));
+            Say(fl, "field", oga::Priority::Normal);
+            g_fldSpokenHeadingDeg = s.fieldHeadingDeg;
+            g_fldSpokeHeadingAt = now;
+        } else if (!s.fieldHeadingLive && g_fldWasHeadingLive && s.fieldHeadingSeen) {
+            Say("Stopped.", "field", oga::Priority::Normal);
+            g_fldSpokenHeadingDeg = -1.0f;
+        }
+        g_fldWasHeadingLive = s.fieldHeadingLive;
+    } else {
+        g_fldWasHeadingLive = false;
+        g_fldSpokenHeadingDeg = -1.0f;
+    }
+
     MenuWatch();
 
     if (!g_havePhase || s.phase != g_lastPhase) {
@@ -1650,7 +1806,7 @@ static void OnFrame(void)
             case kPhaseResult:
                 break;   // spoken above as the result line
             case kPhaseField:
-                if (g_menuKind == kMenuNone) Say("Field.", "screen", oga::Priority::Normal);
+                if (g_menuKind == kMenuNone) Say("Dragon Walker.", "screen", oga::Priority::Normal);
                 break;
             case kPhaseMenu:
                 if (g_menuKind == kMenuNone) Say("Menu.", "screen", oga::Priority::Normal);
@@ -1663,7 +1819,13 @@ static void OnFrame(void)
                     Say("Not in a battle.", "screen", oga::Priority::Normal);
                 break;
             default:
-                if (g_menuKind == kMenuNone &&
+                if (s.fieldScreen) {
+                    // Field pause, map overlay, or a streamed region: the field layer is
+                    // still the active screen but the position triple is gone. The reader
+                    // says so in one line and refuses position until it reads again.
+                    if (had && prev == kPhaseField)
+                        Say("Dragon Walker. Position unreadable.", "screen", oga::Priority::Normal);
+                } else if (g_menuKind == kMenuNone &&
                     !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
                     Say("Screen not recognized.", "screen", oga::Priority::Normal);
                 break;
@@ -1713,6 +1875,9 @@ static bool Attach(const Host* host)
     g_resultSaid = false;
     ResetBattleWatch();
     ResetMenuWatch();
+    ResetFieldTracker();
+    g_fldWasHeadingLive = false;
+    g_fldSpokenHeadingDeg = -1.0f;
     if (!host || !BuildOk()) {
         if (host && host->log) host->log(host->ctx, "dbztt: build fingerprint mismatch");
         g_host = nullptr;
@@ -1731,6 +1896,9 @@ static void Detach(void)
     g_resultSaid = false;
     ResetBattleWatch();
     ResetMenuWatch();
+    ResetFieldTracker();
+    g_fldWasHeadingLive = false;
+    g_fldSpokenHeadingDeg = -1.0f;
 }
 
 static bool Ready(void)
@@ -1752,7 +1920,7 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     nullptr,   // no host-side cue snapshot yet
-    "Battle teams (health, ki, lock-on target, timer), fighter identity names, combat bands, win/loss and result stats, the field position, and screen changes",
+    "Battle teams (health, ki, lock-on target, timer), fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, and screen changes",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
@@ -1770,9 +1938,14 @@ const Adapter kDbztt = {
     "character panel, the Character Select roster grid with each character's name and "
     "the player name, the team setup panel row, the Free Battle lobby summary row, "
     "and the Map Select stage carousel. The selected row is spoken when it changes, "
-    "and the menu keys re-read it. Not read yet: character form and colour panels, "
+    "and the menu keys re-read it. In the Dragon Walker story field the reader speaks "
+    "where you are (X, Y, Z) and which way you are moving; the direction is measured "
+    "from your recent movement, because the game stores no facing, and it goes stale "
+    "when you stop. Not read yet: character form and colour panels, "
     "the Map Select match settings rows, the stat gauges, the Lobby summary's "
-    "per-slot fighter names, and story dialogue."
+    "per-slot fighter names, story dialogue, the current mission title and objective, "
+    "the field health and gauge numbers, and an objective direction, all because those "
+    "live values or structures were not located in memory."
 };
 
 } // namespace oga
