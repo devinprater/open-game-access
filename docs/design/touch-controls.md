@@ -1,7 +1,8 @@
 # Accessible touch controls: input path and foundation
 
-Status: foundation and the two pads (cards 1–2) landed on branch
-`touch-controls-sandfly` (2026-12-24).
+Status: foundation and the two pads (cards 1–2) and the shoulders and
+system buttons (card 3) landed on branch `touch-controls-sandfly`
+(2026-12-24).
 The design authority is Devin's `/home/devin/oga-touch-handoff/CONTROLS.md`
 from the handoff; this document records what the foundation card found in
 the Android app and what it landed, so the pad, shoulder and separator
@@ -100,19 +101,25 @@ cards build on one shared plumbing layer.
 ## What the next cards fill in
 
 - Card 2 (pads): landed — see "Card 2: the two pads" below.
-- Card 3 (shoulders): L/R and L2/R2 swipes and the latch grammar, with
-  latch state surfaced for speech.
+- Card 3 (shoulders): landed — see "Card 3: shoulders and system
+  buttons" below.
 - Card 4 (separator and options): the separator's spoken status line and
   the game options menu, plus any width presets kept in Settings (never
-  on the play surface).
+  on the play surface). Card 4 reads the latch wording from
+  `TouchShoulderLatch.statusText()` (already shown in the separator's
+  content description) and announces changes through SandFly.
 
 ## Honest limits of this card
 
-- The shoulder swipes (2-finger left/right for L/R, 3-finger for L2/R2) and
-  the latch grammar belong to card 3; on the face pad a multi-finger move
-  deliberately produces nothing yet (and never resolves as a face tap).
 - The feel and timing of the scheme cannot be judged without Devin's hand
   on the glass; that waits for a build he approves and installs.
+- L2 and R2 exist only on the PlayStation 1/2 cores here. The PSP core's
+  pad table (Core/psp_core.h, `PSP_BTN_COUNT`) ends at L/R — the PSP
+  hardware has no trigger buttons — and the Game Boy, NES/SNES, Genesis
+  and N64 pad tables have no L2/R2 either. A 3-finger swipe fires L2/R2
+  on PS1/PS2 and nothing on the other consoles, the same way a physical
+  L2/R2 is not a game button there (on a physical pad those two are the
+  reader's chord modifiers).
 
 ## Card 2: the two pads
 
@@ -193,4 +200,63 @@ Right pad = face buttons:
   100 ms window, 250 ms dwell, 60 ms pulse) are engineering starting values
   and may need tuning by hand.
 - The face pad's multi-finger move is inert until card 3 lands the shoulder
-  swipes; it is deliberately never read as a face tap.
+  swipes; it is deliberately never read as a face tap (card 3 now maps its
+  horizontal form to L/R/L2/R2 and leaves the vertical form inert).
+
+## Card 3: shoulders and system buttons
+
+Shoulders work from EITHER pad's multi-finger swipe grammar (the finger
+count comes from the batch of fingers that landed inside the 100 ms
+landing window, so a held movement finger does not add to it):
+
+- Swipe left with 2 fingers = L; swipe right with 2 fingers = R.
+- Swipe left with 3 fingers = L2; swipe right with 3 fingers = R2.
+- The press fires at the 24 dp threshold. L2/R2 hold until the last finger
+  lifts (with the 60 ms minimum pulse). L/R also latch: staying down past
+  the 250 ms dwell latches the shoulder, so lifting the fingers leaves it
+  held; the same swipe again (L or R, from either pad) releases the latch.
+- A multi-finger swipe cancels its tap batch, so it can never also fire a
+  face button or Start/Select. A multi-finger move that is not a
+  horizontal shoulder (vertical, diagonal, 4+ fingers) fires nothing and
+  taints the batch.
+- On the movement pad a single finger still drives movement; two fingers
+  starting together and moving vertically still drive movement per
+  pointer.
+- Latch state is one shared `TouchShoulderLatch` for both pads, exposed as
+  `latched` (the set of latched L/R) and `statusText()` — "L held.",
+  "R held.", "L and R held.", or "" when none. The separator's content
+  description already appends that wording; card 4 speaks it. Cancelling
+  the overlay (disposal, toggle off, quit) releases latched shoulders as
+  well as held buttons.
+- Start/Select stay on the left pad as 2-finger Start and 3-finger Select
+  taps, counted as NEW touches landing in the batch, so a held direction
+  finger does not turn Start into Select (and a latched shoulder does not
+  swallow them). Left-pad 1-finger and 4-finger taps remain open slots.
+
+### Verification (card 3)
+
+`scripts/android-touch-pads-test.sh` now also runs the shoulder and
+system-button host assertions: 2/3-finger L/R/L2/R2 on both pads, press
+at threshold, release on the last lift, no tap leakage, latch dwell
+boundary (289 ms not latched, 290 ms latched), latch surviving finger
+lift, same-swipe release including from the other pad, shared latch
+status wording, L2/R2 not latching, Start and Select while a direction
+is held, Start while R is latched, cancel releasing a latch, and
+below-threshold travel not firing or latching. New behavioural mutations
+prove the gate can fail: swapped L/R, 3-finger mapped to L/R, latch
+dwell removed, unlatch release dropped, batch cancellation removed, and
+L2/R2 allowed to latch; new static mutations cover latch status wiring,
+the shared latch, and the R2 mapping.
+
+### Honest limits of card 3
+
+- L2/R2 inject game buttons only on PS1/PS2 (the only cores here whose
+  pad tables carry them; `ControllerInput.TouchButton` grew L2/R2 for
+  that). On PSP (including Dissidia) a 3-finger swipe fires nothing,
+  because the PSP has no L2/R2; L/R and their latch are the PSP
+  shoulders.
+- The latch dwell is the same 250 ms as the hold classification; like the
+  other thresholds it is an engineering starting value for Devin's phone
+  test.
+- Speech of latch changes is card 4's separator job; this card exposes
+  the state and puts it in the separator's content description.

@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Gesture recognition for the two direct-touch pads (touch controls card 2).
+ * Gesture recognition for the two direct-touch pads (touch controls cards 2–3).
  *
  * The design is Devin's (`/home/devin/oga-touch-handoff/CONTROLS.md`):
  *
@@ -23,6 +23,15 @@ import kotlin.math.min
  *                         holds while the finger(s) stay down (Pokémon's
  *                         hold-B-to-run), whether it came from a swipe or
  *                         from a tap.
+ *   EITHER PAD (shoulders) a multi-finger horizontal swipe: 2 fingers
+ *                         left = L, right = R; 3 fingers left = L2, right
+ *                         = R2. Swipe-and-hold L or R past the dwell
+ *                         LATCHES it held (the fingers may lift and L/R
+ *                         stays down); the same swipe again releases the
+ *                         latch. L2/R2 never latch. The latch lives in a
+ *                         shared [TouchShoulderLatch] so both pads see and
+ *                         report the same state for the separator status
+ *                         line.
  *
  * ⛔ THIS FILE IS PURE KOTLIN — NO ANDROID IMPORTS, ON PURPOSE. The pads'
  * logic is driven on the host (`scripts/android-touch-pads-test.sh`) by
@@ -51,6 +60,8 @@ import kotlin.math.min
  *   down past it is a HOLD. The press itself is held until lift in both
  *   cases (that is what makes swipe-and-hold and tap-and-hold work); the
  *   classification is reported through [onGesture] for speech/haptics.
+ *   For the latchable shoulders L and R, staying down past the dwell also
+ *   LATCHES the shoulder (see [TouchShoulderLatch]).
  * - MINIMUM PULSE ([Config.minPulseMs], 60 ms). A very quick flick could
  *   otherwise press and release between two frames of the emulated game
  *   and be missed, so a release is never emitted sooner than this after
@@ -60,15 +71,20 @@ import kotlin.math.min
  * direction set, dragging it further does not re-aim it: a diagonal hold
  * that wobbles must not turn into a different direction mid-walk.
  *
- * ⛔ TAP BATCHES CANCEL ON A FACE-PAD MULTI-FINGER MOVE. Two fingers
- * landing on the right pad and moving are the shoulder swipes of the next
- * card (2-finger left = L, right = R); they must not resolve on lift as a
- * 2-finger tap (B). Until the shoulder card exists, a multi-finger move
- * on the face pad produces nothing, and it never turns into a face tap.
+ * ⛔ MULTI-FINGER SWIPES ARE RECOGNISED FROM THE BATCH, NOT FROM ONE
+ * POINTER. Fingers landing inside the landing window form one batch; if
+ * two or three of them are down together when a pointer first crosses the
+ * swipe threshold horizontally, the whole batch is a shoulder swipe
+ * (2 fingers = L/R, 3 = L2/R2) and the batch is cancelled so it can never
+ * also resolve as a tap (Start/Select or a face button). A multi-finger
+ * move that is not a horizontal shoulder — vertical, diagonal, or 4+
+ * fingers — fires nothing and taints the batch the same way. A single
+ * pointer in its batch keeps its old behaviour: movement or face swipe.
  */
 class TouchPadRecognizer(
     private val mode: Mode,
     private val config: Config = Config(),
+    private val shoulderLatch: TouchShoulderLatch = TouchShoulderLatch(),
 ) {
     /** Which pad this recogniser drives. */
     enum class Mode { MOVEMENT, FACE }
@@ -97,7 +113,7 @@ class TouchPadRecognizer(
      */
     var onGesture: ((TouchPadGesture) -> Unit)? = null
 
-    private enum class Role { TAP_MEMBER, SWIPE, TAP_PRESSED, INERT }
+    private enum class Role { TAP_MEMBER, SWIPE, TAP_PRESSED, INERT, SHOULDER }
 
     private class Pointer(
         val id: Int,
@@ -125,9 +141,11 @@ class TouchPadRecognizer(
         val systemButton: TouchPadSystemButton?,
         val pressTime: Long,
         var remainingHolders: Int,
+        val shoulder: TouchPadShoulder? = null,
     ) {
         var releaseAt: Long? = null
         var released = false
+        var latched = false
         var gesture: TouchPadGesture? = null
     }
 
@@ -136,10 +154,17 @@ class TouchPadRecognizer(
     private val directionTokens = LinkedHashMap<TouchPadDirection, LinkedHashSet<HoldToken>>()
     private val faceTokens = LinkedHashMap<TouchPadFace, LinkedHashSet<HoldToken>>()
     private val buttonTokens = LinkedHashMap<TouchPadSystemButton, LinkedHashSet<HoldToken>>()
+    private val shoulderTokens = LinkedHashMap<TouchPadShoulder, LinkedHashSet<HoldToken>>()
     private val pendingRelease = ArrayList<HoldToken>()
 
     /** Pointers currently down on this pad (tap + swipes). */
     val activePointerCount: Int get() = pointers.size
+
+    /** Shoulders currently latched via the shared latch (L and/or R). */
+    val latchedShoulders: Set<TouchPadShoulder> get() = shoulderLatch.latched
+
+    /** The latch state as the separator status line should show it ("" when none). */
+    fun shoulderStatusLine(): String = shoulderLatch.statusText()
 
     // ---- pointer input -------------------------------------------------------
 
@@ -174,6 +199,7 @@ class TouchPadRecognizer(
                 crossThreshold(p, dx, dy, timeMs, actions)
             }
         }
+        maybeLatch(timeMs)
         flushReleases(timeMs, actions)
         return actions
     }
@@ -181,6 +207,7 @@ class TouchPadRecognizer(
     fun onUp(id: Int, timeMs: Long): List<TouchPadAction> {
         val actions = ArrayList<TouchPadAction>()
         expireBatch(timeMs, actions)
+        maybeLatch(timeMs)
         val p = pointers.remove(id) ?: return actions
         p.lifted = true
         p.liftTime = timeMs
@@ -190,6 +217,15 @@ class TouchPadRecognizer(
                 if (token != null) {
                     token.remainingHolders -= 1
                     if (token.remainingHolders <= 0) finishHold(token, timeMs)
+                }
+            }
+            Role.SHOULDER -> {
+                val token = p.token
+                if (token != null) {
+                    token.remainingHolders -= 1
+                    // A latched shoulder stays down until the same swipe
+                    // releases it; lifting the fingers releases nothing.
+                    if (token.remainingHolders <= 0 && !token.latched) finishHold(token, timeMs)
                 }
             }
             Role.TAP_MEMBER -> {
@@ -217,14 +253,15 @@ class TouchPadRecognizer(
     fun tick(timeMs: Long): List<TouchPadAction> {
         val actions = ArrayList<TouchPadAction>()
         expireBatch(timeMs, actions)
+        maybeLatch(timeMs)
         flushReleases(timeMs, actions)
         return actions
     }
 
     /**
      * Release everything immediately, ignoring minimum pulses (overlay
-     * disposal, session end, toggle off). No gesture classification fires
-     * for a cancelled gesture.
+     * disposal, session end, toggle off), including any latched shoulders.
+     * No gesture classification fires for a cancelled gesture.
      */
     fun cancel(): List<TouchPadAction> {
         val actions = ArrayList<TouchPadAction>()
@@ -232,7 +269,12 @@ class TouchPadRecognizer(
         directionTokens.values.forEach { tokens.addAll(it) }
         faceTokens.values.forEach { tokens.addAll(it) }
         buttonTokens.values.forEach { tokens.addAll(it) }
+        shoulderTokens.values.forEach { tokens.addAll(it) }
         for (t in tokens) releaseToken(t, actions)
+        for (s in shoulderLatch.latched.toList()) {
+            shoulderLatch.release(s)
+            actions.add(TouchPadAction.ReleaseShoulder(s))
+        }
         pointers.clear()
         batch = null
         pendingRelease.clear()
@@ -258,14 +300,13 @@ class TouchPadRecognizer(
                     return
                 }
             } else if (b != null && !b.resolved && !b.cancelled) {
-                val peers = b.members.filter { it !== p && !it.lifted }
-                if (peers.isNotEmpty()) {
-                    // Multi-finger move on the face pad: the shoulder swipes
-                    // (next card). Nothing fires, and the batch is tainted so
-                    // remaining fingers cannot resolve as a face tap.
-                    b.cancelled = true
-                    for (m in b.members) m.role = Role.INERT
-                    if (batch === b) batch = null
+                val live = b.members.filter { !it.lifted }
+                if (live.size >= 2) {
+                    if (tryShoulderSwipe(b, live, dx, dy, timeMs, actions)) return
+                    // Multi-finger move on the face pad that is not a
+                    // horizontal shoulder: nothing fires, and the batch is
+                    // tainted so remaining fingers cannot resolve as a tap.
+                    cancelBatchInert(b)
                     return
                 }
                 b.cancelled = true
@@ -274,9 +315,16 @@ class TouchPadRecognizer(
             }
             fireSwipe(p, dx, dy, timeMs, actions)
         } else {
-            // Movement pad: every pointer that moves past the threshold
-            // drives movement (two fingers can combine into a diagonal).
+            // Movement pad: a singleton pointer drives movement as before
+            // (two pointers can still combine into directions). A batch of
+            // 2–3 fingers moving horizontally is a shoulder swipe instead.
             if (b != null && !b.resolved && !b.cancelled) {
+                val live = b.members.filter { !it.lifted }
+                if (live.size >= 2 && abs(dx) > abs(dy)) {
+                    if (tryShoulderSwipe(b, live, dx, dy, timeMs, actions)) return
+                    cancelBatchInert(b)
+                    return
+                }
                 b.members.remove(p)
                 if (b.members.isEmpty()) {
                     b.cancelled = true
@@ -285,6 +333,67 @@ class TouchPadRecognizer(
             }
             fireSwipe(p, dx, dy, timeMs, actions)
         }
+    }
+
+    private fun cancelBatchInert(b: Batch) {
+        b.cancelled = true
+        for (m in b.members) {
+            if (!m.lifted) m.role = Role.INERT
+        }
+        if (batch === b) batch = null
+    }
+
+    /**
+     * Recognise a horizontal multi-finger shoulder swipe from the live
+     * members of [b]. Returns false when the gesture is not a shoulder
+     * (vertical/diagonal, or a finger count with no shoulder assigned) so
+     * the caller can handle it the pad's own way.
+     */
+    private fun tryShoulderSwipe(
+        b: Batch,
+        live: List<Pointer>,
+        dx: Float,
+        dy: Float,
+        timeMs: Long,
+        actions: MutableList<TouchPadAction>,
+    ): Boolean {
+        if (abs(dx) <= abs(dy)) return false
+        val right = dx > 0f
+        val shoulder = when (live.size) {
+            2 -> if (right) TouchPadShoulder.R else TouchPadShoulder.L
+            3 -> if (right) TouchPadShoulder.R2 else TouchPadShoulder.L2
+            else -> return false
+        }
+        b.cancelled = true
+        if (batch === b) batch = null
+        val latchable = shoulder == TouchPadShoulder.L || shoulder == TouchPadShoulder.R
+        if (latchable && shoulderLatch.isLatched(shoulder)) {
+            // The same swipe again releases the latch; this gesture must
+            // not press or re-latch anything.
+            shoulderLatch.release(shoulder)
+            actions.add(TouchPadAction.ReleaseShoulder(shoulder))
+            val token = HoldToken(
+                emptySet(), null, null, timeMs,
+                remainingHolders = live.size, shoulder = shoulder,
+            )
+            token.released = true
+            token.latched = true
+            for (m in live) {
+                m.role = Role.SHOULDER
+                m.token = token
+            }
+            return true
+        }
+        val token = HoldToken(
+            emptySet(), null, null, timeMs,
+            remainingHolders = live.size, shoulder = shoulder,
+        )
+        for (m in live) {
+            m.role = Role.SHOULDER
+            m.token = token
+        }
+        emitPress(token, actions)
+        return true
     }
 
     private fun fireSwipe(
@@ -396,6 +505,48 @@ class TouchPadRecognizer(
             if (holders.isEmpty()) actions.add(TouchPadAction.PressSystem(s))
             holders.add(token)
         }
+        token.shoulder?.let { s ->
+            val holders = shoulderTokens.getOrPut(s) { LinkedHashSet() }
+            if (holders.isEmpty()) actions.add(TouchPadAction.PressShoulder(s))
+            holders.add(token)
+        }
+    }
+
+    /**
+     * L and R latch when their swipe stays down past the dwell. Once
+     * latched, the token is detached from the finger-held map: lifting the
+     * fingers releases nothing, and only the same swipe again emits the
+     * release. L2/R2 never latch.
+     */
+    private fun maybeLatch(timeMs: Long) {
+        if (shoulderTokens.isEmpty()) return
+        val newlyLatched = ArrayList<TouchPadGesture>()
+        for ((shoulder, holders) in shoulderTokens.entries.toList()) {
+            if (shoulder != TouchPadShoulder.L && shoulder != TouchPadShoulder.R) continue
+            if (shoulderLatch.isLatched(shoulder)) continue
+            var engaged = false
+            val iterator = holders.iterator()
+            while (iterator.hasNext()) {
+                val t = iterator.next()
+                if (t.released || t.latched) continue
+                if (timeMs >= t.pressTime + config.holdDwellMs) {
+                    t.latched = true
+                    val gesture = TouchPadGesture(
+                        kind = TouchPadGestureKind.HOLD,
+                        shoulder = shoulder,
+                        durationMs = max(0L, timeMs - t.pressTime),
+                    )
+                    t.gesture = gesture
+                    newlyLatched.add(gesture)
+                    iterator.remove()
+                    engaged = true
+                }
+            }
+            if (holders.isEmpty()) shoulderTokens.remove(shoulder)
+            if (engaged) shoulderLatch.latch(shoulder)
+        }
+        // Report the hold once, here, since the lift will not finish the token.
+        for (g in newlyLatched) onGesture?.invoke(g)
     }
 
     private fun finishHold(token: HoldToken, liftTime: Long) {
@@ -407,6 +558,7 @@ class TouchPadRecognizer(
             directions = token.directions,
             face = token.face,
             systemButton = token.systemButton,
+            shoulder = token.shoulder,
             durationMs = duration,
         )
         token.releaseAt = maxOf(liftTime, token.pressTime + config.minPulseMs)
@@ -446,6 +598,11 @@ class TouchPadRecognizer(
             holders?.remove(token)
             if (holders != null && holders.isEmpty()) actions.add(TouchPadAction.ReleaseSystem(s))
         }
+        token.shoulder?.let { s ->
+            val holders = shoulderTokens[s]
+            holders?.remove(token)
+            if (holders != null && holders.isEmpty()) actions.add(TouchPadAction.ReleaseShoulder(s))
+        }
         token.gesture?.let { g -> onGesture?.invoke(g) }
     }
 }
@@ -457,6 +614,9 @@ enum class TouchPadFace { SOUTH, EAST, WEST, NORTH }
 
 enum class TouchPadSystemButton { START, SELECT }
 
+/** Shoulder buttons: 2-finger swipe gives L/R, 3-finger swipe gives L2/R2. */
+enum class TouchPadShoulder { L, R, L2, R2 }
+
 enum class TouchPadGestureKind { STEP, HOLD }
 
 data class TouchPadGesture(
@@ -464,8 +624,59 @@ data class TouchPadGesture(
     val directions: Set<TouchPadDirection> = emptySet(),
     val face: TouchPadFace? = null,
     val systemButton: TouchPadSystemButton? = null,
+    val shoulder: TouchPadShoulder? = null,
     val durationMs: Long,
 )
+
+/**
+ * Shared L/R latch state for the two pads (touch controls card 3).
+ *
+ * L and R latch by swipe-and-hold; the same swipe again releases. The
+ * latch is one piece of app-level state, not per-pad, because both pads
+ * can perform the shoulder grammar and the separator strip (card 4) must
+ * show one status line. [statusText] is the exact wording for that line
+ * ("L held.", "R held.", "L and R held.", or "" when nothing is latched).
+ */
+class TouchShoulderLatch {
+    private val latchedSet = LinkedHashSet<TouchPadShoulder>()
+
+    /** The latched shoulders, in the order they were latched. */
+    val latched: Set<TouchPadShoulder> get() = latchedSet.toSet()
+
+    /** Fired after every change with the new latched set. */
+    var onChange: ((Set<TouchPadShoulder>) -> Unit)? = null
+
+    fun isLatched(shoulder: TouchPadShoulder): Boolean = shoulder in latchedSet
+
+    fun latch(shoulder: TouchPadShoulder): Boolean {
+        if (!latchedSet.add(shoulder)) return false
+        onChange?.invoke(latched)
+        return true
+    }
+
+    fun release(shoulder: TouchPadShoulder): Boolean {
+        if (!latchedSet.remove(shoulder)) return false
+        onChange?.invoke(latched)
+        return true
+    }
+
+    fun clear() {
+        if (latchedSet.isEmpty()) return
+        latchedSet.clear()
+        onChange?.invoke(latched)
+    }
+
+    /** The separator status line's latch wording ("" when nothing is latched). */
+    fun statusText(): String = statusText(latchedSet)
+
+    companion object {
+        fun statusText(latched: Set<TouchPadShoulder>): String = when (latched.size) {
+            0 -> ""
+            1 -> "${latched.first().name} held."
+            else -> latched.joinToString(" and ") { it.name } + " held."
+        }
+    }
+}
 
 /** One input change the pads inject; the Compose layer maps it to TouchControls/ControllerInput. */
 sealed interface TouchPadAction {
@@ -475,4 +686,6 @@ sealed interface TouchPadAction {
     data class ReleaseFace(val face: TouchPadFace) : TouchPadAction
     data class PressSystem(val button: TouchPadSystemButton) : TouchPadAction
     data class ReleaseSystem(val button: TouchPadSystemButton) : TouchPadAction
+    data class PressShoulder(val shoulder: TouchPadShoulder) : TouchPadAction
+    data class ReleaseShoulder(val shoulder: TouchPadShoulder) : TouchPadAction
 }

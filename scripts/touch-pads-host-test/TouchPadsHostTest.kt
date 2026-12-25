@@ -24,14 +24,22 @@ private fun expect(name: String, ok: Boolean, detail: () -> String = { "" }) {
     }
 }
 
-private fun movementPad(thresholdPx: Float = 24f) = TouchPadRecognizer(
+private fun movementPad(
+    thresholdPx: Float = 24f,
+    latch: TouchShoulderLatch = TouchShoulderLatch(),
+) = TouchPadRecognizer(
     mode = TouchPadRecognizer.Mode.MOVEMENT,
     config = TouchPadRecognizer.Config(swipeThresholdPx = thresholdPx),
+    shoulderLatch = latch,
 )
 
-private fun facePad(thresholdPx: Float = 24f) = TouchPadRecognizer(
+private fun facePad(
+    thresholdPx: Float = 24f,
+    latch: TouchShoulderLatch = TouchShoulderLatch(),
+) = TouchPadRecognizer(
     mode = TouchPadRecognizer.Mode.FACE,
     config = TouchPadRecognizer.Config(swipeThresholdPx = thresholdPx),
+    shoulderLatch = latch,
 )
 
 private fun dirPresses(actions: List<TouchPadAction>): Set<TouchPadDirection> =
@@ -51,6 +59,12 @@ private fun systemPresses(actions: List<TouchPadAction>): Set<TouchPadSystemButt
 
 private fun systemReleases(actions: List<TouchPadAction>): Set<TouchPadSystemButton> =
     actions.filterIsInstance<TouchPadAction.ReleaseSystem>().map { it.button }.toSet()
+
+private fun shoulderPresses(actions: List<TouchPadAction>): Set<TouchPadShoulder> =
+    actions.filterIsInstance<TouchPadAction.PressShoulder>().map { it.shoulder }.toSet()
+
+private fun shoulderReleases(actions: List<TouchPadAction>): Set<TouchPadShoulder> =
+    actions.filterIsInstance<TouchPadAction.ReleaseShoulder>().map { it.shoulder }.toSet()
 
 private class Collector(private val pad: TouchPadRecognizer) {
     val actions = ArrayList<TouchPadAction>()
@@ -315,6 +329,32 @@ private fun movementTests() {
         c.onUp(1, 500)
         expect("UP releases when its finger lifts", dirReleases(c.take()) == setOf(TouchPadDirection.UP))
     }
+
+    // Three NEW fingers tapping while a direction is held = Select, not
+    // Start (the held movement finger must not be counted as a 4th touch).
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        c.onMove(1, 0f, -30f, 20) // holds UP
+        expect("held finger presses UP", dirPresses(c.take()) == setOf(TouchPadDirection.UP))
+
+        c.onDown(2, 100f, 100f, 200)
+        c.onDown(3, 160f, 100f, 220)
+        c.onDown(4, 220f, 100f, 240)
+        c.onUp(2, 260)
+        c.onUp(3, 270)
+        c.onUp(4, 280)
+        val a = c.take()
+        expect("three new fingers tap SELECT while UP is held",
+            systemPresses(a) == setOf(TouchPadSystemButton.SELECT))
+        expect("SELECT tap does not fire START", systemPresses(a) != setOf(TouchPadSystemButton.START))
+        expect("UP is not released by the Select tap", dirReleases(a).isEmpty())
+        c.tick(350)
+        expect("SELECT releases, UP still held", dirReleases(c.take()).isEmpty())
+        c.onUp(1, 500)
+        expect("UP releases when its finger lifts", dirReleases(c.take()) == setOf(TouchPadDirection.UP))
+    }
 }
 
 private fun faceTests() {
@@ -459,8 +499,8 @@ private fun faceTests() {
         expect("no late tap batch after a swipe", c.take().isEmpty())
     }
 
-    // Two fingers moving on the face pad is a shoulder swipe (next card):
-    // it must fire nothing and must NOT resolve as a 2-finger face tap.
+    // Two fingers moving horizontally on the face pad is the shoulder swipe
+    // (card 3): 2-finger left = L. It must NOT resolve as a 2-finger face tap (B).
     run {
         val pad = facePad()
         val c = Collector(pad)
@@ -468,13 +508,32 @@ private fun faceTests() {
         c.onDown(2, 100f, 100f, 20)
         c.onMove(1, -10f, 100f, 30)
         c.onMove(1, -60f, 100f, 50)
+        val a = c.take()
+        expect("two-finger horizontal move on the face pad presses L", shoulderPresses(a) == setOf(TouchPadShoulder.L))
+        expect("two-finger horizontal move presses no face button", facePresses(a).isEmpty())
         c.onMove(2, 120f, 100f, 60)
-        c.onMove(2, 160f, 100f, 80)
-        expect("two-finger move fires no face button", c.take().isEmpty())
         c.onUp(1, 120)
         c.onUp(2, 130)
         c.tick(400)
-        expect("two-finger move never resolves as a face tap", c.take().isEmpty())
+        val rest = c.take()
+        expect("two-finger shoulder releases L on lift", shoulderReleases(rest) == setOf(TouchPadShoulder.L))
+        expect("two-finger move never resolves as a face tap",
+            facePresses(rest).isEmpty() && systemPresses(rest).isEmpty())
+    }
+
+    // Two fingers moving vertically on the face pad are not a shoulder and
+    // still fire nothing, never a face tap (card 2's old inert case).
+    run {
+        val pad = facePad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 100f, 0)
+        c.onDown(2, 100f, 100f, 20)
+        c.onMove(1, 0f, 160f, 40)
+        c.onMove(2, 100f, 160f, 60)
+        c.onUp(1, 120)
+        c.onUp(2, 130)
+        c.tick(400)
+        expect("two-finger vertical move fires nothing on the face pad", c.take().isEmpty())
     }
 
     // A resting finger on the face pad before the window is a tap-and-hold
@@ -489,6 +548,252 @@ private fun faceTests() {
         expect("dragging a resolved tap fires no second face", c.take().isEmpty())
         c.onUp(1, 200)
         expect("resolved tap releases A", faceReleases(c.take()) == setOf(TouchPadFace.SOUTH))
+    }
+}
+
+private fun shoulderTests() {
+    println("== shoulders ==")
+
+    // 2-finger horizontal swipe = L (left) / R (right), on EITHER pad.
+    // The press fires at the threshold; the release follows the last lift.
+    for ((padName, make) in listOf<Pair<String, (TouchShoulderLatch) -> TouchPadRecognizer>>(
+        "movement" to { latch -> movementPad(latch = latch) },
+        "face" to { latch -> facePad(latch = latch) },
+    )) {
+        for ((dx, want) in listOf(-30f to TouchPadShoulder.L, 30f to TouchPadShoulder.R)) {
+            val latch = TouchShoulderLatch()
+            val pad = make(latch)
+            val c = Collector(pad)
+            c.onDown(1, 0f, 100f, 0)
+            c.onDown(2, 60f, 100f, 20)
+            c.onMove(1, dx, 100f, 40)
+            val press = c.take()
+            expect(
+                "$padName pad 2-finger ${if (dx < 0) "left" else "right"} presses $want",
+                shoulderPresses(press) == setOf(want),
+            )
+            expect(
+                "$padName pad 2-finger $want emits no release at threshold",
+                shoulderReleases(press).isEmpty(),
+            )
+            expect(
+                "$padName pad 2-finger $want is not a tap",
+                systemPresses(press).isEmpty() && facePresses(press).isEmpty(),
+            )
+            c.onMove(2, 60f + dx, 100f, 60)
+            expect("$padName pad 2-finger $want: second finger adds nothing", c.take().isEmpty())
+            c.onUp(1, 120)
+            expect("$padName pad 2-finger $want stays held with one finger down", c.take().isEmpty())
+            c.onUp(2, 140)
+            val rest = c.take()
+            expect("$padName pad 2-finger $want releases on last lift", shoulderReleases(rest) == setOf(want))
+            expect(
+                "$padName pad 2-finger $want: lift is not a tap",
+                systemPresses(rest).isEmpty() && facePresses(rest).isEmpty(),
+            )
+            c.tick(400)
+            expect("$padName pad 2-finger $want leaves no late tap", c.take().isEmpty())
+            expect("$padName pad 2-finger $want never latches without dwelling", latch.latched.isEmpty())
+        }
+    }
+
+    // 3-finger horizontal swipe = L2 (left) / R2 (right), on either pad.
+    // L2/R2 never latch, even held past the dwell; release on the last lift.
+    for ((padName, make) in listOf<Pair<String, (TouchShoulderLatch) -> TouchPadRecognizer>>(
+        "movement" to { latch -> movementPad(latch = latch) },
+        "face" to { latch -> facePad(latch = latch) },
+    )) {
+        for ((dx, want) in listOf(-30f to TouchPadShoulder.L2, 30f to TouchPadShoulder.R2)) {
+            val latch = TouchShoulderLatch()
+            val pad = make(latch)
+            val c = Collector(pad)
+            c.onDown(1, 0f, 100f, 0)
+            c.onDown(2, 50f, 100f, 15)
+            c.onDown(3, 100f, 100f, 30)
+            c.onMove(1, dx, 100f, 50)
+            val press = c.take()
+            expect(
+                "$padName pad 3-finger ${if (dx < 0) "left" else "right"} presses $want",
+                shoulderPresses(press) == setOf(want),
+            )
+            expect(
+                "$padName pad 3-finger $want is not a Select/face tap",
+                systemPresses(press).isEmpty() && facePresses(press).isEmpty(),
+            )
+            c.tick(400)
+            expect("$padName pad 3-finger $want does not latch past dwell", latch.latched.isEmpty())
+            expect("$padName pad 3-finger $want stays held at 400", c.take().isEmpty())
+            c.onUp(1, 450)
+            c.onUp(2, 460)
+            expect("$padName pad 3-finger $want stays held with one finger down", c.take().isEmpty())
+            c.onUp(3, 470)
+            val rest = c.take()
+            expect("$padName pad 3-finger $want releases on last lift", shoulderReleases(rest) == setOf(want))
+            expect(
+                "$padName pad 3-finger $want: lift is not a Select tap",
+                systemPresses(rest).isEmpty() && facePresses(rest).isEmpty(),
+            )
+        }
+    }
+
+    // Latch: swipe-and-hold L past the dwell latches L; lifting the fingers
+    // does not release; the same swipe again releases; the state is
+    // reported for the separator status line.
+    run {
+        val latch = TouchShoulderLatch()
+        val changes = ArrayList<Set<TouchPadShoulder>>()
+        latch.onChange = { changes.add(it) }
+        val pad = movementPad(latch = latch)
+        val c = Collector(pad)
+        c.onDown(1, 0f, 100f, 0)
+        c.onDown(2, 60f, 100f, 20)
+        c.onMove(1, -30f, 100f, 40)
+        expect("latch gesture presses L at threshold", shoulderPresses(c.take()) == setOf(TouchPadShoulder.L))
+
+        c.tick(289) // pressTime 40 + dwell 250 = 290
+        expect("L does not latch one ms before the dwell", latch.latched.isEmpty())
+        c.tick(290)
+        expect("L latches at the dwell", latch.latched == setOf(TouchPadShoulder.L))
+        expect("latch state reports for the status line", latch.statusText() == "L held.")
+        expect("recogniser exposes the latch set", pad.latchedShoulders == setOf(TouchPadShoulder.L))
+        expect("recogniser exposes the status wording", pad.shoulderStatusLine() == "L held.")
+        expect(
+            "latch reports a HOLD shoulder gesture",
+            c.gestures.lastOrNull()?.shoulder == TouchPadShoulder.L &&
+                c.gestures.lastOrNull()?.kind == TouchPadGestureKind.HOLD,
+        )
+        expect("latch change was reported to listeners", changes == listOf(setOf(TouchPadShoulder.L)))
+        expect("latched L is not released by the dwell tick", c.take().isEmpty())
+
+        c.tick(600)
+        expect("latched L stays held at 600", c.take().isEmpty())
+        c.onUp(1, 650)
+        c.onUp(2, 660)
+        expect("lifting the fingers does not release a latched L", c.take().isEmpty())
+        expect("L is still latched after lift", latch.latched == setOf(TouchPadShoulder.L))
+
+        c.onDown(3, 0f, 100f, 800)
+        c.onDown(4, 60f, 100f, 820)
+        c.onMove(3, -30f, 100f, 840)
+        val rel = c.take()
+        expect("same 2-finger left swipe releases latched L", shoulderReleases(rel) == setOf(TouchPadShoulder.L))
+        expect("releasing swipe does not press L again", shoulderPresses(rel).isEmpty())
+        expect("latch is cleared after the release swipe", latch.latched.isEmpty())
+        expect("cleared latch status is empty", latch.statusText() == "")
+        expect("recogniser status wording clears too", pad.shoulderStatusLine() == "")
+        c.onUp(3, 900)
+        c.onUp(4, 910)
+        c.tick(1000)
+        expect("releasing swipe leaves nothing held after lift", c.take().isEmpty())
+        expect("no late action after release swipe", c.tick(1200).isEmpty())
+    }
+
+    // One shared latch across both pads: L stays latched on the left pad
+    // while the status line names both; the same swipe on the OTHER pad
+    // releases either, and the status line keeps naming what remains.
+    run {
+        val latch = TouchShoulderLatch()
+        val left = movementPad(latch = latch)
+        val right = facePad(latch = latch)
+        val lc = Collector(left)
+        val rc = Collector(right)
+        lc.onDown(1, 0f, 100f, 0)
+        lc.onDown(2, 60f, 100f, 20)
+        lc.onMove(1, -30f, 100f, 40)
+        lc.tick(290)
+        lc.take()
+        expect("L latched on left pad", latch.latched == setOf(TouchPadShoulder.L))
+        lc.onUp(1, 400)
+        lc.onUp(2, 410)
+        lc.take()
+
+        rc.onDown(1, 0f, 100f, 500)
+        rc.onDown(2, 60f, 100f, 520)
+        rc.onMove(1, 30f, 100f, 540)
+        expect("R pressed on right pad", shoulderPresses(rc.take()) == setOf(TouchPadShoulder.R))
+        rc.tick(790)
+        rc.take()
+        expect("L and R both latched", latch.latched == setOf(TouchPadShoulder.L, TouchPadShoulder.R))
+        expect("both latched status names both", latch.statusText() == "L and R held.")
+        rc.onUp(1, 800)
+        rc.onUp(2, 810)
+        rc.take()
+
+        lc.onDown(3, 0f, 100f, 900)
+        lc.onDown(4, 60f, 100f, 920)
+        lc.onMove(3, 30f, 100f, 940)
+        val rel = lc.take()
+        expect("same swipe on the other pad releases R", shoulderReleases(rel) == setOf(TouchPadShoulder.R))
+        expect("L remains latched", latch.latched == setOf(TouchPadShoulder.L))
+        expect("remaining latch status names L only", latch.statusText() == "L held.")
+        lc.onUp(3, 1000)
+        lc.onUp(4, 1010)
+        lc.take()
+
+        rc.onDown(3, 0f, 100f, 1100)
+        rc.onDown(4, 60f, 100f, 1120)
+        rc.onMove(3, -30f, 100f, 1140)
+        expect("same swipe on the right pad releases L", shoulderReleases(rc.take()) == setOf(TouchPadShoulder.L))
+        expect("all latches cleared", latch.latched.isEmpty())
+    }
+
+    // A latched shoulder does not eat left-pad Start/Select taps.
+    run {
+        val latch = TouchShoulderLatch()
+        val pad = movementPad(latch = latch)
+        val c = Collector(pad)
+        c.onDown(1, 0f, 100f, 0)
+        c.onDown(2, 60f, 100f, 20)
+        c.onMove(1, 30f, 100f, 40)
+        expect("R pressed", shoulderPresses(c.take()) == setOf(TouchPadShoulder.R))
+        c.tick(290)
+        expect("R latched", latch.latched == setOf(TouchPadShoulder.R))
+        c.onUp(1, 300)
+        c.onUp(2, 310)
+        expect("lifting fingers keeps latched R", c.take().isEmpty())
+
+        c.onDown(3, 150f, 0f, 400)
+        c.onDown(4, 200f, 0f, 430)
+        c.onUp(3, 460)
+        c.onUp(4, 470)
+        val a = c.take()
+        expect("2-finger tap fires START while R is latched", systemPresses(a) == setOf(TouchPadSystemButton.START))
+        expect("START tap does not release latched R", shoulderReleases(a).isEmpty())
+        c.tick(550)
+        expect("START releases after pulse", systemReleases(c.take()) == setOf(TouchPadSystemButton.START))
+        expect("R still latched after START", latch.latched == setOf(TouchPadShoulder.R))
+    }
+
+    // Cancel (overlay disposal) releases a latched shoulder too.
+    run {
+        val latch = TouchShoulderLatch()
+        val pad = movementPad(latch = latch)
+        val c = Collector(pad)
+        c.onDown(1, 0f, 100f, 0)
+        c.onDown(2, 60f, 100f, 20)
+        c.onMove(1, -30f, 100f, 40)
+        c.take()
+        c.tick(290)
+        expect("L latched before cancel", latch.latched == setOf(TouchPadShoulder.L))
+        c.onUp(1, 300)
+        c.onUp(2, 310)
+        c.take()
+        val a = pad.cancel()
+        expect("cancel releases latched L", shoulderReleases(a) == setOf(TouchPadShoulder.L))
+        expect("cancel clears the latch", latch.latched.isEmpty())
+    }
+
+    // Below-threshold two-finger travel is still a tap candidate, not a shoulder.
+    run {
+        val latch = TouchShoulderLatch()
+        val pad = movementPad(latch = latch)
+        val c = Collector(pad)
+        c.onDown(1, 0f, 100f, 0)
+        c.onDown(2, 60f, 100f, 20)
+        c.onMove(1, -10f, 100f, 40)
+        c.onMove(2, 50f, 100f, 45)
+        expect("2-finger move below threshold fires nothing", c.take().isEmpty())
+        expect("below-threshold 2-finger move did not latch", latch.latched.isEmpty())
     }
 }
 
@@ -508,6 +813,7 @@ private fun cancelTests() {
 fun main() {
     movementTests()
     faceTests()
+    shoulderTests()
     cancelTests()
     println()
     println("$checks checks, $failures failure(s)")

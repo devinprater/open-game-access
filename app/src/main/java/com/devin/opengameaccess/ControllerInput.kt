@@ -654,7 +654,7 @@ object ControllerInput {
      */
     enum class TouchDirection { UP, DOWN, LEFT, RIGHT }
     enum class TouchFace { SOUTH, EAST, WEST, NORTH }
-    enum class TouchButton { L, R, START, SELECT }
+    enum class TouchButton { L, R, START, SELECT, L2, R2 }
 
     fun touchDirection(direction: TouchDirection, pressed: Boolean) {
         syncSessionLifecycle()
@@ -689,6 +689,18 @@ object ControllerInput {
             TouchButton.R -> set(source, emuButton(GbKeys.R, PspKeys.R, MesenKeys.R, GenesisKeys.Z, Ps1Keys.R1, N64Keys.R), pressed)
             TouchButton.START -> set(source, emuButton(GbKeys.START, PspKeys.START, MesenKeys.START, GenesisKeys.START, Ps1Keys.START, N64Keys.START), pressed)
             TouchButton.SELECT -> set(source, emuButton(GbKeys.SELECT, PspKeys.SELECT, MesenKeys.SELECT, GenesisKeys.MODE, Ps1Keys.SELECT, N64Keys.C_DOWN), pressed)
+            // L2/R2 exist only on the PlayStation pads in this app (the PSP
+            // has no trigger buttons — its core's pad table ends at L/R).
+            // On every other console a 3-finger shoulder swipe fires nothing,
+            // the same way a physical L2/R2 is not a game button there.
+            TouchButton.L2 -> {
+                if (Ps1GameSession.isRunning) set(source, EmuButton.Ps1(Ps1Keys.L2), pressed)
+                else if (Ps2GameSession.isRunning) set(source, EmuButton.Ps2(Ps2Keys.L2), pressed)
+            }
+            TouchButton.R2 -> {
+                if (Ps1GameSession.isRunning) set(source, EmuButton.Ps1(Ps1Keys.R2), pressed)
+                else if (Ps2GameSession.isRunning) set(source, EmuButton.Ps2(Ps2Keys.R2), pressed)
+            }
         }
     }
 

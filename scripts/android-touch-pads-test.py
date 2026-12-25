@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Touch controls card 2: the two direct-touch pads.
+"""Touch controls cards 2–3: the two direct-touch pads, shoulders, Start/Select.
 
 Two kinds of proof, because the pads have two failure surfaces a compiler
 cannot see:
@@ -9,18 +9,23 @@ cannot see:
      the same version the app's kotlin-android plugin uses) plus the host
      test beside it, and runs the test on the JVM with synthetic pointer
      events and a fake clock. Threshold fire, held swipes, diagonal
-     decomposition, face swipes, finger-count taps 1-4, the landing window
-     and the dwell/min-pulse rules are all measured there.
+     decomposition, face swipes, finger-count taps 1-4, the landing window,
+     the dwell/min-pulse rules, the 2/3-finger shoulder swipes on both
+     pads, the L/R latch and release, and Start/Select on new touches
+     (including while a direction is held) are all measured there.
   2. WIRING of ui/TouchControlsOverlay.kt. The skeleton's placeholder
-     pointer loop must be gone and every TouchPadAction kind must reach
-     TouchControls/ControllerInput - a recogniser that produces actions
-     nobody dispatches is silent on the phone with a green host test.
+     pointer loop must be gone and every TouchPadAction kind (directions,
+     face, system, shoulders) must reach TouchControls/ControllerInput —
+     a recogniser that produces actions nobody dispatches is silent on
+     the phone with a green host test. The shared latch must reach both
+     pads and the separator status line.
 
 Then the mutation pass: each mutant breaks one behavioural rule in a temp
 copy of the recogniser and the host test MUST fail; a static mutant drops
-a dispatch line and the wiring gate MUST fail. Per the skill's rule, a
-mutation asserts its pattern applied and the file hash changed - a sed
-that matched nothing would otherwise read as "gate cannot catch this".
+a dispatch or latch wiring line and the wiring gate MUST fail. Per the
+skill's rule, a mutation asserts its pattern applied and the file hash
+changed - a sed that matched nothing would otherwise read as "gate cannot
+catch this".
 
 Finding the compiler: OGA_KOTLINC, then `kotlinc` on PATH, then the cache
 this script fills (~/.cache/oga-kotlin, pinned 1.9.24 zip). No checkout
@@ -109,6 +114,24 @@ def wiring_checks(raw):
         "system buttons dispatch to ControllerInput.touchButton":
             s.count("ControllerInput.touchButton(") >= 2
             and "PressSystem" in s and "ReleaseSystem" in s,
+        "shoulder actions dispatch to ControllerInput.touchButton on both pads":
+            s.count("ControllerInput.touchButton(") >= 4
+            and s.count("action.shoulder.toTouchButton()") >= 4
+            and "PressShoulder" in s and "ReleaseShoulder" in s,
+        "all four shoulder mappings reach their own buttons":
+            all(t in s for t in (
+                "TouchPadShoulder.L -> ControllerInput.TouchButton.L",
+                "TouchPadShoulder.R -> ControllerInput.TouchButton.R",
+                "TouchPadShoulder.L2 -> ControllerInput.TouchButton.L2",
+                "TouchPadShoulder.R2 -> ControllerInput.TouchButton.R2",
+            )),
+        "both pads share one shoulder latch":
+            "val shoulderLatch = remember { TouchShoulderLatch() }" in s
+            and s.count("shoulderLatch = shoulderLatch") >= 3,
+        "latch state is surfaced on the separator status line":
+            "TouchShoulderLatch.statusText" in s
+            and "latchLine" in s
+            and "append(latchLine)" in s,
         "swipe threshold is derived from dp, not a raw pixel guess":
             re.search(r"with\s*\(\s*LocalDensity\.current\s*\)\s*\{\s*24\.dp\.toPx\(\)\s*\}", s)
             is not None,
@@ -273,6 +296,36 @@ try:
         "kind = if (duration >= config.holdDwellMs) TouchPadGestureKind.HOLD",
         "kind = if (true) TouchPadGestureKind.HOLD",
     )
+    mutate_and_expect_failure(
+        "2-finger shoulder directions swapped (left is R, right is L)",
+        "2 -> if (right) TouchPadShoulder.R else TouchPadShoulder.L",
+        "2 -> if (right) TouchPadShoulder.L else TouchPadShoulder.R",
+    )
+    mutate_and_expect_failure(
+        "3-finger swipe maps to L/R instead of L2/R2",
+        "3 -> if (right) TouchPadShoulder.R2 else TouchPadShoulder.L2",
+        "3 -> if (right) TouchPadShoulder.R else TouchPadShoulder.L",
+    )
+    mutate_and_expect_failure(
+        "shoulder latch never engages at the dwell",
+        "if (timeMs >= t.pressTime + config.holdDwellMs) {",
+        "if (false) {",
+    )
+    mutate_and_expect_failure(
+        "unlatch swipe does not release the latched shoulder",
+        "actions.add(TouchPadAction.ReleaseShoulder(shoulder))",
+        "Unit",
+    )
+    mutate_and_expect_failure(
+        "shoulder swipe leaves its batch live so it resolves as a tap",
+        "        b.cancelled = true\n        if (batch === b) batch = null\n        val latchable = shoulder == TouchPadShoulder.L || shoulder == TouchPadShoulder.R",
+        "        b.cancelled = false\n        val latchable = shoulder == TouchPadShoulder.L || shoulder == TouchPadShoulder.R",
+    )
+    mutate_and_expect_failure(
+        "L2/R2 are allowed to latch like L/R",
+        "if (shoulder != TouchPadShoulder.L && shoulder != TouchPadShoulder.R) continue",
+        "if (false) continue",
+    )
 
     # ---- 4. mutation pass: static wiring gate ---------------------------
 
@@ -307,6 +360,21 @@ try:
         "clock tick removed",
         "val actions = recognizer.tick(SystemClock.uptimeMillis())",
         "val actions = emptyList<TouchPadAction>()",
+    )
+    static_mutant(
+        "latch state stopped reaching the separator status line",
+        "latchLineState.value = TouchShoulderLatch.statusText(latched)",
+        "latchLineState.value = \"\"",
+    )
+    static_mutant(
+        "face pad given its own latch instead of the shared one",
+        "            mode = TouchPadRecognizer.Mode.FACE,\n            swipeThresholdPx = swipeThresholdPx,\n            shoulderLatch = shoulderLatch,",
+        "            mode = TouchPadRecognizer.Mode.FACE,\n            swipeThresholdPx = swipeThresholdPx,\n            shoulderLatch = TouchShoulderLatch(),",
+    )
+    static_mutant(
+        "R2 shoulder mapping disabled",
+        "TouchPadShoulder.R2 -> ControllerInput.TouchButton.R2",
+        "TouchPadShoulder.R2 -> ControllerInput.TouchButton.R",
     )
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

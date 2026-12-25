@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -28,7 +30,9 @@ import com.devin.opengameaccess.TouchPadAction
 import com.devin.opengameaccess.TouchPadDirection
 import com.devin.opengameaccess.TouchPadFace
 import com.devin.opengameaccess.TouchPadRecognizer
+import com.devin.opengameaccess.TouchPadShoulder
 import com.devin.opengameaccess.TouchPadSystemButton
+import com.devin.opengameaccess.TouchShoulderLatch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -47,12 +51,19 @@ import kotlinx.coroutines.launch
  *                  screen height, 56 dp wide — SandFly speaks it, so the
  *                  player always knows where each side is. Its double-tap
  *                  is the screen reader's ordinary activate gesture and
- *                  opens the game options menu.
+ *                  opens the game options menu. Its status line also
+ *                  carries the shoulder latch state (L/R held).
  *   Right zone     a direct-touch face-button pad: swipes follow the
  *                  physical diamond (down = A, right = B, up = Y,
  *                  left = X), finger-count taps give 1 = A, 2 = B, 3 = Y,
  *                  4 = X, and either path holds while the finger(s) stay
  *                  down (hold-B-to-run).
+ *
+ * Either pad also performs the shoulder grammar: a 2-finger horizontal
+ * swipe is L (left) or R (right), a 3-finger horizontal swipe is L2 or
+ * R2. Swipe-and-hold L or R latches it held; the same swipe releases it.
+ * The latch is shared between the pads ([TouchShoulderLatch]) and its
+ * wording is part of the separator's content description.
  *
  * ⛔ THE PADS ARE DIRECT-TOUCH SURFACES: raw pointer events, read by the
  * app itself (the SandFly / Dragon Fury arrangement), because a running
@@ -76,12 +87,28 @@ fun TouchControlsOverlay(
     modifier: Modifier = Modifier,
 ) {
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    // One latch for both pads: either pad can latch or release L/R, and
+    // the separator status line shows the one shared state (card 4 reads
+    // the same wording).
+    val shoulderLatch = remember { TouchShoulderLatch() }
+    val latchLineState = remember { mutableStateOf("") }
+    DisposableEffect(shoulderLatch) {
+        shoulderLatch.onChange = { latched ->
+            latchLineState.value = TouchShoulderLatch.statusText(latched)
+        }
+        onDispose {
+            shoulderLatch.onChange = null
+            latchLineState.value = ""
+        }
+    }
+    val latchLine = latchLineState.value
 
     Row(modifier = modifier.fillMaxSize()) {
-        // Left pad: movement. Direct-touch surface, no semantics.
+        // Left pad: movement + Start/Select + shoulder grammar.
         TouchPadSurface(
             mode = TouchPadRecognizer.Mode.MOVEMENT,
             swipeThresholdPx = swipeThresholdPx,
+            shoulderLatch = shoulderLatch,
             onAction = { action -> dispatchMovement(action, movementInput) },
             modifier = Modifier
                 .weight(1f)
@@ -97,16 +124,21 @@ fun TouchControlsOverlay(
                 .background(Color(0xFF202020))
                 .clickable(onClick = onOpenOptions)
                 .semantics {
-                    contentDescription =
-                        "Touch controls separator. $status. Double tap for options."
+                    contentDescription = buildString {
+                        append("Touch controls separator. ")
+                        if (status.isNotEmpty()) append(status).append(' ')
+                        if (latchLine.isNotEmpty()) append(latchLine).append(' ')
+                        append("Double tap for options.")
+                    }
                     role = Role.Button
                 },
         )
 
-        // Right pad: face buttons. Direct-touch surface, no semantics.
+        // Right pad: face buttons + shoulder grammar.
         TouchPadSurface(
             mode = TouchPadRecognizer.Mode.FACE,
             swipeThresholdPx = swipeThresholdPx,
+            shoulderLatch = shoulderLatch,
             onAction = { action -> dispatchFace(action) },
             modifier = Modifier
                 .weight(1f)
@@ -121,13 +153,15 @@ fun TouchControlsOverlay(
 private fun TouchPadSurface(
     mode: TouchPadRecognizer.Mode,
     swipeThresholdPx: Float,
+    shoulderLatch: TouchShoulderLatch,
     onAction: (TouchPadAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recognizer = remember(mode, swipeThresholdPx) {
+    val recognizer = remember(mode, swipeThresholdPx, shoulderLatch) {
         TouchPadRecognizer(
             mode = mode,
             config = TouchPadRecognizer.Config(swipeThresholdPx = swipeThresholdPx),
+            shoulderLatch = shoulderLatch,
         )
     }
     val latestOnAction = rememberUpdatedState(onAction)
@@ -135,8 +169,9 @@ private fun TouchPadSurface(
         modifier = modifier.pointerInput(recognizer) {
             coroutineScope {
                 // The recogniser's only timed work: closing a tap's landing
-                // window and firing a minimum-pulse release. 8 ms keeps both
-                // inside a couple of frames without a busy loop.
+                // window, engaging a shoulder latch at the dwell and firing
+                // a minimum-pulse release. 8 ms keeps all inside a couple
+                // of frames without a busy loop.
                 launch {
                     while (isActive) {
                         delay(TICK_MS)
@@ -168,7 +203,8 @@ private fun TouchPadSurface(
                     }
                 } finally {
                     // Overlay leaving composition (toggle off, game quit,
-                    // controller connected): never leave a touch input held.
+                    // controller connected): never leave a touch input held
+                    // — including a latched shoulder.
                     recognizer.cancel().forEach { latestOnAction.value(it) }
                 }
             }
@@ -188,6 +224,10 @@ private fun dispatchMovement(action: TouchPadAction, input: TouchControls.Moveme
             ControllerInput.touchButton(action.button.toTouchButton(), pressed = true)
         is TouchPadAction.ReleaseSystem ->
             ControllerInput.touchButton(action.button.toTouchButton(), pressed = false)
+        is TouchPadAction.PressShoulder ->
+            ControllerInput.touchButton(action.shoulder.toTouchButton(), pressed = true)
+        is TouchPadAction.ReleaseShoulder ->
+            ControllerInput.touchButton(action.shoulder.toTouchButton(), pressed = false)
         else -> Unit // face actions never come from the movement pad
     }
 }
@@ -196,6 +236,10 @@ private fun dispatchFace(action: TouchPadAction) {
     when (action) {
         is TouchPadAction.PressFace -> ControllerInput.touchFace(action.face.toTouchFace(), pressed = true)
         is TouchPadAction.ReleaseFace -> ControllerInput.touchFace(action.face.toTouchFace(), pressed = false)
+        is TouchPadAction.PressShoulder ->
+            ControllerInput.touchButton(action.shoulder.toTouchButton(), pressed = true)
+        is TouchPadAction.ReleaseShoulder ->
+            ControllerInput.touchButton(action.shoulder.toTouchButton(), pressed = false)
         else -> Unit // directions and system buttons come from the movement pad
     }
 }
@@ -217,4 +261,11 @@ private fun TouchPadFace.toTouchFace(): ControllerInput.TouchFace = when (this) 
 private fun TouchPadSystemButton.toTouchButton(): ControllerInput.TouchButton = when (this) {
     TouchPadSystemButton.START -> ControllerInput.TouchButton.START
     TouchPadSystemButton.SELECT -> ControllerInput.TouchButton.SELECT
+}
+
+private fun TouchPadShoulder.toTouchButton(): ControllerInput.TouchButton = when (this) {
+    TouchPadShoulder.L -> ControllerInput.TouchButton.L
+    TouchPadShoulder.R -> ControllerInput.TouchButton.R
+    TouchPadShoulder.L2 -> ControllerInput.TouchButton.L2
+    TouchPadShoulder.R2 -> ControllerInput.TouchButton.R2
 }
