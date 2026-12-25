@@ -8,7 +8,7 @@ the current code and the live docs it links. Companion records:
 `docs/research/dbztt-field.md`, `docs/research/dbztt-story.md`, and the chronological log
 `docs/reverse-engineering/dbz-tenkaichi-tag-team.md`.
 
-## Status at the app-wiring pass (2026-12-24, pre-release)
+## Status at the v0.6.10 release (2026-12-24)
 
 - 1. Battle (2v2 tag teams): DONE; live-verified in Free Battle and Training and on the
   WIN and LOSE result screens. Open: story-battle team membership (never observed live),
@@ -27,8 +27,8 @@ the current code and the live docs it links. Companion records:
   narration pages carry no speaker, multi-objective "then" join is host-tested only,
   tutorial pages inside battle not reached.
 - 6. App integration: DONE on iOS and Android — the command allowlists, library text and
-  this map ship in the same commit; release is the next card. OPEN: on-device speech
-  check (no phone has run this reader).
+  this map ship in the same commit; shipped in v0.6.10 with CI-built IPA and APK on the
+  tag. OPEN: on-device speech check (no phone has run this reader).
 
 ## What already works (measured)
 
