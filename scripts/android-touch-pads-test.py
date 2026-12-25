@@ -58,8 +58,9 @@ GAME_OPTIONS = "app/src/main/java/com/devin/opengameaccess/ui/GameOptionsScreen.
 ACTIVITY = "app/src/main/java/com/devin/opengameaccess/MainActivity.kt"
 OVERLAY_REL = "scripts/android-apply-overlay.sh"
 TEST_SRC = "scripts/touch-pads-host-test/TouchPadsHostTest.kt"
+HINT = "app/src/main/java/com/devin/opengameaccess/DirectTouchHint.kt"
 
-for rel in (RECOGNIZER, TOUCH_CONTROLS, OVERLAY, LAUNCHER, SETTINGS, GAME_OPTIONS, ACTIVITY, TEST_SRC):
+for rel in (RECOGNIZER, HINT, TOUCH_CONTROLS, OVERLAY, LAUNCHER, SETTINGS, GAME_OPTIONS, ACTIVITY, TEST_SRC):
     if not os.path.exists(rel):
         print("!! %s is missing; refusing to report a pass" % rel)
         sys.exit(1)
@@ -140,6 +141,15 @@ def wiring_checks(raw):
         "swipe threshold is derived from dp, not a raw pixel guess":
             re.search(r"with\s*\(\s*LocalDensity\.current\s*\)\s*\{\s*24\.dp\.toPx\(\)\s*\}", s)
             is not None,
+        "quick flick floor and speed are derived from dp and passed to both pads":
+            re.search(r"with\s*\(\s*LocalDensity\.current\s*\)\s*\{\s*8\.dp\.toPx\(\)\s*\}", s)
+            is not None
+            and re.search(r"with\s*\(\s*LocalDensity\.current\s*\)\s*\{\s*300\.dp\.toPx\(\)\s*\}\s*/\s*1000f", s)
+            is not None
+            and s.count("flickMinDistancePx = flickMinDistancePx") >= 2
+            and s.count("flickVelocityPxPerMs = flickVelocityPxPerMs") >= 2,
+        "the recogniser's up event carries the lift position for flick detection":
+            "recognizer.onUp(id, time, change.position.x, change.position.y)" in s,
         "overlay takes the per-game movement mapping":
             "movementInput: TouchControls.MovementInput" in s and s.count("movementInput") >= 2,
         "latch changes are announced from the separator status line":
@@ -369,9 +379,14 @@ check(
     "launcher resolves the movement mapping and passes it to the overlay",
     "TouchControls.movementInput(" in launcher_src and "movementInput =" in launcher_src,
 )
+hint_src = strip_comments(open(HINT, encoding="utf-8").read())
 check(
     "recogniser stays free of Android imports (host-testable)",
     "import android." not in recognizer_src and "import androidx." not in recognizer_src,
+)
+check(
+    "direct-touch hint stays free of Android imports (host-testable)",
+    "import android." not in hint_src and "import androidx." not in hint_src,
 )
 
 
@@ -418,7 +433,8 @@ def fetch_kotlinc():
 
 def compile_and_run(kotlinc, recognizer_path, workdir):
     jar = os.path.join(workdir, "touch-pads-test.jar")
-    cmd = [kotlinc, recognizer_path, os.path.join(ROOT, TEST_SRC), "-include-runtime", "-d", jar]
+    cmd = [kotlinc, recognizer_path, os.path.join(ROOT, HINT), os.path.join(ROOT, TEST_SRC),
+           "-include-runtime", "-d", jar]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if proc.returncode != 0:
         return False, "compile failed:\n" + proc.stdout[-2000:]
@@ -481,8 +497,18 @@ try:
 
     mutate_and_expect_failure(
         "swipe threshold fire disabled",
-        "if (dx * dx + dy * dy >= config.swipeThresholdPx * config.swipeThresholdPx) {",
-        "if (false) {",
+        "if (distanceSq >= config.swipeThresholdPx * config.swipeThresholdPx) return true",
+        "if (false) return true",
+    )
+    mutate_and_expect_failure(
+        "quick flick speed check disabled",
+        "if (jump / sampleDt >= config.flickVelocityPxPerMs) return true",
+        "if (false) return true",
+    )
+    mutate_and_expect_failure(
+        "flick lift position ignored",
+        "if (p.role == Role.TAP_MEMBER && !x.isNaN() && !y.isNaN()) {",
+        "if (false && !x.isNaN() && !y.isNaN()) {",
     )
     mutate_and_expect_failure(
         "diagonals no longer decompose",
@@ -586,8 +612,8 @@ try:
     )
     static_mutant(
         "face pad given its own latch instead of the shared one",
-        "            mode = TouchPadRecognizer.Mode.FACE,\n            swipeThresholdPx = swipeThresholdPx,\n            shoulderLatch = shoulderLatch,",
-        "            mode = TouchPadRecognizer.Mode.FACE,\n            swipeThresholdPx = swipeThresholdPx,\n            shoulderLatch = TouchShoulderLatch(),",
+        "            mode = TouchPadRecognizer.Mode.FACE,\n            swipeThresholdPx = swipeThresholdPx,\n            flickMinDistancePx = flickMinDistancePx,\n            flickVelocityPxPerMs = flickVelocityPxPerMs,\n            shoulderLatch = shoulderLatch,",
+        "            mode = TouchPadRecognizer.Mode.FACE,\n            swipeThresholdPx = swipeThresholdPx,\n            flickMinDistancePx = flickMinDistancePx,\n            flickVelocityPxPerMs = flickVelocityPxPerMs,\n            shoulderLatch = TouchShoulderLatch(),",
     )
     static_mutant(
         "R2 shoulder mapping disabled",

@@ -1,8 +1,10 @@
 package com.devin.opengameaccess
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Gesture recognition for the two direct-touch pads (touch controls cards 2–3).
@@ -48,6 +50,14 @@ import kotlin.math.min
  *   button) fires the moment the finger has travelled this far from where
  *   it landed — NOT on finger-lift, so a flick lands nearly as fast as a
  *   tap. The touch surface passes this in pixels converted from 24 dp.
+ * - QUICK FLICK ([Config.flickMinDistancePx], [Config.flickVelocityPxPerMs]).
+ *   A short, fast gesture is a swipe too, the way SandFly's own swipe layer
+ *   reads a flick: once the finger has travelled the flick floor (8 dp,
+ *   Android touch slop) at or above the flick speed (300 dp/s), it fires in
+ *   its direction without waiting for the full 24 dp. A finger-lift that
+ *   ends outside the floor/speed test is also checked on the up position, so
+ *   a flick whose move events were coalesced into the lift still lands.
+ *   Slow small movements stay taps, and the hold path is unchanged.
  * - LANDING WINDOW ([Config.landingWindowMs], 100 ms). Fingers never land
  *   at the same instant, so a tap's finger count is the number of pointers
  *   that landed within this window of the first one. The count resolves
@@ -92,6 +102,10 @@ class TouchPadRecognizer(
     data class Config(
         /** Travel from the landing point that fires a swipe, in surface pixels. */
         val swipeThresholdPx: Float = 24f,
+        /** Shortest travel of a quick flick that fires a swipe before the full threshold. */
+        val flickMinDistancePx: Float = 8f,
+        /** Speed in pixels per millisecond that turns a short travel into a flick. */
+        val flickVelocityPxPerMs: Float = 0.3f,
         /** Pointers landing within this many ms of the first one count as one tap. */
         val landingWindowMs: Long = 100L,
         /** A gesture finishing at or beyond this age is a HOLD; below it, a STEP. */
@@ -126,6 +140,9 @@ class TouchPadRecognizer(
         var token: HoldToken? = null
         var lifted = false
         var liftTime = 0L
+        var lastX: Float = startX
+        var lastY: Float = startY
+        var lastTime: Long = downTime
     }
 
     private class Batch(val startTime: Long) {
@@ -195,22 +212,41 @@ class TouchPadRecognizer(
         if (p.role == Role.TAP_MEMBER) {
             val dx = x - p.startX
             val dy = y - p.startY
-            if (dx * dx + dy * dy >= config.swipeThresholdPx * config.swipeThresholdPx) {
-                crossThreshold(p, dx, dy, timeMs, actions)
-            }
+            val crossed = crossesSwipe(p, x, y, timeMs)
+            p.lastX = x
+            p.lastY = y
+            p.lastTime = timeMs
+            if (crossed) crossThreshold(p, dx, dy, timeMs, actions)
         }
         maybeLatch(timeMs)
         flushReleases(timeMs, actions)
         return actions
     }
 
-    fun onUp(id: Int, timeMs: Long): List<TouchPadAction> {
+    fun onUp(
+        id: Int,
+        timeMs: Long,
+        x: Float = Float.NaN,
+        y: Float = Float.NaN,
+    ): List<TouchPadAction> {
         val actions = ArrayList<TouchPadAction>()
         expireBatch(timeMs, actions)
         maybeLatch(timeMs)
         val p = pointers.remove(id) ?: return actions
         p.lifted = true
         p.liftTime = timeMs
+        // A fast flick can reach its final position on the lift itself, with
+        // no move event past the threshold. Judge the up position before the
+        // batch resolves as a tap.
+        if (p.role == Role.TAP_MEMBER && !x.isNaN() && !y.isNaN()) {
+            val dx = x - p.startX
+            val dy = y - p.startY
+            val crossed = crossesSwipe(p, x, y, timeMs)
+            p.lastX = x
+            p.lastY = y
+            p.lastTime = timeMs
+            if (crossed) crossThreshold(p, dx, dy, timeMs, actions)
+        }
         when (p.role) {
             Role.SWIPE -> {
                 val token = p.token
@@ -282,6 +318,27 @@ class TouchPadRecognizer(
     }
 
     // ---- swipe recognition ---------------------------------------------------
+
+    /**
+     * Whether the pointer at ([x], [y]) has become a swipe. The full travel
+     * threshold fires at any speed; below it, a quick flick fires once the
+     * finger has left the flick floor at the flick speed — measured both
+     * over the last sample (so a flick after a slow start still counts) and
+     * over the whole stroke (so a coalesced move still counts).
+     */
+    private fun crossesSwipe(p: Pointer, x: Float, y: Float, timeMs: Long): Boolean {
+        val dx = x - p.startX
+        val dy = y - p.startY
+        val distanceSq = dx * dx + dy * dy
+        if (distanceSq >= config.swipeThresholdPx * config.swipeThresholdPx) return true
+        val distance = sqrt(distanceSq)
+        if (distance < config.flickMinDistancePx) return false
+        val sampleDt = max(1L, timeMs - p.lastTime)
+        val jump = hypot(x - p.lastX, y - p.lastY)
+        if (jump / sampleDt >= config.flickVelocityPxPerMs) return true
+        val elapsed = max(1L, timeMs - p.downTime)
+        return distance / elapsed >= config.flickVelocityPxPerMs
+    }
 
     private fun crossThreshold(
         p: Pointer,

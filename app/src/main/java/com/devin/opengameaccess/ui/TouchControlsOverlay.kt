@@ -2,6 +2,7 @@ package com.devin.opengameaccess.ui
 
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.devin.opengameaccess.ControllerInput
+import com.devin.opengameaccess.DirectTouchHint
 import com.devin.opengameaccess.SeparatorActions
 import com.devin.opengameaccess.TouchControls
 import com.devin.opengameaccess.TouchPadAction
@@ -121,6 +123,11 @@ fun TouchControlsOverlay(
     modifier: Modifier = Modifier,
 ) {
     val swipeThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    // Quick flicks: SandFly's own swipe layer starts on touch slop and reads
+    // speed, so a short fast flick is a swipe here too — an 8 dp floor at
+    // 300 dp/s, with the full 24 dp threshold still firing slow swipes.
+    val flickMinDistancePx = with(LocalDensity.current) { 8.dp.toPx() }
+    val flickVelocityPxPerMs = with(LocalDensity.current) { 300.dp.toPx() } / 1000f
     val view = LocalView.current
     val context = LocalContext.current
     var leftArea by remember { mutableStateOf<Rect?>(null) }
@@ -155,6 +162,26 @@ fun TouchControlsOverlay(
     val shoulderLatch = remember { TouchShoulderLatch() }
     val latchLineState = remember { mutableStateOf("") }
     val latestOnAnnounce = rememberUpdatedState(onAnnounce)
+    // Direct touch failing is silent from the app's side: SandFly's oneway
+    // IDirectTouch API has no reply. When a screen reader's touch exploration
+    // is on and neither pad has seen a raw pointer event after the overlay
+    // settles, speak the hint once (DirectTouchHint); the first real pad
+    // touch disarms it for the session.
+    val directTouchHint = remember { DirectTouchHint() }
+    LaunchedEffect(directTouchHint) {
+        val accessibility = context.getSystemService(AccessibilityManager::class.java)
+        directTouchHint.start(
+            accessibility?.isTouchExplorationEnabled == true,
+            SystemClock.uptimeMillis(),
+        )
+        while (directTouchHint.armed) {
+            delay(HINT_TICK_MS)
+            if (directTouchHint.due(SystemClock.uptimeMillis())) {
+                latestOnAnnounce.value(DirectTouchHint.HINT_TEXT)
+                break
+            }
+        }
+    }
     val previousLatched = remember { mutableStateOf(emptySet<TouchPadShoulder>()) }
     DisposableEffect(shoulderLatch) {
         shoulderLatch.onChange = { latched ->
@@ -179,8 +206,11 @@ fun TouchControlsOverlay(
         TouchPadSurface(
             mode = TouchPadRecognizer.Mode.MOVEMENT,
             swipeThresholdPx = swipeThresholdPx,
+            flickMinDistancePx = flickMinDistancePx,
+            flickVelocityPxPerMs = flickVelocityPxPerMs,
             shoulderLatch = shoulderLatch,
             onAction = { action -> dispatchMovement(action, movementInput) },
+            onPadTouch = { directTouchHint.onPadTouch() },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -228,8 +258,11 @@ fun TouchControlsOverlay(
         TouchPadSurface(
             mode = TouchPadRecognizer.Mode.FACE,
             swipeThresholdPx = swipeThresholdPx,
+            flickMinDistancePx = flickMinDistancePx,
+            flickVelocityPxPerMs = flickVelocityPxPerMs,
             shoulderLatch = shoulderLatch,
             onAction = { action -> dispatchFace(action) },
+            onPadTouch = { directTouchHint.onPadTouch() },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
@@ -244,18 +277,26 @@ fun TouchControlsOverlay(
 private fun TouchPadSurface(
     mode: TouchPadRecognizer.Mode,
     swipeThresholdPx: Float,
+    flickMinDistancePx: Float,
+    flickVelocityPxPerMs: Float,
     shoulderLatch: TouchShoulderLatch,
     onAction: (TouchPadAction) -> Unit,
+    onPadTouch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val recognizer = remember(mode, swipeThresholdPx, shoulderLatch) {
+    val recognizer = remember(mode, swipeThresholdPx, flickMinDistancePx, flickVelocityPxPerMs, shoulderLatch) {
         TouchPadRecognizer(
             mode = mode,
-            config = TouchPadRecognizer.Config(swipeThresholdPx = swipeThresholdPx),
+            config = TouchPadRecognizer.Config(
+                swipeThresholdPx = swipeThresholdPx,
+                flickMinDistancePx = flickMinDistancePx,
+                flickVelocityPxPerMs = flickVelocityPxPerMs,
+            ),
             shoulderLatch = shoulderLatch,
         )
     }
     val latestOnAction = rememberUpdatedState(onAction)
+    val latestOnPadTouch = rememberUpdatedState(onPadTouch)
     Box(
         modifier = modifier.pointerInput(recognizer) {
             coroutineScope {
@@ -274,6 +315,7 @@ private fun TouchPadSurface(
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.isNotEmpty()) latestOnPadTouch.value()
                             val time = SystemClock.uptimeMillis()
                             for (change in event.changes) {
                                 val id = change.id.value.toInt()
@@ -284,7 +326,8 @@ private fun TouchPadSurface(
                                         recognizer.onDown(id, change.position.x, change.position.y, time)
                                     wasPressed && pressed ->
                                         recognizer.onMove(id, change.position.x, change.position.y, time)
-                                    wasPressed && !pressed -> recognizer.onUp(id, time)
+                                    wasPressed && !pressed ->
+                                        recognizer.onUp(id, time, change.position.x, change.position.y)
                                     else -> emptyList()
                                 }
                                 change.consume()
@@ -304,6 +347,9 @@ private fun TouchPadSurface(
 }
 
 private const val TICK_MS = 8L
+
+/** How often the direct-touch hint watchdog checks the clock. */
+private const val HINT_TICK_MS = 250L
 
 private fun dispatchMovement(action: TouchPadAction, input: TouchControls.MovementInput) {
     when (action) {

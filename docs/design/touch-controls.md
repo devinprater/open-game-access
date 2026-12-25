@@ -677,3 +677,69 @@ provider leaves the strip with only its default menu activation.
   the on-screen buttons).
 - Changing beacon tracking is the existing R3/Guide step through every
   target; it does not offer direct enemy/city/ally category jumps.
+
+## Card 9 (2026-12-25) — quick flicks and the direct-touch hint
+
+Devin's hands-on report on the separator-actions build (direct touch on for
+Open Game Access in SandFly's settings): the pads worked but "I have to swipe
+a long swipe, not just a quick flick like in SandFly", and before enabling
+direct touch in SandFly the pads simply did nothing with no explanation.
+This card is tuning plus guidance, not a repair.
+
+### Quick flick recognition
+
+`TouchPadRecognizer` already fired a swipe at the 24 dp travel threshold.
+A quick flick is shorter than that and was dropped. The recogniser now reads
+a second, faster path, matching how SandFly's own swipe layer starts on touch
+slop and reads speed:
+
+- **Flick floor** (`Config.flickMinDistancePx`, 8 dp — Android's touch slop).
+  Below it a gesture is still a tap, never a swipe.
+- **Flick speed** (`Config.flickVelocityPxPerMs`, 300 dp/s, passed from
+  `TouchControlsOverlay` as `300.dp.toPx() / 1000f`). Once a pointer has
+  passed the floor at or above that speed, it fires in its direction
+  immediately, without waiting for 24 dp. Speed is tested both over the last
+  sample (so a flick after a slow start still counts) and over the whole
+  stroke (so a coalesced move still counts).
+- **Lift position**: `onUp` takes the lift coordinates (defaults `NaN` keep
+  host callers compatible) and runs the same check before a tap batch
+  resolves, so a fast flick whose move events coalesced into the lift still
+  lands. The Compose overlay now passes `change.position` on up.
+- The 24 dp threshold still fires slow swipes; swipe-and-hold, the face
+  diamond swipe, diagonals (both cardinals pressed together), finger-count
+  taps, the landing window, the minimum pulse and the dwell are unchanged.
+
+### Spoken hint when direct touch is not reaching the pads
+
+`DirectTouchClient` can only send its claim (`IDirectTouch` is oneway); it
+never learns whether SandFly accepted it or the player left direct touch off
+for Open Game Access. When direct touch is off, SandFly consumes every touch
+as explore-by-touch and the pads see no pointer events at all, so silence is
+the only signal available.
+
+- New pure-Kotlin `DirectTouchHint` (host-tested) is armed when the overlay
+  appears while the system reports touch exploration on
+  (`AccessibilityManager.isTouchExplorationEnabled`).
+- The first raw pointer event on either pad proves direct touch works and
+  disarms the hint for the session (`onPadTouch` from both pads' pointer
+  loops).
+- If 5 seconds pass with the hint still armed, the overlay speaks once
+  through the existing `onAnnounce` speech channel (SandFly speech when
+  allowed, Android TTS fallback):
+  "Direct touch for Open Game Access is not on. Turn it on for Open Game
+  Access in SandFly settings to use the touch pads."
+- With touch exploration off there is no reader taking touch, so the hint is
+  spent immediately and nothing is said. Once spoken it never repeats in the
+  same overlay session.
+
+### Verification (card 9)
+
+- `scripts/android-touch-pads-test.sh`: host tests 252 assertions (new quick
+  flick, slow small drag, slow-start flick, lift-detected flick, face flick
+  vs tap, diagonal flick, held flick, and five DirectTouchHint checks) and
+  88 static/mutation checks (new flick wiring checks and three new analyser
+  mutants: flick speed off, lift position ignored, threshold off).
+- `scripts/android-direct-touch-test.sh`: 45 checks, new overlay checks for
+  the hint watchdog and pad-touch disarm plus three new mutations (hint not
+  spoken, pad touch no longer disarms, touch-exploration check ignored).
+- `docs/design/touch-controls-flick-hint.md` is the build report.

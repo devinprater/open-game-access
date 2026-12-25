@@ -165,6 +165,17 @@ def overlay_checks(raw):
             and "requestScreen" not in s,
         "overlay releases the direct-touch claim when disposed":
             "onDispose { DirectTouchClient.release() }" in s,
+        "overlay speaks a one-time hint when the pads get no direct touch":
+            "DirectTouchHint" in s
+            and "AccessibilityManager" in s
+            and "isTouchExplorationEnabled" in s
+            and "DirectTouchHint.HINT_TEXT" in s
+            and "latestOnAnnounce.value(DirectTouchHint.HINT_TEXT)" in s
+            and "DirectTouchHint.HINT_TEXT" in s,
+        "both pads report raw pointer activity to the hint watchdog":
+            s.count("onPadTouch = { directTouchHint.onPadTouch() }") >= 2
+            and "if (event.changes.isNotEmpty()) latestOnPadTouch.value()" in s
+            and "val directTouchHint = remember { DirectTouchHint() }" in s,
     }
 
 
@@ -251,6 +262,12 @@ mutations = [
      ".onGloballyPositioned { rightArea = screenRect(it) }", "", "overlay"),
     ("overlay stops releasing direct touch on dispose", OVERLAY,
      "onDispose { DirectTouchClient.release() }", "onDispose { }", "overlay"),
+    ("direct-touch hint no longer spoken", OVERLAY,
+     "latestOnAnnounce.value(DirectTouchHint.HINT_TEXT)", "Unit", "overlay"),
+    ("pad pointer activity no longer disarms the hint", OVERLAY,
+     "onPadTouch = { directTouchHint.onPadTouch() }", "onPadTouch = { }", "overlay", 2),
+    ("hint ignores whether touch exploration is on", OVERLAY,
+     "accessibility?.isTouchExplorationEnabled == true", "false", "overlay"),
     ("separator strip included in the direct-touch request", OVERLAY,
      "append(\"Double tap for options.\")",
      "append(\"Double tap for options.\"); DirectTouchClient.claim(context, listOfNotNull(leftArea))",

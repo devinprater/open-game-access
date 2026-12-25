@@ -74,17 +74,19 @@ private class Collector(private val pad: TouchPadRecognizer) {
         pad.onGesture = { gestures.add(it) }
     }
 
-    fun onDown(id: Int, x: Float, y: Float, t: Long) = add(pad.onDown(id, x, y, t))
-    fun onMove(id: Int, x: Float, y: Float, t: Long) = add(pad.onMove(id, x, y, t))
-    fun onUp(id: Int, t: Long) = add(pad.onUp(id, t))
+    fun onDown(id: Int, x: Float, y: Float, t: Long): List<TouchPadAction> = add(pad.onDown(id, x, y, t))
+    fun onMove(id: Int, x: Float, y: Float, t: Long): List<TouchPadAction> = add(pad.onMove(id, x, y, t))
+    fun onUp(id: Int, t: Long): List<TouchPadAction> = add(pad.onUp(id, t))
+    fun onUp(id: Int, t: Long, x: Float, y: Float): List<TouchPadAction> = add(pad.onUp(id, t, x, y))
     fun tick(t: Long): List<TouchPadAction> {
         val newActions = pad.tick(t)
         add(newActions)
         return newActions
     }
 
-    private fun add(newActions: List<TouchPadAction>) {
+    private fun add(newActions: List<TouchPadAction>): List<TouchPadAction> {
         actions.addAll(newActions)
+        return newActions
     }
 
     fun take(): List<TouchPadAction> {
@@ -102,8 +104,8 @@ private fun movementTests() {
         val pad = movementPad()
         val c = Collector(pad)
         c.onDown(1, 0f, 0f, 0)
-        c.onMove(1, 0f, -10f, 10)
-        expect("below threshold presses nothing", c.take().isEmpty())
+        c.onMove(1, 0f, -2f, 10)
+        expect("below threshold and flick floor presses nothing", c.take().isEmpty())
         c.onMove(1, 0f, -25f, 20)
         val a = c.take()
         expect("threshold crossing presses UP immediately", dirPresses(a) == setOf(TouchPadDirection.UP))
@@ -790,8 +792,8 @@ private fun shoulderTests() {
         val c = Collector(pad)
         c.onDown(1, 0f, 100f, 0)
         c.onDown(2, 60f, 100f, 20)
-        c.onMove(1, -10f, 100f, 40)
-        c.onMove(2, 50f, 100f, 45)
+        c.onMove(1, -3f, 100f, 40)
+        c.onMove(2, 57f, 100f, 45)
         expect("2-finger move below threshold fires nothing", c.take().isEmpty())
         expect("below-threshold 2-finger move did not latch", latch.latched.isEmpty())
     }
@@ -852,6 +854,131 @@ private fun separatorStatusTests() {
     ) { spoken.toString() }
 }
 
+private fun flickTests() {
+    println("== quick flicks ==")
+
+    // A short, fast flick fires a swipe before the full travel threshold.
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        val a = c.onMove(1, 0f, -14f, 20)
+        expect("short quick flick fires UP at 14 px in 20 ms", dirPresses(a) == setOf(TouchPadDirection.UP))
+        c.onUp(1, 30)
+        c.take()
+        c.tick(90)
+        expect("flick releases after minimum pulse", dirReleases(c.take()) == setOf(TouchPadDirection.UP))
+        expect("flick gestures as STEP", c.gestures.lastOrNull()?.kind == TouchPadGestureKind.STEP)
+    }
+
+    // The same distance moved slowly is neither a flick nor a swipe.
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        expect("short slow drag below threshold presses nothing", c.onMove(1, 0f, -14f, 400).isEmpty())
+        c.onUp(1, 420)
+        c.tick(600)
+        expect("slow short drag releases nothing", c.take().isEmpty())
+    }
+
+    // A flick after a slow start still counts: the recent sample is fast
+    // even though the stroke average is slow.
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        c.onMove(1, 0f, -2f, 200)
+        expect("flick after a slow start fires UP", dirPresses(c.onMove(1, 0f, -12f, 210)) == setOf(TouchPadDirection.UP))
+    }
+
+    // A flick whose move events coalesced into the lift fires on the up position.
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        expect("flick seen on lift fires UP", dirPresses(c.onUp(1, 25, 0f, -14f)) == setOf(TouchPadDirection.UP))
+        c.tick(120)
+        expect("lift-detected flick releases at minimum pulse", dirReleases(c.take()) == setOf(TouchPadDirection.UP))
+    }
+
+    // Face pad: a quick flick presses its diamond button; a quiet tap is still A.
+    run {
+        val pad = facePad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        expect("face quick flick right fires EAST (B)", facePresses(c.onMove(1, 14f, 0f, 20)) == setOf(TouchPadFace.EAST))
+        c.onUp(1, 40)
+        c.take()
+        val tap = facePad()
+        val c2 = Collector(tap)
+        c2.onDown(1, 0f, 0f, 0)
+        c2.onUp(1, 30)
+        expect("quiet face tap still presses A", facePresses(c2.take()) == setOf(TouchPadFace.SOUTH))
+    }
+
+    // Quick diagonal flick decomposes into both cardinals, as a long one does.
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        expect(
+            "quick diagonal flick presses UP+RIGHT",
+            dirPresses(c.onMove(1, 10f, -10f, 20)) == setOf(TouchPadDirection.UP, TouchPadDirection.RIGHT),
+        )
+    }
+
+    // Swipe-and-hold is unaffected: a flick that stays down holds.
+    run {
+        val pad = movementPad()
+        val c = Collector(pad)
+        c.onDown(1, 0f, 0f, 0)
+        expect("flick presses UP", dirPresses(c.onMove(1, 0f, -14f, 20)) == setOf(TouchPadDirection.UP))
+        expect("flick stays held at 400 ms", c.tick(400).isEmpty())
+        c.onUp(1, 400)
+        expect("held flick releases on lift", dirReleases(c.take()) == setOf(TouchPadDirection.UP))
+        expect("held flick gestures as HOLD", c.gestures.lastOrNull()?.kind == TouchPadGestureKind.HOLD)
+    }
+}
+
+private fun directTouchHintTests() {
+    println("== direct touch hint ==")
+
+    run {
+        val hint = DirectTouchHint(delayMs = 1000)
+        hint.start(touchExplorationEnabled = true, nowMs = 0)
+        expect("armed when touch exploration is on", hint.armed)
+        expect("not due before the delay", !hint.due(999))
+        expect("due when the delay passes", hint.due(1000))
+        expect("never due twice", !hint.due(5000))
+        expect("spoken is final", hint.state == DirectTouchHint.State.SPOKEN)
+    }
+    run {
+        val hint = DirectTouchHint(delayMs = 1000)
+        hint.start(true, 0)
+        hint.onPadTouch()
+        expect("a pad touch disarms the hint", !hint.armed)
+        expect("disarmed hint never fires", !hint.due(5000))
+        expect("disarmed state is SEEN", hint.state == DirectTouchHint.State.SEEN)
+    }
+    run {
+        val hint = DirectTouchHint(delayMs = 1000)
+        hint.start(false, 0)
+        expect("no touch exploration means no hint", !hint.armed && !hint.due(5000))
+        expect("no-reader state is SEEN", hint.state == DirectTouchHint.State.SEEN)
+    }
+    run {
+        val hint = DirectTouchHint(delayMs = 1000)
+        hint.start(true, 0)
+        hint.start(true, 500)
+        expect("starting twice does not reset the clock", hint.due(1000))
+    }
+    expect(
+        "hint text names Open Game Access and SandFly settings",
+        "Open Game Access" in DirectTouchHint.HINT_TEXT && "SandFly settings" in DirectTouchHint.HINT_TEXT,
+    )
+}
+
 private fun cancelTests() {
     println("== cancel ==")
     val pad = movementPad()
@@ -868,6 +995,8 @@ private fun cancelTests() {
 fun main() {
     movementTests()
     faceTests()
+    flickTests()
+    directTouchHintTests()
     shoulderTests()
     separatorStatusTests()
     cancelTests()
