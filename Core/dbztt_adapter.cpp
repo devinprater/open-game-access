@@ -926,7 +926,6 @@ static void ResetMenuWatch(void)
 /// One-time entry announcement on screen change, and the row line on cursor change.
 static void MenuWatch(void)
 {
-    static bool s_primed = false; (void) s_primed;
     MenuState m;
     ReadMenu(&m);
     if (m.kind == kMenuNone) {
@@ -943,17 +942,9 @@ static void MenuWatch(void)
     g_menuPanel = m.panel;
     if (!moved) return;
     char line[256];
-    if (entered) {
-        if (m.kind == kMenuPause) MenuStateLine(m, line, sizeof line);
-        else if (m.kind == kMenuRoster || m.kind == kMenuCharCustom || m.kind == kMenuCustomize ||
-                 m.kind == kMenuPostBattle || m.kind == kMenuLobby)
-            MenuStateLine(m, line, sizeof line);
-        else MenuStateLine(m, line, sizeof line);
-        Say(line, "menu", oga::Priority::Normal);
-    } else {
-        MenuRowLine(m, line, sizeof line);
-        Say(line, "menu", oga::Priority::Normal);
-    }
+    if (entered) MenuStateLine(m, line, sizeof line);
+    else MenuRowLine(m, line, sizeof line);
+    Say(line, "menu", oga::Priority::Normal);
 }
 
 // ---------------------------------------------------------------------------
