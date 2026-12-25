@@ -826,13 +826,13 @@ int main(void) {
             put32(0x08B63CD8u, layer);
             put32(layer + 0x40, 0x08A8E1E8u);
             put32(layer + 0x14, 0x0959BB80u);
-            put32(0x08E33C9C, cs);
+            put32(layer + 0x29Cu, cs);
             put32(cs + 0x78, (uint32_t) mode);
             put32(cs + 0x90, (uint32_t) sel);
             put32(cs + 0x9C, (uint32_t) customCur);
             put32(cs + 0x68, 0x08E33A74u);
             if (pname) pututf16(0x08E33A74u + 4u, pname); else put32(cs + 0x68, 0u);
-            put32(0x08E33CC0, 0x0959BD00u);
+            put32(layer + 0x2C0u, 0x0959BD00u);
             put32(0x0959BD00u + 0x90, 1);
         };
         buildCustSelect(1, 0, 0, "1111111111");
@@ -923,10 +923,31 @@ int main(void) {
         buildLobbyFlow(1, 1, 17, "1111111111"); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Videl.") == 0, "training-flow roster row change");
         buildLobbyFlow(2, 1, 0, "1111111111");
+        put32(0x097CFA80u + 0x94u, 1);
         CHECK(oga::AT(&h), "attach for select form in lobby flow");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Form. Form 2.") == 0,
+              "lobby-flow select form names the form cursor");
+        put32(0x097CFA80u + 0x94u, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Form 3.") == 0,
+              "lobby-flow select form cursor change");
+        put32(0x097CFA80u + 0x78u, 3); put32(0x097CFA80u + 0x98u, 1);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Color. Color 2.") == 0,
+              "lobby-flow select color names the color");
+        put32(0x097CFA80u + 0x98u, 4); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range color cursor refuses");
+        // Select Form / Select Color sub-panels in the Customize flow are not reached
+        // live: the screen still refuses honestly.
+        buildCustSelect(2, 0, 0, "1111111111");
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
-              "lobby-flow select form refuses the menu key");
+              "customize-flow mode 2 is refused (not reached live)");
+        buildCustSelect(3, 0, 0, "1111111111");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "customize-flow mode 3 is refused (not reached live)");
         // An unknown layer vtable is not a menu.
         clearRam(); setFingerprints();
         put32(0x08B63CD8u, 0x08E33A00u);
@@ -1063,6 +1084,28 @@ int main(void) {
               "lobby summary entry names OK?");
         buildFreeFlow(5, 0, 4, 0); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "1P.") == 0, "lobby summary row change");
+        // Select Form / Select Color in the Free Battle flow: modes 2 and 3, cursors at
+        // fc+0x94 (form) and fc+0x98 (color); measured live (dumps fm0..fm2, f_col).
+        buildFreeFlow(2, 0, 0, 0);
+        put32(0x09624040u + 0x94u, 0);
+        CHECK(oga::AT(&h), "attach for free battle select form");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Form. Form 1.") == 0,
+              "free battle select form entry names the form cursor");
+        put32(0x09624040u + 0x94u, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Form 3.") == 0,
+              "free battle select form cursor change");
+        put32(0x09624040u + 0x78u, 3); put32(0x09624040u + 0x98u, 1);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Color. Color 2.") == 0,
+              "free battle select color names the color");
+        put32(0x09624040u + 0x98u, 3); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Color 4.") == 0,
+              "free battle select color cursor change");
+        put32(0x09624040u + 0x94u, 6); put32(0x09624040u + 0x78u, 2);
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range form cursor refuses");
         // MAP SELECT stage carousel: mode 7, static cursor 0x08E33E4C, 11 slots.
         buildFreeFlow(7, 0, 4, 0);
         put32(0x08E33E4Cu, 2);
@@ -1112,6 +1155,81 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
               "unknown free battle mode refuses");
+
+        // Customize 1..3 / Distribute D-Points screens (mode 0xFFFFFFFF, custom-panel
+        // cursor +0x9C = 0 Distribute, 1..3 Customize N). The stat gauges come from the
+        // layer-relative stat panel (+0x2D0): widget +0x74 attack, +0x78 defense,
+        // +0x7C technic; each widget maps its raw value through its pair table. The
+        // D-points panel is layer +0x2C8 (+0x2C4 pool, +0x2C8 now, +0x2CA ability limit).
+        auto buildCustomStat = [](int cc) {
+            clearRam(); setFingerprints();
+            uint32_t layer = 0x08E33A00u, cs = 0x095A0500u;
+            put32(0x08B63CD8u, layer);
+            put32(layer + 0x40, 0x08A8E1E8u);
+            put32(layer + 0x14, 0x0959BB80u);
+            put32(layer + 0x29Cu, cs);
+            put32(cs + 0x78, 0xFFFFFFFFu);
+            put32(cs + 0x9C, (uint32_t) cc);
+            uint32_t dp = 0x0959C000u, sp = 0x0959C4C0u;
+            put32(layer + 0x2C8u, dp);
+            put32(layer + 0x2D0u, sp);
+            put32(dp + 0x2B4u, 0);
+            put32(dp + 0x2C4u, 4555);
+            put16(dp + 0x2C8u, 0);
+            put8(dp + 0x2CAu, 2);
+            put32(0x08A7F708u, 0x08A80000u);
+            put8(0x08A80000u + 0x4D0Du, 0);
+            put16(0x08A764A0u, 10000);
+            uint32_t wtab = 0x09630000u;
+            uint32_t seg[4] = { 0x09631000u, 0x09631100u, 0x09631200u, 0x09631300u };
+            uint32_t widgets[4] = { 0x09650000u, 0x09650020u, 0x09650040u, 0x09650060u };
+            for (int i = 0; i < 4; i++) {
+                put32(wtab + (uint32_t) i * 8u, (uint32_t) i);
+                put32(wtab + (uint32_t) i * 8u + 4u, seg[i]);
+                put32(widgets[i], seg[0]);
+                put32(widgets[i] + 4u, wtab);
+                put32(widgets[i] + 8u, 0x09641000u + (uint32_t) i * 0x100u);
+                put32(widgets[i] + 0xCu, 4);
+                put32(sp + 0x70u + (uint32_t) i * 4u, widgets[i]);
+            }
+        };
+        buildCustomStat(3);
+        put32(0x09650020u, 0x09631200u);   // attack = key 2
+        put32(0x09650040u, 0x09631000u);   // defense = key 0
+        put32(0x09650060u, 0x09631100u);   // technic = key 1
+        CHECK(oga::AT(&h), "attach for customize stat screen");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Customize 3. Attack 2, defense 0, technique 1. Ability limit 2. "
+              "Character D-points 0 of 10000.") == 0,
+              "customize stat screen speaks the gauge values, ability limit and D-points");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Customize 3. Attack 2, defense 0, technique 1. Ability limit 2. "
+              "Character D-points 0 of 10000.") == 0,
+              "WhereAmI on the customize stat screen re-reads the values");
+        buildCustomStat(0);
+        CHECK(oga::AT(&h), "attach for distribute D-points screen");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Distribute D-Points. D-points 4555. Ability limit 2. Character D-points 0 of 10000.") == 0,
+              "distribute D-points screen speaks the pool, ability limit and D-points");
+        // A gauge whose current value matches no pair refuses its value in words.
+        buildCustomStat(2);
+        put32(0x09650020u, 0);
+        CHECK(oga::AT(&h), "attach for unreadable stat gauge");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Customize 2. Stat values not readable.") == 0,
+              "unreadable stat gauge refuses the values in words");
+        // The old static CS/CU pointers are NOT consulted: a layer-relative context is
+        // required, so a fixture that only fills the old static fails closed.
+        buildCustomStat(3);
+        put32(0x08E33C9C, 0x095A0500u);
+        put32(0x08E33A00u + 0x29Cu, 0u);
+        CHECK(oga::AT(&h), "attach for layer-relative refusal");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "a missing layer-relative cs ctx refuses (old static ignored)");
     }
 
     // ---- 16. fighter identity: names from the game's own character -> name chain ----

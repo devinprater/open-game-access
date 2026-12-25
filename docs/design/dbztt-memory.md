@@ -507,3 +507,26 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
 The adapter only reads RAM and never writes it. The forced-WIN probe used the
 debugger to zero enemy HP solely to observe the game's WIN result screen; that was a
 research probe, not adapter behaviour.
+
+## Menu reader additions (t_bfeb2eb2; live-verified; docs/research/dbztt-menus.md)
+
+| constant | address / offset | meaning |
+|---|---|---|
+| `CS_CTX_REL` / `CU_CTX_REL` | `layer+0x29C` / `layer+0x2C0` | character-select ctx / Customize submenu ctx — ALWAYS layer-relative: the old statics `0x08E33C9C`/`0x08E33CC0` only matched a layer at `0x08E33A00` and read 0 when the layer moved to `0x08E33C00` |
+| `DP_PANEL_REL` / `STAT_PANEL_REL` | `layer+0x2C8` / `layer+0x2D0` | Customize D-points/ability panel (live `0x0959C000`), stat-gauge panel (live `0x0959C4C0`) |
+| `FORM_CUR` / `COLOR_CUR` | `+0x94` / `+0x98` on the Free Battle `fc` and lobby-flow `gc` contexts | Select Form cursor (0..5, FORM_MAX 6) / Select Color cursor (0..3, COLOR_MAX 4) |
+| `DP_POOL` / `DP_NOW` / `DP_LIMIT` | `+0x2C4` u32 / `+0x2C8` u16 / `+0x2CA` u8 on the D panel | apportioned D-points (4555) / Character D-Points now (0) / Ability Limit cap (2) |
+| `STAT_MGR_PTR` / `ABILITY_TBL` | `0x08A7F708` / `0x08A764A0` | D-point limit index source / ushort[6] limit table (10000,10000,10000,10000,15000,20000) |
+| gauge widget (`sp+0x70` dpoint, `+0x74` attack, `+0x78` defense, `+0x7C` technic) | `[0]` current segment ptr, `[1]` pair table, `[2]` node, `[3]` pair count | pair table maps raw stat value -> gauge segment pointer; reading the key whose value equals `[0]` gives the drawn stat number (FUN_08a3c458 / FUN_08a3c320) |
+| `VT_FREEBTL` mode 2 / 3 | `fc+0x78` | Select Form / Select Color in Free Battle flow (live `r9`, `f_c0`) |
+| `VT_LOBBYFLOW` mode 2 / 3 | `gc+0x78` | Select Form / Select Color in Training/lobby flow (dumps `t9`, `t14`) |
+| `VT_CHARSEL` mode `0xFFFFFFFF` | `cs+0x9C` 0..3 | Distribute D-Points (0) / Customize 1..3 stat screens (1..3) |
+| Color name table | message ids 496..499 | `Color 1`..`Color 4` (game's own labels) |
+
+Live grades: Free Battle form cursors 0/1/2 (`fm0..fm2`), color cursor 2 (`f_col`),
+Training form/color cursors (`t9`, `t14`), Customize 3 stats and Distribute D-Points
+(`cust3`, `dist1`) all speak the values seen on screenshots `fm1s`, `fm2s`, `f_c0`,
+`c_d2`, `d_l`, `b6`. Form NAMES and LOBBY per-slot values remain scoped negatives
+(see docs/research/dbztt-menus.md); MAP SELECT settings values, Multiplayer and
+menu tutorial overlays remain scoped negatives from the prior card. Host suite 373
+checks, 0 failed; live proof over the dumps above.

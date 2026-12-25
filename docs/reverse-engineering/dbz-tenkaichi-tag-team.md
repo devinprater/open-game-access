@@ -5503,3 +5503,45 @@ live cutscene objects, not by diffing the text corpus:
 Live proof: `dbztt-live-proof` over the cutscene, tutorial and mission dumps reads
 the exact on-screen lines; host suite 350 checks, 0 failed. Full record:
 `docs/research/dbztt-story.md`.
+
+# 2026-12-25 — REMAINING MENUS session: layer-relative contexts, form/color cursors, stat gauges
+
+This is the follow-up menu card (`t_bfeb2eb2`). Full findings and negatives:
+`docs/research/dbztt-menus.md`; constants: `docs/design/dbztt-memory.md`.
+
+## Measured live
+
+- **Layer-relative Customize contexts.** The previous card's statics `0x08E33C9C`
+  (cs) and `0x08E33CC0` (cu) are layer child-table slots, not globals: the Customize
+  layer moved from `0x08E33A00` (old dumps) to `0x08E33C00` (this boot) and the old
+  statics read 0. Real offsets `layer+0x29C` (cs), `layer+0x2C0` (cu), `layer+0x2C8`
+  (D-points panel), `layer+0x2D0` (stat-gauge panel) match both. Adapter fixed and
+  host-tested with a refusal when the layer-relative slot is empty.
+- **Select Form / Select Color** (Free Battle vt `0x08A83C50`, and Training vt
+  `0x08A8FEB8`): modes 2 and 3; form cursor `fc/gc + 0x94` (right/left, wraps
+  0..2 for Goku on this save; SS3 locked and skipped), color cursor `fc/gc + 0x98`
+  (up/down, wraps 0..2 for Goku SS2; Color 1..3). Training dumps t9/t14 confirm
+  the same offsets. Color labels are message ids 496..499. Form NAMES are a
+  scoped negative: no RAM field or LUI node carries the label id; the nodes named
+  `formname`/`f_name_*` are byte-identical across cursor 0/1/2, so the renderer
+  computes the label at draw time from tables not yet mapped.
+- **Customize stat screens** (mode `0xFFFFFFFF`, `cs+0x9C` = 0 Distribute / 1..3
+  Customize N): decompiled `FUN_08a3c458` + `FUN_08a44ccc`. Gauges are widgets at
+  `sp+0x70..0x7C` whose pair table maps raw stat value -> gauge segment pointer;
+  reading `[0]` back through the pair table gives the drawn number (live Goku
+  Customize 3: 0/0/0). D-points panel: `+0x2C4` pool 4555, `+0x2C8` now 0,
+  `+0x2CA` ability limit 2, limit 10000 from table `0x08A764A0` indexed via the
+  manager byte at `0x08A7F708+0x4D0D`. Live screenshots `d_l`, `b6`, `b5` agree.
+- **LOBBY per-slot values — scoped negative.** Decompiled `FUN_08a0e210`: slots
+  fetched via the layer vtable method `+0xAC` (index < `layer+0xDC` = 4); slot
+  fields `+0x40` chara, `+0x44` player/CPU, `+0x48` team, `+0x4C` random (`?`),
+  `+0x58` slot id vs focused `layer+0x68`. The LOBBY screen layer was found
+  (`0x08E35A40`, vtable `0x08A745F0`), but no slot array was located in RAM and
+  the vtable method pointer was not resolved; rows keep speaking labels only.
+- **Unchanged negatives**: MAP SELECT settings values, Multiplayer (WLAN dialog),
+  Customize-flow Select Form/Color (modes 2/3 never reachable; buttons swept),
+  "About" tutorial overlay on menus (`TUT_PTR` is 0 in `cz1/cz2`, different object),
+  Training-flow LOBBY OK? screen (only Free Battle mode 5 reached).
+
+Live proof (`dbztt-live-proof`) over fm0..fm2, f_col, t9, t14, cust3, dist1,
+lobby_live speaks the lines above; host suite 373 checks, 0 failed.

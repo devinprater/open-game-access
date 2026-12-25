@@ -277,3 +277,140 @@ vtable 0x08A84748 with the dialog overlay). PPSSPP's WLAN switch is off and the
 Ad Hoc mode needs a peer, so the Multiplayer menu itself was not entered and nothing
 about its screens is claimed. The main menu row and its description ARE read; the
 refusal is honest.
+
+## t_bfeb2eb2: layer-relative contexts, Select Form / Select Color, Customize stats
+
+### ⛔ The Customize-flow pointers were FIXED STATICS and moved between boots
+
+The menu card's constants `CS_CTX_PTR = 0x08E33C9C` and `CU_CTX_PTR = 0x08E33CC0`
+were absolute addresses that happened to be the layer object's child-table slots in
+the measured boot (layer object `0x08E33A00`). In the next boot the Customize layer
+sat at `0x08E33C00` and `0x08E33C9C` read **0** while the real cs ctx pointer was at
+`0x08E33E9C`. Both boots have the same layer-relative slots:
+
+```
+layer + 0x29C -> character-select ctx   (cs; mode +0x78, sel +0x90, custcur +0x9C)
+layer + 0x2C0 -> Customize submenu ctx   (cu; active +0x90 == 4, cursor +0x8C)
+layer + 0x2C8 -> D-points / ability-limit panel (dp)
+layer + 0x2D0 -> stat-gauge panel       (sp)
+```
+
+The adapter now derives all four from the active layer, so it works on both boots;
+a fixture that only fills the old static refuses (host-tested). Old dumps
+`czend/csc*/bk1/g*` confirm the same offsets (layer `0x08E33A00`).
+
+### Select Form (mode 2) and Select Color (mode 3) — reached in the battle flows
+
+Reached live in the **Free Battle flow** (vt `0x08A83C50`, ctx = R32(layer+0x70)):
+roster -> cross -> **mode 2** Select Form -> cross -> **mode 3** Select Color ->
+cross -> mode 4 (Custom / Default / Customize 1..3 loadout rows; its cursor is
+`fc+0x9C`, 0..3, wraps: Default(0)/Customize 1..3).
+
+- **Form cursor**: `fc + 0x94`, 0-based. Right/left move it (0->1->2), it wraps
+  2 -> 0 for Goku on this save; up/down do not move it. Screenshots `fm1s/fm2s`
+  match cursor 1 = Super Saiyan, 2 = Super Saiyan 2; the panel draws four tiles
+  (base, SS, SS2, SS3) but SS3 was locked on this save and skipped by the cursor
+  (same save-dependence as the roster/stages). The form label bar showed
+  "Super Saiyan 2" at cursor 2 and is blank at base form.
+- **Color cursor**: `fc + 0x98`, 0-based. Up/down move it and wrap 0..2 for Goku
+  SS2 (Color 1..3 in `f_c0`, `f_c1b`, `c_d1`, `c_d2`); left/right do not move it.
+  The rows are the game's own labels `Color 1`..`Color 4` (message ids 496..499).
+  Gohan (dump `t14`) showed only Color 1 / Color 2 — the count is per character.
+- Same fields in the **Training / lobby flow** (vt `0x08A8FEB8`): grid ctx `gc`
+  modes 2/3, cursors `gc+0x94` (form) and `gc+0x98` (color). Dumps `t9` (mode 2,
+  cursor 0) and `t14` (mode 3, cursor 0) verify the same layout.
+- Adapter speech: `Select Form. Form N.` (1-based) and `Select Color. Color N.`
+  (1-based via the measured label table). Out-of-range cursors refuse.
+- **Scoped negative — form NAMES.** Searched: (a) live dumps at form cursor
+  0/1/2 (`fm0/fm1/fm2`, `fx0/fx1`) diffed across the whole 24 MiB RAM — no word or
+  halfword stepped to a form-name message id (1096..1098) or to the character/name
+  indices; (b) the live LUI nodes named `formname` and `f_name_01/02` are byte-for-
+  byte IDENTICAL across fm0/fm1/fm2 (their text is not stored in the node; the
+  renderer computes the label at draw time); (c) the variant/name tables found
+  (`0x08A73F60` rows, `0x08A7F294` name-id table, `0x08A72100` VAR_MSG) do not map
+  a form cursor to a form-name id for the measured roster (row 0 = [0,1,2,3] did
+  not resolve to Goku/Super Saiyan/SS2/SS3). The adapter speaks the form NUMBER,
+  never a guessed name. The 13-name form vocabulary (`Super Saiyan`, `Super Saiyan
+  2`, `Super Saiyan 3`, `Post-Transformation`, `1st..3rd Form`, `Final Form`,
+  `Full Power`, `Perfect Form`, `Perfect`, `Gohan Absorbed`, `Legendary Super
+  Saiyan`, ids 1096..1108) is resident in the message table but the per-character
+  list was not located.
+- **Scoped negative — Customize-flow sub-panels.** The Customize flow (`0x08A8E1E8`)
+  exposed only mode 1 (roster), mode 4 (Custom panel) and mode `0xFFFFFFFF`
+  (the opened screen); start/select/triangle/square/L/R were pressed at roster and
+  no mode 2/3 appeared (dumps `bk1`, `g1..g3`, `csc*`, `cz*`, `cust3`, `dist1`).
+  The adapter refuses modes 2/3 honestly in that flow.
+
+### Customize 1..3 stat screens and Distribute D-Points
+
+In the Customize flow mode `0xFFFFFFFF` means the opened row's own screen, named by
+`cs+0x9C`: 0 = Distribute D-Points, 1 = Customize 1, 2 = Customize 2, 3 = Customize 3.
+
+- **Stat gauges** live on the layer-relative stat panel `sp = R32(layer+0x2D0)`
+  (live `0x0959C4C0`): widget pointers `sp+0x70` dpoint, `sp+0x74` attack,
+  `sp+0x78` defense, `sp+0x7C` technic. Each widget is `[0]` current mapped value
+  pointer, `[1]` pair table, `[2]` gauge node, `[3]` pair count (decompiled
+  `FUN_08a3c458`). The pair table maps the raw stat number (key) to the gauge
+  segment object (value); `FUN_08a3c458` looks the segment up from
+  `FUN_08a3c320(panel, stat)` and stores it in `[0]`. Reading `[0]` back through
+  the pairs gives the same number the game draws, **without measuring bars**.
+  Live on Customize 3 (`cust3`, screenshot `d_l`): Attack 0, Defense 0,
+  Technique 0 — matching the empty bars on the photographed screen.
+- **D-points / ability panel** `dp = R32(layer+0x2C8)` (live `0x0959C000`):
+  `+0x2C4` u32 apportioned D-points (live 4555), `+0x2C8` u16 Character D-Points
+  now (live 0), `+0x2CA` u8 Ability Limit cap (live 2), and the Character D-Points
+  limit from `ABILITY_TBL(0x08A764A0)[index]` where `index = byte[R32(0x08A7F708)
+  + 0x4D0D + (R32(dp+0x2B4) & 0xFF)]` (live 10000; table measured
+  `10000,10000,10000,10000,15000,20000`) — decompiled `FUN_08a44ccc`.
+  Live on `dist1` (screenshot `b6`): "D 4555", "0 / 10000", ability cap 2.
+- Adapter speech:
+  `Customize 3. Attack 0, defense 0, technique 0. Ability limit 2. Character
+  D-points 0 of 10000.` and `Distribute D-Points. D-points 4555. Ability limit 2.
+  Character D-points 0 of 10000.` An unreadable gauge refuses with
+  `Stat values not readable.` (host-tested).
+
+### LOBBY summary per-slot values — scoped negative (slot list is vtable-dispatched)
+
+Decompiled the LOBBY summary layout `FUN_08a0e210`: `param_1+0xDC` = slot count (4);
+each slot is fetched through the layer vtable method at vtable `+0xAC` with the
+slot index; slot fields `+0x40` character index, `+0x44` player/CPU, `+0x48` team
+(0/1), `+0x4C` random flag (draws message id `0x1EB`, the `?` rows), `+0x58` slot
+id compared against the focused row id `param_1+0x68`. The screen layer itself was
+located (`0x08E35A40` in `lobby_live`: `+0x40` vtable `0x08A745F0`, `+0xDC` = 4,
+`+0x68` = focused slot), but **the slot array was not located**: no pointer array
+in the layer or flow context produced the four slot records, and the vtable method
+body was not resolved (the vtable table at `0x08A745F0` does not carry a simple
+function pointer at `+0xAC`). So the LOBBY rows still speak row labels only
+(`1P`..`4P`, `OK?`); per-slot fighter name / CPU level / team letter remain unscoped
+and are not guessed.
+
+### Other scoped negatives carried forward (re-checked, unchanged)
+
+- **MAP SELECT settings VALUES** (Time Limit, Senzu A/B, Music): row names only;
+  no value fields located in the settings screen context.
+- **Multiplayer menu**: entering raises the WLAN-off dialog; not enterable in
+  single-instance emulation.
+- **"About ..." tutorial overlay pages on menus**: `TUT_PTR` (`0x08AEF84C`) is 0
+  in the Customize tutorial dumps `cz1/cz2`, so the menu overlay is a different
+  object from the field tutorial popup the story card reads; the underlying menu
+  still speaks. Overlay text remains unread.
+- **Training-flow LOBBY "OK?" screen**: only reached in the Free Battle flow (mode 5);
+  no Training-flow LOBBY OK? screen was reached.
+
+### Verification (live dumps through the real adapter)
+
+```
+fm0/fm1/fm2 (Free Battle Select Form, cursors 0/1/2)  -> Select Form. Form 1. / Form 2. / Form 3.
+f_col       (Free Battle Select Color, cursor 2)      -> Select Color. Color 3.
+t9          (Training-flow Select Form, cursor 0)     -> Select Form. Form 1.
+t14         (Training-flow Select Color, cursor 0)    -> Select Color. Color 1.
+cust3       (Customize 3, Goku, 0/0/0 bars)           -> Customize 3. Attack 0, defense 0, technique 0.
+                                                         Ability limit 2. Character D-points 0 of 10000.
+dist1       (Distribute D-Points, D 4555)             -> Distribute D-Points. D-points 4555. Ability limit 2.
+                                                         Character D-points 0 of 10000.
+lobby_live  (LOBBY summary, OK? focused)              -> Lobby. OK?, 5 of 5.
+```
+
+Screenshots: `fm1s.png`, `fm2s.png`, `f_c0.png`, `f_c1b.png`, `c_d1.png`, `c_d2.png`,
+`b5.png` (Custom panel + Ability Limit/D-Points), `d_l.png` (Customize 3 stats),
+`b6.png` (Distribute D-Points). Host suite 373 checks, 0 failed.

@@ -1349,8 +1349,21 @@ constexpr uint32_t LAYER_PTR      = 0x08B63CD8u;  // static -> active UI layer (
 constexpr uint32_t VT_MAINMENU    = 0x08A84748u;  // layer+0x40 vtable: Main Menu
 constexpr uint32_t VT_CHARSEL     = 0x08A8E1E8u;  // Customize-flow screen vtable
 constexpr uint32_t VT_LOBBYFLOW   = 0x08A8FEB8u;  // Training / Free Battle flow vtable
-constexpr uint32_t CS_CTX_PTR     = 0x08E33C9Cu;  // static -> character-select ctx (Customize flow)
-constexpr uint32_t CU_CTX_PTR     = 0x08E33CC0u;  // static -> Customize submenu ctx
+// The Customize-flow contexts are reached through the ACTIVE LAYER's own child
+// table, not fixed statics: the layer object itself moves between boots/screens
+// (measured layer 0x08E33A00 in one boot and 0x08E33C00 in the next), so the old
+// static addresses 0x08E33C9C / 0x08E33CC0 read zero in the second boot. Every
+// offset below is layer-relative and matches both measurements.
+constexpr uint32_t CS_CTX_REL     = 0x29Cu;       // layer -> character-select ctx (Customize flow)
+constexpr uint32_t CU_CTX_REL     = 0x2C0u;       // layer -> Customize submenu ctx
+constexpr uint32_t DP_PANEL_REL   = 0x2C8u;       // layer -> Customize D-points / ability-limit panel
+constexpr uint32_t STAT_PANEL_REL = 0x2D0u;       // layer -> Customize stat-gauge panel
+constexpr uint32_t FORM_CUR       = 0x94u;        // grid ctx -> Select Form cursor (0..forms-1)
+constexpr uint32_t COLOR_CUR      = 0x98u;        // grid ctx -> Select Color cursor (0..3)
+constexpr int      FORM_MAX       = 6;            // the game's per-character form lists hold <= 6 entries
+constexpr int      COLOR_MAX      = 4;            // "Color 1".."Color 4" (message ids 496..499)
+constexpr uint32_t STAT_MGR_PTR   = 0x08A7F708u;  // shared UI manager (point-limit index)
+constexpr uint32_t ABILITY_TBL    = 0x08A764A0u;  // ushort[6] point-limit table (measured 10000,10000,10000,10000,15000,20000)
 constexpr uint32_t M_CTX          = 0x14u;        // layer -> active screen context
 constexpr uint32_t M_ROW          = 0x70u;        // main-menu cursor row (0..3 within the 4 visible rows)
 constexpr uint32_t M_WIN          = 0x74u;        // 5-slot scroll window; win[0] = first visible item index
@@ -1410,6 +1423,8 @@ static const char* const kStageRows[11] = {
 // up/down and watching the highlight photograph (dumps w0..w3, x0..x3, y0).
 static const char* const kStageSettingRows[4] = {
     "Time Limit", "Senzu Beans, Team A", "Senzu Beans, Team B", "Music" };
+// Select Color rows: the game's own labels (message ids 496..499 are "Color 1".."Color 4").
+static const char* const kColorRows[4] = { "Color 1", "Color 2", "Color 3", "Color 4" };
 
 // Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
 // and reading each name plate photographed at the highlighted cell (the roster
@@ -1448,6 +1463,10 @@ enum MenuKind {
     kMenuLobbyOk,      // Free Battle LOBBY summary: 1P..4P, OK? (5 rows)
     kMenuStageSel,     // MAP SELECT stage carousel: 11 stage slots
     kMenuStageSettings,// MAP SELECT right-hand settings rows (4 rows, values not read)
+    kMenuFormSel,      // CHARACTER SELECT right panel "Select Form": form tiles
+    kMenuColorSel,     // CHARACTER SELECT right panel "Select Color": Color 1..4
+    kMenuDistribute,   // Customize 1..3 flow: Distribute D-Points screen
+    kMenuCustomStat,   // Customize 1..3 flow: stat screen (attack/defense/technic, D-points)
     kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
 };
 
@@ -1459,7 +1478,69 @@ struct MenuState {
     int panel;         // lobby: focused player panel 0..3
     char playerName[24];
     const char* row;   // resolved row text (may be nullptr for a locked roster slot)
+    bool haveStats;    // Customize stat screen: the three gauge values resolved
+    int  atk, def, tec;
+    bool haveD;        // Customize D-points panel values resolved
+    int  dPool;        // apportioned D-points (the "D <n>" readout)
+    int  dNow;         // Character D-Points now
+    int  dMax;         // Character D-Points limit (10000 on the measured save)
+    int  abilityLimit; // Ability Limit cap (2 on the measured save)
 };
+
+/// One gauge widget: [0] = current mapped value pointer, [1] = pair table, [2] = node,
+/// [3] = pair count. The pair table maps the raw stat value (key) to the displayed gauge
+/// segment (value pointer). FUN_08a3c458 sets [0] from the table lookup of
+/// FUN_08a3c320(panel, stat) and the node at [2]; reading the pair that matches [0] gives
+/// the SAME number the game draws, without measuring bar pixels.
+static bool ReadGaugeVal(uint32_t widget, int* out)
+{
+    if (!InRam(widget) || widget + 0x10u >= RAM_FULL_HI) return false;
+    uint32_t cur   = R32(widget);
+    uint32_t table = R32(widget + 4u);
+    uint32_t node  = R32(widget + 8u);
+    uint32_t count = R32(widget + 0xCu);
+    if (!InRam(table) || !InRam(node) || count == 0u || count > 16u || cur == 0u) return false;
+    if (table + count * 8u >= RAM_FULL_HI) return false;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t key = R32(table + i * 8u);
+        uint32_t val = R32(table + i * 8u + 4u);
+        if (val == cur) {
+            if (key > 99u) return false;
+            *out = (int) key;
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Read the shared Customize D-points panel: +0x2c4 = apportioned D-points, +0x2c8 (u16) =
+/// Character D-Points now, +0x2ca (u8) = Ability Limit cap, and the limit table indexed by
+/// the manager's point-limit byte for the selected character. Fails closed on any
+/// implausible value (the fields are validated together, like the gauge pairs).
+static bool ReadDPanel(uint32_t dp, MenuState* m)
+{
+    if (!InRam(dp) || dp + 0x2d0u >= RAM_FULL_HI) return false;
+    uint32_t pool  = R32(dp + 0x2c4u);
+    uint32_t now   = R16(dp + 0x2c8u);
+    uint32_t limit = R8(dp + 0x2ca);
+    if (pool > 9999999u || limit > 99u) return false;
+    uint32_t max = 10000u;
+    uint32_t mgr = R32(STAT_MGR_PTR);
+    uint32_t sel = R32(dp + 0x2b4u) & 0xFFu;
+    if (InRam(mgr) && mgr + 0x4d0du + 0x40u < RAM_FULL_HI) {
+        uint32_t idx = R8(mgr + 0x4d0du + sel);
+        if (idx < 6u) {
+            uint32_t v = R16(ABILITY_TBL + idx * 2u);
+            if (v >= 1000u && v <= 99999u) max = v;
+        }
+    }
+    m->haveD = true;
+    m->dPool = (int) pool;
+    m->dNow = (int) now;
+    m->dMax = (int) max;
+    m->abilityLimit = (int) limit;
+    return true;
+}
 
 static void ReadU16Ascii(uint32_t node, char* out, size_t cap)
 {
@@ -1562,7 +1643,7 @@ static void ReadMenu(MenuState* m)
         return;
     }
     if (vt == VT_CHARSEL) {
-        uint32_t cs = R32(CS_CTX_PTR);
+        uint32_t cs = R32(layer + CS_CTX_REL);
         if (!InRam(cs)) return;
         uint32_t mode = R32(cs + M_MODE);
         if (mode == 1u) {
@@ -1594,7 +1675,7 @@ static void ReadMenu(MenuState* m)
         }
         // Customize submenu (Customize Character / Item Shop): the character-select
         // ctx is resident but neither list mode is active; its own ctx carries the cursor.
-        uint32_t cu = R32(CU_CTX_PTR);
+        uint32_t cu = R32(layer + CU_CTX_REL);
         if (InRam(cu) && R32(cu + CU_ACTIVE) == 4u) {
             uint32_t c = R32(cu + CU_CUR);
             if (c < 2u) {
@@ -1606,7 +1687,40 @@ static void ReadMenu(MenuState* m)
                 return;
             }
         }
-        m->kind = kMenuUntracked;   // Select Form / Select Color and other sub-panels
+        // Customize 1..3 / Distribute D-Points screens: mode 0xFFFFFFFF and the
+        // custom-panel cursor +0x9C names the open row (0 Distribute, 1..3 Customize N).
+        if (mode == 0xFFFFFFFFu) {
+            uint32_t cc = R32(cs + M_CUSTCUR);
+            if (cc < 4u) {
+                if (cc == 0u) {
+                    m->kind = kMenuDistribute;
+                    m->cursor = 0;
+                    m->count = 1;
+                    m->itemIndex = 0;
+                    m->row = kCustomRows[0];
+                    if (!ReadDPanel(R32(layer + DP_PANEL_REL), m)) m->kind = kMenuUntracked;
+                    return;
+                }
+                m->kind = kMenuCustomStat;
+                m->cursor = (int) cc;
+                m->count = 4;
+                m->itemIndex = (int) cc;
+                m->row = kCustomRows[cc];
+                uint32_t sp = R32(layer + STAT_PANEL_REL);
+                m->haveStats = false;
+                if (InRam(sp)) {
+                    int a, d, t;
+                    if (ReadGaugeVal(R32(sp + 0x74u), &a) && ReadGaugeVal(R32(sp + 0x78u), &d) &&
+                        ReadGaugeVal(R32(sp + 0x7Cu), &t)) {
+                        m->haveStats = true;
+                        m->atk = a; m->def = d; m->tec = t;
+                    }
+                }
+                ReadDPanel(R32(layer + DP_PANEL_REL), m);    // optional values; haveD fails closed
+                return;
+            }
+        }
+        m->kind = kMenuUntracked;   // Select Form / Select Color in this flow: not reached live (scoped negative)
         return;
     }
     if (vt == VT_BATTLESEL) {
@@ -1643,6 +1757,26 @@ static void ReadMenu(MenuState* m)
             m->itemIndex = (int) sel;
             m->row = (sel < (uint32_t) (sizeof kRosterName / sizeof kRosterName[0]))
                          ? kRosterName[sel] : nullptr;
+            return;
+        }
+        if (mode == 2u) {
+            uint32_t c = R32(fc + FORM_CUR);
+            if (c >= (uint32_t) FORM_MAX) return;
+            m->kind = kMenuFormSel;
+            m->cursor = (int) c;
+            m->count = FORM_MAX;
+            m->itemIndex = (int) c;
+            m->row = nullptr;
+            return;
+        }
+        if (mode == 3u) {
+            uint32_t c = R32(fc + COLOR_CUR);
+            if (c >= (uint32_t) COLOR_MAX) return;
+            m->kind = kMenuColorSel;
+            m->cursor = (int) c;
+            m->count = COLOR_MAX;
+            m->itemIndex = (int) c;
+            m->row = kColorRows[c];
             return;
         }
         if (mode == 5u) {
@@ -1729,8 +1863,28 @@ static void ReadMenu(MenuState* m)
                          ? kRosterName[sel] : nullptr;
             return;
         }
+        if (mode == 2u) {
+            uint32_t c = R32(gc + FORM_CUR);
+            if (c >= (uint32_t) FORM_MAX) return;
+            m->kind = kMenuFormSel;
+            m->cursor = (int) c;
+            m->count = FORM_MAX;
+            m->itemIndex = (int) c;
+            m->row = nullptr;
+            return;
+        }
+        if (mode == 3u) {
+            uint32_t c = R32(gc + COLOR_CUR);
+            if (c >= (uint32_t) COLOR_MAX) return;
+            m->kind = kMenuColorSel;
+            m->cursor = (int) c;
+            m->count = COLOR_MAX;
+            m->itemIndex = (int) c;
+            m->row = kColorRows[c];
+            return;
+        }
         uint32_t pf = R32(gc + M_PANEL);
-        m->kind = kMenuUntracked;   // Select Form (2) / Select Color (3)
+        m->kind = kMenuUntracked;   // other lobby-flow sub-panels
         m->panel = (int) (pf < 4u ? pf : 0u);
         return;
     }
@@ -1752,6 +1906,10 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuLobbyOk:    return "Lobby";
         case kMenuStageSel:   return "Map Select";
         case kMenuStageSettings: return "Map Select settings";
+        case kMenuFormSel:    return "Select Form";
+        case kMenuColorSel:   return "Select Color";
+        case kMenuDistribute: return "Distribute D-Points";
+        case kMenuCustomStat: return "Customize";
         case kMenuUntracked:  return "Menu not tracked";
         default:              return "";
     }
@@ -1777,6 +1935,20 @@ static void MenuRowLine(const MenuState& m, char* out, size_t cap)
     if (m.kind == kMenuUntracked) {
         if (m.cursor == 0 && m.row == nullptr) snprintf(out, cap, "This menu is not tracked yet.");
         else snprintf(out, cap, "Not tracked yet.");
+        return;
+    }
+    if (m.kind == kMenuFormSel) {
+        snprintf(out, cap, "Form %d.", m.cursor + 1);
+        return;
+    }
+    if (m.kind == kMenuDistribute) {
+        if (m.haveD) snprintf(out, cap, "D-points %d.", m.dPool);
+        else snprintf(out, cap, "D-points not readable.");
+        return;
+    }
+    if (m.kind == kMenuCustomStat) {
+        if (m.haveStats) snprintf(out, cap, "Attack %d, defense %d, technique %d.", m.atk, m.def, m.tec);
+        else snprintf(out, cap, "Stat values not readable.");
         return;
     }
     snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
@@ -1841,6 +2013,33 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
         case kMenuStageSettings:
             snprintf(out, cap, "Map Select settings. %s, %d of 4.",
                      m.row ? m.row : "Unknown row", m.cursor + 1);
+            return;
+        case kMenuFormSel:
+            snprintf(out, cap, "Select Form. Form %d.", m.cursor + 1);
+            return;
+        case kMenuColorSel:
+            snprintf(out, cap, "Select Color. %s.", m.row ? m.row : "Unknown row");
+            return;
+        case kMenuDistribute:
+            if (!m.haveD) { snprintf(out, cap, "Distribute D-Points. Values not readable."); return; }
+            snprintf(out, cap,
+                     "Distribute D-Points. D-points %d. Ability limit %d. Character D-points %d of %d.",
+                     m.dPool, m.abilityLimit, m.dNow, m.dMax);
+            return;
+        case kMenuCustomStat:
+            if (!m.haveStats) {
+                snprintf(out, cap, "%s. Stat values not readable.", m.row ? m.row : "Customize");
+                return;
+            }
+            if (m.haveD)
+                snprintf(out, cap,
+                         "%s. Attack %d, defense %d, technique %d. Ability limit %d. "
+                         "Character D-points %d of %d.",
+                         m.row ? m.row : "Customize", m.atk, m.def, m.tec, m.abilityLimit,
+                         m.dNow, m.dMax);
+            else
+                snprintf(out, cap, "%s. Attack %d, defense %d, technique %d.",
+                         m.row ? m.row : "Customize", m.atk, m.def, m.tec);
             return;
         case kMenuUntracked:
             snprintf(out, cap, "This menu is not tracked yet.");
