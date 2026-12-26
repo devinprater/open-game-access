@@ -278,3 +278,54 @@ garbage triple, stale heading, direction-change hysteresis.
   the talk box is open the stick does not move the player. Mission 68's objective
   arrival loaded the story battle (ctx state 3 with the About Battle tutorial, then 4).
   See docs/design/dbztt-memory.md for the story-battle RAM layout and sides.
+
+## Field cue: the objective beacon (cue-snapshot card, 2026-12-25)
+
+The mission objective marker is now a positional audio cue, fed by the same RAM chain
+the spoken objective uses, through the existing host `CueSnapshot` contract (no synth
+change on either platform):
+
+- **What the host plays**: the field beacon, `kind = 2` (the destination timbre:
+  780 Hz base), pulse RATE from distance on the host's field band (60..2500 world
+  units; live objectives 440..716), pan from `bearing_deg`, pitch/brightness from
+  ahead vs behind, a chirp for elevation, and a centred pan when the heading is stale.
+- **Heading**: measured from the VALIDATED player entity (`ReadPlayerPos`: world
+  manager -> +0x78 -> vtable 0x08AEA6C0 -> +0x14), not the intermittent 0x08B6A08C
+  triple. 15 units of displacement commit a heading; 1.5 s without it goes stale and
+  resets when the field screen is not active (so leaving the field for a battle and
+  returning cannot inherit an anchor). `bearing_deg` is the objective's map-north
+  bearing MINUS that heading (0 ahead, +90 right) — the host's pan is sin(bearing), so
+  +90 plays on the right.
+- **Elevation**: marker y minus player y, ±10-unit deadband; level in every live dump
+  (both y 0).
+- **Silence**: no active marker, marker/player position fails validation, a live story
+  box (dialogue or narration) or tutorial popup owns the screen. The beacon keeps
+  sounding on the field pause and See-a-Map overlays because the marker and player
+  entity stay valid there (d5_pause/d6_map read the same objective values as d4).
+
+Live verification (PPSSPP 1.20.4, ULUS10537, 2026-12-25):
+- Running emulator session, driven with the debugger's analog stick and RAM-dumped
+  (`live_c1..c3`, `scripts/dbztt-cue-live-proof`):
+  - c1: player entity (1231.5, 0, 950), marker (1610, 0, 1175) -> `field=1 kind=2
+    dist=440.0 bearing=120.7 headingLive=0` (no heading yet, so absolute bearing and
+    the host centres the pan).
+  - after 1.8 s stick right (east): player (1474.5, 0, 950) -> heading east 90 deg;
+    objective absolute bearing 148.9 -> `bearing=58.9 dist=263.0 headingLive=1`.
+  - after 1.6 s stick down (south): player (1474.5, 0, 1166) -> heading 180 deg;
+    objective absolute bearing 93.8 -> `bearing=273.8 dist=136.0 headingLive=1`
+    (the objective is now to the left when heading south: pan sin(273.8) = -0.998).
+- Archived dumps: d4_field `dist=716 bearing=108.3 headingLive=0`; d7_fly -> d8_fly
+  (player x 930 -> 1231.5, east) `dist=440 bearing=30.7 headingLive=1`; d3_field
+  refused because the About Buildings tutorial popup was live (also live-observed in
+  the running session: the popup froze the stick and the snapshot went silent until
+  CROSS closed its pages).
+- Rendered bytes (`scripts/dbztt-cue-render.cpp` + `dbztt-cue-analyze.py`, a mirror of
+  the shipped synth): heading east with the target left rendered 781 Hz hard left
+  (L/R = -1.00, R rms 0.0000); heading north, target ahead rendered 858 Hz centred at
+  8.94 pulses/s; target behind-left rendered 716 Hz pan -0.53 at 3.15 pulses/s (the
+  host's 0.35 behind factor against ~8.9 ahead); a stale heading with the stored
+  bearing 206.6 rendered 858 Hz centred (fresh: 710 Hz, pan -0.45), confirming the
+  host centres on `heading_live=false`. Peak levels -19 to -21 dBFS for the field
+  beacon. What this cannot prove: the Swift/Kotlin synths byte-for-byte (no device
+  here) — the shipped synths are the reference.
+

@@ -65,7 +65,7 @@ object GameSettings {
      * registry id, kept by hand in the app layer — the same precedent
      * as iOS's AdapterCommand.supported table: what each reader REALLY
      * does today. BATTLE_CUES belongs to exactly the adapters that fill
-     * a cue snapshot in Core (dissidia, dbzar, mku, mkt, khbbs);
+     * a cue snapshot in Core (dissidia, dbzar, mku, mkt, khbbs, dbztt);
      * HUD_GAUGE_CUES belongs to khbbs alone — the seam is that
      * adapter's own setter (oga::KhbbsHudGaugeCues); likewise
      * STADIUM_BRIEF_SPEECH to pokestadium, and ALTTP_AUTO_WALK to alttp
@@ -77,7 +77,7 @@ object GameSettings {
         ID_KHBBS -> listOf(Setting.BATTLE_CUES, Setting.HUD_GAUGE_CUES)
         ID_POKESTADIUM -> listOf(Setting.STADIUM_BRIEF_SPEECH)
         ID_ALTTP -> listOf(Setting.ALTTP_AUTO_WALK)
-        "dissidia", "dbzar", "mku", "mkt" -> listOf(Setting.BATTLE_CUES)
+        "dissidia", "dbzar", "mku", "mkt", "dbztt" -> listOf(Setting.BATTLE_CUES)
         else -> emptyList()
     }
 

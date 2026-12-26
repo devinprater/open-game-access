@@ -72,6 +72,41 @@ the current code and the live docs it links. Companion records:
   player entity; no separate team-count number exists in the HUD data (DW_TEAM layout
   node only); the objective bearing is not announced automatically on change.
 
+## Status after the cue-snapshot card (2026-12-25)
+
+- 4. Dragon Walker field and battle cues: **`kDbztt.cue_snapshot` is implemented**
+  (`dbztt::CueSnapshotFill`, registered in the adapter's trailing slot) using only
+  existing `oga::CueSnapshot` fields, so both shipped hosts (iOS `CueSynth.swift`, Android
+  `PspCueSynth.kt`) render it with no synth change. Battle: a centred lock beacon whose
+  pulse RATE carries the distance to the locked enemy (real distance mapped from
+  [20, 600] world units onto the synth's 4..45 band; live lock distances measured 68,
+  80, 160, 500, 611), health as one-shot hit beeps whose PITCH is the damaged fighter's
+  new health fraction (enemies 300..1200 Hz panned +0.8 right, your team 200..800 Hz
+  panned -0.8 left; knockout at the range floor, partner down as a left floor thud), and
+  `focus_cue` when ki fills. Field: the mission objective marker as the field beacon
+  (kind 2, the destination timbre) with pan = bearing RELATIVE to a heading measured
+  from the validated player entity's recent movement, pulse rate = distance, elevation
+  chirp from the marker's y; a stale heading sets `heading_live` false so the host
+  centres the pan. Silence: paused, result, no lock or an unreadable target position,
+  an inactive or unreadable objective, a broken player entity, and a live story box or
+  tutorial popup. Still spoken rather than sounded: the countdown callouts, the ki-low
+  and ki-empty warnings and the named damage bands — the snapshot has no one-shot field
+  for them (adding one means a new CueSnapshot field plus code in both synths, a
+  platform change).
+- Per-game Settings: dbztt was missing from BOTH apps' `supportedSettings` battle-cues
+  list, so its per-game panel showed no Battle cue sounds row (the global default
+  already worked). Added to iOS `GameSettings.swift` and Android `GameSettings.kt`.
+- Platform note (not changed here): the shipped field synth's comment says a stale
+  heading gets neutral pitch, but its code computes `liveBearing = 0` -> `ahead = +1`,
+  so a stale heading is rendered with the AHEAD pitch (+10%) and brightness (+20%) and
+  only the pan centred. Measured in the cue render: a stale heading with a 206.6 degree
+  stored bearing rendered 858 Hz centred (vs 710 Hz / pan -0.45 while the heading was
+  fresh). dbztt reports `heading_live=false` honestly; the pitch nuance is the shared
+  synth's behaviour and was not touched because it also serves Another Road.
+- Gates run at this pass: `scripts/dbztt-adapter-test.sh` 476 checks 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 474); `scripts/audit-adapter-speech.py
+  --check` 16 files 0 violations; `scripts/gen-android-library.sh --check` ok.
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -121,9 +156,12 @@ the current code and the live docs it links. Companion records:
   Status, Next waiting ally (the re-read key) and Copy state to log. The pad echoes and
   the stick clicks reach the same commands. The allowlist sweep also found DQ9's
   adapter had no case in the Swift switch, so its full command set is exposed too.
-- Host suite: `scripts/dbztt-adapter-test.sh`, 353 checks, 0 failed. Live proof scripts:
-  `scripts/dbztt-live-proof.cpp`, `scripts/dbztt-live-seq.cpp` and
-  `scripts/psp-tt-live-proof-main.cpp`.
+- Host suite: `scripts/dbztt-adapter-test.sh`, 476 checks, 0 failed (476 assertion
+  sites; floor 474). Live proof scripts: `scripts/dbztt-live-proof.cpp`,
+  `scripts/dbztt-live-seq.cpp`, `scripts/psp-tt-live-proof-main.cpp`, and the cue
+  proofs `scripts/dbztt-cue-live-proof.cpp` (snapshot over live dumps),
+  `scripts/dbztt-cue-render.cpp` (renders the snapshot through a mirror of the shipped
+  synth to WAV) and `scripts/dbztt-cue-analyze.py` (Goertzel/pan/rate/level).
 
 ## What a blind player can do now
 
@@ -139,6 +177,11 @@ the current code and the live docs it links. Companion records:
 - Fly the Dragon Walker field and ask Where Am I or Status for position, measured
   heading and the live mission title/objectives; movement start, direction changes and
   stopping are announced.
+- Turn on Battle cue sounds and hear, without speech: a centred pulse that quickens as
+  you close on the locked enemy, hit beeps pitched by how much health the damaged
+  fighter has left (enemies right, your team left, a knockout at the bottom of the
+  pitch), an earcon when ki fills, and on the Dragon Walker field a destination beacon
+  that pans to the objective relative to your heading and chirps for height.
 - Read story cutscenes and narration line by line with the game's own speaker names;
   preview the next or previous line with the item keys. Read "About Mission" tutorial
   pages when they appear, and ask for them again.
@@ -170,9 +213,12 @@ the current code and the live docs it links. Companion records:
   positions fail validation. `scripts/psp-tt-bearing.py` / `psp-tt-beacon.py` stay
   host-side/screenshot-based and are not wired into the adapter, which reads no
   pixels.
-- No host-side cue snapshot: `kDbztt.cue_snapshot` is NULL, so neither platform shows
-  Battle cue sounds for this game and no positional audio cue exists yet. The objective
-  RAM position now makes an objective-direction host cue possible (not wired).
+- Cue snapshot limits (the snapshot itself is implemented; see the cue-snapshot status
+  above): no timer tick and no earcon for low/empty ki (speech covers them; there is no
+  CueSnapshot field for either), the hit-beep pitch IS the health-band readout rather
+  than a separate "below half" earcon, the field beacon keeps sounding on the field
+  pause and See-a-Map overlays because the marker and player entity stay valid there,
+  and Battle cue sounds still defaults OFF on both platforms.
 - Menus not mapped: Select Form and Select Color sub-panels refuse ("This menu is not
   tracked yet."); Multiplayer was not reached (it raises the game's WLAN-off dialog; Ad
   Hoc needs a peer and a WLAN switch this emulator session does not have); the MAP
@@ -212,8 +258,25 @@ the current code and the live docs it links. Companion records:
   entity position (930,0,950 -> 1231.5,0,950 after stick right) with the resulting
   bearings (716 units east-southeast -> 440 units east-southeast); the real adapter
   over live dumps speaks them (`dbztt-live-proof`).
+- Live-verified by the cue-snapshot card (2026-12-25): the field cue snapshot over the
+  running PPSSPP session (live dumps live_c1..c3: player entity 1231.5,0,950 ->
+  1474.5,0,950 heading east gave relative bearing 58.9 deg and distance 263; then
+  1474.5,0,1166 heading south gave relative bearing 273.8 deg and distance 136) and over
+  the archived dumps (d4_field 716 units; d7_fly -> d8_fly heading east, relative
+  30.7 deg, 440 units; d3_field had the About Buildings tutorial popup live and the
+  snapshot refused — live confirmation of the popup suppression; d5_pause/d6_map gave
+  the same objective values as the field, documented). Battle snapshot over real battle
+  dumps: battle.bin lock distance 68 -> 7.42 on the synth band, t25 611 -> 45.0, tgt3
+  80 -> 8.22, t42 -> 37.9 with own beep 672.4 Hz left (health fell between the t25 and
+  t42 captures). The rendered cue bytes over a mirror of the shipped synth measured by
+  Goertzel: battle beacon 660 Hz centred at 8.15 Hz (200 units) and 11.0 Hz (10 units),
+  foe beep 600 Hz right-dominant, own beep 282.8 Hz left-dominant, KO beep 300 Hz,
+  ki-full earcon 1560 Hz centred, pause rms 0; field 781 Hz hard left (heading east,
+  target left), 858 Hz centred ahead at 8.94 Hz, 716 Hz behind-left at 3.15 Hz, and a
+  stale heading rendered 858 Hz centred with the 206.6 degree stored bearing ignored.
 - Not proven anywhere yet: on-device speech, guard-break/counter/ring-out calls, and
-  the audio cue path (which does not exist for this game yet). Story-battle team
+  the audio cue path on a real phone (the snapshot and its rendered bytes are verified
+  against a mirror of the shipped synth; no phone has heard it). Story-battle team
   membership was proven live by the encounter-trigger card (2026-12-25); the live
   proof is two story-battle dumps read by the real adapter.
 

@@ -280,7 +280,7 @@ int main(void) {
     CHECK(oga::find_by_game_code("ULUS10234") != a, "other PSP game is not dbztt");
     CHECK(a->coverage && *a->coverage, "coverage present");
     CHECK(a->notes && *a->notes, "notes present");
-    CHECK(a->cue_snapshot == nullptr, "no cue snapshot yet");
+    CHECK(a->cue_snapshot != nullptr, "cue snapshot present");
     CHECK(strstr(a->coverage, "Battle teams") != nullptr, "coverage names the battle reader");
 
     // ---- 2. attach refuses until the live build is proven ----
@@ -2037,6 +2037,223 @@ int main(void) {
               "unreadable mission id refuses when asked");
         resetSaid(); oga::FR();
         CHECK(NSPOKEN == 0, "unreadable mission id is not announced");
+    }
+
+    // ---- 20. host cue snapshot (CueSnapshot / Adapter::cue_snapshot) ----
+    {
+        oga::CueSnapshot cs{};
+        auto snap = [&]() {
+            cs = oga::CueSnapshot{};
+            cs.dist = 999.0f; cs.locked = true; cs.battle = true;   // junk to prove clearing
+            return a->cue_snapshot(&cs);
+        };
+
+        // Outside a battle and outside the field: fail closed, every field cleared.
+        clearRam(); setFingerprints();
+        CHECK(oga::AT(&h), "attach for cue refusal");
+        CHECK(!snap(), "cue refuses outside battle and field");
+        CHECK(!cs.battle && !cs.locked && !cs.field && cs.dist == 0.0f,
+              "a refused cue snapshot clears every field");
+
+        // ---- battle: lock beacon on the scaled synth band, no beep from a primed bar ----
+        buildBattle();
+        CHECK(oga::AT(&h), "attach for battle cues");
+        resetSaid(); oga::FR();
+        CHECK(snap(), "battle cue snapshot accepted");
+        CHECK(cs.battle && cs.locked && !cs.field, "battle lock beacon live");
+        // slot 0 (100,0,-100) to target slot 2 (300,0,-100): 200 units -> t=0.3103 ->
+        // 4 + 0.3103 * 41 = 16.72 on the synth band.
+        CHECK(cs.dist > 16.6f && cs.dist < 16.8f, "battle distance mapped onto the synth band");
+        CHECK(!cs.own_beep && !cs.foe_beep && !cs.focus_cue, "a primed battle raises no beeps");
+        CHECK(cs.foe_beep_hz == 0.0f && cs.own_beep_hz == 0.0f && cs.foe_beep_pan == 0.0f,
+              "silent one-shot fields carry zero hz and pan");
+        CHECK(snap() && !cs.foe_beep && !cs.own_beep, "one-shot events are consumed once");
+
+        // Enemy hit: target slot 2 28690 -> 15000 (fraction 0.5) => 300*4^0.5 = 600 Hz right.
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.foe_beep && !cs.own_beep, "enemy HP drop raises a foe beep");
+        CHECK(cs.foe_beep_pan > 0.79f && cs.foe_beep_pan < 0.81f, "foe beep panned right");
+        CHECK(cs.foe_beep_hz > 599.0f && cs.foe_beep_hz < 601.0f,
+              "foe beep pitch is the new health fraction");
+        CHECK(snap() && !cs.foe_beep, "foe beep sounds once");
+
+        // Player hit: active slot 0 29060 -> 7500 (fraction 0.25) => 200*4^0.25 = 282.8 Hz left.
+        setFighterAt(BTL_BASE, 0, 7500, 30000, 40040, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.own_beep && !cs.foe_beep, "own HP drop raises an own beep");
+        CHECK(cs.own_beep_pan < -0.79f && cs.own_beep_pan > -0.81f, "own beep panned left");
+        CHECK(cs.own_beep_hz > 282.5f && cs.own_beep_hz < 283.2f,
+              "own beep pitch is the new health fraction");
+
+        // Knockout is the floor of the foe range; partner down the floor of the own range.
+        setFighterAt(BTL_BASE, 2, 0, 30000, 86060, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.foe_beep && cs.foe_beep_hz > 299.0f && cs.foe_beep_hz < 301.0f,
+              "enemy knockout sounds at the foe range floor");
+        setFighterAt(BTL_BASE, 1, 0, 30000, 1000, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.own_beep && cs.own_beep_hz > 199.0f && cs.own_beep_hz < 201.0f,
+              "partner down sounds at the own range floor");
+
+        // Two drops on one frame: the lock target wins the foe beep, the active fighter the own.
+        buildBattle();
+        CHECK(oga::AT(&h), "attach for simultaneous drops");
+        oga::FR();                                              // prime the bars
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000); // target, 0.5 -> 600 Hz
+        setFighterAt(BTL_BASE, 3, 6000, 30000, 79920, 100000);  // other enemy, 0.2 -> 395.8 Hz
+        oga::FR();
+        CHECK(snap() && cs.foe_beep && cs.foe_beep_hz > 599.0f && cs.foe_beep_hz < 601.0f,
+              "the lock target's drop wins the frame's foe beep");
+        setFighterAt(BTL_BASE, 0, 15000, 30000, 40040, 100000); // active, 0.5 -> 400 Hz
+        setFighterAt(BTL_BASE, 1, 7500, 30000, 1000, 100000);   // partner, 0.25 -> 282.8 Hz
+        oga::FR();
+        CHECK(snap() && cs.own_beep && cs.own_beep_hz > 399.0f && cs.own_beep_hz < 401.0f,
+              "the active fighter's drop wins the frame's own beep");
+
+        // Ki full raises the gauge-full earcon (focus_cue) once, on the transition only.
+        buildBattle();
+        setFighterAt(BTL_BASE, 0, 30000, 30000, 100000, 100000);
+        CHECK(oga::AT(&h), "attach for ki-full cue");
+        resetSaid(); oga::FR();
+        CHECK(snap() && !cs.focus_cue, "ki full at priming is silent");
+        setFighterAt(BTL_BASE, 0, 30000, 30000, 50000, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && !cs.focus_cue, "ki drop is not an earcon");
+        setFighterAt(BTL_BASE, 0, 30000, 30000, 100000, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.focus_cue, "ki full raises the earcon");
+        CHECK(snap() && !cs.focus_cue, "the ki-full earcon sounds once");
+
+        // Unreadable target position: battle stays true, beacon silent (no lock).
+        buildBattle();
+        setFighterAt(BTL_BASE, 2, 28690, 30000, 86060, 100000);
+        putf(BTL_BASE + 2u * FSTRIDE + 0xB0u, 0.0f);
+        putf(BTL_BASE + 2u * FSTRIDE + 0xB4u, 0.0f);
+        putf(BTL_BASE + 2u * FSTRIDE + 0xB8u, 0.0f);
+        CHECK(oga::AT(&h), "attach for unreadable target position");
+        oga::FR();
+        CHECK(snap() && cs.battle && !cs.locked && cs.dist == 0.0f,
+              "an unreadable target position silences the lock beacon");
+
+        // Pause: no snapshot, and a pending beep is dropped rather than sounded late.
+        buildBattle();
+        CHECK(oga::AT(&h), "attach for pause silence");
+        oga::FR();                                              // prime
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000);
+        oga::FR();                                              // pending foe beep
+        put32(BTL_BASE + 0x610u, 8);
+        resetSaid(); oga::FR();                                 // pause: battle watch reset
+        CHECK(!snap() && !cs.battle, "a paused battle has no cue snapshot");
+        put32(BTL_BASE + 0x610u, 0);
+        resetSaid(); oga::FR();                                 // resume
+        CHECK(snap() && cs.battle && !cs.foe_beep,
+              "a hit that landed before the pause does not sound after it");
+
+        // Result screen: no snapshot.
+        buildBattle();
+        setResult(true, 94, 5, 3250, 12925, 129, 3208);
+        setCtx(7, 0);
+        CHECK(oga::AT(&h), "attach for result cue refusal");
+        oga::FR();
+        CHECK(!snap() && !cs.battle, "the result screen has no cue snapshot");
+
+        // Sides not identified (the dead-pair guard): no panned beeps.
+        buildBattle();
+        setFighterAt(BTL_BASE, 0, 0, 30000, 0, 100000);
+        setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+        for (int i = 0; i < 2; i++) {
+            putf(BTL_BASE + (uint32_t) i * FSTRIDE + 0xB0u, 0.0f);
+            putf(BTL_BASE + (uint32_t) i * FSTRIDE + 0xB4u, 0.0f);
+            putf(BTL_BASE + (uint32_t) i * FSTRIDE + 0xB8u, 0.0f);
+        }
+        CHECK(oga::AT(&h), "attach for unidentified sides");
+        oga::FR();
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.battle && !cs.foe_beep && !cs.own_beep,
+              "unidentified sides raise no panned beeps");
+
+        // ---- field: the objective marker as a positional beacon ----
+        clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+        setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+        setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        h.now_ms = 2000;
+        CHECK(oga::AT(&h), "attach for field cue");
+        oga::FR();
+        CHECK(snap() && cs.field && cs.battle, "field cue snapshot accepted");
+        CHECK(cs.kind == 2, "field cue uses the destination timbre");
+        // marker (1200,800) from (1000,1000): dx=200, dz=-200 -> 283 units, 45 deg.
+        CHECK(cs.dist > 282.0f && cs.dist < 284.0f, "field cue distance is the real objective distance");
+        CHECK(!cs.heading_live && !cs.bearing_live, "no heading yet: heading_live is false");
+        CHECK(cs.elevation == 0, "a level objective has no elevation");
+        // Move east 20 units: heading 90 deg commits. From (1020,1000) to the marker
+        // (1200,800): dx=180, dz=-200 -> 42.0 deg, 269 units; relative bearing = 42 - 90
+        // -> 312.0 deg (ahead-right quadrant, pan right).
+        setObjective(1, 1200.0f, 800.0f, 1020.0f, 1000.0f);
+        h.now_ms += 100;
+        oga::FR();
+        CHECK(snap() && cs.heading_live && cs.bearing_live, "moving commits a heading");
+        CHECK(cs.bearing_deg > 311.0f && cs.bearing_deg < 313.0f,
+              "bearing is relative to the measured heading");
+        CHECK(cs.dist > 268.0f && cs.dist < 270.0f, "distance follows the player entity");
+        // Stale: no movement for past the stale window.
+        h.now_ms += 2000;
+        oga::FR();
+        CHECK(snap() && cs.field && !cs.heading_live && !cs.bearing_live,
+              "a stale heading is reported stale");
+        // Elevation: above/below the deadband and inside it.
+        h.now_ms += 100;
+        putf(F_OBJ_MGR + 0xA8E4u, 50.0f);
+        oga::FR();
+        CHECK(snap() && cs.elevation == 1, "objective above raises the up chirp");
+        putf(F_OBJ_MGR + 0xA8E4u, -50.0f);
+        oga::FR();
+        CHECK(snap() && cs.elevation == -1, "objective below raises the down chirp");
+        putf(F_OBJ_MGR + 0xA8E4u, 6.0f);
+        oga::FR();
+        CHECK(snap() && cs.elevation == 0, "inside the deadband is level");
+        // Marker gone -> silence; broken player entity -> silence.
+        setObjective(0, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        oga::FR();
+        CHECK(!snap() && !cs.field, "an inactive objective silences the field cue");
+        setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        put32(F_PLAYER + 0x08u, 0x0BADBAD0u);
+        oga::FR();
+        CHECK(!snap() && !cs.field, "a broken player entity silences the field cue");
+        // Tutorial popup and story box own the screen: silence while live.
+        setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        {
+            const uint32_t TO = 0x08E24000u;
+            put32(0x08AEF84Cu, TO);
+            put32(TO + 0x40u, 0x08A762A8u);
+            put32(TO + 0x388u, 0xFFFFFFFFu);
+            put32(TO + 0x38Cu, 0xFFFFFFFFu);
+        }
+        oga::FR();
+        CHECK(snap() && cs.field, "an inactive tutorial page leaves the field cue live");
+        put32(0x08E24000u + 0x38Cu, 13);
+        oga::FR();
+        CHECK(!snap() && !cs.field, "a live tutorial popup silences the field cue");
+        put32(0x08E24000u + 0x38Cu, 0xFFFFFFFFu);
+        {
+            const uint32_t SL = 0x08E25000u, SN = 0x08E25100u, SLK = 0x08E25200u, SNR = 0x08E25300u;
+            put32(FIELD_LAYER_PTR, SL);
+            put32(SL + 0x40u, FIELD_VTABLE);
+            put32(SL + 0x90u, SN);
+            put32(SN + 0x40u, 0x08AED040u);
+            put32(SN + 0x0Cu, SLK);
+            put32(SLK, SNR);
+            put32(SNR + 0x40u, 0x08AEE2F8u);
+            put32(SNR + 0x44u, 0x08AEF150u);
+            put32(SN + 0x94u, 0);
+            put32(SNR + 0x98u, 0);
+        }
+        oga::FR();
+        CHECK(snap() && cs.field, "a closed story box leaves the field cue live");
+        put32(0x08E25100u + 0x94u, 11000);   // a dialogue line id -> box on screen
+        oga::FR();
+        CHECK(!snap() && !cs.field, "a live story box silences the field cue");
     }
 
     printf("%d checks, %d failed\n", n, fails);

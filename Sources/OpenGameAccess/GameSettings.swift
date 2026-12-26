@@ -82,7 +82,7 @@ enum GameSettings {
     ///
     /// battleCues belongs to exactly the adapters that fill a
     /// CueSnapshot (a non-null cue_snapshot in Core): dissidia, dbzar,
-    /// mku, mkt, khbbs, pokestadium. hudGaugeCues belongs to khbbs alone — the
+    /// mku, mkt, khbbs, pokestadium, dbztt. hudGaugeCues belongs to khbbs alone — the
     /// seam is that adapter's own setter (oga::KhbbsHudGaugeCues); likewise
     /// stadiumBriefSpeech to pokestadium (oga::PokemonStadiumBriefSpeech),
     /// and alttpAutoWalk to alttp (oga::AlttpAutoWalk).
@@ -94,7 +94,7 @@ enum GameSettings {
             return [.battleCues, .stadiumBriefSpeech]
         case "alttp":
             return [.alttpAutoWalk]
-        case "dissidia", "dbzar", "mku", "mkt":
+        case "dissidia", "dbzar", "mku", "mkt", "dbztt":
             return [.battleCues]
         default:
             return []

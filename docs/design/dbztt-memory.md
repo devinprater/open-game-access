@@ -708,3 +708,81 @@ re-read every tick with a validation gate; no heap address is pinned.
   objective bearing is horizontal 2D and is announced on WhereAmI/Status, not
   automatically as it changes; there is one marker position (multiple objective list
   entries share it); no host audio cue yet.
+
+## Host cue snapshot (cue-snapshot card, live-verified 2026-12-25)
+
+The adapter's trailing `cue_snapshot` slot is `dbztt::CueSnapshotFill`. It fills only
+existing `oga::CueSnapshot` fields (Core/adapter.h), so both hosts' synths render it
+unchanged: iOS `Sources/OpenGameAccess/CueSynth.swift`, Android
+`app/src/main/java/com/devin/opengameaccess/PspCueSynth.kt` (both fed through
+`Core/pokecore.cpp`'s one-snapshot-per-frame `CueSnap`; Android's `PspSessionJNI.cpp`
+packs the same poll).
+
+Mapping and constants (`Core/dbztt_adapter.cpp`):
+- Battle (`ctx` state 4, cached array base, not paused, >= 2 slots): `battle=true`;
+  when the player pair's active slot and the lock target both have readable +0xB0
+  positions, `locked=true` and `dist` = the real 3D distance mapped linearly from
+  `CUE_BATTLE_NEAR_UNITS` 20 to `CUE_BATTLE_FAR_UNITS` 600 onto the synth's lock band
+  `CUE_SYNTH_NEAR_UNITS` 4 .. `CUE_SYNTH_FAR_UNITS` 45 (the synth's native band is
+  Dissidia's; live TT lock distances measured 68, 80, 160, 500, 611, so the real value
+  would saturate at 45 — MKU precedent). The synth plays a centred 660 Hz pulse at
+  1.6..11 Hz across that band. No lock / unreadable position -> `locked=false` ->
+  host state 1 -> silence.
+- One-shot events (raised in `BattleCues`, consumed and CLEARED by the first poll that
+  accepts the battle snapshot; reset with the battle watch, so a paused hit never
+  sounds after resume): any HP DROP sets a hit beep whose pitch is
+  `HealthPitch(lo, hi, cur, max) = lo * (hi/lo)^frac` of the damaged fighter's NEW
+  health: enemies 300..1200 Hz (`CUE_FOE_*`) panned +0.8 right, the player's pair
+  200..800 Hz (`CUE_OWN_*`) panned -0.8 left. Knockout lands on the floor (foe 300 Hz,
+  own/partner 200 Hz); the lock target wins a same-frame foe drop, the active fighter
+  an own drop. When sides are not identified (the dead-pair guard) no panned beeps are
+  raised. Ki becoming full raises `focus_cue` (the gauge-full earcon) beside the
+  existing "Ki full." line. First sighting of each slot primes its previous HP silently.
+- Field (field screen layer vtable, no story box or tutorial popup, objective state 2
+  with both positions valid): `field=true`, `kind=CUE_FIELD_KIND` 2 (the host's
+  destination/city timbre, 780 Hz base), `dist` = the real objective distance (host
+  field band 60..2500; live 440..716), `bearing_deg` = objective bearing MINUS the
+  heading measured from the validated player entity (`ReadPlayerPos`, world manager
+  -> +0x78 -> vtable 0x08AEA6C0 -> +0x14), normalised to 0..360 (0 ahead, +90 right).
+  Heading tracker: anchor 15 units of displacement (`FIELD_HEADING_MIN_MOVE`), stale
+  after 1500 ms (`FIELD_HEADING_STALE_MS`), reset when the field screen is not active,
+  so a later field visit cannot inherit an anchor. `heading_live` and `bearing_live`
+  go false when stale (host centres the pan). `elevation` from marker y - player y
+  with a 10-unit deadband. The field beacon keeps sounding on the field pause and
+  See-a-Map overlays (marker and player entity remain valid there, live dumps d5/d6);
+  it is silent when the marker is inactive/unreadable, the player entity chain fails,
+  or a story box (dialogue line or narration page) or tutorial popup is live.
+- The cue snapshot never scans: battle uses `g_baseCache` only (OnFrame's LocateBase
+  result; 0 -> refuse) and the field reads are the same few static-pointer chains the
+  speech path validates. Cheap enough for a per-frame poll.
+- Platform wiring: the per-game Settings allowed-list in both apps was missing dbztt
+  (`GameSettings.swift` / `GameSettings.kt` supportedSettings) — added, so the Battle
+  cue sounds row appears in the game's settings panel. Global default remains OFF.
+- Platform note: the shipped field synth's comment says a stale heading has neutral
+  pitch, but its code computes liveBearing=0 -> ahead=+1, giving the ahead pitch
+  (+10%) and brightness (+20%) with pan centred. Measured: stale heading with a 206.6
+  degree stored bearing rendered 858 Hz centred (fresh would be 710 Hz, pan -0.45).
+
+Live evidence (PPSSPP 1.20.4, ULUS10537):
+- Running session, Dragon Walker field (`live_c1..c3`): c1 player (1231.5,0,950)
+  marker (1610,0,1175) -> `field=1 kind=2 dist=440.0 bearing=120.7 headingLive=0`
+  (absolute bearing, no heading yet). After 1.8 s stick right: player (1474.5,0,950),
+  heading east -> `dist=263.0 bearing=58.9 headingLive=1` (objective abs 148.9 - 90).
+  After 1.6 s stick down (south): player (1474.5,0,1166), heading 180 -> `dist=136.0
+  bearing=273.8 headingLive=1` (objective abs 93.8 - 180 = -86.2).
+- Archived dumps: d4_field `dist=716 bearing=108.3 headingLive=0`; d7_fly -> d8_fly
+  (player x 930 -> 1231.5 east) `dist=440 bearing=30.7 headingLive=1`; d3_field
+  (About Buildings tutorial popup live) refused; d5_pause/d6_map same objective values
+  as the field (documented behaviour).
+- Battle dumps: battle.bin `locked=1 dist=7.42` (real 68); t25 `dist=45.0` (real 611);
+  tgt3 `dist=8.22` (real 80); t42 -> t25-to-t42 real drop produced `ownBeep hz=672.4
+  pan=-0.80`; train.bin `focus=1` on a ki-full transition in the dump sequence.
+- Rendered bytes (`scripts/dbztt-cue-render.cpp` mirror of the shipped synth +
+  `scripts/dbztt-cue-analyze.py` Goertzel): see docs/research/dbztt-adapter-gaps.md
+  evidence grades (660 Hz beacon 8.15/11.0 Hz, 600 Hz foe right, 282.8 Hz own left,
+  1560 Hz earcon centre, pause rms 0; field 781 Hz hard left, 858 Hz ahead 8.94 Hz,
+  716 Hz behind-left 3.15 Hz, stale 858 Hz centred).
+
+Host suite: `scripts/dbztt-adapter-test.sh` 476 checks, 0 failed; test-strength floor
+474; speech audit 16 files, 0 violations; `gen-android-library.sh --check` ok.
+

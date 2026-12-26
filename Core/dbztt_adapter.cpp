@@ -229,6 +229,39 @@ constexpr uint32_t OBJ_ACTIVE_OFF     = 0xA8F0u;
 // 2.2 s displaced 63-105 units (scripts live proof, field dump field1).
 constexpr float    FIELD_HEADING_MIN_MOVE = 15.0f;
 constexpr uint64_t FIELD_HEADING_STALE_MS = 1500;  // plain ms arithmetic
+// ---- host cue snapshot (the CueSnapshot contract; docs/design/cue-synth.md) -----------
+// The hosts' cue synths (Sources/OpenGameAccess/CueSynth.swift on iOS, PspCueSynth.kt on
+// Android) render a silent per-frame oga::CueSnapshot from Adapter::cue_snapshot
+// (Core/adapter.h). dbztt fills ONLY fields that already exist, so both synths render it
+// unchanged:
+//   Battle: the lock-on beacon (battle + locked + dist) is CENTRED and its pulse RATE
+//   carries the distance to the locked enemy -- the lock premise holds, because the game
+//   turns the active fighter toward the lock. Health is a one-shot hit-beep family: an HP
+//   drop in any fighter raises a beep whose PITCH is that fighter's new health fraction
+//   (log-mapped; foe 300..1200 Hz panned +0.8 right, your team 200..800 Hz panned -0.8
+//   left), so a knockout sounds at the bottom of the range and partner down as a left
+//   floor thud. Ki reaching full raises focus_cue (the gauge-full earcon).
+//   Field: the mission objective becomes the field beacon -- kind 2 (the destination
+//   timbre), pan = bearing RELATIVE TO YOUR HEADING, pulse rate = distance, elevation
+//   chirp from the marker's y. Heading is measured from the validated player entity's
+//   recent movement (the same entity the objective bearing uses; the game stores no
+//   facing). A stale heading sets heading_live false and the host centres the pan rather
+//   than pointing confidently the wrong way.
+// The synth's lock beacon band is Dissidia's 4..45 units; measured live battle distances
+// to the lock target are 68, 80, 160, 500 and 611, which would saturate at 45. Map the
+// measured distance linearly from [20, 600] onto [4, 45] here instead (MKU precedent).
+constexpr float    CUE_BATTLE_NEAR_UNITS = 20.0f;
+constexpr float    CUE_BATTLE_FAR_UNITS  = 600.0f;
+constexpr float    CUE_SYNTH_NEAR_UNITS  = 4.0f;
+constexpr float    CUE_SYNTH_FAR_UNITS   = 45.0f;
+constexpr float    CUE_FOE_BEEP_LO_HZ    = 300.0f;
+constexpr float    CUE_FOE_BEEP_HI_HZ    = 1200.0f;
+constexpr float    CUE_OWN_BEEP_LO_HZ    = 200.0f;
+constexpr float    CUE_OWN_BEEP_HI_HZ    = 800.0f;
+constexpr float    CUE_FOE_PAN           = 0.8f;    // the foe's side is the right
+constexpr float    CUE_OWN_PAN           = -0.8f;   // the player's side is the left
+constexpr float    CUE_ALT_DEADBAND      = 10.0f;   // world units; outside it a chirp
+constexpr int      CUE_FIELD_KIND        = 2;       // destination timbre (host: 2 = city)
 
 // Main RAM window the array scan covers. Live main RAM is 0x08800000..0x0A000000;
 // every fighter array observed in live dumps sat at 0x0973xxxx, and the host test
@@ -432,6 +465,12 @@ struct ObjSnap {
     int dist;          // whole world units from the player entity to the marker
     float bearingDeg;  // degrees clockwise from map north (0 N, 90 E)
     char dir[24];      // 16-point compass word
+    // The two validated positions behind the bearing, kept so the cue snapshot does not
+    // have to re-read the chain (playerOk/px/py/pz; markerOk/ox/oy/oz).
+    bool playerOk;
+    float px, py, pz;
+    bool markerOk;
+    float ox, oy, oz;
 };
 
 struct Snapshot {
@@ -1016,27 +1055,40 @@ static void ReadFieldHud(FieldHudSnap* st)
     st->valid = true;
 }
 
+/// The player entity through the world manager: class vtable check plus a bounded position
+/// triple at +0x14/+0x18/+0x1C. Used by the objective bearing and the cue heading tracker.
+static bool ReadPlayerPos(float* x, float* y, float* z)
+{
+    uint32_t wm = R32(F_WORLD_MGR_PTR);
+    if (!InRam(wm) || wm + F_WM_PLAYER + 4u >= RAM_FULL_HI) return false;
+    uint32_t pe = R32(wm + F_WM_PLAYER);
+    if (!InRam(pe) || pe + F_ENT_POS + 12u >= RAM_FULL_HI) return false;
+    if (R32(pe + F_ENT_VTABLE) != F_ENT_PLAYER_VT) return false;
+    return WorldTriple(pe + F_ENT_POS, x, y, z);
+}
+
 /// Read the field objective marker and the player entity position, then derive the bearing
 /// and distance. The marker position is live only while the shared UI manager byte at
 /// +0xA8F0 is 1 and all four floats are plausible; the player position comes from the
 /// player entity reached through the world manager (validated by its class vtable). Any
 /// gap leaves state 1 (active but unreadable) or 0 (no marker) so speech never guesses.
+/// The player entity is read first and kept even when no marker is active (playerOk), so
+/// the cue snapshot can track the player's heading on every field frame.
 static void ReadObjective(ObjSnap* st)
 {
     memset(st, 0, sizeof *st);
+    float px = 0, py = 0, pz = 0;
+    if (ReadPlayerPos(&px, &py, &pz)) {
+        st->playerOk = true; st->px = px; st->py = py; st->pz = pz;
+    }
     uint32_t mgr = R32(MISSION_MGR_PTR);
     if (!InRam(mgr) || mgr + OBJ_ACTIVE_OFF + 1u >= RAM_FULL_HI) return;
     if (R8(mgr + OBJ_ACTIVE_OFF) != 1u) return;       // no active marker: state 0
     st->state = 1;                                     // active until both positions prove
     float ox, oy, oz;
     if (!WorldTriple(mgr + OBJ_POS_OFF, &ox, &oy, &oz)) return;
-    uint32_t wm = R32(F_WORLD_MGR_PTR);
-    if (!InRam(wm) || wm + F_WM_PLAYER + 4u >= RAM_FULL_HI) return;
-    uint32_t pe = R32(wm + F_WM_PLAYER);
-    if (!InRam(pe) || pe + F_ENT_POS + 12u >= RAM_FULL_HI) return;
-    if (R32(pe + F_ENT_VTABLE) != F_ENT_PLAYER_VT) return;
-    float px, py, pz;
-    if (!WorldTriple(pe + F_ENT_POS, &px, &py, &pz)) return;
+    st->markerOk = true; st->ox = ox; st->oy = oy; st->oz = oz;
+    if (!st->playerOk) return;
     float dx = ox - px, dz = oz - pz;
     float d = sqrtf(dx * dx + dz * dz);
     if (!isfinite(d)) return;
@@ -1152,6 +1204,50 @@ static float    g_fldHeadingDeg = 0;
 static bool     g_fldHeadingLive = false;
 static uint64_t g_fldHeadingStamp = 0;
 
+// Entity heading for the field cue: measured from the validated player entity's recent
+// positions (the world-manager entity, NOT the intermittent 0x08B6A08C triple). Same
+// anchor/stale constants as the spoken heading.
+static bool     g_entHaveAnchor = false;
+static float    g_entAnchorX = 0, g_entAnchorZ = 0;
+static float    g_entHeadingDeg = 0;
+static bool     g_entHeadingLive = false;
+static uint64_t g_entHeadingStamp = 0;
+
+static void ResetEntityHeading(void)
+{
+    g_entHaveAnchor = false;
+    g_entAnchorX = g_entAnchorZ = 0;
+    g_entHeadingDeg = 0;
+    g_entHeadingLive = false;
+    g_entHeadingStamp = 0;
+}
+
+/// Update the cue heading from a validated player entity position. Commits a heading after
+/// FIELD_HEADING_MIN_MOVE of displacement (at rest the position jitters, and a heading
+/// from jitter is a random direction delivered with confidence); the heading goes stale
+/// FIELD_HEADING_STALE_MS after the last commit and a stale heading must be reported as
+/// stale rather than pointing confidently.
+static void UpdateEntityHeading(float px, float pz)
+{
+    uint64_t now = g_host ? g_host->now_ms : 0;
+    if (!g_entHaveAnchor) {
+        g_entAnchorX = px; g_entAnchorZ = pz;
+        g_entHaveAnchor = true;
+    }
+    float dx = px - g_entAnchorX, dz = pz - g_entAnchorZ;
+    if (sqrtf(dx * dx + dz * dz) >= FIELD_HEADING_MIN_MOVE) {
+        float deg = atan2f(dx, -dz) * 57.29578f;        // map axes: x east, z south, north = -z
+        if (deg < 0.0f) deg += 360.0f;
+        g_entHeadingDeg = deg;
+        g_entHeadingStamp = now;
+        g_entHeadingLive = true;
+        g_entAnchorX = px; g_entAnchorZ = pz;
+    } else {
+        g_entHeadingLive = g_entHeadingStamp != 0 &&
+                           (now - g_entHeadingStamp) < FIELD_HEADING_STALE_MS;
+    }
+}
+
 static void ResetFieldTracker(void)
 {
     g_fldHaveAnchor = false;
@@ -1159,6 +1255,7 @@ static void ResetFieldTracker(void)
     g_fldHeadingDeg = 0;
     g_fldHeadingLive = false;
     g_fldHeadingStamp = 0;
+    ResetEntityHeading();
 }
 
 /// Degrees clockwise from map north: the map axes are x east, z south (a right-handed pair
@@ -1336,6 +1433,12 @@ static void ReadSnapshot(Snapshot* s)
         if (s->fieldScreen) {
             ReadFieldHud(&s->fhud);
             ReadObjective(&s->obj);
+            // The cue heading rides the validated player entity (the objective chain's own
+            // coordinate), not the intermittent old triple; leaving the field resets it so
+            // a later field visit cannot inherit a stale anchor from another place.
+            if (s->obj.playerOk) UpdateEntityHeading(s->obj.px, s->obj.pz);
+        } else {
+            ResetEntityHeading();
         }
     }
 
@@ -1384,6 +1487,16 @@ static void SayKey(const char* text, const char* group, oga::Priority prio, cons
         // Host-test stubs (and hosts that predate the queue) speak synchronously.
         g_host->speak(g_host->ctx, text, prio == oga::Priority::High);
     }
+}
+
+/// Log-mapped pitch from a health fraction (fraction 1 = hi, 0 = lo; the midpoint lands
+/// on the geometric mean), the same mapping the Birth by Sleep health beeps use.
+static float HealthPitch(float lo, float hi, uint32_t cur, uint32_t max)
+{
+    float frac = max ? (float) cur / (float) max : 0.0f;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    return lo * powf(hi / lo, frac);
 }
 
 static unsigned Percent(uint32_t cur, uint32_t max)
@@ -2851,6 +2964,12 @@ static bool g_haveRatio[FIGHTER_SLOTS];
 static bool g_bandHalf[FIGHTER_SLOTS], g_bandCrit[FIGHTER_SLOTS], g_bandDown[FIGHTER_SLOTS];
 static bool g_haveKi = false;
 static bool g_kiFull = false, g_kiLow = false, g_kiEmpty = false;
+// Non-speech cue events for the host's CueSnapshot (see CueSnapshotFill): one-frame
+// one-shots copied out and cleared by the first cue poll that accepts the battle.
+static bool  g_pendOwnBeep = false, g_pendFoeBeep = false, g_pendFocusCue = false;
+static float g_pendOwnHz = 0.0f, g_pendFoeHz = 0.0f;
+static bool     g_havePrevHp[FIGHTER_SLOTS];
+static uint32_t g_prevHp[FIGHTER_SLOTS];
 static int  g_lastTarget = -1;
 static bool g_timerPrimed = false;
 static uint32_t g_timerPrev = 0;
@@ -2869,6 +2988,12 @@ static void ResetBattleWatch(void)
     }
     g_haveKi = false;
     g_kiFull = g_kiLow = g_kiEmpty = false;
+    g_pendOwnBeep = g_pendFoeBeep = g_pendFocusCue = false;
+    g_pendOwnHz = g_pendFoeHz = 0.0f;
+    for (int i = 0; i < FIGHTER_SLOTS; i++) {
+        g_havePrevHp[i] = false;
+        g_prevHp[i] = 0;
+    }
     g_lastTarget = -1;
     g_timerPrimed = false;
     g_timerPrev = 0;
@@ -2990,6 +3115,43 @@ static void BattleCues(Snapshot* s)
         }
     }
 
+    // Non-speech health cues: a drop in any fighter's HP raises one hit beep on the side
+    // it happened to, with the pitch mapped from that fighter's NEW health fraction. The
+    // first sighting of a slot primes its previous HP silently (a battle entered with
+    // damage already on the bar is not a hit). The active fighter outranks the partner
+    // and the lock target outranks the other enemy when two drop on the same frame: one
+    // beep per side per frame, the host's granularity. Sides unknown -> no panned beep.
+    {
+        bool ownSet = false, foeSet = false;
+        float ownHz = 0.0f, foeHz = 0.0f;
+        int activeSlot = s->playerPair * 2;
+        for (int i = 0; i < FIGHTER_SLOTS; i++) {
+            const Fighter& f = s->f[i];
+            if (!f.populated || f.max == 0) { g_havePrevHp[i] = false; continue; }
+            if (!g_havePrevHp[i]) {
+                g_havePrevHp[i] = true;
+                g_prevHp[i] = f.cur;
+                continue;
+            }
+            if (f.cur < g_prevHp[i] && s->sidesKnown) {
+                if (IsPlayerPair(*s, i)) {
+                    if (!ownSet || i == activeSlot) {
+                        ownSet = true;
+                        ownHz = HealthPitch(CUE_OWN_BEEP_LO_HZ, CUE_OWN_BEEP_HI_HZ, f.cur, f.max);
+                    }
+                } else {
+                    if (!foeSet || (s->targetValid && i == s->target)) {
+                        foeSet = true;
+                        foeHz = HealthPitch(CUE_FOE_BEEP_LO_HZ, CUE_FOE_BEEP_HI_HZ, f.cur, f.max);
+                    }
+                }
+            }
+            g_prevHp[i] = f.cur;
+        }
+        if (ownSet) { g_pendOwnBeep = true; g_pendOwnHz = ownHz; }
+        if (foeSet) { g_pendFoeBeep = true; g_pendFoeHz = foeHz; }
+    }
+
     // Ki bands for the active fighter (first slot of the player's pair).
     if (s->sidesKnown) {
         int ai = s->playerPair * 2;
@@ -3003,12 +3165,158 @@ static void BattleCues(Snapshot* s)
             } else {
                 bool wasFull = g_kiFull, wasLow = g_kiLow, wasEmpty = g_kiEmpty;
                 g_kiFull = full; g_kiLow = low; g_kiEmpty = empty;
-                if (full && !wasFull) Say("Ki full.", "battle", oga::Priority::Normal);
+                if (full && !wasFull) {
+                    Say("Ki full.", "battle", oga::Priority::Normal);
+                    g_pendFocusCue = true;     // the gauge-full earcon beside the line
+                }
                 else if (empty && !wasEmpty) Say("Ki empty.", "battle", oga::Priority::Normal);
                 else if (low && !empty && (!wasLow || wasEmpty)) Say("Ki low.", "battle", oga::Priority::Normal);
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// the host cue snapshot (CueSnapshot, Core/adapter.h; docs/design/cue-synth.md)
+// ---------------------------------------------------------------------------
+/// Chain-only presence checks for the overlays that must silence the field cue: a live
+/// story box (dialogue line or narration page) and a tutorial/help popup. No text is
+/// decoded; these are the same objects/links the story and tutorial readers validate.
+static bool StoryBoxOnScreen(void)
+{
+    uint32_t layer = R32(FIELD_LAYER_PTR);
+    if (!InRam(layer) || layer + 0x44u >= RAM_FULL_HI) return false;
+    if (R32(layer + 0x40u) != STORY_LAYER_VTABLE) return false;
+    uint32_t node = R32(layer + STORY_NODE_OFF);
+    if (!InRam(node) || node + 0xA0u >= RAM_FULL_HI) return false;
+    if (R32(node + 0x40u) != STORY_NODE_VTABLE) return false;
+    if (R32(node + STORY_NODE_LINE) != 0u) return true;
+    uint32_t link = R32(node + STORY_NODE_LINK);
+    if (!InRam(link) || link + 4u >= RAM_FULL_HI) return false;
+    uint32_t narr = R32(link);
+    if (!InRam(narr) || narr + 0xA0u >= RAM_FULL_HI) return false;
+    if (R32(narr + 0x40u) != STORY_NARR_VT1 || R32(narr + 0x44u) != STORY_NARR_VT2) return false;
+    return R32(narr + STORY_NARR_COUNT) != 0u;
+}
+
+static bool TutorialPopupOnScreen(void)
+{
+    uint32_t obj = R32(TUT_PTR);
+    if (!InRam(obj) || obj + TUT_TITLE_OFF + 4u >= RAM_FULL_HI) return false;
+    if (R32(obj + 0x40u) != TUT_VTABLE) return false;
+    uint32_t titleId = R32(obj + TUT_TITLE_OFF);
+    uint32_t bodyId = R32(obj + TUT_BODY_OFF);
+    if (titleId == 0xFFFFFFFFu) titleId = 0;
+    if (bodyId == 0xFFFFFFFFu) bodyId = 0;
+    return titleId != 0 || bodyId != 0;
+}
+
+/// Silent per-frame snapshot for the hosts' cue synths: no strings, no speech, read-only,
+/// and fail-closed — every field is cleared first and false means "stay silent". Cheap: it
+/// never scans (the fighter array base is the one OnFrame's LocateBase cached) and reads
+/// only chains the speech path already validates, so it can be polled at frame rate.
+///
+/// BATTLE (ctx state 4, not paused, a live array): battle=true, and when the active
+/// fighter and the lock target both have readable positions, locked=true with `dist`
+/// mapped onto the synth's lock-beacon band (CUE_BATTLE_* -> CUE_SYNTH_*). The one-shot
+/// events BattleCues raised this frame (hit beeps, ki-full earcon) are copied out and
+/// CLEARED here — only by a poll that accepts the battle snapshot; a refused poll (pause,
+/// result, no battle) consumes nothing, and ResetBattleWatch clears them when a battle
+/// ends so a stale beep can never sound in a later fight.
+///
+/// FIELD (the field screen layer, no story box or tutorial popup, objective chain live):
+/// the objective marker as the field beacon — field=true, kind=CUE_FIELD_KIND (the
+/// destination timbre), dist in real world units (the host's field band is 60..2500 and
+/// live objectives read 440..716), bearing_deg RELATIVE to the heading measured from the
+/// player entity's recent movement, heading_live/bearing_live false when that heading is
+/// stale (the host then centres the pan rather than pointing confidently), elevation from
+/// the marker's y against the player's. The field beacon keeps sounding on the field pause
+/// and See-a-Map overlays because the marker and the player entity stay valid there; it is
+/// silent when the marker is gone, either position fails validation, or a story box or
+/// tutorial popup owns the screen.
+static bool CueSnapshotFill(oga::CueSnapshot* out)
+{
+    if (!out) return false;
+    *out = oga::CueSnapshot{};
+    if (!g_host || !BuildOk()) return false;
+
+    // ---- battle --------------------------------------------------------------------
+    uint32_t state = 0, timer = 0;
+    if (ReadCtx(&state, &timer) && state == STATE_FIGHT) {
+        uint32_t base = g_baseCache;              // located by OnFrame; never scan here
+        if (!base) return false;
+        if (R32(base + OFF_PAUSE_FLAG) == 8u) return false;     // pause menu: silence
+        Fighter f[FIGHTER_SLOTS];
+        int populated = 0;
+        for (int i = 0; i < FIGHTER_SLOTS; i++) {
+            uint32_t b = base + (uint32_t) i * FIGHTER_STRIDE;
+            Fighter ff{};
+            if (SlotPlausible(b, &ff)) {
+                ff.posOk = FighterPos(b, &ff.px, &ff.py, &ff.pz);
+                f[i] = ff;
+                populated++;
+            } else {
+                f[i] = ff;
+            }
+        }
+        if (populated < 2) return false;
+        out->battle = true;
+        uint32_t mgr = base - FIGHTER_STRIDE;
+        uint32_t t1 = R32(mgr + OFF_TARGET), t2 = R32(mgr + OFF_TARGET_DUP);
+        if (t1 == t2 && t1 < (uint32_t) FIGHTER_SLOTS && f[t1].populated) {
+            int target = (int) t1;
+            int active = (1 - target / 2) * 2;     // the player pair's first slot
+            if (f[active].populated && f[active].posOk &&
+                f[target].posOk) {
+                float dx = f[active].px - f[target].px;
+                float dy = f[active].py - f[target].py;
+                float dz = f[active].pz - f[target].pz;
+                float d = sqrtf(dx * dx + dy * dy + dz * dz);
+                if (isfinite(d)) {
+                    float t = (d - CUE_BATTLE_NEAR_UNITS) /
+                              (CUE_BATTLE_FAR_UNITS - CUE_BATTLE_NEAR_UNITS);
+                    if (t < 0.0f) t = 0.0f;
+                    if (t > 1.0f) t = 1.0f;
+                    out->locked = true;
+                    out->dist = CUE_SYNTH_NEAR_UNITS +
+                                t * (CUE_SYNTH_FAR_UNITS - CUE_SYNTH_NEAR_UNITS);
+                }
+            }
+        }
+        out->foe_beep = g_pendFoeBeep;
+        out->foe_beep_hz = g_pendFoeBeep ? g_pendFoeHz : 0.0f;
+        out->foe_beep_pan = g_pendFoeBeep ? CUE_FOE_PAN : 0.0f;
+        out->own_beep = g_pendOwnBeep;
+        out->own_beep_hz = g_pendOwnBeep ? g_pendOwnHz : 0.0f;
+        out->own_beep_pan = g_pendOwnBeep ? CUE_OWN_PAN : 0.0f;
+        out->focus_cue = g_pendFocusCue;
+        g_pendFoeBeep = g_pendOwnBeep = g_pendFocusCue = false;
+        g_pendFoeHz = g_pendOwnHz = 0.0f;
+        return true;
+    }
+
+    // ---- field ---------------------------------------------------------------------
+    uint32_t layer = R32(FIELD_LAYER_PTR);
+    if (!InRam(layer) || layer + 0x44u >= RAM_FULL_HI) return false;
+    if (R32(layer + 0x40u) != FIELD_VTABLE) return false;       // not the field screen
+    if (StoryBoxOnScreen() || TutorialPopupOnScreen()) return false;
+    ObjSnap obj;
+    ReadObjective(&obj);
+    if (obj.playerOk) UpdateEntityHeading(obj.px, obj.pz);
+    if (obj.state != 2 || !obj.markerOk || !obj.playerOk) return false;
+    float rel = obj.bearingDeg - g_entHeadingDeg;
+    while (rel < 0.0f) rel += 360.0f;
+    while (rel >= 360.0f) rel -= 360.0f;
+    float dy = obj.oy - obj.py;
+    out->battle = true;
+    out->field = true;
+    out->kind = CUE_FIELD_KIND;
+    out->dist = (float) obj.dist;
+    out->bearing_deg = rel;
+    out->heading_live = g_entHeadingLive;
+    out->bearing_live = g_entHeadingLive;
+    out->elevation = (dy > CUE_ALT_DEADBAND) ? 1 : (dy < -CUE_ALT_DEADBAND ? -1 : 0);
+    return true;
 }
 
 static void OnFrame(void)
@@ -3227,8 +3535,8 @@ const Adapter kDbztt = {
     dbztt::Command,
     dbztt::Ready,
     dbztt::Detach,
-    nullptr,   // no host-side cue snapshot yet
-    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, and screen changes",
+    dbztt::CueSnapshotFill,   // battle lock beacon + hit-beep health + ki-full earcon; field objective beacon
+    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, field HUD numbers and objective bearing, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, screen changes, and cue sounds: a lock-on distance pulse, health-pitched hit beeps, a ki-full earcon and a field objective beacon",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
@@ -3258,14 +3566,19 @@ const Adapter kDbztt = {
     "About Mission are read from the live page object and announced with their "
     "title and body as each page appears. On the field the live mission title and "
     "objective list is announced when it starts or changes, and Where Am I and Status "
-    "include it. Not read yet: character form and "
-    "colour panels, the Map Select match settings values, the stat gauges, the Lobby "
-    "summary's per-slot fighter names, "
-    "the field health and gauge numbers, tutorial pages inside battle screens, the "
-    "Multiplayer screen, the Dragon Walker chapter select, and an objective direction "
-    "or distance, all because those live values or structures were not located in memory. "
+    "include it. Sound cues, when Battle cue sounds is on: in battle a centred pulse "
+    "whose rate carries the distance to the locked enemy, a hit beep pitched by the "
+    "damaged fighter's new health (enemies on the right, your team on the left), and "
+    "an earcon when ki fills; on the field an objective beacon that pans by the "
+    "bearing to the marker relative to your heading, quickens as you close in, and "
+    "chirps for height. The countdown callouts, the ki-low warning and the named "
+    "health bands stay spoken; there is no timer tick and no earcon for low ki. "
+    "Not read yet: character form and colour panels, the Map Select match settings "
+    "values, the Customize stat gauges, the Lobby summary's per-slot fighter names, "
+    "tutorial pages inside battle screens, the Multiplayer screen, and the Dragon "
+    "Walker chapter select, because those structures were not located in memory. "
     "The sides are inferred from the lock-on target; that rule is verified in Free "
-    "Battle and Training. It was not observed in a story battle, so when the derived "
+    "Battle, Training and a live story battle. When the derived "
     "player pair reads empty (no health and no position) while the other pair is "
     "alive, the reader refuses to name the teams instead of calling the empty pair "
     "your team."

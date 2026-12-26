@@ -5847,3 +5847,43 @@ trees.
   announced automatically on change), and there is one marker position shared by the
   mission list entries.
 - No audio cue snapshot yet.
+
+## Cue-snapshot card (2026-12-25): battle cue bed and field positional beacon
+
+- Implemented `dbztt::CueSnapshotFill` (registered as `kDbztt.cue_snapshot`) using only
+  existing `oga::CueSnapshot` fields: battle lock beacon (centred, pulse rate = mapped
+  distance), health-pitched hit beeps (enemies right 300..1200 Hz, player team left
+  200..800 Hz), ki-full `focus_cue`; field objective beacon (kind 2, pan = bearing
+  relative to a player-entity heading, rate = real distance, elevation chirp). Silence
+  on pause/result/no lock/unreadable positions/inactive objective/story box/tutorial
+  popup. No scan in the snapshot (cached array base only).
+- Distance band: live lock distances measured 68, 80, 160, 500, 611 would saturate the
+  synth's 4..45 lock band, so real distance is mapped [20, 600] -> [4, 45] (MKU
+  precedent), documented at the constants.
+- Field heading comes from the validated player entity (world manager +0x78 -> vtable
+  0x08AEA6C0 -> +0x14), not the intermittent 0x08B6A08C triple; 15-unit anchor, 1.5 s
+  stale, reset when the field screen is inactive.
+- Live PPSSPP session (driven with the debugger analog stick, dumps live_c1..c3):
+  player entity (1231.5,0,950) -> east leg -> (1474.5,0,950): relative bearing 58.9
+  deg, distance 263, headingLive=1; south leg -> (1474.5,0,1166): relative 273.8 deg,
+  distance 136. Archived d7_fly -> d8_fly gave 30.7 deg, 440. d3_field refused while
+  the About Buildings tutorial popup was live (also seen live: CROSS advances/closes the
+  tutorial pages). Battle snapshot over real dumps: battle.bin 7.42 (68 real), t25 45.0
+  (611), tgt3 8.22 (80), t42 own beep 672.4 Hz left.
+- Cue bytes proven over a C++ mirror of the shipped synth (scripts/dbztt-cue-render.cpp
+  + dbztt-cue-analyze.py Goertzel): battle 660 Hz beacon at 8.15/11.0 Hz, 600 Hz foe
+  right, 282.8 Hz own left, 1560 Hz earcon centre, pause rms 0; field 781 Hz hard left,
+  858 Hz ahead 8.94 Hz, 716 Hz behind-left 3.15 Hz, stale 858 Hz centred.
+- ⛔ Platform note found while wiring: the shipped field synth's comment claims a stale
+  heading is neutral pitch, but its code computes liveBearing=0 -> ahead=+1 (ahead
+  pitch +10%, brightness +20%) with only the pan centred — measured 858 Hz centred for
+  a stale heading whose stored bearing was 206.6. Left unchanged (shared with Another
+  Road); dbztt reports heading_live=false. Also added dbztt to both apps'
+  supportedSettings battle-cues table (it was the only CueSnapshot adapter missing
+  from the per-game panels).
+- Remaining limits: no timer tick and no ki-low/empty earcon (no CueSnapshot field;
+  speech carries them), the field beacon keeps sounding on field pause/See-a-Map
+  overlays, Battle cue sounds defaults OFF, and no phone has heard the cues.
+- Gates: `scripts/dbztt-adapter-test.sh` 476 checks 0 failed; test-strength floor 474;
+  speech audit 16 files 0 violations; gen-android-library --check ok.
+
