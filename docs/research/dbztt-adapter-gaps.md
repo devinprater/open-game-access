@@ -131,7 +131,10 @@ the current code and the live docs it links. Companion records:
   sparse story arrays and speaks both teams; the "Teams not identified." guard stays
   for the older dead-pair arrangement.
 - Battle events: Ready and Fight intro calls and the in-fight distance to the lock
-  target ARE spoken now (ctx state 3 -> 4, fighter positions +0xB0). Guard-breaks,
+  target ARE spoken now (ctx state 3 -> 4, fighter positions +0xB0). Caveat from the
+  live Dragon Walker story battle: the live slots' +0xB0 positions read all-zero there
+  (only the empty slot 1 held a value), so distance honestly falls back to "Distance
+  unreadable." in that battle; the movement proof is from Free Battle and Training. Guard-breaks,
   counters and ring-out bounds are NOT announced: a scoped negative across the live
   battle UI asset set (HP/ki/senzu/hits/radar/defeat/resttime only), the live message
   tables ("Counter"/"Guard" are move-list labels, 454..482 mission objectives) and the
