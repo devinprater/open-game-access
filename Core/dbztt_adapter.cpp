@@ -39,7 +39,19 @@
  *   result screen speaks from the result record, which matched both screens. The
  *   block is logged only.
  *
- *   Field phase: 0x08B6A08C triple (rest-to-rest cross-validated).
+ *   Field phase: 0x08B6A08C triple (rest-to-rest cross-validated; intermittent while
+ *   flying and garbage on pause/map overlays, so the position line still fails closed).
+ *   FIELD HUD AND OBJECTIVE (live-verified 2026-12-25; docs/research/dbztt-field.md):
+ *   static 0x08AEF748 -> field HUD outer layer (vtable 0x08AED3E8, manager at +0x104
+ *   vtable 0x08AED7F8). The manager's gauges give senzu (+0xB0 current/+0xC max), ki
+ *   (+0xB4) and union stock (+0xB8); the 1P child panel (R32(mgr+0xA8), vtable
+ *   0x08AED5D0, back-link +0x84, slot +0xEC=0) gives HP current/max at +0x70/+0x74;
+ *   the active-slot bytes are at R32(mgr+0xAC). Live field read: HP 30000/30000, ki
+ *   200/200, senzu 2, union stock 0. The objective marker is at the shared UI manager
+ *   R32(0x08A7F708)+0xA8E0 with active byte +0xA8F0 (copied for the See-a-Map ring by
+ *   FUN_08a82a2c); the player entity is R32(R32(0x08AEF73C)+0x78), vtable 0x08AEA6C0,
+ *   position at +0x14/+0x18/+0x1C. Both chains validate every link and fail closed;
+ *   the bearing is announced as "Objective N units <compass>."
  *   Legacy menu/inactive sentinel: the old fixed array at 0x0973CEE0 (float 1.0
  *   at character select; all-zero at boot) is still used for the Menu/Inactive
  *   phases, but it is NOT the live battle array and never classifies a battle.
@@ -168,6 +180,49 @@ constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;  // second copy, logged only (d
 // overwrite it with garbage, so the pair fails closed).
 constexpr uint32_t FIELD_LAYER_PTR = 0x08B63CD8u;  // static -> active UI layer object
 constexpr uint32_t FIELD_VTABLE    = 0x08AEC540u;  // field screen layer vtable (build-constant)
+// ---- Dragon Walker field HUD (live-verified 2026-12-25) --------------------------
+// Static 0x08AEF748 -> field HUD outer layer (vtable 0x08AED3E8); the HUD layer sits at
+// +0x60 (vtable 0x08AECDC0) and the HUD manager at +0x104 (vtable 0x08AED7F8). The
+// manager holds the two per-slot child panels at R32(+0xA8), the active-slot flag bytes
+// at R32(+0xAC), and three gauge objects at +0xB0 (senzu count, DW_SENZU_1P/DW_SENZU),
+// +0xB4 (ki gauge, DW_KIRYOKU) and +0xB8 (union stock, DW_UNIONSTOCK/BTL_UNION_1P).
+// A gauge stores its displayed current at +0x08 and its clamp maximum at +0x0C; the 1P
+// child panel (vtable 0x08AED5D0, back-link R32(child+0x84)==mgr, slot at +0xEC) stores
+// HP current at +0x70 and HP max at +0x74. Everything is heap-resident and re-read every
+// tick; every link fails closed. Live field read: HP 30000/30000, ki 200/200, senzu 2,
+// union stock 0, active [1,0].
+constexpr uint32_t F_HUD_PTR          = 0x08AEF748u;  // static -> field HUD outer layer
+constexpr uint32_t F_HUD_VT_OUTER     = 0x08AED3E8u;
+constexpr uint32_t F_HUD_VT_MGR       = 0x08AED7F8u;
+constexpr uint32_t F_HUD_VT_CHILD     = 0x08AED5D0u;
+constexpr uint32_t F_HUD_MGR_OFF      = 0x104u;
+constexpr uint32_t F_HUD_CHILD_ARR    = 0xA8u;
+constexpr uint32_t F_HUD_ACTIVE       = 0xACu;
+constexpr uint32_t F_HUD_GAUGE_SENZU  = 0xB0u;
+constexpr uint32_t F_HUD_GAUGE_KI     = 0xB4u;
+constexpr uint32_t F_HUD_GAUGE_UNION  = 0xB8u;
+constexpr uint32_t F_HUD_CHILD_MGR    = 0x84u;
+constexpr uint32_t F_HUD_CHILD_SLOT   = 0xECu;
+constexpr uint32_t F_HUD_HP_CUR       = 0x70u;
+constexpr uint32_t F_HUD_HP_MAX       = 0x74u;
+constexpr uint32_t F_GAUGE_CUR        = 0x08u;
+constexpr uint32_t F_GAUGE_MAX        = 0x0Cu;
+// ---- Dragon Walker field objective marker and player entity (live-verified 2026-12-25) ----
+// Static 0x08AEF73C -> world manager. The player entity lives at R32(wm+0x78) and carries
+// its class vtable at +0x08 (0x08AEA6C0) and its world position floats at +0x14/+0x18/
+// +0x1C. The mission marker position is copied from the shared UI manager
+// R32(0x08A7F708)+0xA8E0 (four floats; x,y,z,w) by FUN_08a82a2c, which the See-a-Map
+// overlay calls for its blue objective ring; byte +0xA8F0 is 1 while the marker is active.
+// The old 0x08B6A08C triple reads garbage on the flying field and on pause/map overlays;
+// these two entity positions are the map's own coordinate source (live: player 930,0,950;
+// objective 1610,0,1175 -> 716 units east-southeast).
+constexpr uint32_t F_WORLD_MGR_PTR    = 0x08AEF73Cu;  // static -> world manager
+constexpr uint32_t F_WM_PLAYER        = 0x78u;
+constexpr uint32_t F_ENT_VTABLE       = 0x08u;
+constexpr uint32_t F_ENT_PLAYER_VT    = 0x08AEA6C0u;
+constexpr uint32_t F_ENT_POS          = 0x14u;
+constexpr uint32_t OBJ_POS_OFF        = 0xA8E0u;
+constexpr uint32_t OBJ_ACTIVE_OFF     = 0xA8F0u;
 // Heading is MEASURED from the player recent positions (the game stores no facing). The
 // field moves the player ~45-50 world units a second; 15 units of displacement is a heading,
 // and 1.5 s without that much movement makes the heading stale. Live-measured: stick legs of
@@ -360,6 +415,25 @@ struct MissionSnap {
     char text[STORY_TEXT_CAP];   // objectives joined " then ", without the "Mission: " prefix
 };
 
+// Field HUD numbers (see the F_HUD_* constants). valid is true only when the whole static ->
+// manager -> child -> gauge chain validates and every value sits inside its measured bounds.
+struct FieldHudSnap {
+    bool valid;
+    int hp, hpMax;
+    int ki, kiMax;
+    int senzu;       // senzu gauge current (DW_SENZU_1P / DW_SENZU badges)
+    int unionStock;  // union stock gauge current (DW_UNIONSTOCK / BTL_UNION_1P)
+    bool active1P, active2P;
+};
+
+// Objective marker / bearing (see the OBJ_* and F_WORLD_MGR_* constants).
+struct ObjSnap {
+    int state;         // 0 = no active marker, 1 = marker active but unreadable, 2 = live
+    int dist;          // whole world units from the player entity to the marker
+    float bearingDeg;  // degrees clockwise from map north (0 N, 90 E)
+    char dir[24];      // 16-point compass word
+};
+
 struct Snapshot {
     Phase phase;
     bool ctxOk;
@@ -386,6 +460,8 @@ struct Snapshot {
     bool fieldHeadingSeen;     // a heading has been measured at least once this field visit
     float fieldHeadingDeg;     // degrees clockwise from map north (0 N, 90 E)
     uint32_t maxDamageLog, maxHitLog;
+    FieldHudSnap fhud;         // Dragon Walker field HUD numbers (see ReadFieldHud)
+    ObjSnap obj;               // objective marker bearing (see ReadObjective)
     StorySnap story;           // cutscene / dialogue box state (see ReadStory)
     TutorialSnap tutorial;     // help/tutorial popup page (see ReadTutorial)
     MissionSnap mission;       // mission title/objective list (see ReadMission)
@@ -893,6 +969,85 @@ static void ReadMission(MissionSnap* st)
     st->state = n ? 2 : 1;
 }
 
+static const char* CompassWord16(float deg);
+
+/// Read the Dragon Walker field HUD numbers (see the F_HUD_* constants). Fails closed: any
+/// broken link (vtable, back-link, slot index, gauge or HP bounds) leaves valid false, and
+/// speech then refuses rather than reusing a stale number.
+static void ReadFieldHud(FieldHudSnap* st)
+{
+    memset(st, 0, sizeof *st);
+    uint32_t outer = R32(F_HUD_PTR);
+    if (!InRam(outer) || outer + F_HUD_MGR_OFF + 0x50u >= RAM_FULL_HI) return;
+    if (R32(outer + 0x40u) != F_HUD_VT_OUTER) return;
+    uint32_t mgr = outer + F_HUD_MGR_OFF;
+    if (R32(mgr + 0x40u) != F_HUD_VT_MGR) return;
+    uint32_t arr = R32(mgr + F_HUD_CHILD_ARR);
+    if (!InRam(arr) || arr + 8u >= RAM_FULL_HI) return;
+    uint32_t active = R32(mgr + F_HUD_ACTIVE);
+    if (!InRam(active) || active + 2u >= RAM_FULL_HI) return;
+    st->active1P = R8(active) != 0;
+    st->active2P = R8(active + 1u) != 0;
+    if (!st->active1P) return;                  // no live 1P panel: refuse the numbers
+    uint32_t ch = R32(arr);
+    if (!InRam(ch) || ch + F_HUD_CHILD_SLOT + 4u >= RAM_FULL_HI) return;
+    if (R32(ch + 0x40u) != F_HUD_VT_CHILD) return;
+    if (R32(ch + F_HUD_CHILD_MGR) != mgr) return;
+    if (R32(ch + F_HUD_CHILD_SLOT) != 0u) return;
+    uint32_t hp = R32(ch + F_HUD_HP_CUR), hpMax = R32(ch + F_HUD_HP_MAX);
+    if (hpMax < 1u || hpMax > 1000000u || hp > hpMax) return;
+    uint32_t gS = R32(mgr + F_HUD_GAUGE_SENZU);
+    uint32_t gK = R32(mgr + F_HUD_GAUGE_KI);
+    uint32_t gU = R32(mgr + F_HUD_GAUGE_UNION);
+    if (!InRam(gS) || !InRam(gK) || !InRam(gU)) return;
+    if (gS + F_GAUGE_CUR + 8u >= RAM_FULL_HI) return;
+    if (gK + F_GAUGE_CUR + 8u >= RAM_FULL_HI) return;
+    if (gU + F_GAUGE_CUR + 8u >= RAM_FULL_HI) return;
+    uint32_t senzu = R32(gS + F_GAUGE_CUR), senzuMax = R32(gS + F_GAUGE_MAX);
+    uint32_t ki = R32(gK + F_GAUGE_CUR), kiMax = R32(gK + F_GAUGE_MAX);
+    uint32_t uni = R32(gU + F_GAUGE_CUR), uniMax = R32(gU + F_GAUGE_MAX);
+    if (senzuMax < 1u || senzuMax > 99u || senzu > senzuMax) return;
+    if (kiMax < 1u || kiMax > 100000u || ki > kiMax) return;
+    if (uniMax < 1u || uniMax > 10000000u || uni > uniMax) return;
+    st->hp = (int) hp; st->hpMax = (int) hpMax;
+    st->ki = (int) ki; st->kiMax = (int) kiMax;
+    st->senzu = (int) senzu;
+    st->unionStock = (int) uni;
+    st->valid = true;
+}
+
+/// Read the field objective marker and the player entity position, then derive the bearing
+/// and distance. The marker position is live only while the shared UI manager byte at
+/// +0xA8F0 is 1 and all four floats are plausible; the player position comes from the
+/// player entity reached through the world manager (validated by its class vtable). Any
+/// gap leaves state 1 (active but unreadable) or 0 (no marker) so speech never guesses.
+static void ReadObjective(ObjSnap* st)
+{
+    memset(st, 0, sizeof *st);
+    uint32_t mgr = R32(MISSION_MGR_PTR);
+    if (!InRam(mgr) || mgr + OBJ_ACTIVE_OFF + 1u >= RAM_FULL_HI) return;
+    if (R8(mgr + OBJ_ACTIVE_OFF) != 1u) return;       // no active marker: state 0
+    st->state = 1;                                     // active until both positions prove
+    float ox, oy, oz;
+    if (!WorldTriple(mgr + OBJ_POS_OFF, &ox, &oy, &oz)) return;
+    uint32_t wm = R32(F_WORLD_MGR_PTR);
+    if (!InRam(wm) || wm + F_WM_PLAYER + 4u >= RAM_FULL_HI) return;
+    uint32_t pe = R32(wm + F_WM_PLAYER);
+    if (!InRam(pe) || pe + F_ENT_POS + 12u >= RAM_FULL_HI) return;
+    if (R32(pe + F_ENT_VTABLE) != F_ENT_PLAYER_VT) return;
+    float px, py, pz;
+    if (!WorldTriple(pe + F_ENT_POS, &px, &py, &pz)) return;
+    float dx = ox - px, dz = oz - pz;
+    float d = sqrtf(dx * dx + dz * dz);
+    if (!isfinite(d)) return;
+    float deg = atan2f(dx, -dz) * 57.29578f;
+    if (deg < 0.0f) deg += 360.0f;
+    st->dist = (int) lroundf(d);
+    st->bearingDeg = deg;
+    snprintf(st->dir, sizeof st->dir, "%s", CompassWord16(deg));
+    st->state = 2;
+}
+
 static int g_storyBlockGen = 0;   // bumped on attach / scene entry to drop the run cache
 
 /// Locate the contiguous story-script run that CONTAINS `id` and report the line's 1-based
@@ -1017,6 +1172,23 @@ static const char* CompassWord(float deg)
     int i = (int) floorf((deg + 22.5f) / 45.0f);
     i %= 8;
     if (i < 0) i += 8;
+    return kNames[i];
+}
+
+/// The finer 16-point compass used for the objective bearing ("objective 120 units
+/// northeast" stays readable while a bearing a few degrees off a 45-degree boundary does
+/// not collapse onto the wrong side of the 8-point grid).
+static const char* CompassWord16(float deg)
+{
+    static const char* const kNames[16] = {
+        "north", "north-northeast", "northeast", "east-northeast",
+        "east", "east-southeast", "southeast", "south-southeast",
+        "south", "south-southwest", "southwest", "west-southwest",
+        "west", "west-northwest", "northwest", "north-northwest"
+    };
+    int i = (int) floorf((deg + 11.25f) / 22.5f);
+    i %= 16;
+    if (i < 0) i += 16;
     return kNames[i];
 }
 
@@ -1161,6 +1333,10 @@ static void ReadSnapshot(Snapshot* s)
             s->fieldHeadingSeen = g_fldHeadingStamp != 0;
             s->fieldHeadingDeg = g_fldHeadingDeg;
         }
+        if (s->fieldScreen) {
+            ReadFieldHud(&s->fhud);
+            ReadObjective(&s->obj);
+        }
     }
 
     if (s->phase == kPhaseNone) {
@@ -1237,11 +1413,31 @@ static void Coord(char* out, size_t cap, float v)
     else snprintf(out, cap, "%ld", r);
 }
 
+/// The field HUD numbers and the objective bearing, appended to a field answer when they
+/// are proven live; on Status (withRefusals) an unreadable HUD or marker is named instead
+/// of being left as silence the player cannot interpret.
+static void AppendFieldExtras(const Snapshot& s, char* out, size_t cap, size_t* n, bool withRefusals)
+{
+    if (s.fhud.valid) {
+        *n = Append(out, cap, *n, " Health %d of %d.", s.fhud.hp, s.fhud.hpMax);
+        *n = Append(out, cap, *n, " Ki %d of %d.", s.fhud.ki, s.fhud.kiMax);
+        *n = Append(out, cap, *n, " Senzu %d.", s.fhud.senzu);
+        *n = Append(out, cap, *n, " Union stock %d.", s.fhud.unionStock);
+    } else if (withRefusals) {
+        *n = Append(out, cap, *n, " Field HUD not readable.");
+    }
+    if (s.obj.state == 2)
+        *n = Append(out, cap, *n, " Objective %d units %s.", s.obj.dist, s.obj.dir);
+    else if (s.obj.state == 1 && withRefusals)
+        *n = Append(out, cap, *n, " Objective unreadable.");
+}
+
 /// The Dragon Walker field answer: where the player is, then which way they are moving.
 /// Direction is MEASURED from recent movement (the game stores no facing) and reported as
 /// a compass word rather than raw degrees; a stale heading is named as stale instead of
-/// being repeated with confidence. withRefusals adds the two things the reader cannot yet
-/// prove (mission text, field HUD numbers) so a player never wonders whether they were read.
+/// being repeated with confidence. withRefusals adds the refusals for values the reader
+/// cannot prove (HUD numbers, objective marker) so a player never wonders whether they
+/// were read.
 static void BuildFieldLine(const Snapshot& s, char* out, size_t cap, bool withRefusals)
 {
     char x[24], y[24], z[24];
@@ -1255,8 +1451,7 @@ static void BuildFieldLine(const Snapshot& s, char* out, size_t cap, bool withRe
         n = Append(out, cap, n, "Direction stale. Move to refresh.");
     else
         n = Append(out, cap, n, "Not moving.");
-    if (withRefusals)
-        Append(out, cap, n, " Field HUD numbers not tracked yet.");
+    AppendFieldExtras(s, out, cap, &n, withRefusals);
 }
 
 // ---------------------------------------------------------------------------
@@ -2474,7 +2669,9 @@ static void CmdWhereAmI(void)
         }
     }
     if (s.fieldScreen && !s.fieldLive) {
-        Say("Dragon Walker. Position unreadable.", "whereami", oga::Priority::High);
+        size_t n = (size_t) snprintf(line, sizeof line, "Dragon Walker. Position unreadable.");
+        AppendFieldExtras(s, line, sizeof line, &n, false);
+        Say(line, "whereami", oga::Priority::High);
         return;
     }
     switch (s.phase) {
@@ -2539,7 +2736,9 @@ static void CmdStatus(void)
         }
     }
     if (s.fieldScreen && !s.fieldLive) {
-        Say("Dragon Walker. Position unreadable.", "status", oga::Priority::High);
+        size_t n = (size_t) snprintf(line, sizeof line, "Dragon Walker. Position unreadable.");
+        AppendFieldExtras(s, line, sizeof line, &n, false);
+        Say(line, "status", oga::Priority::High);
         return;
     }
     switch (s.phase) {
@@ -2611,6 +2810,12 @@ static void CmdDump(void)
                  "DBZTT fieldgate screen=%d live=%d headingSeen=%d headingLive=%d heading=%.1f",
                  s.fieldScreen ? 1 : 0, s.fieldLive ? 1 : 0, s.fieldHeadingSeen ? 1 : 0,
                  s.fieldHeadingLive ? 1 : 0, s.fieldHeadingDeg);
+        g_host->log(g_host->ctx, line);
+        snprintf(line, sizeof line,
+                 "DBZTT fieldhud valid=%d hp=%d/%d ki=%d/%d senzu=%d union=%d active=%d%d objState=%d dist=%d dir=%s bearing=%.1f",
+                 s.fhud.valid ? 1 : 0, s.fhud.hp, s.fhud.hpMax, s.fhud.ki, s.fhud.kiMax,
+                 s.fhud.senzu, s.fhud.unionStock, s.fhud.active1P ? 1 : 0, s.fhud.active2P ? 1 : 0,
+                 s.obj.state, s.obj.dist, s.obj.dir[0] ? s.obj.dir : "-", s.obj.bearingDeg);
         g_host->log(g_host->ctx, line);
     }
     {

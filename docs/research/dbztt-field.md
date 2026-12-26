@@ -83,20 +83,38 @@ speaks "Moving south-west." (expected 214.6 deg -> south-west). A direction
 change needs >= 60 degrees and 1.5 s since the last spoken direction, so a
 sweeping turn reads as one or two lines; stopping speaks "Stopped."
 
-## Objective position — scoped negative, and why
+## Objective position and bearing — FOUND (field-gaps card, 2026-12-25)
 
-`scripts/psp-tt-fieldband.mjs` (phase-gated; refuses unless the player triple
-is valid, then four stick legs of 2.2 s with settle):
+Superseded: the old sweep above searched fixed triples; the marker is a moving/
+scripted position in the shared UI manager, not a constant in the BSS band.
 
-- region `0x08B69000-0x08B6C000`: 63 world triples, **8 "fixed", all eight the
-  Q7 camera-basis constant (-512, -32, -128)**. No stationary entity triple in
-  the band. This resolves the earlier "0 fixed vs 10 fixed" contradiction as a
-  pure phase artefact.
-- whole heap `0x08F00000-0x0A000000`: 28,027 world triples, 25,461 "fixed"
-  across the legs -- the constancy filter is hopeless there, as recorded before.
-
-The objective position was not found. The chevron is drawn from something the
-renderer computes, but no RAM source for it was located either.
+- **Marker position**: `R32(0x08A7F708) + 0xA8E0` holds four floats (x, y, z, w) and
+  byte `+0xA8F0` is 1 while the marker is active (0 with no objective). The See-a-Map
+  overlay path calls `FUN_08a82a2c` (in `mod1.bin` at 0x08a82a2c) to copy exactly
+  those four floats: its instructions are `lui a1,0x08a8; lw a1,-0x8f8(a1)` (= R32(
+  0x08A7F708), the manager) `addiu a1, a1, 0x5310; addiu a1, a1, 0x55d0` (= +0xA8E0,
+  the sum of the two offsets). `FUN_08acb27c` uses the copy for the blue objective
+  ring and `FUN_08a88398` on the player entity for the cyan arrow, mapping both to
+  the 240-px map through the map bounds struct at `R32(R32(0x08AEF73C)+0x7C)`.
+- **Player position**: static 0x08AEF73C -> world manager; `R32(wm+0x78)` -> player
+  entity (vtable at `+0x08` = 0x08AEA6C0); world position floats at `+0x14/+0x18/
+  +0x1C`. Live field: (930, 0, 950). After left stick x=1 for 2.2 s (dump `d8`) the
+  entity read (1231.5, 0, 950) - it moves, and the old 0x08B6A08C triple did not
+  follow the stick (it read 1558,-5,1190), confirming the triple is not the player.
+  The entity is also the source of the HUD stats (`entity+0x90`).
+- **Live objective**: mission 66 "Find Gohan!!" marker (1610, 0, 1175); from the
+  player (930,0,950) that is 716 units at bearing 108.3 deg (east-southeast). After the
+  2.2 s stick-right leg: 440 units at 120.7 deg (east-southeast). Pause and map dumps
+  (`d5`/`d6`) kept the same marker and player positions while the old triple was
+  garbage.
+- The bearing is 2D (map x east, z south, north = -z), 16-point compass word; the
+  adapter speaks it as "Objective 440 units east-southeast." and refuses with
+  "Objective unreadable." when the marker is active but either position fails
+  validation. When the marker byte is not 1 no objective line is spoken.
+- Still unchanged: the 0x08B6A08C position triple remains the adapter's position line
+  and still fails closed on pause/map/transitions; a follow-up could switch that line
+  to the validated entity position (the true player coordinate) without touching the
+  objective reader.
 
 ## Mission title and objective text
 
@@ -131,14 +149,68 @@ so it is not a stable source. The ordered mission list and both static id
 tables are in RAM, but the index/id that selects the current one was not found.
 The adapter therefore refuses: "Mission text and field HUD not tracked yet."
 
-## Field HUD — scoped negative
+## Field HUD — RESOLVED (field-gaps card, 2026-12-25)
 
-The field HUD (live screenshots): player portrait, full green health bar, a
-green badge `2`, a dark bar with badge `0`, a blue/purple orb badge `2`, and a
-two-segment blue ki gauge at top right. The battle fighter array reads 0/0 on
-the field (no 30000 hp / 100000 ki pairs anywhere in `field1.bin`), so the
-field HUD is drawn from different data. No numeric field for health, gauge or
-the enemy count was located; the adapter speaks none of them.
+Superseded: the old scoped negative above was a blind sweep. Going through the
+decompiled HUD writer functions in the runtime module (Ghidra TTMOD, `modules.bin`
+at 0x08AA0000..0x08B60000 and `mod1.bin` at 0x08A81000..0x08A9FFFF) located the
+numbers. The field HUD layer is created by `FUN_08ad0894` (vtable 0x08AED3E8, static
+0x08AEF748 -> layer). Its HUD layer is at +0x60 (vtable 0x08AECDC0, `FUN_08ac8b8c`)
+and the HUD manager at +0x104 (vtable 0x08AED7F8, `FUN_08ad4cac`). The manager holds:
+
+- `+0xA8`: two child HUD panel pointers (1P/2P, vtable 0x08AED5D0, constructor
+  `FUN_08ad3118`). A child has `+0x84` back-link to the manager, `+0xEC` slot index
+  (0 = 1P) and the embedded HP gauge at `+0x68` with HP current `+0x70` and HP max
+  `+0x74`.
+- `+0xAC`: pointer to the two active-slot bytes. Live on the field: 1, 0 (1P active,
+  2P empty).
+- `+0xB0`, `+0xB4`, `+0xB8`: three gauge objects (0x1C bytes): `+0x00` target, `+0x04`
+  speed, `+0x08` current/displayed (getter `FUN_08ad30e4`), `+0x0C` clamp maximum
+  (getter `FUN_08ad30f4`), `+0x10` secondary display, `+0x18` animating byte. The
+  manager update `FUN_08ad6098` animates them via `FUN_08ad300c`.
+  - `+0xB0` = senzu count (`DW_SENZU_1P` / `DW_SENZU`), live 2 of 9.
+  - `+0xB4` = ki (`DW_KIRYOKU`), live 200 of 200; `FUN_08ad5594`/`FUN_08ad6614` copy
+    it to the `DW_KIRYOKU` element fill.
+  - `+0xB8` = union stock (`DW_UNIONSTOCK` / `BTL_UNION_1P`), live 0 of 500000; the bar
+    fill wraps every 100000 (`DAT_08aed880` = 0x186a0).
+
+The actual values are fed by `FUN_08ad5d98` (called by `FUN_08ad0c38` when a field party
+record arrives, and by `FUN_08ac8ff0`). It takes a party-member entity, calls the entity
+vtable method `+0xAC`, and reads the stats struct at `entity+0x90`: HP current `+0x94`,
+HP max `+0x98`, ki current (float) `+0x9C`, ki max (float) `+0xA0`. Live field Goku
+entity read HP 30000/30000, ki 200.0/200.0, matching the HUD after it was copied in.
+Senzu comes from `func_0x08a95c5c(vm, 0x197)` and union stock from `func_0x08a82980()`;
+the gauges store those current values at `+0x08`.
+
+The visible badges were mapped to LUI names by walking the named node trees and their
+runtime screen positions (the names live at 0x085xxxxx, outside main RAM, read through
+the debugger):
+
+- green circle `2` attached to the health bar = `DW_SENZU_1P` (screen position 68,41;
+  node fill 2.0 from the senzu gauge current 2).
+- yellow `0` in the lower dark gauge = `BTL_UNION_1P` (12,46) with `DW_UNIONSTOCK`
+  (5,44) as the empty bar; value 0.
+- blue orb `2` = the `DW_SENZU` number element (79,51). `FUN_08ad5288` passes
+  `FUN_08ad30e4(gauge+0xB0)` = 2 to `FUN_08ad5194` for that element, and its LUI
+  document root is named `02_2` (the digit-2 sprite). Both `2`s are the senzu count.
+- `DW_KIRYOKU` (342,0) is the top-right ki gauge; `DW_HP`/`DW_HP_A`/`DW_HP_B`/`DW_HP_C`
+  are the health bar layers (`DW_HP_A` fill 1 from `FUN_08ad4468`; the full bar read 199
+  of 200).
+- `DW_TEAM` exists as a named node in the 1P child layout (`50_hontai` children:
+  `DW_CHARA`, `DW_TEAM`, `DW_HP_C`, `DW_HP_B`, `DW_HP_A`, `DW_HP`) but no field HUD
+  update function writes a numeric value to it and no live runtime element carried a
+  separate team count. **Scoped negative:** no separate team-count number exists in
+  this HUD data; the green and blue `2`s are the senzu count, the yellow `0` is union
+  stock. (`DW_ANNOUNCE` and `DW_MISSION_NAME` are also named layout nodes with no
+  numeric feed in this module; mission text comes from the shared UI manager list.)
+
+Live verification (PPSSPP 1.20.4, ULUS10537, 2026-12-25; RAM dumps `d3_field`,
+`d4_field`, `d5_pause`, `d6_map`, `d7_fly`, `d8_fly` and screenshots `shot12`,
+`shot14`): field HUD outer 0x0979D040, manager 0x0979D144, 1P child 0x097B8FC0, HP
+30000/30000, ki 200/200, senzu 2, union stock 0, active 1,0. After resuming from the
+pause/map (dump `d5`/`d6`) the HUD chain still read the same values while the old
+0x08B6A08C triple was garbage. Flight (dump `d8`, left stick x=1 for 2.2 s) moved the
+player entity from x 930 to 1231.5 while the HP/ki/senzu values stayed valid.
 
 ## The objective chevron bearing — old estimator failed live, template estimator validated
 
@@ -170,12 +242,16 @@ the enemy count was located; the adapter speaks none of them.
 ```
 field1.bin : Dragon Walker.
              Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving.
-             Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving. Mission text and field HUD not tracked yet.
+             Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving. Field HUD not readable.
              fieldgate screen=1 live=1 headingSeen=0 headingLive=0 heading=0.0
 fp1/map1   : Screen not recognized.            (entry, pre-suppression: fixed -> Dragon Walker. Position unreadable.)
              Dragon Walker. Position unreadable.
 field1->mv1: Moving south-west.
 ```
+(Field-gaps card, 2026-12-25: with a live HUD chain the Status line now reads
+`Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+east-southeast.` after the position sentence; the old fixtures without a HUD chain
+speak `Field HUD not readable.`.)
 
 Host suite: 284 checks, 0 failed (`scripts/dbztt-adapter-test.sh`), including
 synthetic refusals: plausible triple without the field layer, field screen

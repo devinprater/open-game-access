@@ -124,6 +124,49 @@ static void setFieldLayer(void) {
 static void setFieldPos(float x, float y, float z) {
     putf(FIELD_POS, x); putf(FIELD_POS + 4u, y); putf(FIELD_POS + 8u, z);
 }
+// Dragon Walker field HUD chain (live layout: static 0x08AEF748 -> outer vtable 0x08AED3E8,
+// manager at +0x104 vtable 0x08AED7F8, child panel vtable 0x08AED5D0, gauges at +0xB0/
+// +0xB4/+0xB8). All heap addresses are synthetic fixtures inside the 24 MiB RAM map.
+static const uint32_t F_HUD_PTR = 0x08AEF748u, F_HUD_OUTER = 0x0979D040u;
+static const uint32_t F_HUD_MGR = F_HUD_OUTER + 0x104u;
+static void setFieldHud(int hp, int hpMax, int ki, int kiMax, int senzu, int uni, int flags) {
+    uint32_t arr = F_HUD_OUTER + 0x200u, ch = F_HUD_OUTER + 0x240u;
+    uint32_t act = F_HUD_OUTER + 0x340u;
+    uint32_t gs = F_HUD_OUTER + 0x380u, gk = F_HUD_OUTER + 0x3C0u, gu = F_HUD_OUTER + 0x400u;
+    put32(F_HUD_PTR, F_HUD_OUTER);
+    put32(F_HUD_OUTER + 0x40u, 0x08AED3E8u);
+    put32(F_HUD_MGR + 0x40u, 0x08AED7F8u);
+    put32(F_HUD_MGR + 0xA8u, arr);
+    put32(arr, ch); put32(arr + 4u, 0);
+    put32(ch + 0x40u, 0x08AED5D0u);
+    put32(ch + 0x84u, F_HUD_MGR);
+    put32(ch + 0xECu, 0);
+    put32(ch + 0x70u, (uint32_t) hp);
+    put32(ch + 0x74u, (uint32_t) hpMax);
+    put32(F_HUD_MGR + 0xACu, act);
+    put32(act, (uint32_t) flags);
+    put32(F_HUD_MGR + 0xB0u, gs);
+    put32(F_HUD_MGR + 0xB4u, gk);
+    put32(F_HUD_MGR + 0xB8u, gu);
+    put32(gs + 0x08u, (uint32_t) senzu); put32(gs + 0x0Cu, 9);
+    put32(gk + 0x08u, (uint32_t) ki);    put32(gk + 0x0Cu, (uint32_t) kiMax);
+    put32(gu + 0x08u, (uint32_t) uni);   put32(gu + 0x0Cu, 500000);
+}
+// Objective marker + player entity chain (live layout: shared UI manager 0x08A7F708 stores the
+// marker at +0xA8E0 and its active byte at +0xA8F0; static 0x08AEF73C -> world manager whose
+// +0x78 is the player entity, vtable 0x08AEA6C0, position at +0x14/+0x18/+0x1C).
+static const uint32_t F_OBJ_MGR = 0x09750000u, F_WORLD_MGR_PTR = 0x08AEF73Cu;
+static const uint32_t F_WORLD_MGR = 0x09760000u, F_PLAYER = 0x09761000u;
+static void setObjective(int flag, float ox, float oz, float px, float pz) {
+    put32(0x08A7F708u, F_OBJ_MGR);
+    putf(F_OBJ_MGR + 0xA8E0u, ox); putf(F_OBJ_MGR + 0xA8E4u, 0.0f);
+    putf(F_OBJ_MGR + 0xA8E8u, oz); putf(F_OBJ_MGR + 0xA8ECu, 1.0f);
+    put32(F_OBJ_MGR + 0xA8F0u, (uint32_t) flag);
+    put32(F_WORLD_MGR_PTR, F_WORLD_MGR);
+    put32(F_WORLD_MGR + 0x78u, F_PLAYER);
+    put32(F_PLAYER + 0x08u, 0x08AEA6C0u);
+    putf(F_PLAYER + 0x14u, px); putf(F_PLAYER + 0x18u, 0.0f); putf(F_PLAYER + 0x1Cu, pz);
+}
 // Legacy fixed array (menu sentinel / inactive only).
 static void setLegacySlot(int i, uint32_t cur, uint32_t max, uint32_t gc, uint32_t gm) {
     uint32_t b = FBASE + (uint32_t) i * FSTRIDE;
@@ -681,8 +724,77 @@ int main(void) {
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
-                 "Field HUD numbers not tracked yet.") == 0,
-          "field Status speaks the triple and the refusals");
+                 "Field HUD not readable.") == 0,
+          "field Status speaks the triple and the HUD refusal");
+    // Field HUD numbers and objective bearing (live layout): WhereAmI and Status speak them.
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
+                 "Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. "
+                 "Objective 283 units northeast.") == 0,
+          "field WhereAmI speaks live HUD numbers and the objective bearing");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Health 30000 of 30000. Ki 200 of 200. Senzu 2. "
+                 "Union stock 0. Objective 283 units northeast.") != nullptr,
+          "field Status speaks the same HUD numbers and objective");
+    // The compass word follows the bearing: due east and south-east.
+    setObjective(1, 1200.0f, 1000.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective 200 units east.") != nullptr, "objective bearing east");
+    setObjective(1, 1200.0f, 1200.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective 283 units southeast.") != nullptr, "objective bearing southeast");
+    // Objective marker inactive -> no objective line (and no refusal on Status).
+    setObjective(0, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective") == nullptr, "inactive objective marker is silent");
+    // Marker active but the player entity chain is broken -> honest refusal on Status.
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    put32(F_PLAYER + 0x08u, 0x0BADBAD0u);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective unreadable.") != nullptr &&
+          strstr(SPOKEN[0], "Health 30000") != nullptr,
+          "active objective with a broken player entity refuses but keeps HUD numbers");
+    // Marker position out of bounds -> refusal too.
+    setObjective(1, 99999.0f, 800.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective unreadable.") != nullptr, "implausible marker refuses");
+    // HUD chain failures: active flag cleared, or a gauge current above its maximum.
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 0);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr &&
+          strstr(SPOKEN[0], "Health") == nullptr, "inactive 1P panel refuses the HUD numbers");
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    put32(F_HUD_OUTER + 0x3C0u + 0x08u, 300);   // ki current > max (200)
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr, "ki above max refuses the HUD");
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    put32(F_HUD_MGR + 0x40u, 0x0BADBAD0u);       // manager vtable wrong
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr, "wrong manager vtable refuses");
+    // Field screen with the triple unreadable (live pause/map state) still speaks proven
+    // HUD numbers and objective; the position refusal stays honest in front of them.
+    clearRam(); setFingerprints(); setFieldLayer();
+    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4u, 0.0f); putf(FIELD_POS + 8u, -2305844658481135616.0f);
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    CHECK(oga::AT(&h), "attach for field pause with HUD");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+          "Dragon Walker. Position unreadable. Health 30000 of 30000. Ki 200 of 200. Senzu 2. "
+          "Union stock 0. Objective 283 units northeast.") == 0,
+          "field pause keeps the position refusal and appends proven HUD/objective");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Position unreadable.") != nullptr &&
+          strstr(SPOKEN[0], "Health 30000 of 30000") != nullptr, "field pause Status too");
+    // Restore the original live-triple fixture for the following heading tests.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    CHECK(oga::AT(&h), "re-attach field for heading tests");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker.") == 0, "field re-entry announced");
     // Heading: 15+ units of displacement commits a heading; map axes x east, z south.
     resetSaid(); setFieldPos(1585.0f, -13.0f, 1153.0f); h.now_ms += 100; oga::FR();
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Moving east.") == 0, "east displacement speaks Moving east.");
@@ -792,8 +904,10 @@ int main(void) {
     resetSaid(); NLOGGED = 0;
     oga::CM(oga::Command::DumpState);
     CHECK(NSPOKEN == 0, "DumpState silent");
-    CHECK(NLOGGED == 9, "DumpState writes phase, four slots, stats, field and story lines");
-    CHECK(NLOGGED > 8 && strstr(LOGGED[8], "DBZTT story state=0"), "dump story line");
+    CHECK(NLOGGED == 10, "DumpState writes phase, four slots, stats, field, HUD and story lines");
+    CHECK(NLOGGED > 8 && strstr(LOGGED[8], "DBZTT fieldhud valid=0") &&
+          strstr(LOGGED[8], "objState=0"), "dump field HUD/objective line");
+    CHECK(NLOGGED > 9 && strstr(LOGGED[9], "DBZTT story state=0"), "dump story line");
     CHECK(NLOGGED > 0 && strstr(LOGGED[0], "phase=battle") && strstr(LOGGED[0], "fingerprint=1") &&
           strstr(LOGGED[0], "base=0x0973CF20") && strstr(LOGGED[0], "target=2") && strstr(LOGGED[0], "sides=1"),
           "dump phase/base/target line");
@@ -1442,7 +1556,7 @@ int main(void) {
         resetSaid(); NLOGGED = 0;
         oga::CM(oga::Command::DumpState);
         CHECK(NSPOKEN == 0, "named dump stays silent");
-        CHECK(NLOGGED == 9, "named dump keeps nine log lines");
+        CHECK(NLOGGED == 10, "named dump keeps ten log lines");
         CHECK(NLOGGED > 1 && strstr(LOGGED[1], "name=Goku") && strstr(LOGGED[2], "name=Dr. Gero") &&
               strstr(LOGGED[3], "name=Android #19") && strstr(LOGGED[4], "name=Saibamen"),
               "dump slot lines carry the resolved names");

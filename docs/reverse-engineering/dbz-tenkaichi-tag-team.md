@@ -5744,3 +5744,106 @@ Captured live at state 4 (screenshots `story_fight_live.png`, dumps
 - Host suite: 405 checks, 0 failed (`scripts/dbztt-adapter-test.sh`), including a new
   4d sparse-story-battle test (attach, start summary, WhereAmI percent, Status exact
   HP/ki, refusal when no live HP).
+
+
+# 2026-12-25 — FIELD HUD AND OBJECTIVE DIRECTION session (card t_a7357cbc)
+
+Adapter changes in `Core/dbztt_adapter.cpp`, tests in `Core/dbztt_adapter_test.cpp`,
+map in `docs/design/dbztt-memory.md`, research in `docs/research/dbztt-field.md`.
+Live: PPSSPP 1.20.4, ULUS10537, the Dragon Walker temporary session (mission 66
+"Find Gohan!!" on the field, Age 761).
+
+## The field HUD code is in the runtime modules, not the EBOOT
+
+The previous cards swept heap RAM looking for health/ki triples and found none. The
+runtime module dumps in the Ghidra TTMOD project hold the field HUD: `modules.bin`
+covers 0x08AA0000..0x08B60000 (994 functions, field screen layer 0x08AEC540, HUD
+outer/manager/child, map overlay) and `mod1.bin` covers 0x08A81000..0x08A9FFFF (619
+functions, player/world manager, map conversion functions). All HUD functions were
+decompiled with a headless script; the LUI element names were not in main RAM (they
+live around 0x085xxxxx) and were read through the PPSSPP debugger from the named node
+trees.
+
+## HUD chain (decompiled, then live-verified)
+
+- Field screen layer vtable 0x08AEC540 (unchanged). Outer field HUD layer vtable
+  0x08AED3E8, created by FUN_08ad0894; static 0x08AEF748 -> outer (heap, live
+  0x0979D040). HUD layer at outer+0x60 (vtable 0x08AECDC0, FUN_08ac8b8c), HUD manager
+  at outer+0x104 (vtable 0x08AED7F8, FUN_08ad4cac).
+- Manager fields: +0xA8 child array (2), +0xAC active-slot bytes pointer (live
+  [1,0]), +0xB0/+0xB4/+0xB8 gauge objects (0x1C bytes: +0 current target, +4 speed,
+  +8 current/displayed, +0xC clamp maximum, +0x10 secondary, +0x18 animating),
+  +0xBC per-slot entity pointers.
+- Child 1P panel: vtable 0x08AED5D0 (FUN_08ad3118), +0x84 back-link to manager,
+  +0xEC slot index 0, HP current +0x70, HP max +0x74.
+- Values are fed by FUN_08ad5d98 (called from FUN_08ad0c38 when the party command
+  arrives): entity vtable +0xAC -> stats at entity+0x90 (HP +0x94/+0x98, ki floats
+  +0x9C/+0xA0). Senzu from func_0x08a95c5c(vm, 0x197) (clamp 9); union stock from
+  func_0x08a82980() (clamp 500000, bar fill uses value % 100000).
+- Live field dump: outer 0x0979D040, manager 0x0979D144, 1P child 0x097B8FC0; HP
+  30000/30000, ki 200/200, senzu 2 of 9, union stock 0 of 500000, active 1,0.
+- The three visible badge numbers: green circle 2 = DW_SENZU_1P (screen pos 68,41,
+  node fill 2.0); yellow 0 = BTL_UNION_1P (12,46) with the DW_UNIONSTOCK bar (5,44);
+  blue orb 2 = the DW_SENZU digit element (79,51; its LUI document root is "02_2" and
+  FUN_08ad5288 passes the senzu gauge value to it). Both 2s are the senzu count.
+  DW_TEAM exists in the 1P child named-node tree (with DW_CHARA, DW_HP_C/B/A/HP) but
+  no HUD update function writes a number to it; scoped negative: no separate
+  team-count number in this HUD. DW_ANNOUNCE and DW_MISSION_NAME are likewise named
+  nodes with no numeric feed in this module.
+
+## Objective marker and player entity (decompiled, then live-verified)
+
+- Shared UI manager R32(0x08A7F708) + 0xA8E0 holds the mission marker as four floats;
+  byte +0xA8F0 is 1 while active. In mod1.bin, FUN_08a82a2c copies exactly those four
+  floats (its instructions compute R32(0x08A7F708) + 0x5310 + 0x55D0 = +0xA8E0), and
+  the See-a-Map renderer FUN_08acb27c uses it for the blue ring while FUN_08a88398 on
+  the player entity gives the cyan arrow. The old fixed-triple sweep was looking for
+  a constant; this marker is scripted state.
+- Player entity: static 0x08AEF73C -> world manager; R32(wm+0x78) -> player entity
+  (vtable at +0x08 = 0x08AEA6C0; position floats +0x14/+0x18/+0x1C). Live field:
+  (930,0,950). Left stick x=1.0 for 2.2 s moved it to (1231.5,0,950): this is the
+  map's player coordinate. The old 0x08B6A08C triple over the same move read
+  (1558,-5,1190), which is not the player; the position line keeps the old triple
+  (fail-closed on pause/map) for this card and the entity is the follow-up.
+- Live objective: mission 66 marker (1610,0,1175); from (930,0,950) that is 716 units
+  at bearing 108.3 deg (east-southeast). After the stick-right leg: 440 units at
+  120.7 deg (east-southeast). Pause (`d5_pause`) and map (`d6_map`) dumps kept the
+  same marker, player entity and HUD values while the old triple was garbage.
+- The live session was resumed from the previous card's story-battle LOSE result:
+  down to Finish Game -> cross -> Game Over -> cross -> Dragon Walker chapter select
+  -> cross -> Yes/No confirm (LEFT turns No to Yes; UP does nothing) -> prologue
+  narration -> cross through the About Mission pages -> flying field. The old
+  story/mission-66 save state was reached again (mission pack 0x01, "Find Gohan!!").
+
+## Adapter changes
+
+- FieldHudSnap/ReadFieldHud: validates static -> outer vtable -> manager vtable ->
+  child array -> active 1P byte -> child vtable/back-link/slot -> HP bounds -> three
+  gauge pointers, currents and maximums. Fails closed.
+- ObjSnap/ReadObjective: marker active byte == 1, plausible four-float marker
+  (WorldTriple rules), player entity vtable 0x08AEA6C0 and plausible position;
+  computes 2D distance and bearing (x east, z south, north = -z) with a 16-point
+  compass word. States: 0 no marker, 1 active but unreadable, 2 live.
+- WhereAmI/Status field line appends `Health N of M. Ki N of M. Senzu N. Union stock
+  N.` and `Objective N units <compass>.`; Status refuses `Field HUD not readable.`
+  and `Objective unreadable.`; the fieldScreen && !fieldLive pause/map path appends
+  proven values after `Dragon Walker. Position unreadable.` so the honest position
+  refusal stays in front.
+- DumpState adds one log line `DBZTT fieldhud valid=... objState=... dist=... dir=...
+  bearing=...`.
+- Host suite: 421 checks, 0 failed (16 new checks: live HUD/objective line, compass
+  words east/southeast, inactive marker silent, broken player entity refuses, marker
+  out of bounds refuses, inactive 1P flags refuses, ki > max refuses, wrong manager
+  vtable refuses, pause/map appends HUD/objective after the position refusal).
+  test-strength floor raised to 419; speech audit 0 violations.
+
+## Remaining scoped negatives / limits
+
+- No separate team-count number: DW_TEAM named layout node only, no numeric writer
+  found in the field HUD module.
+- The position line still uses 0x08B6A08C (follow-up: use the validated player
+  entity position; it is the map's own coordinate).
+- The objective bearing is horizontal 2D, spoken on WhereAmI/Status only (not
+  announced automatically on change), and there is one marker position shared by the
+  mission list entries.
+- No audio cue snapshot yet.

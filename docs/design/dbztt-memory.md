@@ -315,9 +315,11 @@ Scoped negatives for identity:
   "About ..." popup is read; tutorial pages shown inside battle screens were not
   reached.
 - **Cue snapshot**: none yet (no host-side audio cue data). The Dragon Walker field
-  provides the player position and measured heading; the field HUD numbers are not
-  located, and an objective direction/distance cue is not in RAM (the chevron-bearing
-  beacon stays host-side/screenshot-based; see the field section).
+  provides the player position and measured heading, the HUD numbers (health, ki,
+  senzu, union stock) and the objective distance/bearing from RAM (field-gaps card);
+  no positional audio cue is wired yet (the old chevron-bearing beacon stays
+  host-side/screenshot-based, though the objective RAM position makes a host cue
+  possible).
 - **Stats block meaning**: unresolved (see correction above).
 
 ## Adapter constants — `Core/dbztt_adapter.cpp`
@@ -434,9 +436,15 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   z south; north = -z. Commits at 15 units of displacement from an anchor; stale after
   1.5 s; a direction change is announced only when >= 60 degrees off the last spoken
   direction and >= 1.5 s since it; stopping speaks "Stopped."
-- **Field HUD values** — NOT located (scoped negative): the battle array reads 0/0 on
-  the field and the field HUD (full health bar, ki gauge, badges 2/0/2) is drawn from
-  other data. The adapter speaks none of them.
+- **Field HUD values** — READ LIVE (field-gaps card, 2026-12-25; see the new section
+  at the end of this file). The field HUD outer layer is `R32(0x08AEF748)` (vtable
+  0x08AED3E8), manager at +0x104 (vtable 0x08AED7F8); HP current/max = 1P child
+  `+0x70/+0x74` (child at `R32(R32(mgr+0xA8))`, vtable 0x08AED5D0, back-link +0x84,
+  slot +0xEC = 0); gauges at `+0xB0` senzu (2 of 9), `+0xB4` ki (200 of 200), `+0xB8`
+  union stock (0 of 500000), each current at `+0x08` and max at `+0x0C`; active-slot
+  bytes at `R32(mgr+0xAC)`. The green badge 2 is `DW_SENZU_1P`, the blue orb 2 is the
+  `DW_SENZU` digit (sprite `02_2`), the yellow 0 is `BTL_UNION_1P`/`DW_UNIONSTOCK`.
+  The old "not located" note above is superseded.
 - **Mission title / objective list** — READ from the shared UI manager's packed list:
   `mgr = R32(0x08A7F708)`; `pack = R32(mgr + 0x4230)`; four bytes, each 0 = empty or
   message id `0x41 + byte` (count fixed at 4 by accessor `0x08A82534`; getter `0x08A824C8`).
@@ -492,10 +500,14 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   <body>" once per page change over the field map, suppresses field chatter while the
   popup is up, and repeats/refuses on WhereAmI/Status/NextUnactedAlly ("Tutorial text not
   readable.").
-- **Objective position** — NOT found (scoped negative): a phase-gated fixed-triple run
-  (`scripts/psp-tt-fieldband.mjs`) in the band 0x08B69000-0x08B6C000 found only the Q7
-  camera-basis constants; whole-heap constancy gives 25k false candidates. No RAM source
-  for the chevron either; the bearing cue stays host-side/screenshot-based.
+- **Objective position / bearing** — READ LIVE (field-gaps card, 2026-12-25; see the
+  new section at the end). Marker at `R32(0x08A7F708)+0xA8E0` (4 floats; active byte
+  `+0xA8F0` = 1), player entity at `R32(R32(0x08AEF73C)+0x78)` (vtable 0x08AEA6C0,
+  position `+0x14/+0x18/+0x1C`). Live: marker (1610,0,1175), player (930,0,950) =
+  716 units east-southeast; after a 2.2 s stick-right leg the player entity reached
+  x 1231.5 and the answer became 440 units east-southeast. The old fixed-triple
+  negative is superseded for the objective (the old 0x08B6A08C position line is
+  unchanged).
 - **Objective chevron bearing** — the old PCA estimator read a live right-pointing frame as
   -168.8 deg. `scripts/psp-tt-bearing.py` (template rotation, 61x61 up template) validated
   9/9 on known rotations and reads live frames +0.0 (up) and +90.0 (right); used by
@@ -627,3 +639,72 @@ checks, 0 failed; live proof over the dumps above.
   limit." and "Battle. Goku, active: 7650 of 30000 health, ... Krillin, enemy: 20000 of
   20000 health ... Locked on Krillin. Distance unreadable. No time limit."
   Host suite after this card: 405 checks, 0 failed (`scripts/dbztt-adapter-test.sh`).
+
+## Field HUD and objective direction (field-gaps card, live-verified 2026-12-25)
+
+Research record with the decompile path and the live measurements:
+`docs/research/dbztt-field.md`. Runtime modules in the Ghidra TTMOD project: `modules.bin`
+(0x08AA0000..0x08B60000, field HUD/overlay code) and `mod1.bin` (0x08A81000..0x08A9FFFF,
+map/party/manager code). Everything below is heap-resident behind static pointers and
+re-read every tick with a validation gate; no heap address is pinned.
+
+- **Field HUD chain** (live 2026-12-25: outer 0x0979D040, manager 0x0979D144, 1P child
+  0x097B8FC0):
+  - `R32(0x08AEF748)` -> outer layer; `+0x40` vtable `0x08AED3E8` (constructor
+    `FUN_08ad0894`); `+0x60` HUD layer vtable `0x08AECDC0`; manager at `+0x104`.
+  - Manager: `+0x40` vtable `0x08AED7F8` (constructor `FUN_08ad4cac`); `+0xA8` pointer
+    to two child panel pointers; `+0xAC` pointer to two active bytes (live 1,0);
+    `+0xB0` senzu gauge, `+0xB4` ki gauge, `+0xB8` union stock gauge.
+  - Child panel: `+0x40` vtable `0x08AED5D0` (constructor `FUN_08ad3118`); `+0x84`
+    back-link to the manager; `+0xEC` slot (0 = 1P); `+0x70` HP current, `+0x74` HP max.
+  - Gauge object (0x1C bytes): `+0x08` current/displayed (`FUN_08ad30e4`), `+0x0C`
+    clamp maximum (`FUN_08ad30f4`), `+0x00` target, `+0x10` secondary display, `+0x18`
+    animating flag. Manager update `FUN_08ad6098` animates all three via
+    `FUN_08ad300c`.
+  - Values come from the party-member entity through `FUN_08ad5d98` -> entity vtable
+    `+0xAC` -> stats at `entity+0x90` (HP `+0x94/+0x98`, ki floats `+0x9C/+0xA0`).
+    Senzu from `func_0x08a95c5c(vm,0x197)`; union stock from `func_0x08a82980()`.
+  - Live field values: HP 30000 of 30000, ki 200 of 200, senzu 2 of 9, union stock 0
+    of 500000, active slots 1,0. After pause/map and after flight they stayed valid.
+  - Visible badge mapping (LUI named-node trees + runtime positions): green circle 2
+    = `DW_SENZU_1P` (68,41, fill 2.0); blue orb 2 = `DW_SENZU` digit element (79,51,
+    layout doc `02_2`, value from the same senzu gauge); yellow 0 = `BTL_UNION_1P`
+    (12,46) with the `DW_UNIONSTOCK` bar (5,44); ki gauge = `DW_KIRYOKU` (342,0); HP
+    bar layers `DW_HP`/`DW_HP_A/B/C`. `DW_TEAM` is a layout node with no numeric feed
+    found in the HUD module (scoped negative).
+- **Objective marker**: `R32(0x08A7F708)+0xA8E0` four floats (x,y,z,w); byte `+0xA8F0`
+  is 1 while active. `FUN_08a82a2c` (mod1.bin) copies those floats for the See-a-Map
+  overlay; `FUN_08acb27c` uses them for the blue ring. Live mission 66: (1610,0,1175).
+- **Player entity**: `wm = R32(0x08AEF73C)`; `pe = R32(wm+0x78)`; `pe+0x08` vtable
+  `0x08AEA6C0`; world position `pe+0x14/+0x18/+0x1C`. Live start (930,0,950); after
+  left stick x=1.0 for 2.2 s it read (1231.5,0,950) (the map's own coordinate source;
+  the old 0x08B6A08C triple read 1558,-5,1190 over the same move and is not the
+  player).
+- **Adapter behavior**: `FieldHudSnap` (valid only when every chain link validates and
+  values stay in bounds: HP max 1..1000000, ki max 1..100000, senzu max 1..99, union
+  max 1..10000000, current <= max) and `ObjSnap` (state 0 no marker, 1 active but
+  unreadable, 2 live bearing). WhereAmI and Status append ` Health N of M. Ki N of M.
+  Senzu N. Union stock N.` and ` Objective N units <16-point compass>.`; when the field
+  layer is active but the old position triple is unreadable (live pause/map), the
+  proven HUD/objective values are appended after `Dragon Walker. Position unreadable.`.
+  Status refuses ` Field HUD not readable.` and ` Objective unreadable.`; WhereAmI
+  omits unproven extras. An inactive marker (byte not 1) speaks no objective line.
+- **Live proof (`dbztt-live-proof`)**:
+  - dump `d4_field` (field): `Dragon Walker. Position X 1664, Y minus 23, Z 1180. Not
+    moving. Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716
+    units east-southeast.`
+  - dumps `d5_pause`/`d6_map` (pause/map): `Dragon Walker. Position unreadable. Health
+    30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+    east-southeast.` (Status; WhereAmI takes the existing menu precedence and says
+    `Menu.`).
+  - dump `d8_fly` (after 2.2 s stick right): `... Objective 440 units east-southeast.`
+  - LOG line: `DBZTT fieldhud valid=1 hp=30000/30000 ki=200/200 senzu=2 union=0
+    active=10 objState=2 dist=440 dir=east-southeast bearing=120.7`.
+- **Host suite**: `scripts/dbztt-adapter-test.sh` 421 checks, 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 419);
+  `scripts/audit-adapter-speech.py --check` 16 files, 0 violations.
+- **Remaining limits**: the position line still uses the 0x08B6A08C triple (the
+  validated entity position is the honest replacement, recorded as a follow-up); the
+  objective bearing is horizontal 2D and is announced on WhereAmI/Status, not
+  automatically as it changes; there is one marker position (multiple objective list
+  entries share it); no host audio cue yet.

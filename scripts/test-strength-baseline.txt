@@ -13,7 +13,7 @@ Core/cc_adapter_test.cpp           268
 Core/ct_adapter_test.cpp           280
 Core/dbz_adapter_test.cpp          69
 Core/dbzar_adapter_test.cpp        441
-Core/dbztt_adapter_test.cpp        403
+Core/dbztt_adapter_test.cpp        419
 Core/debug_channel_test.cpp        71
 Core/dissidia012_adapter_test.cpp  2273
 Core/dissidia_adapter_test.cpp     269

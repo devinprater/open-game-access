@@ -58,6 +58,20 @@ the current code and the live docs it links. Companion records:
   "See a Map" overlay's cyan player arrow and blue objective ring; the `0x08B6A08C`
   triple is NOT a player position.
 
+## Status after the field-gaps card (2026-12-25)
+
+- 4. Dragon Walker field: **field HUD numbers are now READ LIVE and spoken**, and the
+  **objective distance/bearing is now READ LIVE from RAM** (the shared UI manager's
+  marker position plus the world-manager player entity; live: 716 units east-southeast,
+  440 after a 2.2 s stick-right leg). Status/WhereAmI append `Health N of M. Ki N of M.
+  Senzu N. Union stock N. Objective N units <compass>.`; the old position triple still
+  fails closed on pause/map/transitions and proven HUD/objective values follow the
+  honest `Position unreadable.` refusal there. The former field HUD and objective
+  scoped negatives below are superseded. Still open: no host-side audio cue snapshot;
+  the position line still uses the 0x08B6A08C triple instead of the new validated
+  player entity; no separate team-count number exists in the HUD data (DW_TEAM layout
+  node only); the objective bearing is not announced automatically on change.
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -87,7 +101,13 @@ the current code and the live docs it links. Companion records:
   position triple is INTERMITTENT while flying, so the pair fails closed with
   "Dragon Walker. Position unreadable." Heading is measured from recent movement (15
   units of displacement commits a heading; 1.5 s without it makes it stale and "Stopped."
-  is spoken).
+  is spoken). Field HUD numbers are read live from the field HUD layer
+  (`0x08AEF748` -> vtable `0x08AED3E8`, manager at +0x104): HP 30000/30000, ki
+  200/200, senzu 2, union stock 0, active slots 1,0. The objective marker is read
+  live from `R32(0x08A7F708)+0xA8E0` (active byte +0xA8F0) and the player entity
+  from `R32(R32(0x08AEF73C)+0x78)` (vtable `0x08AEA6C0`, position +0x14); the bearing
+  is spoken as "Objective N units <16-point compass>." (live 716 units
+  east-southeast; 440 after flying east).
 - Story, tutorial and mission readers: cutscene dialogue (speaker name id `node+0x90`,
   line id `node+0x94`) and narration (segment count `narr+0x98`, ids at `+0x74/+0x78/+0x7C`)
   resolved from `MSG_TABLES[1]`; "Story scene." on entry, each new line as the player
@@ -139,16 +159,20 @@ the current code and the live docs it links. Companion records:
   battle UI asset set (HP/ki/senzu/hits/radar/defeat/resttime only), the live message
   tables ("Counter"/"Guard" are move-list labels, 454..482 mission objectives) and the
   battle state machine; combat action code was not exhaustively decompiled.
-- Field HUD numbers: the field's health bar, ki gauge and badge counts were not located
-  in memory. The field Status line appends "Field HUD numbers not tracked yet."
-- Objective position/direction: no RAM source was found for the field objective or the
-  chevron (a phase-gated fixed-triple scan of the band 0x08B69000-0x08B6C000 found only
-  Q7 camera constants; whole-heap constancy gives about 25,000 false candidates). The
-  chevron-bearing template estimator in `scripts/psp-tt-bearing.py` and the beacon in
-  `scripts/psp-tt-beacon.py` stay host-side/screenshot-based and are not wired into the
-  adapter, which reads no pixels.
+- Field HUD numbers: READ LIVE by the field-gaps card (health, ki, senzu, union stock
+  from the field HUD layer; see above). Status appends the values or
+  "Field HUD not readable." when the chain fails validation. No separate team-count
+  number exists in the HUD data (`DW_TEAM` is a layout node only); the green and blue
+  `2`s are the senzu count and the yellow `0` is union stock.
+- Objective position/direction: READ LIVE by the field-gaps card (shared UI manager
+  marker + world-manager player entity). Spoken as "Objective N units <compass>." on
+  WhereAmI/Status, with "Objective unreadable." on Status when the active marker's
+  positions fail validation. `scripts/psp-tt-bearing.py` / `psp-tt-beacon.py` stay
+  host-side/screenshot-based and are not wired into the adapter, which reads no
+  pixels.
 - No host-side cue snapshot: `kDbztt.cue_snapshot` is NULL, so neither platform shows
-  Battle cue sounds for this game and no positional audio cue exists yet.
+  Battle cue sounds for this game and no positional audio cue exists yet. The objective
+  RAM position now makes an objective-direction host cue possible (not wired).
 - Menus not mapped: Select Form and Select Color sub-panels refuse ("This menu is not
   tracked yet."); Multiplayer was not reached (it raises the game's WLAN-off dialog; Ad
   Hoc needs a peer and a WLAN switch this emulator session does not have); the MAP
@@ -182,10 +206,16 @@ the current code and the live docs it links. Companion records:
 - Live-verified by the battle-completeness card: fighter world positions (+0xB0 move
   during play), the pre-fight intro state (ctx 3 -> 4) and the lock-target distance
   (Status/WhereAmI, 160 units in the captured intro sample).
-- Not proven anywhere yet: on-device speech, field HUD numbers,
-  guard-break/counter/ring-out calls, and the audio cue path (which does not exist for
-  this game yet). Story-battle team membership was proven live by the encounter-trigger
-  card (2026-12-25); the live proof is two story-battle dumps read by the real adapter.
+- Live-verified by the field-gaps card (2026-12-25): the field HUD chain and values
+  (HP 30000/30000, ki 200/200, senzu 2, union stock 0, active 1,0) across field, pause
+  and map dumps and after flight; the field objective marker (1610,0,1175) and player
+  entity position (930,0,950 -> 1231.5,0,950 after stick right) with the resulting
+  bearings (716 units east-southeast -> 440 units east-southeast); the real adapter
+  over live dumps speaks them (`dbztt-live-proof`).
+- Not proven anywhere yet: on-device speech, guard-break/counter/ring-out calls, and
+  the audio cue path (which does not exist for this game yet). Story-battle team
+  membership was proven live by the encounter-trigger card (2026-12-25); the live
+  proof is two story-battle dumps read by the real adapter.
 
 ## Ground rules that keep biting on this title
 
@@ -196,6 +226,10 @@ the current code and the live docs it links. Companion records:
   static immediates (the DBZ Another Road rule, same engine family).
 - The field predicate is the layer vtable PLUS a bounded position triple; the triple is
   intermittent while flying and garbage on the field pause and map overlay. Fail closed.
+  The field HUD and objective readers do NOT use that triple: the HUD chain and the
+  objective/player-entity chain validate themselves, and are appended after the
+  position refusal on pause/map. The world-manager player entity position is the map's
+  own player coordinate and moves with the stick; the triple does not.
 - `node+0x18` is NOT a story-box active flag; the line id at `node+0x94` is the liveness
   signal. `node+0x94` alone can also read as a one-line run, so a run needs at least two
   consecutive ids.
@@ -208,7 +242,15 @@ the current code and the live docs it links. Companion records:
 - The vision-model traps apply here: trust transcribed strings and counts, magnify crops
   before believing a negative, and settle screen identity from RAM or a pixel diff.
 
-## Gates run at this pass (2026-12-24)
+## Gates run at the field-gaps pass (2026-12-25)
+
+- `scripts/dbztt-adapter-test.sh`: 421 checks, 0 failed.
+- `scripts/test-strength-check.py`: PASS (dbztt floor 419).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- Live proof `dbztt-live-proof` over dumps `d4_field`, `d5_pause`, `d6_map`, `d8_fly`
+  speaks the field HUD values and objective bearing; see docs/research/dbztt-field.md.
+
+## Gates run at the 2026-12-24 pass
 
 - `scripts/dbztt-adapter-test.sh`: 353 checks, 0 failed.
 - `scripts/adapter-tests.sh`: all suites PASS, 0 FAIL lines (including the launcher
