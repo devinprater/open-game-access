@@ -288,7 +288,8 @@ the current code and the live docs it links. Companion records:
   (such as the Multiplayer WLAN-off error) is spoken in full.
 - Enter a player name: the name-entry screen reads the live text buffer as you type
   and announces the key under the OSK cursor from the pad echo; Start speaks the final
-  name.
+  name, and the Name entry command (game toggle 3) re-reads the current key and the typed
+  name without moving the echoed cursor.
 - Fly the Dragon Walker field and ask Where Am I or Status for position, measured
   heading and the live mission title/objectives; movement start, direction changes and
   stopping are announced.
@@ -378,9 +379,16 @@ the current code and the live docs it links. Companion records:
   full-RAM sequence search came back empty). Player-name entry IS read now (live text
   buffer plus echoed OSK keys); the first-run "Is this Player Name ok?" confirm was not
   reached (scoped negative above).
-- On-device speech: no iPhone or Android phone has run this reader yet. Every claim
-  above is host-tested and live-verified in PPSSPP on the development machine, not
-  heard on hardware.
+- On-device speech: heard on an Android x86_64 emulator (2026-12-26, last section) —
+  battle, menus, the chapter select line, story narration and named dialogue, tutorials
+  and field Where Am I. Still NOT proven: a physical phone, TalkBack's screen-reader path
+  (it was off; speech went through the app's own TTS bridge), the iOS VoiceOver path (not
+  run), and the cue tones (the emulator has no audio output; the WAV render is the proof
+  of rate, pan and timbre). New on-device gaps: the Dragon Walker field pause menu is not
+  tracked ("Menu rows are not tracked yet."), entering the chapter select screen answers
+  "This menu is not tracked yet.", the title attract-demo battle re-speaks the full lineup
+  as its timer falls, and the app header shows "No game loaded" after visiting Settings or
+  Games while the session keeps running.
 
 ## Evidence grades
 
@@ -586,3 +594,66 @@ On-device findings (new gaps, recorded honestly):
 Evidence (local): `C:/Users/Public/dbztt-work/evidence/android/` — README, 12 screenshots
 and logcat captures.
 
+
+
+## Final status after the app-wiring, docs and release card (2026-12-26)
+
+Grades: live-verified = read from live RAM in PPSSPP (and, where noted, heard in the
+Android emulator run); host-only = exercised only by the synthetic host suite; open = a
+named gap with its scope above.
+
+- 1. Battle: DONE; live-verified in PPSSPP and heard on the Android emulator (lineup,
+  Ready/Fight, lock-on changes, health and ki bands, countdown, knockouts, result menu).
+  Open: guard-breaks, counters and ring-out bounds (scoped negatives above); the story
+  battle reads "Distance unreadable." when the live slots' positions are zero.
+- 2. Fighter identity: DONE; live-verified in PPSSPP and on the Android emulator. Open:
+  the roster-cell lock flag (scoped negative above).
+- 3. Menus: DONE for every mapped screen; live-verified in PPSSPP and on the Android
+  emulator (Main Menu rows with position, Yes/No confirm, chapter select line, Customize,
+  Map Select values, LOBBY, pause row counts, system message). Open, each with its scope
+  above: the Dragon Walker field pause menu (Return to Game, See a Map, Customize, Return
+  to Main Menu) is not tracked and answers "Menu rows are not tracked yet."; entering the
+  Dragon Walker chapter select screen itself answers "This menu is not tracked yet." (its
+  line is spoken on Where Am I and when the stage is confirmed); Multiplayer Select Room,
+  Create New Room and the Room waiting screen are unmapped; the Option menu rows are
+  unmapped; Select Form and Select Color are read in the Free Battle and Training flows
+  only.
+- 4. Dragon Walker field: DONE and live-verified (position and measured heading, mission
+  title and objective list, HUD numbers, objective distance and compass bearing). The cue
+  snapshot (field objective beacon, battle lock beacon, health-pitched hit beeps, ki-full
+  earcon) is host-rendered to WAV and polled on BOTH platforms: iOS `CueSynth` /
+  `refreshCue` -> `poke_cue_snapshot` / `poke_cue_snapshot_field`; Android
+  `PspGameSession.pollCues` -> `PspAccessibilityScript.cuePoll` ->
+  `PspSessionJNI.cpp` `nativePspCuePoll` -> the same pokecore entries. Open: the cue tones
+  are not heard on hardware (the Android emulator has no audio output), Battle cue sounds
+  defaults off, and the field pause / See-a-Map overlays keep the last valid position and
+  beacon.
+- 5. Story, tutorial popups and mission list: DONE; live-verified in PPSSPP and heard on
+  the Android emulator (narration pages, named dialogue, line counts, mission and tutorial
+  pages). Open (scoped negatives above): narration has no speaker name in the game,
+  multi-objective "then" joining is host-only, the Trial Adventure reward list and any
+  story-battle result narrative are dropped.
+- 6. App integration: DONE. iOS `AdapterCommand.supported("dbztt")` and the generated
+  Android `AdapterLibraryData.kt` list the same nine commands in the same order: Where Am
+  I, Next item, Previous item, Previous value, Next value, Status, Next waiting ally, Name
+  entry (OskToggle), Copy state to log. Name entry was implemented in the adapter since
+  the remaining-menus card but had no allowlist entry on either platform, so game toggle 3
+  and the Name entry button did not exist; it is now allowed and is a re-read key (it
+  names the current OSK key and typed name and no longer resets the echoed cursor to the
+  top-left key). `scripts/gen-android-library.sh --check` passes with the regenerated
+  Kotlin. `cue_snapshot` is used on both platforms (item 4). On-device speech check: DONE
+  on an Android x86_64 emulator; a physical phone, TalkBack's screen-reader path and iOS
+  remain open.
+
+## Gates run at the app-wiring pass (2026-12-26)
+
+- `scripts/dbztt-adapter-test.sh`: 570 checks, 0 failed.
+- `scripts/adapter-tests.sh`: every suite PASS, exit 0, no failure lines.
+- `scripts/test-strength-check.py`: PASS (dbztt floor raised 565 -> 570).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- `scripts/oga-ops-check.py`: PASS (every ops table matches the struct slot count).
+- `scripts/verify-core-lists.sh`: PASS (every source list word-splits into real paths).
+- `scripts/gen-android-library.sh --check`: ok, the Kotlin matches the registry.
+- `scripts/check-no-roms.sh`: run on a clean archive of the release commit.
+- `scripts/build-core.sh`: iOS device core archive builds; `libpokecore.a` carries the
+  `dbztt` symbols.

@@ -60,7 +60,7 @@ Hold a trigger, then press a button. The game does not receive that press.
 | Bottom (Cross) | Read the item again (Fire Emblem: next ally who has not acted) |
 | Top (Triangle) | Game toggle 1 — Dissidia: Customize menu |
 | Left (Square) | Game toggle 2 — Dissidia: character select |
-| Right (Circle) | Game toggle 3 — Dissidia: name entry |
+| Right (Circle) | Game toggle 3 — Dissidia and Tenkaichi Tag Team: name entry |
 
 Each command uses the game's own reader when it has one, otherwise the Pokémon
 script's key. A combination with nothing behind it for the current game says

@@ -1708,6 +1708,18 @@ int main(void) {
             resetSaid(); oga::CM(oga::Command::OskFinish);
             CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Finished. Name ABCD.") == 0,
                   "name entry finish speaks the final name");
+            // OskToggle (game toggle 3 / the Name entry button) re-reads the current
+            // key and must NOT reset the echo cursor: the game's cursor is tracked
+            // from the pad, and entry already reset it.
+            resetSaid(); oga::CM(oga::Command::MenuRight);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "w.") == 0, "name entry moved to w");
+            resetSaid(); oga::CM(oga::Command::OskToggle);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Player name entry. Name ABCD. Key w.") == 0,
+                  "name entry toggle re-reads the tracked key");
+            resetSaid(); oga::CM(oga::Command::MenuLeft);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "q.") == 0,
+                  "name entry toggle leaves the cursor where the pad put it");
             // Wrong ctx vtable is not the name keyboard: Osk keys stay silent.
             put32(0x095A0500u + 0x40, 0x08A74858u); resetSaid(); oga::CM(oga::Command::OskFinish);
             CHECK(NSPOKEN == 0, "name entry echo ignores a non-name-entry screen");

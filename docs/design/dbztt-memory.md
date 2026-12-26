@@ -908,7 +908,11 @@ narrative is at the end of `docs/research/dbztt-menus.md`.
   NOT the text length (retraction in the menus doc). The grid cursor and the OSK
   dialog live in PPSSPP's HLE of `sceUtilityOsk` (host C++), so the adapter echoes the
   4x12 grid from the pad (Menu keys + OskShift/OskFinish/OskType/OskDelete/OskSpace)
-  with its own 4-row table. Dumps `name0`, `ne_a`, `ne_b`, `ne_short`.
+  with its own 4-row table. Dumps `name0`, `ne_a`, `ne_b`, `ne_short`. OskToggle (game
+  toggle 3, the Name entry button; in both allowlists) is a RE-READ key: it speaks the
+  current key and typed name and does NOT reset the echoed cursor (MenuWatch resets on
+  entry; resetting on toggle named the top-left key while the game's cursor sat
+  elsewhere).
 - **System message dialog** (`DIALOG_PTR`, vtable `0x08A75898`): title message id
   `+0x80`, body message id `+0x84` (live WLAN-off error: 434 "Communication error
   occurred." / 431 "The WLAN switch is turned off. ..."); body also copied inline at
@@ -966,3 +970,22 @@ PPSSPP dumps, now read by the phone build:
   PPSSPP lists them as Corrupted Data. Emulator ran on the x86_64 IR interpreter at 25-80
   fps. Evidence: `C:/Users/Public/dbztt-work/evidence/android/` (local).
 
+
+
+## App wiring and final gates (2026-12-26)
+
+- `AdapterCommand.supported("dbztt")` (Swift) and `kSupportedDbztt` in
+  `tools/android-library-gen.cpp` (which generates `AdapterLibraryData.kt`) now carry the
+  same nine commands in the same order: WhereAmI, MenuNext, MenuPrev, MenuLeft, MenuRight,
+  Status, NextUnactedAlly, OskToggle, DumpState. OskToggle was implemented in the adapter
+  but missing from both allowlists, so game toggle 3 and the Name entry button did not
+  exist; it is now reachable and is a re-read key (name-entry entry above). The generated
+  Kotlin matches (`scripts/gen-android-library.sh --check` ok).
+- `cue_snapshot` is used on BOTH platforms: iOS `CueSynth` / `refreshCue` calls
+  `poke_cue_snapshot` and `poke_cue_snapshot_field` (`Sources/OpenGameAccess/GameSession.swift`);
+  Android `PspGameSession.pollCues` -> `PspAccessibilityScript.cuePoll` ->
+  `app/native-overlay/app/src/main/cpp/PspSessionJNI.cpp` `nativePspCuePoll` -> the same two
+  pokecore entries. Neither platform's tones have been heard on hardware.
+- Host suite `scripts/dbztt-adapter-test.sh`: 570 checks, 0 failed (test-strength floor
+  raised 565 -> 570; the two added checks prove OskToggle re-reads the tracked key and
+  leaves the cursor where the pad put it).

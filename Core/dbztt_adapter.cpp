@@ -3985,7 +3985,9 @@ static void Command(Command cmd)
             ReadMenu(&ms);
             if (ms.kind != kMenuNameEntry) break;
             if (cmd == Command::OskToggle) {
-                g_neRow = 0; g_neCol = 0; g_neShift = 0;
+                // Re-read only. The echo cursor is reset on entry by MenuWatch and
+                // tracked from the pad afterwards; resetting it here would name the
+                // top-left key while the game's own cursor sits elsewhere.
                 char line[256];
                 MenuStateLine(ms, line, sizeof line);
                 Say(line, "menu", oga::Priority::High);
