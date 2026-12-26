@@ -2021,8 +2021,24 @@ int main(void) {
             put32(ST_NARR + 0x78u, b);
             put32(ST_NARR + 0x7Cu, c);
         };
+        // Full 8-slot page (the class ctor's +0x94 capacity is 8; renderer loops count).
+        auto setNarration8 = [&](int count, const uint32_t* ids) {
+            put32(ST_NODE + 0x18u, 0);
+            put32(ST_NODE + 0x90u, 0);
+            put32(ST_NODE + 0x94u, 0);
+            put32(ST_NARR + 0x98u, (uint32_t) count);
+            for (uint32_t k = 0; k < 8; k++)
+                put32(ST_NARR + 0x74u + k * 4u, k < (uint32_t) count ? ids[k] : 0u);
+        };
+        // The loaded chapter script stores each line as the VM push-message record
+        // `00 0C 01 00 <id>` (op 0, flags 0x0C, argc 1); the reader only counts words that
+        // carry that header. Plant 16 consecutive records.
+        auto plantRecord = [&](uint32_t addr, uint32_t id) {
+            put32(addr, 0x00010C00u);   // bytes 00 0C 01 00
+            put32(addr + 4u, id);
+        };
         auto plantRun = [&]() {
-            for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 10010u + k);
+            for (uint32_t k = 0; k < 16; k++) plantRecord(ST_RUN + k * 8u, 10010u + k);
         };
         auto buildStory = [&]() {
             clearRam(); setFingerprints(); beginStoryTables();
@@ -2035,6 +2051,8 @@ int main(void) {
             { uint32_t start = stCursor; addStory(10023, "Where's he?"); put16(ST_STR + start + 5u * 2u, 0x2019u); }
             addStory(10024, "Uh-oh, this is\nnot good...");
             addStory(10025, "Last line.");
+            addStory(10026, "One more.");
+            addStory(10027, "Two more.");
             addStory(10040, "......");
             addStory(10041, "\n \t\n");
             plantRun();
@@ -2152,10 +2170,23 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::Status);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
               "bad narration slot refuses on Status");
-        setNarration(4, 10020, 10021, 10022);
+        setNarration(9, 10020, 10021, 10022);
         resetSaid(); oga::CM(oga::Command::WhereAmI);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
-              "narration count above 3 refuses");
+              "narration count above the 8-slot capacity refuses");
+        // An 8-segment page (the object's full capacity at +0x74..+0x90) joins in order.
+        {
+            const uint32_t eight[8] = { 10020, 10021, 10022, 10023, 10024, 10025, 10026, 10027 };
+            setNarration8(8, eight);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+                  strcmp(SPOKEN[1], "A long time ago... Goku set out on a journey. He met many people. "
+                                    "Where\xE2\x80\x99s he? Uh-oh, this is not good... Last line. "
+                                    "One more. Two more.") == 0,
+                  "narration page joins all eight slot ids");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 0, "an unchanged eight-segment page stays quiet");
+        }
 
         // Wrong vtables / layer: nothing is a story scene.
         buildStory();
@@ -2173,13 +2204,72 @@ int main(void) {
 
         // No planted script run: the line still speaks, position falls back honestly.
         buildStory();
-        for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 0);
+        for (uint32_t k = 0; k < 32; k++) put32(ST_RUN + k * 4u, 0);
         setDialogue(1109, 10010);
         CHECK(oga::AT(&h), "attach for story without script run");
         resetSaid(); oga::CM(oga::Command::WhereAmI);
         CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
               strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
               "without a script run the position falls back to Story scene.");
+
+        // Bare consecutive id words WITHOUT the VM push-record header are not script lines
+        // (the old scanner counted any in-range word; the node's own +0x94 and heap words
+        // could land in the range). Same 16 ids, no headers -> still no number.
+        buildStory();
+        for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 10010u + k);
+        setDialogue(1109, 10011);
+        CHECK(oga::AT(&h), "attach for headerless story words");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Next line.") == 0,
+              "in-range words without the push-record header are not a script run");
+
+        // A single validated push (a one-line block / interleaved talk line) is not a
+        // sequence: no guessed "line 1 of 1".
+        buildStory();
+        for (uint32_t k = 0; k < 32; k++) put32(ST_RUN + k * 4u, 0);
+        plantRecord(ST_RUN, 10011u);
+        setDialogue(1109, 10011);
+        CHECK(oga::AT(&h), "attach for single story push");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0,
+              "a single validated push reports no line number");
+
+        // Two script copies of the SAME run agree -> number kept; two runs containing the
+        // id with DIFFERENT totals -> ambiguity refused, never the longest picked.
+        {
+            const uint32_t RUN2 = 0x08F22000u;
+            buildStory();
+            for (uint32_t k = 0; k < 16; k++) plantRecord(RUN2 + k * 8u, 10010u + k);
+            setDialogue(1109, 10011);
+            CHECK(oga::AT(&h), "attach for duplicate script copy");
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 2 of 16.") == 0,
+                  "two identical script copies agree on line N of M");
+            // A second, shorter run that also contains 10011 (10011..10013, n=1 m=3).
+            buildStory();
+            for (uint32_t k = 0; k < 3; k++) plantRecord(RUN2 + k * 8u, 10011u + k);
+            setDialogue(1109, 10011);
+            CHECK(oga::AT(&h), "attach for ambiguous script runs");
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+                  strcmp(SPOKEN[1], "Goku: Next line.") == 0,
+                  "conflicting runs refuse the line number instead of picking the longest");
+        }
+
+        // Cache revalidation: the chapter script is rewritten in place (first record id
+        // changes) while the same box stays up. The cached anchors no longer match, so the
+        // reader rescans and reports the new position instead of a stale one.
+        buildStory();
+        setDialogue(1109, 10011);
+        CHECK(oga::AT(&h), "attach for cache revalidation");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 2 of 16.") == 0,
+              "cached run answers before the rewrite");
+        put32(ST_RUN + 4u, 10009u);   // first record now 10009: the 10011..10025 run is 15 ids, 10011 is line 1
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 1 of 15.") == 0,
+              "a rewritten script invalidates the cache and renumbers");
 
         // Re-entering a scene speaks its lines again (dedup key carries the scene serial).
         buildStory();
@@ -2307,6 +2397,70 @@ int main(void) {
             put32(0x08B63D14u, 0);
         }
 
+        // Page-list popup at DIALOG_PTR (vtable 0x08A75AD8): the "About Trial Adventure"
+        // pages on the Dragon Walker chapter select (live: title 142, bodies 143..145,
+        // page index +0x89C, count +0x8AC, page records +0x8B0 stride 0x1C).
+        {
+            const uint32_t POPUP = 0x08E26000u;
+            auto setPopup = [&](uint32_t page, uint32_t count) {
+                put32(POPUP + 0x89Cu, page);
+                put32(POPUP + 0x8ACu, count);
+            };
+            auto setPopupPage = [&](uint32_t i, uint32_t titleId, uint32_t bodyId) {
+                uint32_t rec = POPUP + 0x8B0u + i * 0x1Cu;
+                put32(rec + 0x00u, titleId);
+                put32(rec + 0x04u, bodyId);
+            };
+            buildTutorial();
+            addMsg(142, "About Trial Adventure");
+            addMsg(143, "Many Trial Adventures await you on the stage.");
+            addMsg(144, "Completing Trial Adventures are not required to clear a stage.");
+            addMsg(145, "But something good might come out of completing them...!");
+            setTutorial(0xFFFFFFFFu, 0xFFFFFFFFu);
+            put32(TUT_PTR_, 0);
+            put32(0x08B63D14u, POPUP);
+            put32(POPUP + 0x40u, 0x08A75AD8u);
+            for (uint32_t i = 0; i < 8; i++) setPopupPage(i, 0xFFFFFFFFu, 0xFFFFFFFFu);
+            setPopupPage(0, 142, 143);
+            setPopupPage(1, 142, 144);
+            setPopupPage(2, 142, 145);
+            setPopup(0, 3);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Tutorial: About Trial Adventure. Many Trial Adventures await you on the stage. Page 1 of 3.") == 0,
+                  "page-list popup at DIALOG_PTR reads title, body and page");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 0, "unchanged popup page stays quiet");
+            setPopup(1, 3);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Tutorial: About Trial Adventure. Completing Trial Adventures are not required to clear a stage. Page 2 of 3.") == 0,
+                  "next popup page announces its body");
+            setPopup(2, 3);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Tutorial: About Trial Adventure. But something good might come out of completing them...! Page 3 of 3.") == 0,
+                  "third popup page announces its body");
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN >= 1 && strstr(SPOKEN[0], "Tutorial: About Trial Adventure.") != nullptr,
+                  "WhereAmI reads the current popup page");
+            // Page out of range / count out of range: not an active popup, silent.
+            setPopup(3, 3);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 0, "popup page past the count is silent");
+            setPopup(0, 9);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 0, "popup count above 8 is silent");
+            // An unresolvable body id refuses on request.
+            setPopup(0, 3);
+            setPopupPage(0, 142, 7777);
+            oga::FR();   // let the previous page state settle
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Tutorial text not readable.") == 0,
+                  "popup page with an unresolvable body refuses when asked");
+            put32(0x08B63D14u, 0);
+        }
+
         // Wrong vtable: not a tutorial page.
         buildTutorial();
         setTutorial(13, 23);
@@ -2375,6 +2529,15 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::WhereAmI);
         CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving.") == 0,
               "with no mission WhereAmI is the field line alone");
+
+        // A gap in the packed list (non-zero byte after an empty one) is a mid-update or
+        // stale image: refuse instead of silently truncating the objectives.
+        setMission(0x0100u);   // byte 0 empty, byte 1 = 1 -> id 66
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Mission text not readable.") == 0,
+              "gapped mission list refuses when asked");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "gapped mission list is not announced");
 
         // Unreadable id: fail closed.
         setMission(0x99u);   // id 0xDA = 218, no text planted

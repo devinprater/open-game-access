@@ -23,9 +23,17 @@ the current code and the live docs it links. Companion records:
 - 4. Dragon Walker field: DONE for position, measured heading, screen predicate and
   mission text; live-verified. Open: field HUD numbers, an objective position or
   direction, a host-side cue snapshot.
-- 5. Story / cutscene, tutorial popups and mission list: DONE; live-verified. Open:
-  narration pages carry no speaker, multi-objective "then" join is host-tested only,
-  tutorial pages inside battle not reached.
+- 5. Story / cutscene, tutorial popups and mission list: DONE; live-verified. Story
+  remainders card (2026-12-25): narration speaker is a decompiled NEGATIVE (the narration
+  class has no name field and its renderer never reads one); multi-objective "then" join
+  is a scoped NEGATIVE (chapter 1's script adds/removes missions one at a time, all live
+  dumps held one entry); "line N of M" now counts only validated VM push records,
+  requires every run containing the id to agree, and re-validates cache anchors; narration
+  pages read up to the object's 8-slot capacity; the chapter select's "About Trial
+  Adventure" popup (class 0x08A75AD8 at DIALOG_PTR) is READ (live dump + screenshot);
+  mission lists with a gap refuse. Still DROPPED: the Trial Adventure details reward list
+  ("Cleared a stage", "Obtained Item") and any story-battle result narrative (scoped
+  negatives).
 - 6. App integration: DONE on iOS and Android — the command allowlists, library text and
   this map ship in the same commit; shipped in v0.6.10 with CI-built IPA and APK on the
   tag. OPEN: on-device speech check (no phone has run this reader).
@@ -233,13 +241,22 @@ the current code and the live docs it links. Companion records:
   is spoken as "Objective N units <16-point compass>." (live 716 units
   east-southeast; 440 after flying east).
 - Story, tutorial and mission readers: cutscene dialogue (speaker name id `node+0x90`,
-  line id `node+0x94`) and narration (segment count `narr+0x98`, ids at `+0x74/+0x78/+0x7C`)
-  resolved from `MSG_TABLES[1]`; "Story scene." on entry, each new line as the player
-  advances, "line N of M" from the contiguous id run (measured 156 ids, 10907..11062),
-  adjacent preview with Next/Previous item (and Left/Right in a cutscene). Field
-  tutorial pages from the live page object (`0x08AEF84C`, title `+0x38C`, body `+0x388`).
-  Mission title/objective list from the shared UI manager (`0x08A7F708 -> +0x4230`, id
-  `0x41 + byte`; live id 66 "Find Gohan!!").
+  line id `node+0x94`) and narration (segment count `narr+0x98`, up to 8 ids at
+  `+0x74..+0x90`, the ctor's `+0x94` capacity) resolved from `MSG_TABLES[1]`; narration
+  pages carry no speaker (decompiled negative; renderer `FUN_08ae5e00` reads only the
+  ids). "Story scene." on entry, each new line as the player advances, "line N of M"
+  from runs of validated VM push-message records (`00 0C 01 00 <id>`; live chapter run
+  156 ids, 10907..11062, normally resident twice and agreeing); runs containing the id
+  must agree, a single push gives no number, conflicting runs or >16 runs refuse, and the
+  cache re-validates its record anchors every call. Adjacent preview with Next/Previous
+  item (and Left/Right in a cutscene). Field tutorial pages from the live page object
+  (`0x08AEF84C`, title `+0x38C`, body `+0x388`; live 1 of 10); in-battle pages at
+  `DIALOG_PTR` (same class, live 1 of 8); the page-list popup class `0x08A75AD8` at
+  `DIALOG_PTR` ("About Trial Adventure": title `+0x00`/body `+0x04` of page records at
+  `+0x8B0` stride 0x1C, index `+0x89C`, count `+0x8AC`; live 142 + 143/144/145, page 1 of
+  3). Mission title/objective list from the shared UI manager (`0x08A7F708 -> +0x4230`,
+  id `0x41 + byte`; live id 66 "Find Gohan!!"; add fills first empty byte, remove
+  compacts, so a gapped list refuses as unreadable).
 - App wiring: iOS `AdapterCommand.supported("dbztt")` and the generated Android
   `AdapterLibraryData.kt` expose Where Am I, Next/Previous item, Previous/Next value,
   Status, Next waiting ally (the re-read key) and Copy state to log. The pad echoes and
@@ -331,11 +348,30 @@ the current code and the live docs it links. Companion records:
   in the Customize flow still refuse honestly ("This menu is not tracked yet.") — they
   were reached and read in the Free Battle and Training flows only.
 - Story narration pages never carry a speaker name id, so narration is spoken without a
-  speaker. Multi-objective "then" joining is host-tested on synthetic two-entry data
-  only — every live dump held one objective entry.
-- "Line N of M" depends on the contiguous story-id run found in the loaded chapter
-  script; when no run is found the reader says "Story scene." without a number rather
-  than guessing.
+  speaker. Scoped negative with decompiled evidence: class 0x08AEE2F8 has no name field;
+  renderer `FUN_08ae5e00` reads only count `+0x98` and ids `+0x74+k*4`; the dialogue
+  class 0x08AED040 is the only one with a name id (`+0x90`, drawn by `FUN_08acdb94`);
+  message records are plain text (`FUN_0883ee74`). Live `d2.bin` narration page reads
+  `node+0x90 = 0`.
+- Multi-objective "then" joining is host-tested on synthetic two-entry data only — every
+  live dump held one objective entry, and the loaded chapter 1 VM script adds and removes
+  mission ids 66/67/68/69 strictly one at a time (natives 0x10014 add / 0x10015 remove, no
+  consecutive adds in the parsed 5,762-record stream). Missions tried live: 66, 67, 68;
+  69 is in the script only. The measured save lists only chapter 1 on the chapter select,
+  so later chapters cannot be selected to probe a multi-entry mission.
+- "Line N of M" counts runs of VM push-message records (`00 0C 01 00 <id>`) in the loaded
+  chapter script; a single push is not a sequence, every run containing the id must agree
+  on (N, M), and conflicts or >16 runs say "Story scene." without a number. A scene
+  whose ids are non-consecutive in the script (the Turtle talk event interleaves
+  10729..10735 with 10000..10023) is counted per contiguous push run; the VM scene
+  boundary is not decoded, so no total is invented across a gap.
+- Dropped text, scoped negatives: the Trial Adventure details reward list (live dump
+  `story_trial_details.bin`, screenshot `shots/trial_details.png`: "Trial Adventure" /
+  "Cleared a stage" (id 201) / "Obtained Item" (id 171)) has no identified live widget
+  or row array holding the current list, so the reader speaks only the chapter-select
+  line there; and no story-battle result-screen narrative was observed (the result
+  reader speaks the result record; ids 2254..2261 near "Mission accomplished." are
+  story-table dialogue lines, not result-screen text).
 - Roster cells with no name plate on the measured save are spoken "Locked."; no lock
   flag was found in RAM (see the remaining-menus status: grid ctx, name tables and a
   full-RAM sequence search came back empty). Player-name entry IS read now (live text

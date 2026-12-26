@@ -110,15 +110,26 @@
  *
  * STORY READER (live-verified in PPSSPP; docs/research/dbztt-story.md): the
  * cutscene dialogue box (vtable 0x08AED040) carries the speaker name id at +0x90
- * and the line id at +0x94 while active (+0x18 bit 0x10000); the narration box
- * (vtable 0x08AEE2F8/0x08AEF150) carries the active segment count at +0x98 and the
- * page's message ids at +0x74/+0x78/+0x7C. Both are children of the field screen
- * layer (0x08B63CD8 -> +0x40 vtable 0x08AEC540). Lines resolve through the second
- * loaded message table (MSG_TABLES[1]; ids 10000..11208). The reader speaks each
- * new line as the player advances, "Story scene." on entry, says "Story scene,
- * line N of M." (N/M within the loaded chapter script run), and previews adjacent
- * lines with the menu keys. It fails closed outside a scene and on an unreadable
- * box.
+ * and the line id at +0x94 (the line id is the liveness signal; the old "+0x18 bit
+ * 0x10000" active-flag idea was retracted, it read 0 on a re-entry session); the
+ * narration box (vtable 0x08AEE2F8/0x08AEF150) carries the active segment count at
+ * +0x98 and up to 8 segment message ids at +0x74..+0x90 (the ctor's +0x94 capacity
+ * is 8; the renderer FUN_08ae5e00 loops count). Narration pages carry no speaker id
+ * at all (decompiled: the renderer reads only the ids; the dialogue class alone has
+ * a name id). Both boxes are children of the field screen layer (0x08B63CD8 ->
+ * +0x40 vtable 0x08AEC540). Lines resolve through the second loaded message table
+ * (MSG_TABLES[1]; ids 10000..11208). The reader speaks each new line as the player
+ * advances, "Story scene." on entry, says "Story scene, line N of M." (N/M from the
+ * loads of validated VM push-message records `00 0C 01 00 <id>` in the loaded
+ * chapter script; every run containing the id must agree, a single push gives no
+ * number, and the cache re-checks its anchors), and previews adjacent lines with the
+ * menu keys. It fails closed outside a scene and on an unreadable box.
+ *
+ * OTHER "About ..." POPUPS: the page-list popup class (vtable 0x08A75AD8, e.g. the
+ * Dragon Walker chapter select's "About Trial Adventure" pages) is also reachable
+ * through DIALOG_PTR and is read as Tutorial title/body + "Page N of M" from its
+ * page records (+0x8B0 stride 0x1C: +0x00 title id, +0x04 body id, index +0x89C,
+ * count +0x8AC). See docs/research/dbztt-story.md.
  */
 #include "adapter.h"
 
@@ -331,8 +342,12 @@ constexpr uint32_t STORY_NODE_LINE    = 0x94u;        // line message id (0 = no
 constexpr uint32_t STORY_NODE_LINK    = 0x0Cu;        // -> link node
 constexpr uint32_t STORY_NARR_VT1     = 0x08AEE2F8u;  // narration object +0x40
 constexpr uint32_t STORY_NARR_VT2     = 0x08AEF150u;  // narration object +0x44
-constexpr uint32_t STORY_NARR_COUNT   = 0x98u;        // active segment count 0..3
-constexpr uint32_t STORY_NARR_IDS[3]  = { 0x74u, 0x78u, 0x7Cu };
+// The class ctor sets +0x94 = 8 (capacity) and the renderer FUN_08ae5e00 loops
+// k = 0..count-1 reading +0x74 + k*4, so the page can hold up to 8 segment ids at
+// +0x74..+0x90. Live pages measured 1..3; refusing count > 3 dropped a longer page.
+constexpr uint32_t STORY_NARR_COUNT   = 0x98u;        // active segment count (capacity 8)
+constexpr uint32_t STORY_NARR_CAP     = 8u;           // +0x94 capacity
+constexpr uint32_t STORY_NARR_IDS[8]  = { 0x74u, 0x78u, 0x7Cu, 0x80u, 0x84u, 0x88u, 0x8Cu, 0x90u };
 constexpr size_t   STORY_TEXT_CAP     = 1000u;
 constexpr size_t   STORY_SPEAKER_CAP  = 40u;
 // Story message ids measured live: table[1] min 10000, max 11208. The table header is the
@@ -404,7 +419,7 @@ struct StorySnap {
     int state;          // 0 = no story scene, 1 = story box present but unreadable, 2 = live
     StoryKind kind;
     uint32_t lineId;    // primary message id (dialogue line, or narration slot 0)
-    uint32_t ids[3];    // active message ids (dialogue: ids[0] = line id)
+    uint32_t ids[8];    // active message ids (dialogue: ids[0] = line id)
     int idCount;
     uint32_t nameId;    // speaker name message id (0 = unnamed)
     char speaker[STORY_SPEAKER_CAP];
@@ -429,6 +444,21 @@ constexpr uint32_t TUT_BODY_OFF  = 0x388u;
 constexpr uint32_t TUT_DIALOG_PTR = 0x08B63D14u;
 constexpr uint32_t TUT_TOTAL_OFF  = 0x384u;
 constexpr uint32_t TUT_PAGE_OFF   = 0x390u;
+// The other "About ..." popup class (vtable 0x08A75AD8, e.g. Dragon Walker chapter select's
+// "About Trial Adventure") is ALSO reached through DIALOG_PTR (0x08B63D14). Decompiled
+// (FUN_08a2ebfc ctor, FUN_08a2f7cc page list, FUN_08a2f264 inline body copy, FUN_08a2fc3c
+// draw): page index +0x89C, page count +0x8AC, 8 page records at +0x8B0 stride 0x1C whose
+// +0x00 is the title message id (resolved into the title node by the draw) and +0x04 the
+// body message id (resolved and copied into the inline UTF-16 buffer at +0x9C). Live:
+// title 142 "About Trial Adventure", bodies 143/144/145, count 3, page 0.
+constexpr uint32_t POPUP_VTABLE      = 0x08A75AD8u;
+constexpr uint32_t POPUP_PAGE_OFF    = 0x89Cu;
+constexpr uint32_t POPUP_COUNT_OFF   = 0x8ACu;
+constexpr uint32_t POPUP_PAGES_OFF   = 0x8B0u;
+constexpr uint32_t POPUP_PAGE_STRIDE = 0x1Cu;
+constexpr uint32_t POPUP_PAGES_MAX   = 8u;
+constexpr uint32_t POPUP_TITLE_REL   = 0x00u;
+constexpr uint32_t POPUP_BODY_REL    = 0x04u;
 
 struct TutorialSnap {
     int state;          // 0 = no tutorial page, 1 = page present but unreadable, 2 = live
@@ -913,7 +943,7 @@ static void ReadStory(StorySnap* st)
     if (!count) return;                                  // no narration box: state 0
     st->state = 1;
     st->kind = kStoryNarration;
-    if (count > 3u) return;                              // the box has three slots; refuse more
+    if (count > STORY_NARR_CAP) return;                  // the object holds 8 id slots; refuse more
     st->idCount = (int) count;
     size_t n = 0;
     st->text[0] = 0;
@@ -992,11 +1022,45 @@ static void ReadTutObject(uint32_t obj, TutorialSnap* st)
     st->state = 2;
 }
 
+/// Read the page-list popup (vtable 0x08A75AD8) reached through DIALOG_PTR, e.g. the
+/// "About Trial Adventure" pages on the Dragon Walker chapter select. Fails closed: no such
+/// object is state 0; an object whose page/ids cannot be read is state 1.
+static void ReadPopupPages(uint32_t obj, TutorialSnap* st)
+{
+    if (!InRam(obj) || obj + POPUP_PAGES_OFF + POPUP_PAGES_MAX * POPUP_PAGE_STRIDE >= RAM_FULL_HI) return;
+    if (R32(obj + 0x40u) != POPUP_VTABLE) return;
+    uint32_t count = R32(obj + POPUP_COUNT_OFF);
+    uint32_t page = R32(obj + POPUP_PAGE_OFF);
+    if (count < 1u || count > POPUP_PAGES_MAX || page >= count) return;   // not an active popup
+    uint32_t rec = obj + POPUP_PAGES_OFF + page * POPUP_PAGE_STRIDE;
+    uint32_t titleId = R32(rec + POPUP_TITLE_REL);
+    uint32_t bodyId = R32(rec + POPUP_BODY_REL);
+    if (titleId == 0xFFFFFFFFu) titleId = 0;
+    if (bodyId == 0xFFFFFFFFu) bodyId = 0;
+    if (!titleId && !bodyId) return;
+    st->state = 1;
+    st->titleId = titleId;
+    st->bodyId = bodyId;
+    if (titleId) {
+        if (!ResolveUiLine(titleId, st->title, sizeof st->title)) return;
+        char* nl = strpbrk(st->title, "\r\n");
+        if (nl) *nl = 0;
+    }
+    if (bodyId) {
+        if (!ResolveUiLine(bodyId, st->body, sizeof st->body)) return;
+    }
+    if (!st->title[0] && !st->body[0]) return;
+    st->pages = (int) count;
+    st->page = (int) page;
+    st->state = 2;
+}
+
 static void ReadTutorial(TutorialSnap* st)
 {
     memset(st, 0, sizeof *st);
     ReadTutObject(R32(TUT_PTR), st);
     if (st->state == 0) ReadTutObject(R32(TUT_DIALOG_PTR), st);   // in-battle tutorial popup
+    if (st->state == 0) ReadPopupPages(R32(TUT_DIALOG_PTR), st);  // About Trial Adventure popup
 }
 
 /// Read the live mission objective list (see constants above). Fails closed: an empty list
@@ -1009,7 +1073,14 @@ static void ReadMission(MissionSnap* st)
     uint32_t pack = R32(mgr + MISSION_LIST_OFF);
     for (uint32_t k = 0; k < MISSION_SLOTS; k++) {
         uint32_t b = (pack >> (k * 8u)) & 0xFFu;
-        if (!b) break;
+        // The game's add (FUN_08a825f4) fills the first empty byte and its remove
+        // (FUN_08a8253c) compacts the list, so a live list is packed from byte 0.
+        // A non-zero byte after an empty one is a mid-update or stale image: refuse.
+        if (!b) {
+            for (uint32_t j = k + 1u; j < MISSION_SLOTS; j++)
+                if (((pack >> (j * 8u)) & 0xFFu) != 0u) { st->state = 1; return; }
+            break;
+        }
         st->ids[st->count++] = MISSION_ID_BASE + b;
     }
     if (!st->count) return;
@@ -1132,6 +1203,27 @@ static int g_storyBlockGen = 0;   // bumped on attach / scene entry to drop the 
 /// aligned u32 words in the story table's id range and split them into runs of consecutive
 /// ascending ids; the longest run containing the current id wins. Cached until the id leaves
 /// the run or the table range changes.
+/// True when the 4 bytes directly before `addr` are the event-script VM's push-message
+/// record header (op 0, flags 0x0C, argc 1). The loaded chapter script stores every story
+/// line as `00 0C 01 00 <id>`; requiring the header keeps coincidental in-range words (the
+/// dialogue node's own +0x94 line id, heap values landing in the table range) from being
+/// counted as script lines, and a single validated push is a real script line rather than
+/// a stray word.
+static bool StoryIdRecord(uint32_t addr)
+{
+    if (addr < RAM_LO + 4u) return false;
+    return R8(addr - 4u) == 0x00u && R8(addr - 3u) == 0x0Cu && R16(addr - 2u) == 1u;
+}
+
+/// Locate the chapter-script runs of validated push-message records that CONTAIN `id` and
+/// report the line's 1-based position and the run length ("line N of M"). Runs are formed
+/// only from record-validated message pushes (StoryIdRecord) with ascending consecutive
+/// ids; non-record words between records are ignored. Every run containing `id` must agree
+/// on (N, M): the loaded chapter is normally resident twice (two identical copies of the
+/// script, which agree); if two different blocks reuse the same id with different numbers,
+/// or more than 16 runs claim it, the number is refused rather than guessed. The cache is
+/// re-validated at three stored anchors on every use, so a reloaded chapter or a moved
+/// script copy rescans instead of answering from a stale block.
 static bool StoryBlock(uint32_t id, uint32_t* outLo, uint32_t* outHi, int* outN, int* outM)
 {
     uint32_t tlo, thi;
@@ -1139,49 +1231,73 @@ static bool StoryBlock(uint32_t id, uint32_t* outLo, uint32_t* outHi, int* outN,
     if (id < tlo || id > thi) return false;
     static bool cacheOk = false;
     static int cGen = -1;
-    static uint32_t cIdLo = 0, cIdHi = 0, cTlo = 0, cThi = 0;
+    static uint32_t cTlo = 0, cThi = 0;
     static uint32_t cLo = 0, cHi = 0;
+    static uint32_t cFirst = 0, cLast = 0, cHit = 0;
     static int cN = 0, cM = 0;
-    if (cacheOk && cGen == g_storyBlockGen && cTlo == tlo && cThi == thi &&
-        id >= cIdLo && id <= cIdHi) {
-        if (outLo) *outLo = cLo;
-        if (outHi) *outHi = cHi;
-        if (outN) *outN = cN;
-        if (outM) *outM = cM;
-        return cM > 0;
+    if (cacheOk && cGen == g_storyBlockGen && cTlo == tlo && cThi == thi) {
+        if (StoryIdRecord(cHit) && R32(cHit) == id &&
+            StoryIdRecord(cFirst) && R32(cFirst) == cLo &&
+            StoryIdRecord(cLast) && R32(cLast) == cHi) {
+            if (outLo) *outLo = cLo;
+            if (outHi) *outHi = cHi;
+            if (outN) *outN = cN;
+            if (outM) *outM = cM;
+            return cM >= 2;
+        }
+        cacheOk = false;
     }
-    uint32_t runStart = 0, prev = 0;
-    int runLen = 0, candIdx = 0, bestM = 0, bestN = 0;
-    uint32_t candStart = 0, bestLo = 0, bestHi = 0;
-    bool inRun = false, candActive = false;
-    for (uint32_t a = RAM_LO; a + 4u <= RAM_HI; a += 4u) {
+    struct RunCand { uint32_t lo, hi, first, last, hit, prevAddr; int n, m; };
+    constexpr int kMaxCand = 16;
+    RunCand cand[kMaxCand];
+    int ncand = 0;
+    bool overflow = false;
+    uint32_t runStart = 0, runFirst = 0, prevAddr = 0, prev = 0, hitAddr = 0;
+    int runLen = 0, nAtHit = 0;
+    bool inRun = false, runHasId = false;
+    for (uint32_t a = RAM_LO + 4u; a + 4u <= RAM_HI; a += 4u) {
         uint32_t v = R32(a);
         if (v < tlo || v > thi) continue;   // other script words sit between the ids
+        if (!StoryIdRecord(a)) continue;    // an in-range word that is not a message push
         if (inRun && v == prev + 1u) {
             runLen++;
         } else {
-            runStart = v; runLen = 1; candActive = false;
+            if (inRun && runHasId) {
+                if (ncand < kMaxCand) {
+                    cand[ncand++] = { runStart, prev, runFirst, prevAddr, hitAddr, prevAddr, nAtHit, runLen };
+                } else {
+                    overflow = true;
+                }
+            }
+            runStart = v; runFirst = a; runLen = 1; runHasId = false;
         }
-        inRun = true; prev = v;
-        if (v == id) { candStart = runStart; candIdx = runLen; candActive = true; }
-        if (candActive && runLen > bestM) {
-            bestM = runLen; bestN = candIdx; bestLo = candStart; bestHi = v;
+        inRun = true; prev = v; prevAddr = a;
+        if (v == id) { runHasId = true; hitAddr = a; nAtHit = runLen; }
+    }
+    if (inRun && runHasId) {
+        if (ncand < kMaxCand) {
+            cand[ncand++] = { runStart, prev, runFirst, prevAddr, hitAddr, prevAddr, nAtHit, runLen };
+        } else {
+            overflow = true;
         }
     }
-    // A single word is not evidence of a script sequence: the dialogue node's own +0x94
-    // holds the current line id, so requiring at least two consecutive ids keeps that live
-    // field from masquerading as a one-line run (a real chapter run is dozens of lines).
-    if (bestM < 2) {
-        cacheOk = false;
-        return false;
+    // A single push is not a sequence (the talk-event lines and one-line blocks would read
+    // "line 1 of 1"), and disagreement or overflow means the block cannot be identified.
+    if (overflow || ncand == 0) { cacheOk = false; return false; }
+    for (int k = 1; k < ncand; k++) {
+        if (cand[k].n != cand[0].n || cand[k].m != cand[0].m) { cacheOk = false; return false; }
     }
+    if (cand[0].m < 2) { cacheOk = false; return false; }
     cGen = g_storyBlockGen;
-    cTlo = tlo; cThi = thi; cLo = bestLo; cHi = bestHi; cN = bestN; cM = bestM;
-    cIdLo = bestLo; cIdHi = bestHi; cacheOk = true;
-    if (outLo) *outLo = bestLo;
-    if (outHi) *outHi = bestHi;
-    if (outN) *outN = bestN;
-    if (outM) *outM = bestM;
+    cTlo = tlo; cThi = thi;
+    cLo = cand[0].lo; cHi = cand[0].hi;
+    cFirst = cand[0].first; cLast = cand[0].last; cHit = cand[0].hit;
+    cN = cand[0].n; cM = cand[0].m;
+    cacheOk = true;
+    if (outLo) *outLo = cLo;
+    if (outHi) *outHi = cHi;
+    if (outN) *outN = cN;
+    if (outM) *outM = cM;
     return true;
 }
 
@@ -2872,7 +2988,7 @@ static int      g_storySerial = 0;        // increments per story-scene entry
 static bool     g_storyWasLive = false;
 static int      g_storyLastKind = 0;
 static int      g_storyLastCount = -1;
-static uint32_t g_storyLastIds[3] = { 0, 0, 0 };
+static uint32_t g_storyLastIds[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static void ResetStoryWatch(void)
 {
@@ -2880,15 +2996,15 @@ static void ResetStoryWatch(void)
     g_storyWasLive = false;
     g_storyLastKind = 0;
     g_storyLastCount = -1;
-    g_storyLastIds[0] = g_storyLastIds[1] = g_storyLastIds[2] = 0;
+    for (int k = 0; k < (int) STORY_NARR_CAP; k++) g_storyLastIds[k] = 0;
     g_storyBlockGen++;
 }
 
 static bool StorySameLine(const StorySnap& st)
 {
     if (st.kind != g_storyLastKind || st.idCount != g_storyLastCount) return false;
-    for (int k = 0; k < st.idCount && k < 3; k++)
-        if (st.ids[k] != g_storyLastIds[k]) return false;
+    for (int k = 0; k < st.idCount && k < (int) STORY_NARR_CAP; k++)
+        if (g_storyLastIds[k] != st.ids[k]) return false;
     return true;
 }
 
@@ -2896,7 +3012,7 @@ static void StoryRememberLine(const StorySnap& st)
 {
     g_storyLastKind = (int) st.kind;
     g_storyLastCount = st.idCount;
-    for (int k = 0; k < 3; k++) g_storyLastIds[k] = k < st.idCount ? st.ids[k] : 0;
+    for (int k = 0; k < (int) STORY_NARR_CAP; k++) g_storyLastIds[k] = k < st.idCount ? st.ids[k] : 0;
 }
 
 /// Per-frame story watch. A new scene entry speaks "Story scene." once and then the line
@@ -2921,9 +3037,10 @@ static void StoryWatch(const Snapshot& s)
         g_storyLastCount = -1;
     }
     if (!entered && StorySameLine(st)) return;
-    char key[96];
-    snprintf(key, sizeof key, "dbztt-story:%d:%d:%u:%u:%u",
-             g_storySerial, (int) st.kind, st.ids[0], st.ids[1], st.ids[2]);
+    char key[160];
+    snprintf(key, sizeof key, "dbztt-story:%d:%d:%u:%u:%u:%u:%u:%u:%u:%u",
+             g_storySerial, (int) st.kind, st.ids[0], st.ids[1], st.ids[2], st.ids[3],
+             st.ids[4], st.ids[5], st.ids[6], st.ids[7]);
     SayKey(st.spoken, "story", oga::Priority::Normal, key);
     StoryRememberLine(st);
 }
@@ -3572,9 +3689,21 @@ static bool TutObjectActive(uint32_t obj)
     return titleId != 0 || bodyId != 0;
 }
 
+static bool PopupPagesActive(uint32_t obj)
+{
+    if (!InRam(obj) || obj + POPUP_PAGES_OFF + POPUP_PAGES_MAX * POPUP_PAGE_STRIDE >= RAM_FULL_HI) return false;
+    if (R32(obj + 0x40u) != POPUP_VTABLE) return false;
+    uint32_t count = R32(obj + POPUP_COUNT_OFF);
+    uint32_t page = R32(obj + POPUP_PAGE_OFF);
+    if (count < 1u || count > POPUP_PAGES_MAX || page >= count) return false;
+    uint32_t rec = obj + POPUP_PAGES_OFF + page * POPUP_PAGE_STRIDE;
+    return R32(rec + POPUP_TITLE_REL) != 0u && R32(rec + POPUP_TITLE_REL) != 0xFFFFFFFFu;
+}
+
 static bool TutorialPopupOnScreen(void)
 {
-    return TutObjectActive(R32(TUT_PTR)) || TutObjectActive(R32(TUT_DIALOG_PTR));
+    return TutObjectActive(R32(TUT_PTR)) || TutObjectActive(R32(TUT_DIALOG_PTR)) ||
+           PopupPagesActive(R32(TUT_DIALOG_PTR));
 }
 
 /// Silent per-frame snapshot for the hosts' cue synths: no strings, no speech, read-only,

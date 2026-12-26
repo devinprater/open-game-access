@@ -458,12 +458,18 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   `mgr = R32(0x08A7F708)`; `pack = R32(mgr + 0x4230)`; four bytes, each 0 = empty or
   message id `0x41 + byte` (count fixed at 4 by accessor `0x08A82534`; getter `0x08A824C8`).
   The story script adds/removes entries through `0x08A8253C` / `0x08A825F4` (decompiled
-  callers `FUN_08849e4c` add / `FUN_08849cb8` remove), and the field pause banner renders
-  the same list (`0x08AD92D4` loop). Live: pack `0x00000001` -> id 66 "Find Gohan!!"
-  throughout the field, tutorial popup and field pause; cleared to 0 during the story
-  cutscenes. The adapter announces "Mission: <title>" when the list appears/changes on the
-  field, and WhereAmI/Status include "Mission: ..." (refusing "Mission text not readable."
-  for an id that does not resolve).
+  callers `FUN_08849e4c` add / `FUN_08849cb8` remove): the add fills the FIRST EMPTY
+  byte (`0x08A825f4`) and the remove COMPACTS later bytes down (`0x08A8253c`), so a live
+  list is packed from byte 0 and a non-zero byte after an empty one is mid-update/stale
+  (the adapter refuses that as "Mission text not readable."). The field pause banner
+  renders the same list (`0x08AD92D4` loop). Live: pack `0x00000001` -> id 66 "Find
+  Gohan!!" throughout the field, tutorial popup and field pause; cleared to 0 during the
+  story cutscenes. Chapter 1's script adds and removes 66/67/68/69 one at a time (never
+  two live at once), so the " then " join is host-tested only; later chapters are not
+  selectable on the measured save. The adapter announces "Mission: <title>" when the
+  list appears/changes on the field, and WhereAmI/Status include "Mission: ..."
+  (refusing "Mission text not readable." for an id that does not resolve or a gapped
+  list).
 - **Story lines / cutscene reader** — READ LIVE. Constants are build-constant; the object
   addresses are heap and re-derived every call from a static pointer.
   - Layer: `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (same field screen
@@ -474,25 +480,34 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
     on a re-entry session's identical line. The line id itself is the liveness signal
     (cleared to 0 when the box closes or narration shows).
   - Narration box: `link = R32(node+0x0C)`; `narr = R32(link)`; `R32(narr+0x40) ==
-    0x08AEE2F8` and `R32(narr+0x44) == 0x08AEF150`. Active segment count `narr+0x98`
-    (0..3); the page's ids at `+0x74`, `+0x78`, `+0x7C` — only the first `count` are
-    active; the trailing slots keep stale ids, so read the count, not the slots. Live:
-    prologue page count 3 -> 10907/10908/10909; chapter page count 1 -> 10916 then
-    10917; Raditz dialogue name 1131 ("Raditz") line 10913.
+    0x08AEE2F8` and `R32(narr+0x44) == 0x08AEF150`. Active segment count `narr+0x98`;
+    the class ctor sets `+0x94 = 8` (capacity) and the renderer `FUN_08ae5e00` loops
+    `k = 0..count-1` reading `+0x74 + k*4`, so the page holds up to 8 ids at
+    `+0x74..+0x90` (the adapter reads up to 8, refusing a larger count). Only the
+    first `count` are active; the trailing slots keep stale ids, so read the count,
+    not the slots. Live: prologue page count 3 -> 10907/10908/10909; chapter page
+    count 1 -> 10916 then 10917; Raditz dialogue name 1131 ("Raditz") line 10913.
+    Narration pages carry NO speaker id: the class has no name field and the renderer
+    reads only the ids (dialogue node `+0x90` is the name id; `FUN_08acdb94` draws it,
+    narration `FUN_08ae5e00` does not). Negative recorded in docs/research/dbztt-story.md.
   - Text: the story table is `MSG_TABLES[1]` (ids 10000..11208; header checked exactly
     like `MsgTableValid`: byte0 100, u16 min/max, language base, offsets from +0x48,
     offsets must be >= header size). Decoder: UTF-16LE, newlines/whitespace fold to one
     space, control units and U+2026/U+00AE drop to space, other non-ASCII encoded UTF-8
     (curly apostrophe U+2019 survives), a line with no letter/digit is skipped. Speaker
     names resolve through any loaded table, strict ASCII.
-  - Line position "line N of M": the chapter's story ids sit in a contiguous run in the
-    loaded script (measured live run 10907..11062, 156 ids; a second copy at
-    0x08F9ECFC holds the same run). The adapter scans main RAM for aligned u32 words in
-    the story table's range, splits them into ascending-consecutive runs (non-id words
-    between records are ignored), requires a run of at least 2 (the dialogue node's own
-    +0x94 word would otherwise read as a one-line run), and reports the longest run
-    containing the current id. Cached until the id leaves the run or the attach/scene
-    changes. With no run found it says "Story scene." without a number.
+  - Line position "line N of M": the chapter's story ids sit in runs of VM
+    push-message records in the loaded script (measured live run 10907..11062, 156
+    ids; the whole chapter is normally resident twice, e.g. 0x08FFA03C and
+    0x08F9ECFC). The adapter scans main RAM for aligned u32 words in the story
+    table's range that are preceded by the push-message record header
+    `00 0C 01 00` (op 0, flags 0x0C, argc 1), splits them into ascending-consecutive
+    runs (non-record words between are ignored), requires M >= 2 (a single validated
+    push is not a sequence), and requires EVERY run containing the current id to agree
+    on (N, M) — two copies of the same chapter agree, conflicting blocks or more than
+    16 runs refuse the number. The cache stores the hit/first/last record anchors and
+    re-validates them on every use, so a reloaded chapter or moved copy rescans. With
+    no run, or disagreement, it says "Story scene." without a number.
   - Speech: "Story scene." on entry, then each line as it changes (speaker prefix
     "Speaker: line" when the node's name id resolves). WhereAmI/Status: "Story scene,
     line N of M." then the line. NextUnactedAlly re-reads the line. MenuNext/MenuPrev
@@ -509,6 +524,19 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   <body>" once per page change over the field map, suppresses field chatter while the
   popup is up, and repeats/refuses on WhereAmI/Status/NextUnactedAlly ("Tutorial text not
   readable.").
+- **Page-list popup ("About Trial Adventure" and other `About ...` pages)** — READ LIVE.
+  A second popup class, vtable `0x08A75AD8`, is reached through `DIALOG_PTR = 0x08B63D14`
+  (and held at `layer+0x10` on the Dragon Walker chapter select layer 0x08AEE090; on the
+  boot autosave notice the same class is the active layer). EBOOT ctor `FUN_08a2ebfc`,
+  page-list fill `FUN_08a2f7cc`, inline body copy `FUN_08a2f264`, draw `FUN_08a2fc3c`:
+  page index `obj+0x89C`, page count `obj+0x8AC` (1..8), 8 page records at `obj+0x8B0`
+  stride `0x1C`; record `+0x00` = title message id (resolved into the title line by the
+  draw), `+0x04` = body message id (resolved and copied to the inline UTF-16 buffer at
+  `+0x9C`); terminator `-1`/`-1`. Live (dump `tutmenu_full.bin`, screenshot
+  `ch_details.png`): count 3, page 0, title 142 "About Trial Adventure", bodies
+  143/144/145. The adapter resolves title/body through the UI table and speaks
+  `Tutorial: <title>. <body> Page N of M.`; it only claims the class at `DIALOG_PTR` with
+  1..8 valid pages, so the boot notice and non-page uses are untouched.
 - **Objective position / bearing** — READ LIVE (field-gaps card, 2026-12-25; see the
   new section at the end). Marker at `R32(0x08A7F708)+0xA8E0` (4 floats; active byte
   `+0xA8F0` = 1), player entity at `R32(R32(0x08AEF73C)+0x78)` (vtable 0x08AEA6C0,
