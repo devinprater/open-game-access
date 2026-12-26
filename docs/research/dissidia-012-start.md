@@ -20262,3 +20262,87 @@ seen).
 
 Tests: 2954 passed, 0 failed (+6 checks). Sabotage: each of 4 mutants
 fails at least one check (0xD9 and 0xDA each, beside 0xD6 and 0xD7).
+
+## Addendum 147: the phone session of 2026-12-25 — frozen readout, audio underrun and lag, menu rows, orbs and the R3 beacon
+
+EVIDENCE: C:/Users/Devin Prater/oga-logs/logcat-dissidia-2026-12-25.txt and
+oga-app-pid2047.txt (PID 2047, Galaxy S25+, separator-actions build, speech
+through SandFly from 20:36:46).
+
+A. POSITION READOUT STUCK AT 58, 19. From 20:34:49 to 20:38:17 Where Am I said
+"On the field. Position 58, 19" while the gateway distance sat at 93 and the
+side word kept changing (the camera turned). The frame loop ran at 60 fps
+throughout (PspSession heartbeat every 10 s), so the game was not paused. The
+player object has the same (x, y, z, 1.0) row at +0x30, +0x80 and +0x100; +0x30
+is the render/animation copy (the matrix code reads it) and +0x80 is the
+gameplay root the game's own gateway tester reads (FUN_08B43A3C, session 3).
+The reader took +0x30 only. FieldPose now reads all three rows with the row's
+own 1.0 w-word as a guard, picks the row that changed most recently (+0x80 on a
+tie) and keeps the old +0x30 read as a fallback when no row carries the w word.
+The wall-bump detector uses the same chosen pose. When every copy is unchanged
+for 90 frames (1.5 s) while the stick is pushed in walk state (ctrl state 2),
+the readout says "On the field. Position not updating; last known X, Z." and
+the gateways are dropped, instead of repeating a frozen number as fact. Not
+reproduced on the disc here (no device attach): the copy that froze on the
+phone is inferred from its being the render copy and from the game's own code
+reading +0x80.
+
+B. AUDIO UNDERRUN AND ~0.5 s LAG. The log shows the emulation clock stopping
+for 46 s: the last heartbeat is 20:36:17 (frames=79200), the next 20:37:14
+(frames=79800), and AudioTrack reports "disabled due to previous underrun,
+restarting" at 20:37:11 after the session's head had been frozen at 43489255
+for 46035 ms. During that gap the app's Settings screen was open (IME window
+events at 20:36:23, SandFly voice switch at 20:36:46). rememberPspFrameClock
+rides Compose's frame signal, so leaving the game composition stops the core;
+the audio drain then reads a dry ring and writes nothing, the track empties,
+AudioFlinger disables it for the underrun and its head freezes. Fixes:
+- PspGameSession.kt: while playing, a dry ring now writes silence up to the
+  lead bound (with the cue mix) so the track never empties; the bound is the
+  same AUDIO_MAX_LEAD_FRAMES (halved to AUDIO_RATE/20, ~50 ms) so the silence
+  ahead of the next sound is bounded. The revive path is kept for other wedges.
+- Core/psp_core.cpp: kAudioCapFrames 16384 -> 4096 (371 ms -> 93 ms at 44100).
+  The ring ran full in steady state (production ~3% ahead of consumption), so
+  371 ms of core ring sat ahead of the ~98 ms track lead — the measured half
+  second on the phone speakers. Shared core: Another Road loses latency too;
+  the ring's oldest-drop at capacity is unchanged.
+Verified by build only (Android Kotlin+native compile); no device session here.
+
+C. START MENU AND SETTINGS ROWS. The menu objects the start-menu and Options
+readers use were fixed heap addresses (0x096AEBEC, 0x096AEA74/8, 0x096B216C,
+...), recorded when the menu arena base *(0x08B84B28) read 0x0968CA40; the
+Customization reader already resolves the arena from that word. Every menu
+address now goes through MenuA(): the fixed word when the arena word is 0 or
+0x0968CA40, else base + (fixed - 0x0968CA40). That covers the main cursor and
+mirror, submenu words, the slot list and pak, Quit box, and the Options widget
+(plus DmUp). MainIndex also stops refusing every small nonzero setup id: it
+refuses only the known setup ids (6, 8, 10, 12, 14, 16, 18, 25, 26, 28), so a
+leftover small word from a returned setup screen no longer silences the start
+menu. This is a robustness fix: the headless layout is unchanged. Not checked
+on device, and no specific Options row was proved silent in the reader; if
+Devin reports which rows, open them against this.
+
+D. ORBS AND THE R3 BEACON. Light orbs are not in the gateway tables: their
+spawn points are KIND 2 records of pint list 0 (session 36/55 decode), behind
+0x089D83B0 (*holder -> vector of {list, list, count}, entry 0 the live map's
+list; record 0x2C bytes, s16 kind at +6, x at +0x10, z at +0x14). FieldOrbs()
+reads the nearest 3 kind-2 points within 60 units, dedupes by position (the
+same object repeats per chapter-variant set) and fails closed on any bad
+pointer or count. Where Am I now appends "Orbs: 10 units ahead, 26 units ahead
+right." after the gateways. Consumed state is not in this table, so these are
+spawn points, not claims of a live orb. Guide (R3, oga::Command::Guide) steps
+through the nearby interactables (gateways and orbs, nearest first), speaks
+"Gateways/Orb, D units side." and pins the field beacon to the selection;
+CueSnapshotFill reports field=true, kind 2 for a gateway and kind 4 for an orb
+(both existing timbres), bearing in degrees clockwise from the walking heading
+(pan) and distance (pulse), heading_live from FieldHeading. The beacon is
+silenced when the position is untrusted or no target is selected. Note: the
+pint reader has only been exercised against synthetic RAM in the host test;
+it has not been read live on the disc yet — do not claim live orb positions
+until a session with the 100% save confirms list 0 kind-2 coordinates beside
+a visible orb.
+
+Tests: 2971 passed, 0 failed (+17 checks; test-strength baseline 2273 -> 2290).
+New checks: the gameplay row wins over a frozen render copy and vice versa,
+the frozen-while-pushing report, standing still trusted, orbs in the readout,
+the Guide cycle and beacon bearing/distance/kind, no-target and untrusted
+refusals, and the start menu following a shifted arena base.

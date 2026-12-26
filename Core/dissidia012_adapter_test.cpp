@@ -566,6 +566,14 @@ int main(){
     slot(81,30,0xfd); a->on_frame(); CHECK(said.size()==k,"quit box: text not the question's length, silent");
     slot(81,36,0xfd); ram[0x096aece8]=8; a->on_frame(); CHECK(said.size()==k,"quit box: cursor tag not 9, silent");
     ram[0x096aece8]=9; ram[0x096aecf4]=2; a->on_frame(); CHECK(said.size()==k,"quit box: bound not 1, silent");
+    // A heap whose arena base is not 0x0968ca40: every menu address follows the arena word.
+    { const uint32_t OLD=0x0968ca40u, NEW=0x09700000u, D=NEW-OLD;
+      ram[0x096aea78+4*81]=0; ram[0x08b84b28]=NEW;
+      std::map<uint32_t,uint32_t> cp; for(auto& e:ram) if(e.first>=OLD+0x22000u && e.first<OLD+0x26000u) cp[e.first+D]=e.second;
+      for(auto& e:cp) ram[e.first]=e.second;
+      ram[NEW+(0x096aebec-OLD)]=0; ram[NEW+(0x096aec14-OLD)]=0; ram[NEW+(0x096aec1c-OLD)]=0;
+      k=said.size(); for(int i=0;i<24;i++) a->on_frame(); CHECK(said.size()==k+1 && said.back()==sh,"start menu: follows a shifted arena base");
+      ram[0x08b84b28]=0; }
     ram=saved; a->on_frame(); }
   // Quick Battle's Player Select, CPU Select and battle setup (addendum 96): the select
   // screen's manager at 0x096aeae8 (twice), the setup's at 0x096aeb34, one pak for both.
@@ -1754,6 +1762,55 @@ int main(){
       ram[KT+0x14+6]=50; at(30); a->on_frame(); at(21); k=said.size(); a->on_frame(); CHECK(said.size()==k,"unreadable KP line, silent"); ram[KT+0x14+6]=14;
       at(58); ram[0x09601024]=0; ram[GC]=0; ram[0x08b834f4]=0; ram[0x089d7380]=0; ram[0x089d7384]=0; a->on_frame(); }
     ram[C+0x88]=0;
+  }
+  // 2026-12-25 field report: the render copy (+0x30) froze on the phone while the character
+  // kept walking. The gameplay root (+0x80) and the most recently moved copy win; a position
+  // that stops moving while the stick is pushed in walk state is reported, not sworn to.
+  { const uint32_t C2=0x08b83714u, PL=0x0976b250u, SP=0x08c15bbcu, CAM=0x08baea90u;
+    auto F=[](float f){ uint32_t u; memcpy(&u,&f,4); return u; };
+    ram[0x089d83d8]=C2; ram[C2+0x6d0]=PL; ram[C2+0x68]=2; ram[C2+0x88]=0; ram[SP]=F(1.0f);
+    auto row=[&](uint32_t off,float x,float z){ ram[PL+off]=F(x); ram[PL+off+4]=F(0.0f); ram[PL+off+8]=F(z); ram[PL+off+0xc]=F(1.0f); };
+    row(0x80,58,20); row(0x30,58,20);
+    a->on_frame();
+    row(0x80,70,20); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.back().rfind("On the field. Position 70, 20.",0)==0,"field: gameplay row wins over a frozen render copy");
+    row(0x30,80,20); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.back().rfind("On the field. Position 80, 20.",0)==0,"field: the moving copy wins whichever it is");
+    for(int i=0;i<95;i++) a->on_frame();
+    a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="On the field. Position not updating; last known 80, 20.","field: frozen while pushing reported");
+    row(0x80,82,20); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="On the field. Position 82, 20.","field: moving again trusted");
+    ram[SP]=0; row(0x80,84,20); a->on_frame(); for(int i=0;i<120;i++) a->on_frame();
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 84, 20.","field: standing still is trusted");
+    // Interactables: pint list 0 KIND 2 orb spawn points in the readout and the R3 beacon.
+    const uint32_t PV=0x09650000u, LST=0x09651000u, GM=0x09652000u, PT=0x09653000u, CP=0x09653800u, WM=0x09aef8d8u;
+    ram[0x089d83b0]=PV; ram[PV]=LST; ram[LST+4]=4;
+    auto pr=[&](int i,int id,int set,int kind,float x,float z){ uint32_t r=LST+8+0x2c*i; ram[r]=(uint16_t)id; ram[r+4]=(uint16_t)set; ram[r+6]=(uint16_t)kind; ram[r+0x10]=F(x); ram[r+0x14]=F(z); };
+    pr(0,9,1,2,58,30); pr(1,10,1,5,58,21); pr(2,11,1,2,58.2f,30.1f); pr(3,12,1,2,72,42);
+    ram[C2+0x88]=GM; ram[GM]=1; ram[GM+4]=0x09654000u; ram[GM+8]=0x09654100u; ram[0x09654000u+4]=0; ram[0x09654100u+2]=0;
+    ram[WM+0x210]=0xFFFFFFFFu; ram[WM+0x6c]=PT; ram[WM+0x58]=CP; ram[CP]=1;
+    ram[PT+0x24]=F(58); ram[PT+0x2c]=F(25);
+    row(0x80,58,20); ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0;   // +Z is ahead
+    a->on_frame(); a->command(oga::Command::WhereAmI);
+    if(said.back()!="On the field. Position 58, 20. Gateway: 5 units ahead. Orbs: 10 units ahead, 26 units ahead right.") printf("ORBSAID=[%s]\n",said.back().c_str());
+    CHECK(said.back()=="On the field. Position 58, 20. Gateway: 5 units ahead. Orbs: 10 units ahead, 26 units ahead right.","field: orbs covered with gateways");
+    a->command(oga::Command::Guide);
+    CHECK(said.back()=="Gateway, 5 units ahead.","guide: nearest target first");
+    a->command(oga::Command::Guide);
+    CHECK(said.back()=="Orb, 10 units ahead.","guide: steps to the nearest orb");
+    { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs);
+      CHECK(r && cs.field && cs.kind==4 && fabsf(cs.dist-10.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f && cs.heading_live,"beacon: orb bearing, distance and kind"); }
+    a->command(oga::Command::Guide);
+    CHECK(said.back()=="Orb, 26 units ahead right.","guide: next orb");
+    { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.bearing_deg-32.5f)<1.0f,"beacon: right is positive bearing"); }
+    a->command(oga::Command::Guide); CHECK(said.back()=="Gateway, 5 units ahead.","guide: cycles");
+    ram[PV]=0; { oga::CueSnapshot cs; a->command(oga::Command::Guide); CHECK(said.back()=="Gateway, 5 units ahead.","guide: list without orbs still steps"); }
+    ram[0x089d83b0]=0; ram[C2+0x88]=0; a->command(oga::Command::Guide); CHECK(said.back()=="No interactables nearby.","guide: none nearby");
+    { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"beacon: silent with no selection"); }
+    ram[SP]=F(1.0f); for(int i=0;i<95;i++) a->on_frame(); a->command(oga::Command::Guide);
+    if(said.back()!="No position for the beacon.") printf("GUIDESTSAID=[%s]\n",said.back().c_str()); CHECK(said.back()=="No position for the beacon.","guide: refuses on an untrusted position");
+    ram[SP]=0; ram[C2+0x68]=0; row(0x30,58,20); row(0x80,58,20); a->on_frame();
   }
   ram[0x08b83714+0x6d0]=0; CHECK(!oga::dissidia012::FieldLiveForTest(),"player gone -> not live");
   // Gateway board (ctrl state 20; cells per session 10). Controller chain as the field.

@@ -757,6 +757,20 @@ static bool TalkFrame(void)
     return true;
 }
 
+// The menu arena is the heap block *(0x08B84B28). Every menu object below was recorded as a
+// fixed 0x096A..../0x096B.... address on headless runs whose arena base read 0x0968CA40; the
+// live base is what the game actually uses, so resolve each address as base + offset when the
+// arena word reads as a heap pointer. A session whose heap is laid out differently then still
+// finds the start menu and Options (on device 2026-12-25 both were silent while the pointer-
+// chained readers, story select and dialogue, spoke).
+static const uint32_t MENU_ARENA_WORD = 0x08B84B28u, MENU_ARENA_FIXED = 0x0968CA40u;
+static bool ArenaPtr(uint32_t a) { return a >= 0x08800000u && a < 0x0A000000u && !(a & 3u); }
+static uint32_t MenuA(uint32_t a)
+{
+    uint32_t base = u32(MENU_ARENA_WORD);
+    if (!ArenaPtr(base) || base == MENU_ARENA_FIXED) return a;
+    return base + (a - MENU_ARENA_FIXED);
+}
 static const uint32_t MAIN_CURSOR = 0x096AEBECu, MAIN_MIRROR = 0x096AEC14u;
 // The start menu's submenus (addendum 95) keep their cursor in the setup id's word, 0x096AEC1C,
 // with tag 8 at 0x096AEC18, the last row's index at 0x096AEC24 and a mirror at 0x096AEC44. The
@@ -767,18 +781,22 @@ static const uint32_t MSUB_TAG = 0x096AEC18u, MSUB_MAX = 0x096AEC24u, MSUB_MIRRO
 static const uint32_t MSUB_ROWS = 11u;
 static bool SubWords(uint32_t cur)
 {
-    uint32_t mx = u32(MSUB_MAX);
-    return u32(MSUB_TAG) == 8u && u32(MSUB_MIRROR) == cur && mx < MSUB_ROWS && cur <= mx;
+    uint32_t mx = u32(MenuA(MSUB_MAX));
+    return u32(MenuA(MSUB_TAG)) == 8u && u32(MenuA(MSUB_MIRROR)) == cur && mx < MSUB_ROWS && cur <= mx;
+}
+// A small nonzero setup id (6 Data Config, 8 name, 10/12/14/16/18 setup screens, 25 language,
+// 26 Prologus, 28 system save) means a setup screen is up. Any other leftover word is not one.
+static bool SetupIdUp(uint32_t id)
+{
+    switch (id) { case 6u: case 8u: case 10u: case 12u: case 14u: case 16u: case 18u: case 25u: case 26u: case 28u: return true; default: return false; }
 }
 static int MainIndex(void)
 {
     if (!g_host || TitleIndex() >= 0) return -1;
-    // Back from Save and Quit (addendum 79) the setup id's word holds a picture's bytes, not 0:
-    // then the row bound after the cursor (6) has to hold too. A setup screen's id is small.
-    uint32_t sid = u32(SETUP_ID);
-    if (u32(MAIN_CURSOR - 4) != 8u || (sid != 0u && !SubWords(sid) && (sid < 0x100u || u32(MAIN_CURSOR + 8) != 6u))) return -1;
-    uint32_t i = u32(MAIN_CURSOR);
-    if (i > 6 || u32(MAIN_MIRROR) != i) return -1;
+    uint32_t sid = u32(MenuA(SETUP_ID));
+    if (u32(MenuA(MAIN_CURSOR - 4)) != 8u || (sid != 0u && !SubWords(sid) && (SetupIdUp(sid) || u32(MenuA(MAIN_CURSOR + 8)) != 6u))) return -1;
+    uint32_t i = u32(MenuA(MAIN_CURSOR));
+    if (i > 6 || u32(MenuA(MAIN_MIRROR)) != i) return -1;
     return (int) i;
 }
 static int g_lastMain = -1, g_lastSub = -2, g_lastQuit = -1, g_mainWait = -1;
@@ -797,9 +815,28 @@ static bool MainShowing(int row) { return row != 3; }
 // In cutscenes the controller still exists but +0x6D0 reads 0, so that is the refuse-to-speak test.
 // Player position: floats at +0x30 (x), +0x34 (y), +0x38 (z). Current CELL: s32 at controller+0x38 / +0x40.
 // FUN_08916fa0 in the game is exactly "return *(0x089d83d8 + 0x6d0)", which is why this is safe to trust.
+static uint32_t g_frameNo = 0;
 static const uint32_t FIELD_CTRL_HOLDER = 0x089D83D8u;
 static const uint32_t CTRL_PLAYER = 0x6D0u, CTRL_CELL_X = 0x38u, CTRL_CELL_Y = 0x40u;
 static const uint32_t PL_OFF_X = 0x30u, PL_OFF_Y = 0x34u, PL_OFF_Z = 0x38u;
+// The player object carries the same (x, y, z, 1.0) row in several places. +0x30 is the
+// render/animation copy, +0x80 the gameplay root the game's own gateway tester reads
+// (FUN_08B43A3C, docs/research/dissidia-012-start.md), and +0x100 another joint copy.
+// A session on the phone (2026-12-25) read +0x30 frozen at 58, 19 for 3.5 minutes while the
+// character walked and the camera turned: the render copy had stopped updating. Read all
+// three, prefer the one that changed most recently (+0x80 first on a tie), and when every
+// copy stops moving while the stick is pushed in walk state, say the position is not
+// updating instead of repeating a frozen number as fact.
+static const uint32_t PL_ROWS[3] = { 0x80u, 0x30u, 0x100u };
+static const uint32_t PL_ROW_W = 0xCu;
+static const uint32_t POSE_STICK = 0x08C15BB0u, POSE_STICK_PUSH = 0x0Cu, POSE_WALK_STATE = 2u;
+static const int POSE_STALL_FRAMES = 90;   // 1.5 s of pushing with no change
+static float g_rowX[3], g_rowY[3], g_rowZ[3];
+static uint32_t g_rowFrame[3];
+static bool g_rowSeen[3];
+struct FieldPoseState { uint32_t pl = 0; float x = 0, y = 0, z = 0, lastX = 0, lastZ = 0; int stall = 0, cx = 0, cy = 0; bool live = false, trusted = true; };
+static FieldPoseState g_pose;
+static uint32_t g_poseFrame = 0xFFFFFFFFu;
 
 static uint32_t FieldPlayer(void)
 {
@@ -819,18 +856,54 @@ static float f32at(uint32_t a)
     return f;
 }
 
-static bool FieldPose(float* x, float* y, float* z, int* cx, int* cy)
+static bool FieldRow(uint32_t pl, uint32_t off, float* x, float* y, float* z, bool strict)
 {
-    uint32_t pl = FieldPlayer();
-    if (!pl) return false;
-    float fx = f32at(pl + PL_OFF_X), fy = f32at(pl + PL_OFF_Y), fz = f32at(pl + PL_OFF_Z);
+    float fx = f32at(pl + off), fy = f32at(pl + off + 4u), fz = f32at(pl + off + 8u);
     // Refuse garbage: NaN or absurd magnitudes mean we are not on the field.
     if (!(fx == fx && fy == fy && fz == fz)) return false;
     if (fx < -20000.0f || fx > 20000.0f || fz < -20000.0f || fz > 20000.0f) return false;
-    uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+    if (strict) { float w = f32at(pl + off + PL_ROW_W); if (!(w > 0.5f && w < 1.5f)) return false; }
     *x = fx; *y = fy; *z = fz;
-    *cx = (int) u32(ctrl + CTRL_CELL_X);
-    *cy = (int) u32(ctrl + CTRL_CELL_Y);
+    return true;
+}
+static bool FieldPose(float* x, float* y, float* z, int* cx, int* cy)
+{
+    uint32_t pl = FieldPlayer();
+    if (!pl) { g_pose.live = false; g_pose.pl = 0; g_pose.trusted = true; g_pose.stall = 0; return false; }
+    bool ok[3]; float rx[3], ry[3], rz[3];
+    for (int i = 0; i < 3; i++) ok[i] = FieldRow(pl, PL_ROWS[i], &rx[i], &ry[i], &rz[i], true);
+    if (!ok[0] && !ok[1] && !ok[2]) ok[1] = FieldRow(pl, PL_ROWS[1], &rx[1], &ry[1], &rz[1], false);   // rows without the w word (older dumps)
+    if (!ok[0] && !ok[1] && !ok[2]) { g_pose.live = false; return false; }
+    if (g_pose.pl != pl) { g_pose = FieldPoseState{}; g_pose.pl = pl; for (int i = 0; i < 3; i++) g_rowSeen[i] = false; g_poseFrame = 0xFFFFFFFFu; }
+    int pick = -1;
+    for (int i = 0; i < 3; i++) {
+        if (!ok[i]) continue;
+        if (!g_rowSeen[i]) { g_rowSeen[i] = true; g_rowX[i] = rx[i]; g_rowY[i] = ry[i]; g_rowZ[i] = rz[i]; g_rowFrame[i] = g_frameNo; }
+        else if (fabsf(rx[i] - g_rowX[i]) > 1e-3f || fabsf(ry[i] - g_rowY[i]) > 1e-3f || fabsf(rz[i] - g_rowZ[i]) > 1e-3f) {
+            g_rowX[i] = rx[i]; g_rowY[i] = ry[i]; g_rowZ[i] = rz[i]; g_rowFrame[i] = g_frameNo;
+        }
+        if (pick < 0 || g_rowFrame[i] > g_rowFrame[pick]) pick = i;
+    }
+    float px = rx[pick], py = ry[pick], pz = rz[pick];
+    if (g_poseFrame != g_frameNo) {
+        g_poseFrame = g_frameNo;
+        if (!g_pose.live) { g_pose.lastX = px; g_pose.lastZ = pz; g_pose.stall = 0; g_pose.trusted = true; }
+        else if (fabsf(px - g_pose.lastX) > 1e-3f || fabsf(pz - g_pose.lastZ) > 1e-3f) { g_pose.lastX = px; g_pose.lastZ = pz; g_pose.stall = 0; g_pose.trusted = true; }
+        else {
+            float push = f32at(POSE_STICK + POSE_STICK_PUSH);
+            uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+            if (u32(ctrl + 0x68u) == POSE_WALK_STATE && push >= 0.1f && push <= 2.0f) { if (g_pose.stall < 1000000) g_pose.stall++; }
+            else g_pose.stall = 0;
+            if (g_pose.stall >= POSE_STALL_FRAMES) g_pose.trusted = false;
+        }
+    }
+    g_pose.live = true;
+    g_pose.x = px; g_pose.y = py; g_pose.z = pz;
+    uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+    g_pose.cx = (int) u32(ctrl + CTRL_CELL_X);
+    g_pose.cy = (int) u32(ctrl + CTRL_CELL_Y);
+    *x = px; *y = py; *z = pz;
+    *cx = g_pose.cx; *cy = g_pose.cy;
     return true;
 }
 
@@ -1102,6 +1175,104 @@ static const char* FieldTurn(float rel)
     return kTurns[(s + 8) & 7];
 }
 
+// ---- Interactables: light orbs (pint list 0, KIND 2) ----
+// The world map's point lists hang behind 0x089D83B0: *holder -> a vector of 12-byte
+// {list, list, count} entries, entry 0 the live map's point table. A record is 0x2C bytes:
+// s16 id at +0, s16 set at +4, s16 kind at +6, floats at +0x10 (x) and +0x14 (z). KIND 2 is a
+// Light Orb spawn point (docs/research/dissidia-012-start.md, session 36/55). The visible orb
+// is a runtime entity, so a consumed orb's spawn point still reads here: named "Orb" only as
+// a nearby point, never claimed as a live orb. Measured structure only; no live reader has
+// read this table on the disc yet, so every field fails closed.
+struct FieldOrb { float dist, ang, x, z; int id; };
+static const uint32_t PINT_HOLDER = 0x089D83B0u, PINT_REC = 0x2Cu, PINT_KIND = 6u, PINT_X = 0x10u, PINT_Z = 0x14u;
+static const int PINT_KIND_ORB = 2, PINT_MAX = 2048, ORB_SHOW = 3, ORB_CAP = 16;
+static const float ORB_NEAR_MAX = 60.0f;
+static int FieldOrbs(float px, float pz, FieldOrb* out, int cap)
+{
+    if (!g_host || cap <= 0) return 0;
+    uint32_t vec = u32(PINT_HOLDER);
+    if (!FieldPtr(vec)) return 0;
+    uint32_t list = u32(vec);
+    if (!FieldPtr(list)) return 0;
+    uint32_t n = g_host->read16(g_host->ctx, list + 4u);
+    if (!n || n > (uint32_t) PINT_MAX) return 0;
+    int got = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t r = list + 8u + PINT_REC * k;
+        if ((int16_t) g_host->read16(g_host->ctx, r + PINT_KIND) != PINT_KIND_ORB) continue;
+        float ox = f32at(r + PINT_X), oz = f32at(r + PINT_Z);
+        if (!(ox == ox && oz == oz) || fabsf(ox) > 20000.0f || fabsf(oz) > 20000.0f) continue;
+        float d = sqrtf((ox - px) * (ox - px) + (oz - pz) * (oz - pz));
+        if (d > ORB_NEAR_MAX) continue;
+        bool dup = false;
+        for (int i = 0; i < got; i++) if (fabsf(out[i].x - ox) < 0.5f && fabsf(out[i].z - oz) < 0.5f) { dup = true; break; }
+        if (dup) continue;
+        FieldOrb o = { d, atan2f(oz - pz, ox - px), ox, oz, (int16_t) g_host->read16(g_host->ctx, r) };
+        if (got == cap && o.dist >= out[cap - 1].dist) continue;
+        int i = got < cap ? got++ : cap - 1;
+        out[i] = o;
+        while (i > 0 && out[i].dist < out[i - 1].dist) { FieldOrb t = out[i]; out[i] = out[i - 1]; out[i - 1] = t; i--; }
+    }
+    return got;
+}
+// The beacon's stepped targets: the nearest gateways and orbs, nearest first.
+struct GuideTarget { float dist, ang; bool orb; int key; };
+static const int GUIDE_TARGETS = 16;
+static int FieldTargets(float px, float pz, GuideTarget* out, int cap)
+{
+    FieldGate g[GATE_MAX];
+    int n = FieldGates(px, pz, g, 3);
+    int got = 0;
+    for (int i = 0; i < n && got < cap; i++) out[got++] = GuideTarget{ g[i].dist, g[i].ang, false, g[i].key };
+    FieldOrb o[ORB_CAP];
+    int m = FieldOrbs(px, pz, o, ORB_CAP);
+    for (int i = 0; i < m && got < cap; i++) out[got++] = GuideTarget{ o[i].dist, o[i].ang, true, o[i].id };
+    for (int i = 1; i < got; i++)
+        for (int j = i; j > 0 && out[j].dist < out[j - 1].dist; j--) { GuideTarget t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }
+    return got;
+}
+static bool GateName(int key, char* out, size_t cap);
+static int g_guideIdx = -1;
+// Guide (R3): step through the nearby interactables, the Another Road convention. The field
+// beacon follows the selected one, pan by bearing and pulse by distance.
+static void GuideOnField(void)
+{
+    float x, y, z; int cx, cy;
+    if (!FieldPose(&x, &y, &z, &cx, &cy) || !g_pose.trusted) { SayLine("No position for the beacon.", oga::Priority::High); return; }
+    GuideTarget t[GUIDE_TARGETS];
+    int n = FieldTargets(x, z, t, GUIDE_TARGETS);
+    if (!n) { g_guideIdx = -1; SayLine("No interactables nearby.", oga::Priority::High); return; }
+    g_guideIdx = (g_guideIdx + 1) % n;
+    char name[96] = "", line[256];
+    if (!t[g_guideIdx].orb) GateName(t[g_guideIdx].key, name, sizeof name);
+    float cam = 0.0f;
+    bool dir = FieldHeading(&cam);
+    snprintf(line, sizeof line, "%s, %d units%s%s.", t[g_guideIdx].orb ? "Orb" : name[0] ? name : "Gateway",
+             (int) (t[g_guideIdx].dist + 0.5f), dir ? " " : "", dir ? FieldSide(t[g_guideIdx].ang - cam) : "");
+    SayLine(line, oga::Priority::High);
+}
+static void FillFieldBeacon(oga::CueSnapshot* out)
+{
+    if (!g_host || !FieldPlayer()) return;
+    float x, y, z; int cx, cy;
+    if (!FieldPose(&x, &y, &z, &cx, &cy) || !g_pose.trusted) return;
+    GuideTarget t[GUIDE_TARGETS];
+    int n = FieldTargets(x, z, t, GUIDE_TARGETS);
+    if (n <= 0 || g_guideIdx < 0 || g_guideIdx >= n) return;
+    float cam = 0.0f;
+    bool dir = FieldHeading(&cam);
+    float rel = t[g_guideIdx].ang - cam;
+    float deg = -rel * 180.0f / 3.14159265f;   // clockwise positive: 90 is to the right
+    while (deg > 180.0f) deg -= 360.0f;
+    while (deg < -180.0f) deg += 360.0f;
+    out->field = true;
+    out->kind = t[g_guideIdx].orb ? 4 : 2;    // 4 an interactable (orb), 2 a destination (gateway)
+    out->dist = t[g_guideIdx].dist;
+    out->bearing_deg = deg;
+    out->heading_live = dir;
+    out->elevation = 0;
+}
+
 // ---- The gateway panel (addendum 83) ----
 // Near an open gateway the game shows a panel: its name, KP Chance, Rules and Skills. The
 // gate's record A s16 at +4 (the entry flag above) is the key of its gateway record, found
@@ -1171,7 +1342,7 @@ static int g_gwSaid = -1;
 // the board's state 20 comes up within GW_ENTRY_FRAMES of the last time she stood there.
 static int BoardCtrlState(void);
 static const uint32_t GW_ENTRY_FRAMES = 300u;
-static uint32_t g_frameNo = 0, g_gwNearAt = 0;
+static uint32_t g_gwNearAt = 0;
 static char g_gwNearName[96] = "";
 static void GatePanelFrame(void)
 {
@@ -1309,8 +1480,8 @@ static void WallBumpFrame(void)
         g_bumpPush = g_bumpStuck = 0;
         return;
     }
-    float x = f32at(pl + PL_OFF_X), z = f32at(pl + PL_OFF_Z);
-    if (!(x == x && z == z && fabsf(x) < 1e5f && fabsf(z) < 1e5f)) { g_bumpPush = g_bumpStuck = 0; return; }
+    float x, y, z; int cx, cy;
+    if (!FieldPose(&x, &y, &z, &cx, &cy)) { g_bumpPush = g_bumpStuck = 0; return; }
     int slot = g_bumpPush % BUMP_WINDOW;
     bool full = g_bumpPush >= BUMP_WINDOW;   // the slot holds her position 4 frames ago
     float dx = x - g_bumpX[slot], dz = z - g_bumpZ[slot];
@@ -1330,6 +1501,11 @@ static void SayField(bool high)
         return;
     }
     char line[512];
+    if (!g_pose.trusted) {
+        snprintf(line, sizeof line, "On the field. Position not updating; last known %d, %d.", (int) x, (int) z);
+        SayLine(line, high ? oga::Priority::High : oga::Priority::Normal);
+        return;
+    }
     int len = snprintf(line, sizeof line, "On the field. Position %d, %d.", (int) x, (int) z);
     FieldGate g[GATE_MAX];
     int n = FieldGates(x, z, g, (int) GATE_MAX);
@@ -1367,6 +1543,17 @@ static void SayField(bool high)
                             routes && !reach[i] ? ", no way on foot" : "");
     }
     if (n && len > 0 && (size_t) len < sizeof line - 1) { line[len++] = '.'; line[len] = 0; }
+    // Interactables: the nearest light-orb spawn points (pint list 0, KIND 2), the way the
+    // gateways are covered. Consumed state is not in this table, so these are spawn points.
+    FieldOrb orbs[ORB_CAP];
+    int no = FieldOrbs(x, z, orbs, ORB_CAP);
+    if (no > ORB_SHOW) no = ORB_SHOW;
+    for (int i = 0; i < no && len > 0 && (size_t) len < sizeof line; i++) {
+        size_t room = sizeof line - (size_t) len;
+        len += snprintf(line + len, room, "%s%d units%s%s", i ? ", " : " Orbs: ", (int) (orbs[i].dist + 0.5f),
+                        dir ? " " : "", dir ? FieldSide(orbs[i].ang - cam) : "");
+    }
+    if (no && len > 0 && (size_t) len < sizeof line - 1) { line[len++] = '.'; line[len] = 0; }
     char talk[96];
     if (len > 0 && (size_t) len < sizeof line && TalkPromptLine(talk, sizeof talk))
         snprintf(line + len, sizeof line - (size_t) len, " %s", talk);
@@ -5148,7 +5335,7 @@ static const MenuRow kSubRows[11] = {
 };
 static uint32_t MenuSlot(int i)
 {
-    uint32_t t = u32(MENU_SLOTS + 4u * (uint32_t) i);
+    uint32_t t = u32(MenuA(MENU_SLOTS + 4u * (uint32_t) i));
     return PdmHeap(t) ? t : 0;
 }
 static bool MenuLit(int i) { uint32_t t = MenuSlot(i); return t && (u32(t + 0xCu) >> 24) != 0; }
@@ -5182,7 +5369,7 @@ static void MenuRowLine(const MenuRow& r, char* out, size_t cap)
     snprintf(out, cap, "%s", r.name);
     uint32_t t = MenuSlot(r.slot);
     if (!t || u32(t + 4u) != (uint32_t) strlen(r.name)) return;
-    uint32_t tbl = PakTable(u32(MENU_PAK), 0);
+    uint32_t tbl = PakTable(u32(MenuA(MENU_PAK)), 0);
     char help[256];
     size_t shown;
     if (!tbl || !MsgLine(tbl, r.help, help, sizeof help, &shown) || !help[0]) return;
@@ -5202,7 +5389,7 @@ static bool SayMain(int m, oga::Priority pri)
         if (alpha < 0xC0u) {
             char help[128];
             size_t shown;
-            uint32_t tbl = PakTable(u32(MENU_PAK), 0);
+            uint32_t tbl = PakTable(u32(MenuA(MENU_PAK)), 0);
             if (!tbl || !MsgLine(tbl, LINE_LOCKED, help, sizeof help, &shown) || !help[0])
                 snprintf(help, sizeof help, "You cannot select this yet.");
             snprintf(line, sizeof line, "%s. %s", kMainRows[m].name, help);
@@ -5222,8 +5409,8 @@ static const int QUIT_SLOT = 81, QUIT_LINE = 58;
 static int QuitIndex(void)
 {
     if (MainIndex() < 0 || !MenuLit(QUIT_SLOT)) return -1;
-    if (u32(QUIT_CURSOR - 4u) != 9u || u32(QUIT_CURSOR + 8u) != 1u) return -1;
-    uint32_t i = u32(QUIT_CURSOR), tbl = PakTable(u32(MENU_PAK), 0);
+    if (u32(MenuA(QUIT_CURSOR - 4u)) != 9u || u32(MenuA(QUIT_CURSOR + 8u)) != 1u) return -1;
+    uint32_t i = u32(MenuA(QUIT_CURSOR)), tbl = PakTable(u32(MenuA(MENU_PAK)), 0);
     if (i > 1u || !tbl || PakDrawn(tbl, QUIT_LINE) != (int) u32(MenuSlot(QUIT_SLOT) + 4u)) return -1;
     return (int) i;
 }
@@ -5232,7 +5419,7 @@ static void SayQuit(int q, bool whole, oga::Priority pri)
     const char* row = q == 0 ? "Yes" : "No";
     char ask[128], line[192];
     size_t shown;
-    if (!whole || !MsgLine(PakTable(u32(MENU_PAK), 0), QUIT_LINE, ask, sizeof ask, &shown) || !ask[0]) { SayLine(row, pri); return; }
+    if (!whole || !MsgLine(PakTable(u32(MenuA(MENU_PAK)), 0), QUIT_LINE, ask, sizeof ask, &shown) || !ask[0]) { SayLine(row, pri); return; }
     snprintf(line, sizeof line, "%s %s", ask, row);
     SayLine(line, pri);
 }
@@ -5247,8 +5434,8 @@ static int SubIndex(void)
         if (MenuLit(MSUB_LIT + k)) { lit = k; lits++; }
     }
     if (n == 0) return -2;
-    uint32_t cur = u32(SETUP_ID);
-    if (!SubWords(cur) || n != (int) u32(MSUB_MAX) + 1 || lits != 1 || vis[cur] != lit) return -1;
+    uint32_t cur = u32(MenuA(SETUP_ID));
+    if (!SubWords(cur) || n != (int) u32(MenuA(MSUB_MAX)) + 1 || lits != 1 || vis[cur] != lit) return -1;
     return lit;
 }
 static void SaySub(int s, oga::Priority pri)
@@ -7328,7 +7515,7 @@ static int OptTutPicture(uint32_t f, int page, int pages)
 // The Options row under the cursor: false when the list is not up (or fails its checks).
 static bool OptRead(OptView* v)
 {
-    const uint32_t o = OPT_OBJ;
+    const uint32_t o = MenuA(OPT_OBJ);
     if (u32(o) != OPT_TAG || u32(o + 0x2Cu) != o || u32(o + 0x18u) != OPT_SHOWN) return false;
     uint32_t cur = u32(o + 4u), last = u32(o + 0xCu);
     if (last >= OPT_MAX_ROWS || cur > last) return false;
@@ -7738,7 +7925,7 @@ static int g_stmKey = -1;
 // 1 the manual, 2 a notice, 0 neither.
 static int StmNow(CmView& m)
 {
-    uint32_t file = u32(MENU_PAK);
+    uint32_t file = u32(MenuA(MENU_PAK));
     if (CmNowIn(file, STM_TABLE, m)) return 1;
     uint32_t P = u32(GUIDE_HOLDER);
     if (u32(P + CM_STATE) != (uint32_t) CM_PAGE || u32(P + CM_CURSOR) != 0) return 0;   // the window's own checks below
@@ -7753,7 +7940,7 @@ static int StmNow(CmView& m)
 // in Where Am I, "Page 2 of 3. ..." on a turn.
 static bool StmLine(int kind, const CmView& m, int mode, char* out, size_t cap)
 {
-    uint32_t t = PakTable(u32(MENU_PAK), STM_TABLE);
+    uint32_t t = PakTable(u32(MenuA(MENU_PAK)), STM_TABLE);
     if (kind == 1) return CmLineIn(t, m, mode, out, cap);
     char title[96], text[1024], of[32] = "";
     size_t shown;
@@ -9349,7 +9536,11 @@ static bool CueSnapshotFill(oga::CueSnapshot* out)
     *out = oga::CueSnapshot{};
     out->wall_bump = g_pendBump;   // field navigation: taken in or out of a fight
     g_pendBump = false;
-    if (!g_host || !g_battleLive) return out->wall_bump;
+    if (!g_host) return out->wall_bump;
+    if (!g_battleLive) {
+        FillFieldBeacon(out);
+        return out->wall_bump || out->field;
+    }
     out->battle = true;
     { float d; if (BeaconDist(&d)) { out->locked = true; out->dist = d; } }
     out->foe_beep = g_pendFoeBeep;
@@ -9712,7 +9903,7 @@ static char g_dmName[DM_MAX][DM_NAME];   // Save: the list's names; Delete: the 
 static bool g_dmHas[DM_MAX];             // Save: that slot's folder is on the card
 static int DmUp(void)
 {
-    const uint32_t o = OPT_OBJ;
+    const uint32_t o = MenuA(OPT_OBJ);
     if (!g_host || u32(o) != OPT_TAG || u32(o + 0x2Cu) != o || u32(o + 0x18u) != OPT_SHOWN) return DM_OFF;
     if (u32(o + OPT_STATE) != OPT_STATE_SAVEDATA) return DM_OFF;
     if (u32(SD_PARAM) != SD_SIZE || !AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) || u32(SD_PARAM + SD_RESULT) != 0u) return DM_OFF;
@@ -10172,6 +10363,7 @@ static void OnFrame(void)
     if (BattleFrame()) return;        // a live fight owns its frames
     if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
     g_gwSaid = -1;
+    g_guideIdx = -1;
     StoryFrame();
     bool qb = QbFrame();             // Quick Battle's screens write over the start menu's arena
     qb = QsFrame() || qb;
@@ -10331,6 +10523,7 @@ static void Command(oga::Command cmd)
 {
     if (KbdCommand(cmd)) return;
     if (DlgCommand(cmd)) return;
+    if (cmd == oga::Command::Guide) { GuideOnField(); return; }
     if (cmd == oga::Command::WhereAmI || cmd == oga::Command::MenuState) {
         if (SayDlg(oga::Priority::High)) return;
         if (SayPause(true, oga::Priority::High)) return;
