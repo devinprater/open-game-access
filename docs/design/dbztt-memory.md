@@ -989,3 +989,50 @@ PPSSPP dumps, now read by the phone build:
 - Host suite `scripts/dbztt-adapter-test.sh`: 570 checks, 0 failed (test-strength floor
   raised 565 -> 570; the two added checks prove OskToggle re-reads the tracked key and
   leaves the cursor where the pad put it).
+
+
+## Multiplayer room screens and Option menu rows (live-verified 2026-12-26)
+
+All addresses are validated before use; a mismatch refuses the screen (fail closed).
+
+### Multiplayer (layer vtable `0x08ABC760`)
+
+| Fact | Address | Verified value / rule |
+|---|---|---|
+| Layer pointer | `R32(0x08B63CD8)` | `R32(layer+0x40) == 0x08ABC760` |
+| Screen state | `R32(layer+0x48)`, `R32(layer+0x50)` | 1 Select Room, 3 Create New Room, 5 Room; both words equal. `+0x4C` is not a state constant (ignored). |
+| Nodes | node2 `layer+0x70` vt at `+0xB0`; node3 `layer+0x254` vt at `+0x294`; node4 `layer+0x304` vt at `+0x344` | `0x08ABCA20`, `0x08ABCBC8`, `0x08ABC828` |
+| Select Room row | `node2+0xC0` u16 | 1 Create New Room (desc 406); 0 room-list entry, inline UTF-16 name at `node2+0xC2` (desc 407) |
+| Create New Room cursor | `node3+0xA0` | 0 Mode, 1 Use Custom Character (desc 415/416) |
+| Create New Room values | `node3+0xA4` | byte0 mode 0 Free Battle (msg 410) / 1 Battle Selection (411); byte1 custom 0 No (414) / 1 Yes (413); byte2 == 1; byte3 == 0 |
+| Room network state | `R32(0x08A78A28) + 0x1FF8` | derived from EBOOT `FUN_088113b0` -> `FUN_08819bbc` (+0x1D4C) and `FUN_088118ac` (+0x2AC) |
+| Room slot names | `state + i*0x74` (i=0..3), UTF-16 | host = slot 0 |
+| Room count/mode/custom | `state+0x1D1`, `+0x1D2`, `+0x1D3` | count 1..4; mode <4 Battle Selection (411) else Free Battle (410); custom != 0 Yes (413) else No (414) |
+| Room status | message 433 / 418 | count 1 -> 433 "Waiting for players to join."; count >1 -> 418 (decompiled, unverified without a peer) |
+| Closing-room confirm | `R32(0x08B63D14)` vt `0x08ABC618`; `+0x88` state, `+0x8C` which, `+0x90` cursor | state 0 / which 0 -> message 421 "Closing Room. Are you sure?"; cursor 0 Yes, 1 No |
+
+Decompilation: runtime module `live_mp.bin` functions `FUN_08aabb70` (Room screen
+update/build: reads the network state via `func_088118ac(func_08811a58())` and draws
+the slots/host/mode/custom/status), `FUN_08ab1b4c` (create/wait flow copy),
+`FUN_08aa5bd4` (closing-room confirm message 421), `FUN_08aa4aec` (module dialog
+constructor). Retraction: the Module dialog class `0x08ABC618` is separate from the
+EBOOT confirm class `0x08A763E8`; Circle on Select Room raises the latter (message
+524 "End connection and return to Main Menu?"), covered by the old confirm reader.
+
+### Option menu (layer vtable `0x08A90EF8`)
+
+| Fact | Address | Verified value / rule |
+|---|---|---|
+| List ctx | `R32(layer+0x14)` | vtable `0x08A91058` |
+| Cursor / window | ctx+0x70, ctx+0x74..+0x84 | cursor 0..3 inside 4 visible rows; window[0..4] consecutive mod 7; absolute row = `(window[0]+cursor)%7` |
+| Description id | `layer+0xA4` | 21000..21004, 21039, 21043 (table 1 ranges 21000..21043); `0xFFFFFFFF` in a submenu |
+| Settings block | `R32(0x08A7F708) + 0x52C0` | magic `R32 == 0x09090000`, bytes +4..+6 == `09 00 03`; byte +7 Install Data, byte +8 Auto Save (1 ON msg 21035, 0 OFF msg 21036) |
+| Name entry | `R32(layer+0x10)` ctx vtable `0x08A911A0` | checked before the Option list; unchanged |
+
+Decompilation: runtime module `live_optmod.bin` functions `FUN_08a87bdc` /
+`FUN_08a87df4` (layer update: writes `layer+0xA4` description id and resolves it through
+`func_0883ee74`), `FUN_08a89e74` (Option ctx constructor), `FUN_08a81f7c` (ON/OFF
+submenu), `FUN_08a83f2c` (Install Data submenu). The module was re-imported from the
+live dump at `0x08A81000..0x08AA0000` because the Option code sits in mod1.
+Scoped negatives: Option submenus (Volume Settings, Controller, Camera, ON/OFF popup),
+peer room joins, join-request dialogs, room-list player counts.

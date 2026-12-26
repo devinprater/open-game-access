@@ -1993,6 +1993,76 @@ constexpr uint32_t NE_NAME_MAX    = 32u;
 // Pause menu row count: ui+0x7C8 (cursor ui+0x7C0). Free Battle pause has 4 rows, a story
 // battle pause 3 (live-verified); Training has the full 6. 0/unknown keeps the legacy 6.
 constexpr uint32_t PAUSE_ROWS_OFF = 0x7C8u;
+// ---- Multiplayer room screens (live-verified 2026-12-26; docs/research/dbztt-menus.md) ----
+// Layer vtable 0x08ABC760. Root node state word at layer+0x48 (1=Select Room, 3=Create New
+// Room waiting, 5=Room waiting); +0x4C = state-1 (0xFFFFFFFF in Select Room), +0x50 =
+// state. Embedded nodes (base = layer + rel, vtable at base+0x40): node2 at +0x70 (Select
+// Room list, vtable 0x08ABCA20), node3 at +0x254 (create/wait flow, vtable 0x08ABCBC8),
+// node4 at +0x304 (room panel, vtable 0x08ABC828).
+//   node2+0xC0 (u16): Select Room row: 1 Create New Room, 0 a room-list entry whose inline
+//   UTF-16 name starts at node2+0xC2.
+//   node3+0xA0: Create New Room focused row 0 Mode / 1 Use Custom Character. node3+0xA4:
+//   settings bits (byte0 mode 0 Free Battle/1 Battle Selection, byte1 custom 0 No/1 Yes,
+//   byte2 == 1). Descriptions 415 (row 0) / 416 (row 1), Select Room 406 / 407.
+// Room waiting screen data: state = R32(0x08A78A28) + 0x1FF8; player slot i name UTF-16
+// at state+i*0x74; +0x1D1 joined count 1..4; +0x1D2 mode byte (<4 Battle Selection else
+// Free Battle -> msg 411/410); +0x1D3 custom != 0 Yes (msg 413/414); status 433 (count 1)
+// or 418 (count > 1, unverified without a peer). Host name is slot 0's name.
+// Closing-room confirm: DIALOG_PTR vtable 0x08ABC618, +0x88 state 0, +0x8C 0, +0x90 cursor
+// 0 Yes / 1 No; message id 421 "Closing Room. Are you sure?".
+constexpr uint32_t VT_MPLAYER      = 0x08ABC760u;
+constexpr uint32_t VT_MPSELECT     = 0x08ABCA20u;
+constexpr uint32_t VT_MPCONFIRM    = 0x08ABC618u;
+constexpr uint32_t VT_MPFLOW       = 0x08ABCBC8u;
+constexpr uint32_t VT_MPROOMLIST   = 0x08ABC828u;
+constexpr uint32_t MP_NODE2_REL    = 0x70u;
+constexpr uint32_t MP_NODE3_REL    = 0x254u;
+constexpr uint32_t MP_NODE4_REL    = 0x304u;
+constexpr uint32_t MP_NODE_VT      = 0x40u;
+constexpr uint32_t MP_STATE_OFF    = 0x48u;
+constexpr uint32_t MP_SEL1_OFF     = 0x4Cu;
+constexpr uint32_t MP_COUNT_OFF    = 0x50u;
+constexpr uint32_t MP_NODE2_SEL    = 0xC0u;
+constexpr uint32_t MP_NODE2_NAME   = 0xC2u;
+constexpr uint32_t MP_ROW_OFF      = 0xA0u;
+constexpr uint32_t MP_VALS_OFF     = 0xA4u;
+constexpr uint32_t MP_ROOM_ROOT    = 0x08A78A28u;
+constexpr uint32_t MP_ROOM_STATE   = 0x1FF8u;
+constexpr uint32_t MP_ROOM_STRIDE  = 0x74u;
+constexpr uint32_t MP_ROOM_COUNT   = 0x1D1u;
+constexpr uint32_t MP_ROOM_MODE    = 0x1D2u;
+constexpr uint32_t MP_ROOM_CUSTOM  = 0x1D3u;
+constexpr uint32_t MP_DLG_STATE    = 0x88u;
+constexpr uint32_t MP_DLG_WHICH    = 0x8Cu;
+constexpr uint32_t MP_DLG_CUR      = 0x90u;
+constexpr uint32_t MSG_MP_FREEBATTLE = 410u;
+constexpr uint32_t MSG_MP_BATTLESEL  = 411u;
+constexpr uint32_t MSG_MP_YES        = 413u;
+constexpr uint32_t MSG_MP_NO         = 414u;
+constexpr uint32_t MSG_MP_CLOSE      = 421u;
+constexpr uint32_t MSG_MP_WAIT       = 433u;
+constexpr uint32_t MSG_MP_WAIT2      = 418u;
+// ---- Option menu rows (live-verified 2026-12-26) ------------------------------------------
+// Layer vtable 0x08A90EF8; R32(layer+0x14) ctx vtable 0x08A91058 carries the list cursor at
+// +0x70 (0..3 row within the 4 visible rows) and a 5-slot scroll window at +0x74 (+0,4,8,12,
+// 16) whose entries are consecutive mod 7. layer+0xA4 is the focused row's description id
+// (21000..21004, 21039, 21043 on the measured save, table 1). Inline values: the shared UI
+// manager R32(0x08A7F708) + 0x52C0 holds a settings block (magic 0x09090000 / 0x00030009)
+// whose byte +0x52C7 is Install Data and +0x52C8 Auto Save (1 ON, 0 OFF -> msg 21035/21036).
+// The name-entry branch at R32(layer+0x10) vtable 0x08A911A0 stays first.
+constexpr uint32_t VT_OPTMENU      = 0x08A91058u;
+constexpr uint32_t OPT_CTX_REL     = 0x14u;
+constexpr uint32_t OPT_ROW_OFF     = 0x70u;
+constexpr uint32_t OPT_WIN_OFF     = 0x74u;
+constexpr uint32_t OPT_ROW_MAX     = 4u;
+constexpr uint32_t OPT_COUNT       = 7u;
+constexpr uint32_t OPT_CFG_REL     = 0x52C0u;
+constexpr uint32_t OPT_CFG_MAGIC   = 0x09090000u;
+constexpr uint32_t OPT_CFG_MAGIC2  = 0x00030009u;
+constexpr uint32_t OPT_CFG_INSTALL = 0x7u;
+constexpr uint32_t OPT_CFG_AUTOSAVE = 0x8u;
+constexpr uint32_t MSG_OPT_ON      = 21035u;
+constexpr uint32_t MSG_OPT_OFF     = 21036u;
 
 static const char* const kMainRows[7] = {
     "Dragon Walker", "Battle Selection", "Free Battle", "Multiplayer", "Customize", "Training",
@@ -2023,6 +2093,12 @@ static const char* const kStageSettingRows[4] = {
     "Time Limit", "Senzu Beans, Team A", "Senzu Beans, Team B", "Music" };
 // Select Color rows: the game's own labels (message ids 496..499 are "Color 1".."Color 4").
 static const char* const kColorRows[4] = { "Color 1", "Color 2", "Color 3", "Color 4" };
+// Multiplayer Create New Room rows and Option menu rows (live-verified labels; the Option
+// labels are UI assets, the ON/OFF values resolve through message ids 21035/21036).
+static const char* const kMpCreateRows[2] = { "Mode", "Use Custom Character" };
+static const char* const kOptionRows[7] = {
+    "Volume Settings", "Controller", "Camera", "Install Data", "Change Player Name",
+    "Auto Save", "Save" };
 
 // Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
 // and reading each name plate photographed at the highlighted cell (the roster
@@ -2068,6 +2144,11 @@ enum MenuKind {
     kMenuCustomStat,   // Customize 1..3 flow: stat screen (attack/defense/technic, D-points)
     kMenuDragonChapter,// Dragon Walker chapter select card (current chapter + title)
     kMenuNameEntry,    // Player-name entry screen (typed name + echoed keyboard grid)
+    kMenuMpSelectRoom, // Multiplayer Select Room (Create New Room + room list)
+    kMenuMpCreateRoom, // Multiplayer Create New Room (Mode / Use Custom Character)
+    kMenuMpRoom,       // Multiplayer Room waiting screen (1P..4P, Host / Mode / Custom)
+    kMenuMpConfirm,    // Multiplayer closing-room confirm dialog (Yes / No, message 421)
+    kMenuOption,       // Option menu list (7 rows, scrolling window)
     kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
 };
 
@@ -2100,6 +2181,15 @@ struct MenuState {
     // System message dialog text (title id +0x80, body id +0x84).
     char msgTitle[MSG_MAX_LEN + 8];
     char msgBody[512];
+    // Multiplayer room screens and Option menu rows.
+    char mpName[48];                 // Select Room entry / host name
+    char mpRowVal[2][48];            // Create New Room row values (Mode, Use Custom)
+    bool haveMpRowVal[2];
+    char mpMode[48], mpCustom[48], mpStatus[160];
+    bool haveMpMode, haveMpCustom, haveMpStatus;
+    char mpValue[48];                // Option focused row inline value
+    bool haveMpValue;
+    int  mpJoined;                   // Room waiting screen joined player count 1..4
 };
 
 /// One gauge widget: [0] = current mapped value pointer, [1] = pair table, [2] = node,
@@ -2301,6 +2391,28 @@ static void ReadMenu(MenuState* m)
                 return;
             }
             m->kind = kMenuUntracked;    // message dialog with no readable text
+            return;
+        }
+        // Multiplayer closing-room confirm (vtable 0x08ABC618): state 0 / which 0 is the
+        // "Closing Room. Are you sure?" prompt (message 421); cursor +0x90 0 Yes, 1 No.
+        if (InRam(p) && p + MP_DLG_CUR + 4u < RAM_FULL_HI && R32(p + 0x40) == VT_MPCONFIRM) {
+            uint32_t st = R32(p + MP_DLG_STATE);
+            uint32_t which = R32(p + MP_DLG_WHICH);
+            uint32_t cur = R32(p + MP_DLG_CUR);
+            if (st == 0u && which == 0u && cur < 2u) {
+                char txt[MSG_MAX_LEN + 8] = { 0 };
+                if (ResolveUiLine(MSG_MP_CLOSE, txt, sizeof txt) && txt[0]) {
+                    FoldLines(txt);
+                    m->kind = kMenuMpConfirm;
+                    m->cursor = (int) cur;
+                    m->count = 2;
+                    m->itemIndex = (int) cur;
+                    m->row = kYesNoRows[cur];
+                    snprintf(m->msgTitle, sizeof m->msgTitle, "%s", txt);
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
             return;
         }
     }
@@ -2598,6 +2710,144 @@ static void ReadMenu(MenuState* m)
         m->kind = kMenuUntracked;
         return;
     }
+    if (vt == VT_MPLAYER) {
+        uint32_t state = R32(layer + MP_STATE_OFF);
+        uint32_t cnt = R32(layer + MP_COUNT_OFF);
+        if (layer + MP_NODE4_REL + MP_NODE_VT + 4u >= RAM_FULL_HI) return;
+        bool nodesOk = R32(layer + MP_NODE2_REL + MP_NODE_VT) == VT_MPSELECT &&
+                       R32(layer + MP_NODE3_REL + MP_NODE_VT) == VT_MPFLOW &&
+                       R32(layer + MP_NODE4_REL + MP_NODE_VT) == VT_MPROOMLIST;
+        if (!nodesOk || cnt != state) {
+            m->kind = kMenuUntracked;
+            return;
+        }
+        if (state == 1u) {
+            // Select Room: node2+0xC0 u16 row flag 1 = Create New Room, 0 = a room-list entry
+            // whose inline UTF-16 name is at node2+0xC2.
+            uint32_t rowFlag = R16(layer + MP_NODE2_REL + MP_NODE2_SEL);
+            if (rowFlag == 1u) {
+                m->kind = kMenuMpSelectRoom;
+                m->cursor = 0; m->count = 1; m->itemIndex = 0;
+                m->row = "Create New Room";
+                return;
+            }
+            if (rowFlag == 0u) {
+                char nm[32] = { 0 };
+                size_t k = 0; bool ok = true;
+                for (; k + 1 < sizeof nm && k < 12u; k++) {
+                    uint16_t chh = R16(layer + MP_NODE2_REL + MP_NODE2_NAME + (uint32_t) (k * 2u));
+                    if (!chh) break;
+                    if (chh < 0x20u || chh > 0x7Eu) { ok = false; break; }
+                    nm[k] = (char) chh;
+                }
+                if (ok && k > 0) {
+                    nm[k] = 0;
+                    snprintf(m->mpName, sizeof m->mpName, "Room %s", nm);
+                    m->kind = kMenuMpSelectRoom;
+                    m->cursor = 1; m->count = 2; m->itemIndex = 1;
+                    m->row = m->mpName;
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
+            return;
+        }
+        if (state == 3u) {
+            // Create New Room: focused row at node3+0xA0 (0 Mode, 1 Use Custom Character),
+            // settings bits at node3+0xA4 (byte0 Mode, byte1 Custom, byte2 == 1).
+            uint32_t row = R32(layer + MP_NODE3_REL + MP_ROW_OFF);
+            uint32_t vals = R32(layer + MP_NODE3_REL + MP_VALS_OFF);
+            if (row < 2u && (vals & 0xFF000000u) == 0u && ((vals >> 16) & 0xFFu) == 1u &&
+                (vals & 0xFFu) <= 1u && ((vals >> 8) & 0xFFu) <= 1u) {
+                m->kind = kMenuMpCreateRoom;
+                m->cursor = (int) row; m->count = 2; m->itemIndex = (int) row;
+                m->row = kMpCreateRows[row];
+                m->haveMpRowVal[0] = m->haveMpRowVal[1] = false;
+                m->mpRowVal[0][0] = m->mpRowVal[1][0] = 0;
+                char v[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t modeId = ((vals & 0xFFu) == 0u) ? MSG_MP_FREEBATTLE : MSG_MP_BATTLESEL;
+                if (ResolveUiLine(modeId, v, sizeof v) && v[0]) {
+                    snprintf(m->mpRowVal[0], sizeof m->mpRowVal[0], "%s", v);
+                    m->haveMpRowVal[0] = true;
+                }
+                char v2[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t custId = (((vals >> 8) & 0xFFu) == 0u) ? MSG_MP_NO : MSG_MP_YES;
+                if (ResolveUiLine(custId, v2, sizeof v2) && v2[0]) {
+                    snprintf(m->mpRowVal[1], sizeof m->mpRowVal[1], "%s", v2);
+                    m->haveMpRowVal[1] = true;
+                }
+                return;
+            }
+            m->kind = kMenuUntracked;
+            return;
+        }
+        if (state == 5u) {
+            // Room waiting screen: network room state root -> +0x1FF8. Slot i name is UTF-16
+            // at state+i*0x74; +0x1D1 joined count, +0x1D2 mode, +0x1D3 custom. Every slot
+            // and setting fails closed on its own; host is slot 0 (1P).
+            uint32_t root = R32(MP_ROOM_ROOT);
+            if (!InRam(root)) { m->kind = kMenuUntracked; return; }
+            uint32_t rs = root + MP_ROOM_STATE;
+            if (rs + MP_ROOM_CUSTOM + 1u >= RAM_FULL_HI) { m->kind = kMenuUntracked; return; }
+            uint32_t count = R8(rs + MP_ROOM_COUNT);
+            if (count < 1u || count > 4u) { m->kind = kMenuUntracked; return; }
+            uint32_t mode = R8(rs + MP_ROOM_MODE);
+            uint32_t custom = R8(rs + MP_ROOM_CUSTOM);
+            for (int i = 0; i < 4; i++) {
+                m->lobbyOk[i] = false;
+                m->lobbyLine[i][0] = 0;
+                if ((uint32_t) i >= count) continue;          // empty slot
+                char nm[32] = { 0 };
+                size_t k = 0; bool ok = true;
+                for (; k + 1 < sizeof nm && k < 20u; k++) {
+                    uint16_t chh = R16(rs + (uint32_t) i * MP_ROOM_STRIDE + (uint32_t) (k * 2u));
+                    if (!chh) break;
+                    if (chh < 0x20u || chh > 0x7Eu) { ok = false; break; }
+                    nm[k] = (char) chh;
+                }
+                if (ok && k > 0 && k < sizeof nm) {
+                    nm[k] = 0;
+                    snprintf(m->lobbyLine[i], sizeof m->lobbyLine[i], "%s", nm);
+                    m->lobbyOk[i] = true;
+                }
+            }
+            m->kind = kMenuMpRoom;
+            m->mpJoined = (int) count;
+            m->cursor = 0; m->count = 4; m->itemIndex = 0;
+            m->row = m->lobbyOk[0] ? m->lobbyLine[0] : nullptr;
+            m->haveMpMode = false; m->mpMode[0] = 0;
+            {
+                char v[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t mid = (mode < 4u) ? MSG_MP_BATTLESEL : MSG_MP_FREEBATTLE;
+                if (ResolveUiLine(mid, v, sizeof v) && v[0]) {
+                    snprintf(m->mpMode, sizeof m->mpMode, "%s", v);
+                    m->haveMpMode = true;
+                }
+            }
+            m->haveMpCustom = false; m->mpCustom[0] = 0;
+            {
+                char v[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t mid = custom ? MSG_MP_YES : MSG_MP_NO;
+                if (ResolveUiLine(mid, v, sizeof v) && v[0]) {
+                    snprintf(m->mpCustom, sizeof m->mpCustom, "%s", v);
+                    m->haveMpCustom = true;
+                }
+            }
+            m->haveMpStatus = false; m->mpStatus[0] = 0;
+            {
+                char v[160] = { 0 };
+                uint32_t mid = (count == 1u) ? MSG_MP_WAIT : MSG_MP_WAIT2;
+                if (ResolveUiLine(mid, v, sizeof v) && v[0]) {
+                    FoldLines(v);
+                    snprintf(m->mpStatus, sizeof m->mpStatus, "%s", v);
+                    m->haveMpStatus = true;
+                }
+            }
+            return;
+        }
+        m->kind = kMenuUntracked;
+        return;
+    }
     if (vt == VT_OPTIONFLOW) {
         uint32_t ne = R32(layer + NE_CTX_REL);
         if (InRam(ne) && ne + NE_MAXLEN_OFF + 4u < RAM_FULL_HI && R32(ne + 0x40) == VT_NAMEENTRY) {
@@ -2627,6 +2877,48 @@ static void ReadMenu(MenuState* m)
                 }
             }
             m->kind = kMenuUntracked;
+        }
+        // Option menu list: R32(layer+0x14) ctx vtable 0x08A91058, cursor +0x70 (0..3
+        // within the 4 visible rows) and 5-slot window +0x74 consecutive mod 7.
+        uint32_t opt = R32(layer + OPT_CTX_REL);
+        if (InRam(opt) && opt + OPT_WIN_OFF + 16u < RAM_FULL_HI && R32(opt + 0x40) == VT_OPTMENU) {
+            uint32_t cur = R32(opt + OPT_ROW_OFF);
+            uint32_t w0 = R32(opt + OPT_WIN_OFF);
+            if (cur < OPT_ROW_MAX && w0 < OPT_COUNT) {
+                bool winOk = true;
+                for (uint32_t i = 1; i < 5u; i++)
+                    if (R32(opt + OPT_WIN_OFF + i * 4u) != (w0 + i) % OPT_COUNT) { winOk = false; break; }
+                if (winOk) {
+                    uint32_t idx = (w0 + cur) % OPT_COUNT;
+                    m->kind = kMenuOption;
+                    m->cursor = (int) cur;
+                    m->count = (int) OPT_COUNT;
+                    m->itemIndex = (int) idx;
+                    m->row = kOptionRows[idx];
+                    m->haveMpValue = false;
+                    m->mpValue[0] = 0;
+                    if (idx == 3u || idx == 5u) {
+                        uint32_t mgr = R32(STAT_MGR_PTR);
+                        if (InRam(mgr) && mgr + OPT_CFG_REL + 0xCu < RAM_FULL_HI) {
+                            uint32_t cfg = mgr + OPT_CFG_REL;
+                            if (R32(cfg) == OPT_CFG_MAGIC &&
+                                (R32(cfg + 4u) & 0x00FFFFFFu) == OPT_CFG_MAGIC2) {
+                                uint32_t flag = R8(cfg + (idx == 3u ? OPT_CFG_INSTALL : OPT_CFG_AUTOSAVE));
+                                if (flag <= 1u) {
+                                    char v[MSG_MAX_LEN + 8] = { 0 };
+                                    if (ResolveUiLine(flag ? MSG_OPT_ON : MSG_OPT_OFF, v, sizeof v) && v[0]) {
+                                        snprintf(m->mpValue, sizeof m->mpValue, "%s", v);
+                                        m->haveMpValue = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
+            return;
         }
         return;
     }
@@ -2720,6 +3012,11 @@ static void MessageLine(const MenuState& m, char* out, size_t cap)
 static const char* MenuScreenName(const MenuState& m)
 {
     switch (m.kind) {
+        case kMenuMpSelectRoom: return "Select Room";
+        case kMenuMpCreateRoom: return "Create New Room";
+        case kMenuMpRoom:       return "Room";
+        case kMenuMpConfirm:    return "Confirm";
+        case kMenuOption:       return "Option";
         case kMenuMain:       return "Main Menu";
         case kMenuPause:      return "Battle paused";
         case kMenuPostBattle: return "Post-battle menu";
@@ -2745,9 +3042,63 @@ static const char* MenuScreenName(const MenuState& m)
     }
 }
 
+/// Full spoken line for the Multiplayer Room waiting screen: joined slots with host name
+/// and OK!, empty slots, Host / Mode / Custom and the status message, each failing closed
+/// on its own.
+static void MpRoomLine(const MenuState& m, char* out, size_t cap)
+{
+    char tmp[512];
+    int p = snprintf(tmp, sizeof tmp, "Room.");
+    static const char* const kSlot[4] = { "1P", "2P", "3P", "4P" };
+    for (int i = 0; i < 4 && p > 0 && (size_t) p < sizeof tmp; i++) {
+        if (i < m.mpJoined) {
+            if (m.lobbyOk[i])
+                p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s %s, OK!.", kSlot[i], m.lobbyLine[i]);
+            else
+                p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s name not readable.", kSlot[i]);
+        } else {
+            p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s empty.", kSlot[i]);
+        }
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.lobbyOk[0])
+            p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Host %s.", m.lobbyLine[0]);
+        else
+            p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Host name not readable.");
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.haveMpMode) p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Mode %s.", m.mpMode);
+        else p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Mode not readable.");
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.haveMpCustom) p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Custom %s.", m.mpCustom);
+        else p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Custom not readable.");
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.haveMpStatus) p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s", m.mpStatus);
+        else p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Status not readable.");
+    }
+    snprintf(out, cap, "%s", tmp);
+}
+
 /// The row line for the current selection, e.g. "Free Battle." or "Locked.".
 static void MenuRowLine(const MenuState& m, char* out, size_t cap)
 {
+    if (m.kind == kMenuMpCreateRoom) {
+        int r = (m.cursor >= 0 && m.cursor < 2) ? m.cursor : 0;
+        if (m.haveMpRowVal[r]) snprintf(out, cap, "%s: %s.", kMpCreateRows[r], m.mpRowVal[r]);
+        else snprintf(out, cap, "%s. Value not readable.", kMpCreateRows[r]);
+        return;
+    }
+    if (m.kind == kMenuMpRoom) {
+        MpRoomLine(m, out, cap);
+        return;
+    }
+    if (m.kind == kMenuOption) {
+        if (m.haveMpValue) snprintf(out, cap, "%s: %s.", m.row ? m.row : "Row", m.mpValue);
+        else snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
+        return;
+    }
     if (m.kind == kMenuRoster) {
         if (m.row) snprintf(out, cap, "%s.", m.row);
         else snprintf(out, cap, "Locked.");          // slot with no name plate on the measured save
@@ -2812,6 +3163,29 @@ static void MenuRowLine(const MenuState& m, char* out, size_t cap)
 static void MenuStateLine(const MenuState& m, char* out, size_t cap)
 {
     switch (m.kind) {
+        case kMenuMpSelectRoom:
+            snprintf(out, cap, "Select Room. %s.", m.row ? m.row : "Unknown row");
+            return;
+        case kMenuMpCreateRoom:
+            snprintf(out, cap, "Create New Room. Mode: %s. Use Custom Character: %s.",
+                     m.haveMpRowVal[0] ? m.mpRowVal[0] : "not readable",
+                     m.haveMpRowVal[1] ? m.mpRowVal[1] : "not readable");
+            return;
+        case kMenuMpRoom:
+            MpRoomLine(m, out, cap);
+            return;
+        case kMenuMpConfirm:
+            snprintf(out, cap, "Confirm. %s %s is selected.",
+                     m.msgTitle[0] ? m.msgTitle : "", m.row ? m.row : "Unknown");
+            return;
+        case kMenuOption:
+            if (m.haveMpValue)
+                snprintf(out, cap, "Option. %s: %s, %d of %d.", m.row ? m.row : "Row",
+                         m.mpValue, m.itemIndex + 1, m.count);
+            else
+                snprintf(out, cap, "Option. %s, %d of %d.", m.row ? m.row : "Row",
+                         m.itemIndex + 1, m.count);
+            return;
         case kMenuMain:
             snprintf(out, cap, "Main Menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
                      m.itemIndex + 1, m.count);
@@ -4121,11 +4495,16 @@ const Adapter kDbztt = {
     "bearing to the marker relative to your heading, quickens as you close in, and "
     "chirps for height. The countdown callouts, the ki-low warning and the named "
     "health bands stay spoken; there is no timer tick and no earcon for low ki. "
-    "Not read yet: the Multiplayer room screens (Select Room, Create New Room and the "
-    "Room waiting screen, which need PPSSPP WLAN enabled and a peer to join), the "
-    "Option menu rows, and a lock flag for roster cells (a cell with no name plate is "
-    "spoken Locked; no availability field was found in the grid context or name "
-    "tables). "
+    "In Multiplayer the room screens are read from their shared layer: Select Room "
+    "names Create New Room or a room-list entry, Create New Room speaks its Mode and "
+    "Use Custom Character values, the Room waiting screen speaks the 1P to 4P slots, "
+    "host, mode, custom setting and waiting status, and the closing-room confirm "
+    "speaks its question. Joining a room still needs a second PPSSPP on the ad hoc "
+    "network, so peer joins and the join-request dialogs are not verified. The Option "
+    "menu list speaks its seven rows and the Install Data and Auto Save values; the "
+    "Option submenus (Volume Settings, Controller, Camera) are not tracked yet. "
+    "Not read yet: a lock flag for roster cells (a cell with no name plate is spoken "
+    "Locked; no availability field was found in the grid context or name tables). "
     "The sides are inferred from the lock-on target; that rule is verified in Free "
     "Battle, Training and a live story battle. When the derived "
     "player pair reads empty (no health and no position) while the other pair is "

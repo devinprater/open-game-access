@@ -627,17 +627,15 @@ overlay) Main Menu -> Multiplayer opens the game's screens:
   "Closing Room. Are you sure?" (id 421, vtable `0x08A763E8` — the existing confirm
   reader covers it) (dump `mp_room`).
 
-What is NOT done: the Select Room / Create New Room / Room screens have no reader —
-`ReadMenu` returns `kMenuNone` on the `0x08ABC760` layer, so the adapter is silent
-there (no wrong speech; `Menu rows are not tracked yet.` on a menu key is not
-emitted because the layer is not claimed: on those screens WhereAmI falls through to
-the phase line). Their cursors/rows were not mapped; the candidates in the context
-(e.g. `ctx+0x30c/0x378/0x3e8` holding the Yes/No message ids 5/6 of a value popup)
-are not enough to identify the focused row without stepping the D-pad. Joining a room
-needs a second PPSSPP/console on the ad hoc network, which this single-instance
-environment cannot provide: a room can be created and it waits ("Waiting for players
-to join."), but no join, member list change, or room-list entry from a peer was
-observed. PPSSPP's own overlay (clock-frequency prompt, relay-server notice) is
+Card t_b864d039 mapped and implemented these three screens from live dumps; see
+"Multiplayer room screens and Option menu rows (card t_b864d039)" below. Two points
+from that earlier capture were retracted: the closing-room confirm raised by Circle on
+the Room screen is vtable `0x08ABC618` (not the existing `0x08A763E8` confirm reader);
+and the `0x08ABC760` layer state word is at layer+0x48, with node3's +0x9C stale after
+leaving a room. Joining a room still needs a second PPSSPP/console on the ad hoc
+network, which this single-instance environment cannot provide: peer joins, the
+join-request dialogs and received room-list entries from a peer remain a scoped
+negative. PPSSPP's own overlay (clock-frequency prompt, relay-server notice) is
 emulator UI, not game RAM, and is outside any reader.
 
 Live session hygiene: `ppsspp.ini` was restored to `EnableWlan = False` and DATA.BIN
@@ -655,14 +653,20 @@ lock byte was found in the grid context. So "Locked" remains "no name plate at t
 cell on this save" — the only observable — not a game lock state. Not claimed as a
 lock flag.
 
-### Option menu rows — not mapped
+### Option menu rows — mapped by card t_b864d039
 
-The Option menu (layer vtable `0x08A90EF8`; ctx at `layer+0x10` with vtable
-`0x08A74858`, or `0x08A90D60` in a later boot) has rows Volume Settings, Controller,
-Camera, Install Data, Change Player Name. Only the name-entry screen under Change
-Player Name is read (its ctx vtable is `0x08A911A0`); with the Option list itself on
-screen the adapter returns no menu and says `Menu.` on WhereAmI. Live: screenshots
-`opt_cur`, `opt3`.
+Live on the measured save the Option list has **seven** rows: Volume Settings,
+Controller, Camera, Install Data (value OFF), Change Player Name, Auto Save (value
+ON) and Save. The list cursor is in the Option state object at `R32(layer+0x14)`
+(vtable `0x08A91058`): `+0x70` is the focused row inside the 4 visible rows and
+`+0x74..+0x84` is a 5-slot scroll window whose entries are consecutive mod 7.
+`layer+0xA4` is the focused row's description message id (21000..21004, 21039,
+21043 in table 1); it is `0xFFFFFFFF` while a submenu is open. Inline values come
+from the shared UI manager `R32(0x08A7F708)+0x52C0`: byte +0x52C7 Install Data,
+byte +0x52C8 Auto Save (1 ON, 0 OFF; message ids 21035/21036; magic bytes
+`0x09090000` and `0x??030009` at +0/+4). The name-entry branch at
+`R32(layer+0x10)` vtable `0x08A911A0` is unchanged and still checked first.
+Details in `docs/design/dbztt-memory.md`.
 
 ### Verification (live dumps through the real adapter, 2026-12-25)
 
@@ -682,3 +686,93 @@ mp_enter      (Multiplayer, WLAN off)         -> Message. Communication error oc
 ```
 
 Host suite after this card: 544 checks, 0 failed (542 assertion sites; floor 542).
+
+
+## Multiplayer room screens and Option menu rows (card t_b864d039, live 2026-12-26)
+
+Live session: PPSSPP v1.20.4, ULUS10537, `EnableWlan = True`, WLAN relay reachable;
+save `DATA.BIN` unchanged (sha1 `909e599f...`). A room was created and waited
+("Waiting for players to join."); no peer joined. Dumps in `C:/Users/Public/dbztt-work`:
+`mp_d1` (Select Room), `mp_s_row0/1/3` (Select Room with a lingering own room entry),
+`mp_c1..c6` (Create New Room), `mp_r1`/`mp_room` (Room waiting), `mp_close` (closing-room
+confirm), `opt_row0..7` (Option list rows and scroll).
+
+### Multiplayer shared layer (vtable `0x08ABC760`)
+
+- `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08ABC760`.
+- Root state word `R32(layer+0x48)` (and `R32(layer+0x50) == state`): **1** Select Room,
+  **3** Create New Room, **5** Room waiting. Retraction: the +0x48/+0x50 triple's
+  +0x4C is **not** a state constant (`0xFFFFFFFF` in an empty Select Room, `0` once a
+  room entry is listed, `2` in Create, `4` in Room); the reader ignores it. Node3's
+  +0x9C is stale after leaving a room (stays 3 on Select Room), so it is not the screen
+  discriminator either.
+- Nodes (base = layer + rel, vtable at base+0x40): node2 at +0x70
+  (vtable `0x08ABCA20`, Select Room list), node3 at +0x254 (vtable `0x08ABCBC8`,
+  create/wait flow), node4 at +0x304 (vtable `0x08ABC828`, room panel). All three
+  vtables are validated; a mismatch refuses the screen.
+- **Select Room** (`state == 1`): node2+0xC0 u16 row flag: `1` = Create New Room
+  (description id **406**), `0` = room-list entry whose inline UTF-16 name starts at
+  node2+0xC2 (description id **407**). Live cursor steps changed only this flag and spoke
+  `Room amle.` / `Select Room. Room amle.`; the lingering entry was our own closed room,
+  not a peer. The entry's player count (`1 / 4`) was not mapped; joining and peer
+  room-list entries stay scoped negatives.
+- **Create New Room** (`state == 3`): focused row node3+0xA0 = `0` Mode, `1` Use
+  Custom Character; settings word node3+0xA4 = bytes `[mode, custom, 1, 0]`, mode
+  `0` Free Battle / `1` Battle Selection (msg **410**/**411**), custom `0` No / `1`
+  Yes (msg **414**/**413**). Description ids 415/416. START opens the room. Invalid
+  row/settings bytes refuse the screen.
+- **Room waiting screen** (`state == 5`): network room state =
+  `R32(0x08A78A28) + 0x1FF8`. Slot `i` name UTF-16 at `state + i*0x74`; +0x1D1 joined
+  count (1..4), +0x1D2 mode byte (`<4` Battle Selection -> msg 411, else Free Battle
+  -> msg 410), +0x1D3 custom != 0 -> Yes (msg 413) else No (414). Host is slot 0 (1P),
+  the name buffer the panel draws as Host. Status: count 1 -> **433** "Waiting for
+  players to join."; count > 1 -> **418** (decompiled, **unverified live** without a
+  peer). Each slot/setting fails closed on its own (`2P name not readable.`, `Host
+  name not readable.`, `Mode not readable.`, `Custom not readable.`, `Status not
+  readable.`).
+- **Closing-room confirm** (`mp_close`): Circle on Room raises a dialog whose vtable is
+  `0x08ABC618` (module class, **not** the existing `0x08A763E8` confirm reader, so the
+  earlier note that the existing reader covered it was wrong). Layout: +0x88 state `0`,
+  +0x8C `0` (closing room -> message **421** "Closing Room. Are you sure?"), +0x90
+  cursor `0` Yes / `1` No. Decompiled sibling states (1/2, join request message 419,
+  etc.) are not reachable without a peer. Circle on Select Room still raises the
+  old `0x08A763E8` confirm ("End connection and return to Main Menu?", message 524),
+  already covered by the confirm reader.
+
+### Option menu (layer vtable `0x08A90EF8`)
+
+- `layer+0x10` ctx is the name-entry ctx (vtable `0x08A911A0`) when Change Player Name is
+  active; otherwise `layer+0x14` ctx has vtable `0x08A91058` (Option list state).
+- Cursor: `+0x70` = focused row inside the 4 visible rows (0..3); `+0x74..+0x84` (5
+  dwords) = scroll window, consecutive mod 7. Focused absolute row = `(window[0] +
+  cursor) % 7`. Live rows 0..7: `(0,0)->0`, `(0,1)->1`, `(0,2)->2`, `(0,3)->3`,
+  `(1,3)->4`, `(2,3)->5`, `(3,3)->6`, `(4,3)->0` wrap.
+- Rows: 0 Volume Settings, 1 Controller, 2 Camera, 3 Install Data (ON/OFF), 4 Change
+  Player Name, 5 Auto Save (ON/OFF), 6 Save. `layer+0xA4` = focused row description id:
+  21000, 21001, 21002, 21003, 21004, 21039, 21043 (table 1, ids 21000..21043);
+  `0xFFFFFFFF` while a submenu is open.
+- Values: manager `R32(0x08A7F708) + 0x52C0`; magic `R32 == 0x09090000`, bytes +4..+6
+  `09 00 03` (byte +7 is the Install Data flag, so mask the dword for the magic check).
+  Byte +0x52C7 Install Data, byte +0x52C8 Auto Save; `1` -> msg 21035 "ON", `0` -> msg
+  21036 "OFF". Auto Save was toggled live ON -> OFF -> ON and the byte followed; Install
+  Data OFF was read as 0, and the ON attempt was refused by the game (no Install Data on
+  this memstick). Submenus themselves (Volume Settings, Controller, Camera, the ON/OFF
+  popup) are not tracked yet; the Option list row keeps speaking while one is open.
+- Live speech checks through the real adapter over dumps:
+
+```
+mp_d1 / mp_s_row0   Select Room, Create New Room -> Select Room. Create New Room.
+mp_s_row1           Select Room, room entry       -> Select Room. Room amle.
+mp_c1               Create row0, Free/No          -> Create New Room. Mode: Free Battle. Use Custom Character: No.
+mp_c4               Create row0, BattleSel/Yes    -> Create New Room. Mode: Battle Selection. Use Custom Character: Yes.
+mp_r1 / mp_room     Room waiting (1P host)        -> Room. 1P 1111111111, OK!. 2P empty. 3P empty. 4P empty. Host 1111111111. Mode Free Battle. Custom No. Waiting for players to join.
+mp_close            Closing-room confirm          -> Confirm. Closing Room. Are you sure? No is selected.
+opt_row0            Option row 0                  -> Option. Volume Settings, 1 of 7.
+opt_row3            Install Data OFF              -> Option. Install Data: OFF, 4 of 7.
+opt_row5            Auto Save ON                  -> Option. Auto Save: ON, 6 of 7.
+opt_row6            Save                          -> Option. Save, 7 of 7.
+opt_row7            wrap to Volume Settings       -> Option. Volume Settings, 1 of 7.
+```
+
+Host suite after card t_b864d039: 611 checks, 0 failed (609 assertion sites; floor
+609, raised from 570).

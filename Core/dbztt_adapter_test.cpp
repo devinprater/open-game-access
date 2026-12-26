@@ -253,6 +253,23 @@ static void addMsg(uint32_t id, const char* text) {
     pututf16(MT_STR + mtCursor, text);
     mtCursor += (uint32_t) (strlen(text) + 1) * 2;
 }
+// The Option screen loads a second message table (ids 21000..21043; live-verified).
+static const uint32_t OPT_TABLE = 0x08D00000u;
+static const uint32_t OPT_STR   = OPT_TABLE + 0x1000u;
+static uint32_t optCursor = 0;
+static void beginOptTable(void) {
+    put32(MSG_TABLES + 4u, OPT_TABLE);
+    put8(OPT_TABLE, 100);
+    put16(OPT_TABLE + 2u, 21000);
+    put16(OPT_TABLE + 4u, 21043);
+    put16(OPT_TABLE + 8u + 4u, 0);
+    optCursor = 0;
+}
+static void addOptMsg(uint32_t id, const char* text) {
+    put32(OPT_TABLE + 0x48u + (id - 21000u) * 4u, 0x1000u + optCursor);
+    pututf16(OPT_STR + optCursor, text);
+    optCursor += (uint32_t) (strlen(text) + 1) * 2;
+}
 // One live battle-character def: table entry i -> def struct -> {0x101, charId, slot}.
 static void setNameDef(int i, uint32_t charId, uint8_t variant, uint32_t slot, uint32_t msgId, const char* name) {
     uint32_t d = DEFS_AT + (uint32_t) i * 0x40u;
@@ -2777,6 +2794,236 @@ int main(void) {
         CHECK(!snap() && !cs.field, "a live story box silences the field cue");
     }
 
+
+        // ---- Multiplayer room screens (live-verified 2026-12-26: mp_d1, mp_s_row*, mp_c*,
+        // mp_r1, mp_room, mp_close) and Option menu rows (opt_row0..7) ----
+        {
+            const uint32_t ML = 0x08E24040u, MC = 0x08E36F00u;
+            const uint32_t MR = 0x08E20F80u, MRS = MR + 0x1FF8u;
+            auto buildMp = [&](uint32_t state, uint32_t sel1) {
+                clearRam(); setFingerprints(); beginNameTables(); put8(MTABLE, 100);
+                addMsg(406, "Create your own room, and wait for another player to Join.");
+                addMsg(407, "Join Room created by other player.");
+                addMsg(410, "Free Battle"); addMsg(411, "Battle Selection");
+                addMsg(413, "Yes"); addMsg(414, "No");
+                addMsg(421, "Closing Room. Are you sure?");
+                addMsg(433, "Waiting for players to join.");
+                addMsg(418, "Waiting for players to join. Press to confirm members.");
+                put32(0x08B63CD8u, ML);
+                put32(ML + 0x40u, 0x08ABC760u);
+                put32(ML + 0x14u, MC);
+                put32(ML + 0x48u, state); put32(ML + 0x4Cu, sel1); put32(ML + 0x50u, state);
+                put32(ML + 0x70u + 0x40u, 0x08ABCA20u);
+                put32(ML + 0x254u + 0x40u, 0x08ABCBC8u);
+                put32(ML + 0x304u + 0x40u, 0x08ABC828u);
+            };
+            // Select Room: node2+0xC0 row flag 1 Create New Room, 0 room-list entry with
+            // the inline UTF-16 name at node2+0xC2.
+            buildMp(1, 0xFFFFFFFFu);
+            put16(ML + 0x70u + 0xC0u, 1);
+            CHECK(oga::AT(&h), "attach for Select Room");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Room. Create New Room.") == 0,
+                  "Select Room names Create New Room");
+            put16(ML + 0x70u + 0xC0u, 0);
+            pututf16(ML + 0x70u + 0xC2u, "amle");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Room. Room amle.") == 0,
+                  "Select Room cursor change speaks the room-list entry");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Room. Room amle.") == 0,
+                  "Select Room menu key names the room-list entry from its inline name");
+            put16(ML + 0x70u + 0xC0u, 9);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Select Room unknown row flag refuses");
+            put16(ML + 0x70u + 0xC0u, 0);
+            put16(ML + 0x70u + 0xC2u, 0);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Select Room room entry with no name refuses");
+            // Broken node vtable: fail closed on every screen of the shared layer.
+            buildMp(1, 0xFFFFFFFFu);
+            put16(ML + 0x70u + 0xC0u, 1);
+            put32(ML + 0x254u + 0x40u, 0x0BADBAD0u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "broken multiplayer flow node vtable refuses");
+            CHECK(strstr(SPOKEN[0], "Select Room") == nullptr, "broken node never claims a screen");
+
+            // Create New Room: focused row node3+0xA0, settings bits node3+0xA4.
+            buildMp(3, 2);
+            put32(ML + 0x254u + 0xA0u, 0);
+            put32(ML + 0x254u + 0xA4u, 0x00010000u);
+            CHECK(oga::AT(&h), "attach for Create New Room");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Create New Room. Mode: Free Battle. Use Custom Character: No.") == 0,
+                  "Create New Room speaks both row values");
+            put32(ML + 0x254u + 0xA0u, 1);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Create New Room. Mode: Free Battle. Use Custom Character: No.") == 0,
+                  "Create New Room cursor change speaks the updated screen line");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Create New Room. Mode: Free Battle. Use Custom Character: No.") == 0,
+                  "Create New Room menu key re-reads the screen");
+            put32(ML + 0x254u + 0xA4u, 0x00010101u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Create New Room. Mode: Battle Selection. Use Custom Character: Yes.") == 0,
+                  "Create New Room reads Battle Selection and Yes");
+            put32(ML + 0x254u + 0xA4u, 0x00010201u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Create New Room invalid settings bits refuse");
+            put32(ML + 0x254u + 0xA0u, 2);
+            put32(ML + 0x254u + 0xA4u, 0x00010000u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Create New Room invalid row refuses");
+
+            // Room waiting screen: network room state at R32(0x08A78A28) + 0x1FF8.
+            buildMp(5, 4);
+            put32(0x08A78A28u, MR);
+            put8(MRS + 0x1D1u, 1); put8(MRS + 0x1D2u, 4); put8(MRS + 0x1D3u, 0);
+            pututf16(MRS, "1111111111");
+            CHECK(oga::AT(&h), "attach for Room waiting screen");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Room. 1P 1111111111, OK!. 2P empty. 3P empty. 4P empty. Host 1111111111. Mode Free Battle. Custom No. Waiting for players to join.") == 0,
+                  "Room waiting screen speaks slots, host, mode, custom and waiting message");
+            put8(MRS + 0x1D1u, 2); put8(MRS + 0x1D2u, 0); put8(MRS + 0x1D3u, 1);
+            pututf16(MRS + 0x74u, "Goku");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Room. 1P 1111111111, OK!. 2P Goku, OK!. 3P empty. 4P empty. Host 1111111111. Mode Battle Selection. Custom Yes. Waiting for players to join. Press to confirm members.") == 0,
+                  "Room waiting screen speaks a second joined slot and mode/custom changes");
+            // Per-row fail-closed: a garbled second name refuses only that slot.
+            pututf16(MRS + 0x74u + 2u, "\x01");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "2P name not readable.") != nullptr &&
+                  strstr(SPOKEN[0], "1P 1111111111, OK!.") != nullptr,
+                  "Room slot name failure refuses only that row");
+            pututf16(MRS, "\x01");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "1P name not readable.") != nullptr &&
+                  strstr(SPOKEN[0], "Host name not readable.") != nullptr,
+                  "Room host name failure refuses the host and 1P row");
+            pututf16(MRS, "1111111111"); pututf16(MRS + 0x74u, "Goku");
+            put8(MRS + 0x1D1u, 0);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Room invalid joined count refuses");
+            put8(MRS + 0x1D1u, 1); put32(0x08A78A28u, 0);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Room missing network state root refuses");
+
+            // Closing-room confirm dialog (vtable 0x08ABC618): message 421, cursor +0x90.
+            buildMp(5, 4);
+            put32(0x08B63D14u, 0x09C891E0u);
+            put32(0x09C891E0u + 0x40u, 0x08ABC618u);
+            put32(0x09C891E0u + 0x88u, 0);
+            put32(0x09C891E0u + 0x8Cu, 0);
+            put32(0x09C891E0u + 0x90u, 1);
+            CHECK(oga::AT(&h), "attach for closing-room confirm");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Confirm. Closing Room. Are you sure? No is selected.") == 0,
+                  "closing-room confirm speaks question and selected No");
+            put32(0x09C891E0u + 0x90u, 0);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Confirm. Closing Room. Are you sure? Yes is selected.") == 0,
+                  "closing-room confirm cursor change");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Confirm. Closing Room. Are you sure? Yes is selected.") == 0,
+                  "closing-room confirm menu key re-reads");
+            put32(0x09C891E0u + 0x88u, 1);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "closing-room confirm unknown dialog state refuses");
+            put32(0x08B63D14u, 0);
+
+            // Option menu list: layer vtable 0x08A90EF8, layer+0x10 ctx (not name entry),
+            // layer+0x14 ctx vtable 0x08A91058 cursor +0x70, 5-slot window +0x74 mod 7.
+            const uint32_t OL = 0x08E21000u, OC10 = 0x091A2680u, OC14 = 0x091248C0u;
+            const uint32_t OMGR = 0x08E0D700u, OCFG = OMGR + 0x52C0u;
+            auto buildOpt = [&](uint32_t cur, uint32_t w0) {
+                clearRam(); setFingerprints(); beginNameTables(); put8(MTABLE, 100);
+                beginOptTable();
+                addOptMsg(21035, "ON"); addOptMsg(21036, "OFF");
+                put32(0x08B63CD8u, OL);
+                put32(OL + 0x40u, 0x08A90EF8u);
+                put32(OL + 0x10u, OC10); put32(OC10 + 0x40u, 0x08A74858u);
+                put32(OL + 0x14u, OC14); put32(OC14 + 0x40u, 0x08A91058u);
+                put32(OC14 + 0x70u, cur);
+                for (uint32_t i = 0; i < 5u; i++) put32(OC14 + 0x74u + i * 4u, (w0 + i) % 7u);
+                put32(0x08A7F708u, OMGR);
+                put32(OCFG, 0x09090000u); put32(OCFG + 4u, 0x00030009u);
+                put8(OCFG + 7u, 0); put8(OCFG + 8u, 1);
+            };
+            buildOpt(0, 0);
+            CHECK(oga::AT(&h), "attach for Option menu list");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Volume Settings, 1 of 7.") == 0,
+                  "Option entry names Volume Settings");
+            put32(OC14 + 0x70u, 1); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Controller, 2 of 7.") == 0,
+                  "Option row change to Controller");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Controller, 2 of 7.") == 0,
+                  "Option menu key re-reads the row");
+            put32(OC14 + 0x70u, 3); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Install Data: OFF.") == 0,
+                  "Option Install Data row change speaks OFF");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Install Data: OFF, 4 of 7.") == 0,
+                  "Option Install Data speaks OFF from the settings block");
+            put8(OCFG + 7u, 1); resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Install Data: ON, 4 of 7.") == 0,
+                  "Option Install Data speaks ON when the flag flips");
+            // Scrolled window: row 5 Auto Save sits at cursor 3 with window start 2.
+            put32(OC14 + 0x70u, 3); for (uint32_t i = 0; i < 5u; i++) put32(OC14 + 0x74u + i * 4u, (2u + i) % 7u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Auto Save: ON, 6 of 7.") == 0,
+                  "Option scrolled row names Auto Save with ON");
+            put8(OCFG + 8u, 0);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Auto Save: OFF, 6 of 7.") == 0,
+                  "Option Auto Save speaks OFF when the flag flips");
+            // Row 6 Save and the wrap to row 0 (window start 4).
+            put32(OC14 + 0x70u, 3); for (uint32_t i = 0; i < 5u; i++) put32(OC14 + 0x74u + i * 4u, (3u + i) % 7u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Save, 7 of 7.") == 0,
+                  "Option last row Save");
+            put32(OC14 + 0x70u, 3); for (uint32_t i = 0; i < 5u; i++) put32(OC14 + 0x74u + i * 4u, (4u + i) % 7u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Volume Settings, 1 of 7.") == 0,
+                  "Option wraps from row 7 to row 1 with the scrolling window");
+            // Bad window (not consecutive mod 7) and bad settings magic refuse.
+            put32(OC14 + 0x74u + 4u, 3);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "Option non-consecutive window refuses");
+            buildOpt(3, 0);
+            put32(OCFG, 0x12345678u);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Option. Install Data, 4 of 7.") == 0,
+                  "Option Install Data refuses its value on a bad settings magic");
+            // Name-entry branch stays first: layer+0x10 ctx vtable 0x08A911A0 still takes over.
+            put32(OC10 + 0x40u, 0x08A911A0u);
+            put32(OC10 + 0x128u, 32);
+            put32(OC10 + 0x12Cu, 0x09C89000u);
+            put32(OC10 + 0x134u, 10);
+            pututf16(0x09C89000u, "AB");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Player name entry. Name AB. Key") != nullptr,
+                  "Option name-entry branch still takes precedence");
+        }
     printf("%d checks, %d failed\n", n, fails);
     return fails ? 1 : 0;
 }
