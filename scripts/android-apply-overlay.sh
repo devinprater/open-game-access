@@ -846,15 +846,13 @@ fi
 # reaches it), and the runtime assets are staged into the APK from
 # build-assets/ below.
 #
-# Stage 4 adds the adapter host to the same glue library:
-# PspAdapterHost.cpp (the Android oga::Host) plus the OGA adapter layer
-# it drives — Core's adapter.h/announce/osk_echo and the four PSP
-# adapter TUs, with Core/story/ (Dissidia's scene include) beside them.
-# They are OGA code copied in like psp_core.cpp, NOT part of the
-# PPSSPP subset lists in core-sources.sh; the registry TU
-# (Core/adapters.cpp) is deliberately not among them — see
-# PspAdapterHost.cpp's header for why, and launcher contract §10 for
-# the drift guard on its PSP dispatch table.
+# Stage 4 adds the adapters to the shared-Core glue (now section 9's
+# DS_GLUE list): the six PSP adapter TUs, announce/osk_echo and
+# Core/story/ (Dissidia's scene include) beside the shared registry in
+# Core/adapters.cpp, which selects by DISC_ID at load. They are OGA code
+# copied in like psp_core.cpp, NOT part of the PPSSPP subset lists in
+# core-sources.sh; launcher contract §10 guards the registry and the
+# Kotlin command mirror.
 # ---------------------------------------------------------------------------
 say "building the PSP core (PPSSPP subset) for Android"
 

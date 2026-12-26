@@ -214,7 +214,13 @@ void System_Notify(SystemNotification) {}
 void System_AudioGetDebugStats(char *, size_t) {}
 namespace {
 PspCore *g_audioCore = nullptr;
-constexpr size_t kAudioCapFrames = 16384;  // ~371 ms at 44100 Hz
+// ~93 ms at 44100 Hz: the ring absorbs production/consumption jitter,
+// and the app's own lead bound sits on top of it. It was 16384 (~371 ms);
+// with the track's ~98 ms lead that made a press's sound about half a
+// second late on the phone speakers (measured 2026-12-25). The surplus from
+// frames running slightly faster than real time still drops its oldest
+// samples at capacity, just with a much shorter queue ahead of the player.
+constexpr size_t kAudioCapFrames = 4096;
 constexpr int kPspMixRate = 44100;
 constexpr int kAppRate = 32768;  // must match GameSession.audioSampleRate
 

@@ -61,7 +61,8 @@ BIOS or setup problem.
 
 - The DS adapters (`fe_adapter`, `dbz_adapter`, `dq9_adapter`, the Lua readers)
   run on the vendored melonDS, and `melonds_libretro` cannot be read. Nothing to gain.
-- The PSP adapters (`dissidia_adapter`, `dbzar_adapter`) run on our own PPSSPP
+- The PSP adapters (`dissidia_adapter`, `dissidia012_adapter`, `dbzar_adapter`,
+  `dbztt_adapter`, `mku_adapter`, `khbbs_adapter`) run on our own PPSSPP
   integration for exactly this reason, and `ppsspp_libretro` still cannot be read.
 - Neither gains anything from an outside read channel that answers nothing.
 

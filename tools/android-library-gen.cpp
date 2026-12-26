@@ -111,7 +111,8 @@ static const char* LibraryConsole(const oga::Adapter* a)
 // The player-facing command set per adapter id, as oga::Command values.
 // An id with NO row here has no buttons — the Swift switch's default —
 // which covers gba (its interaction is the Lua script's own hotkeys) and
-// dq9 (no case in the switch at all) alike.
+// the console-only rows, which refuse. Every game adapter's id has a row
+// here, kept in step with AdapterCommand.supported (dbztt and dq9 included).
 struct SupportedRow {
     const char* id;
     const int* commands;
@@ -146,8 +147,12 @@ static const int kSupportedPokestadium[] = {CMD(WhereAmI), CMD(Status),
     CMD(NextAlly), CMD(PrevAlly), CMD(NextEnemy), CMD(PrevEnemy), CMD(DumpState)};
 static const int kSupportedCt[] = {CMD(WhereAmI), CMD(Guide), CMD(Status),
     CMD(NextAlly), CMD(PrevAlly), CMD(DumpState)};
-static const int kSupportedDbztt[] = {CMD(WhereAmI), CMD(Status),
-    CMD(DumpState)};
+static const int kSupportedDbztt[] = {CMD(WhereAmI), CMD(MenuNext),
+    CMD(MenuPrev), CMD(MenuLeft), CMD(MenuRight), CMD(Status),
+    CMD(NextUnactedAlly), CMD(DumpState)};
+static const int kSupportedDq9[] = {CMD(WhereAmI), CMD(MenuState),
+    CMD(NextAlly), CMD(PrevAlly), CMD(NextEnemy), CMD(PrevEnemy),
+    CMD(NextUnactedAlly), CMD(DumpState)};
 static const SupportedRow kSupported[] = {
     {"fe11", kSupportedFe11, 7},
     {"ct", kSupportedCt, 6},
@@ -162,7 +167,8 @@ static const SupportedRow kSupported[] = {
     {"dissidia012", kSupportedDissidia012, 2},
     {"dbzar", kSupportedDbzar, 11},
     {"pokestadium", kSupportedPokestadium, 7},
-    {"dbztt", kSupportedDbztt, 3},
+    {"dbztt", kSupportedDbztt, 8},
+    {"dq9", kSupportedDq9, 8},
 };
 #undef CMD
 

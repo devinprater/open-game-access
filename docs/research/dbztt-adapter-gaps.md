@@ -1,0 +1,353 @@
+# DBZ: Tenkaichi Tag Team — what is left before a blind player can finish the game
+
+This is the working gap map for the Tenkaichi Tag Team adapter (`Core/dbztt_adapter.cpp`,
+`ULUS10537`, registry id `dbztt`). It exists to be checked and amended, not trusted: read
+the current code and the live docs it links. Companion records:
+`docs/design/dbztt-memory.md` (the adapter constants and evidence grades),
+`docs/research/dbztt-menus.md`, `docs/research/dbztt-identity.md`,
+`docs/research/dbztt-field.md`, `docs/research/dbztt-story.md`, and the chronological log
+`docs/reverse-engineering/dbz-tenkaichi-tag-team.md`.
+
+## Status at the v0.6.10 release (2026-12-24)
+
+- 1. Battle (2v2 tag teams): DONE; live-verified in Free Battle and Training and on the
+  WIN and LOSE result screens. Open: story-battle team membership (never observed live),
+  Fight intro calls, guard-breaks, counters, ring-out bounds, in-fight distance.
+- 2. Fighter identity: DONE; live-verified (four names from the game's own chain in two
+  Free Battles, Training and on the result screen). Open: LOBBY summary per-slot fighter
+  names, story battle, locked roster cells on the measured save.
+- 3. Menus: DONE for the mapped screens; live-verified. Open: Select Form and Select
+  Color sub-panels, Multiplayer (WLAN), the Map Select settings VALUES, Dragon Walker
+  chapter select, Customize stat gauges, LOBBY summary per-slot values, tutorial pages
+  inside battle screens.
+- 4. Dragon Walker field: DONE for position, measured heading, screen predicate and
+  mission text; live-verified. Open: field HUD numbers, an objective position or
+  direction, a host-side cue snapshot.
+- 5. Story / cutscene, tutorial popups and mission list: DONE; live-verified. Open:
+  narration pages carry no speaker, multi-objective "then" join is host-tested only,
+  tutorial pages inside battle not reached.
+- 6. App integration: DONE on iOS and Android — the command allowlists, library text and
+  this map ship in the same commit; shipped in v0.6.10 with CI-built IPA and APK on the
+  tag. OPEN: on-device speech check (no phone has run this reader).
+
+## Status after the battle-completeness card (2026-12-25)
+
+- 1. Battle: DONE; live-verified in Free Battle and Training, on the WIN and LOSE result
+  screens and on the new pre-fight intro (ctx state 3 -> 4) and in-fight distance
+  (fighter positions at +0xB0). Open: story-battle team membership (still never observed
+  live; the adapter now fails closed to "Teams not identified." when the derived player
+  pair is empty while the other pair is alive), guard-breaks, counters and ring-out
+  bounds (scoped negatives grounded in the decompiled battle HUD/state machine and the
+  live message tables; not announced).
+- 4. Dragon Walker field: field HUD numbers, objective position/direction and a host
+  cue snapshot remain open (separate field card).
+
+## Status after the encounter-trigger card (2026-12-25)
+
+- 1. Battle: **story-battle team membership is now LIVE-VERIFIED.** The Dragon Walker
+  story battle "Defeat Krillin!" was reached and captured (ctx state 3 -> 4, base
+  `0x08FAFF20`, target 2 -> enemy pair 2/3, player pair 0/1; Goku in slot 0, CPU
+  Krillin in slot 2, slots 1/3 empty). The target-derived rule HOLDS in story; slot
+  `+0x70` player numbers (1/2 player, 3 CPU) agree. Adapter `LocateBase`/`ChainOk`
+  fixed to accept the sparse story array (the old adjacent-slot rule reported "Not in
+  a battle"); live proof on two story dumps speaks the right teams and HP. Host suite
+  405 checks, 0 failed.
+- Field/mission trigger mechanism: DONE live (objective proximity for mission 66;
+  the X talk prompt inside the 3D objective glow for mission 67; objective arrival
+  loads the battle scene for mission 68). Navigation for the field card: use the
+  "See a Map" overlay's cyan player arrow and blue objective ring; the `0x08B6A08C`
+  triple is NOT a player position.
+
+## Status after the field-gaps card (2026-12-25)
+
+- 4. Dragon Walker field: **field HUD numbers are now READ LIVE and spoken**, and the
+  **objective distance/bearing is now READ LIVE from RAM** (the shared UI manager's
+  marker position plus the world-manager player entity; live: 716 units east-southeast,
+  440 after a 2.2 s stick-right leg). Status/WhereAmI append `Health N of M. Ki N of M.
+  Senzu N. Union stock N. Objective N units <compass>.`; the old position triple still
+  fails closed on pause/map/transitions and proven HUD/objective values follow the
+  honest `Position unreadable.` refusal there. The former field HUD and objective
+  scoped negatives below are superseded. Still open: no host-side audio cue snapshot;
+  the position line still uses the 0x08B6A08C triple instead of the new validated
+  player entity; no separate team-count number exists in the HUD data (DW_TEAM layout
+  node only); the objective bearing is not announced automatically on change.
+
+## Status after the cue-snapshot card (2026-12-25)
+
+- 4. Dragon Walker field and battle cues: **`kDbztt.cue_snapshot` is implemented**
+  (`dbztt::CueSnapshotFill`, registered in the adapter's trailing slot) using only
+  existing `oga::CueSnapshot` fields, so both shipped hosts (iOS `CueSynth.swift`, Android
+  `PspCueSynth.kt`) render it with no synth change. Battle: a centred lock beacon whose
+  pulse RATE carries the distance to the locked enemy (real distance mapped from
+  [20, 600] world units onto the synth's 4..45 band; live lock distances measured 68,
+  80, 160, 500, 611), health as one-shot hit beeps whose PITCH is the damaged fighter's
+  new health fraction (enemies 300..1200 Hz panned +0.8 right, your team 200..800 Hz
+  panned -0.8 left; knockout at the range floor, partner down as a left floor thud), and
+  `focus_cue` when ki fills. Field: the mission objective marker as the field beacon
+  (kind 2, the destination timbre) with pan = bearing RELATIVE to a heading measured
+  from the validated player entity's recent movement, pulse rate = distance, elevation
+  chirp from the marker's y; a stale heading sets `heading_live` false so the host
+  centres the pan. Silence: paused, result, no lock or an unreadable target position,
+  an inactive or unreadable objective, a broken player entity, and a live story box or
+  tutorial popup. Still spoken rather than sounded: the countdown callouts, the ki-low
+  and ki-empty warnings and the named damage bands — the snapshot has no one-shot field
+  for them (adding one means a new CueSnapshot field plus code in both synths, a
+  platform change).
+- Per-game Settings: dbztt was missing from BOTH apps' `supportedSettings` battle-cues
+  list, so its per-game panel showed no Battle cue sounds row (the global default
+  already worked). Added to iOS `GameSettings.swift` and Android `GameSettings.kt`.
+- Platform note (not changed here): the shipped field synth's comment says a stale
+  heading gets neutral pitch, but its code computes `liveBearing = 0` -> `ahead = +1`,
+  so a stale heading is rendered with the AHEAD pitch (+10%) and brightness (+20%) and
+  only the pan centred. Measured in the cue render: a stale heading with a 206.6 degree
+  stored bearing rendered 858 Hz centred (vs 710 Hz / pan -0.45 while the heading was
+  fresh). dbztt reports `heading_live=false` honestly; the pitch nuance is the shared
+  synth's behaviour and was not touched because it also serves Another Road.
+- Gates run at this pass: `scripts/dbztt-adapter-test.sh` 476 checks 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 474); `scripts/audit-adapter-speech.py
+  --check` 16 files 0 violations; `scripts/gen-android-library.sh --check` ok.
+
+## What already works (measured)
+
+- Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
+  `+0x194`), the four-fighter heap array located by its measured layout on every battle
+  entry (observed bases `0x0973E660`, `0x0973D260`, `0x0973CF20`; stride `0x1A90`; HP
+  `+0x14/+0x18`, ki `+0x20/+0x24`), the manager's lock-on target (`base - 0x1A90`,
+  `+0x80/+0x84`), sides derived from the lock, the result record (`UI root + 0x8E0`:
+  outcome, health percent, max hits, max damage, acquired points, total points, total
+  score) verified against the printed LOSE and WIN screens. Speech covers the battle
+  summary (Where Am I), exact health and ki (Status), the lock-on target, timer with
+  30/10/5-second callouts and "Time up.", below-half, critical, knocked-out and partner
+  down bands with hysteresis, and the ki full/empty/low bands.
+- Fighter identity: the game's own chain `0x08B61178[i]` (marker `+4 == 0x101`, character
+  id `+8`, 0-based slot `+0xC`) -> variant table `0x08A69720` -> message-id table
+  `0x08A72100` -> the loaded message table. Live names measured: Goku, Vegeta, Saibamen,
+  Dodoria, Android #19, Dr. Gero. Every link fails closed: an unresolved slot is
+  "Fighter N", never a guessed name.
+- Menu readers: Main Menu (7 rows, 4-row window), Battle Selection (3), Training (2),
+  Yes/No confirm, post-battle menu (4), 1P pause (6), Customize submenu (2), Character
+  Select roster grid (48 cells, 47 names from the screen's own name plates) and Custom
+  panel (4), team setup (4 panels) and Free Battle LOBBY summary (5 rows), MAP SELECT
+  stage carousel (11 slots), and the MAP SELECT settings row names. Each cursor was
+  found by stepping the D-pad and matching the RAM value to the photographed row; rows
+  are announced when they change and re-read on the menu keys.
+- Dragon Walker field: the field screen layer predicate (`0x08B63CD8` -> layer,
+  `layer+0x40 == 0x08AEC540`) plus a bounded position triple (`0x08B6A08C`). The
+  position triple is INTERMITTENT while flying, so the pair fails closed with
+  "Dragon Walker. Position unreadable." Heading is measured from recent movement (15
+  units of displacement commits a heading; 1.5 s without it makes it stale and "Stopped."
+  is spoken). Field HUD numbers are read live from the field HUD layer
+  (`0x08AEF748` -> vtable `0x08AED3E8`, manager at +0x104): HP 30000/30000, ki
+  200/200, senzu 2, union stock 0, active slots 1,0. The objective marker is read
+  live from `R32(0x08A7F708)+0xA8E0` (active byte +0xA8F0) and the player entity
+  from `R32(R32(0x08AEF73C)+0x78)` (vtable `0x08AEA6C0`, position +0x14); the bearing
+  is spoken as "Objective N units <16-point compass>." (live 716 units
+  east-southeast; 440 after flying east).
+- Story, tutorial and mission readers: cutscene dialogue (speaker name id `node+0x90`,
+  line id `node+0x94`) and narration (segment count `narr+0x98`, ids at `+0x74/+0x78/+0x7C`)
+  resolved from `MSG_TABLES[1]`; "Story scene." on entry, each new line as the player
+  advances, "line N of M" from the contiguous id run (measured 156 ids, 10907..11062),
+  adjacent preview with Next/Previous item (and Left/Right in a cutscene). Field
+  tutorial pages from the live page object (`0x08AEF84C`, title `+0x38C`, body `+0x388`).
+  Mission title/objective list from the shared UI manager (`0x08A7F708 -> +0x4230`, id
+  `0x41 + byte`; live id 66 "Find Gohan!!").
+- App wiring: iOS `AdapterCommand.supported("dbztt")` and the generated Android
+  `AdapterLibraryData.kt` expose Where Am I, Next/Previous item, Previous/Next value,
+  Status, Next waiting ally (the re-read key) and Copy state to log. The pad echoes and
+  the stick clicks reach the same commands. The allowlist sweep also found DQ9's
+  adapter had no case in the Swift switch, so its full command set is exposed too.
+- Host suite: `scripts/dbztt-adapter-test.sh`, 476 checks, 0 failed (476 assertion
+  sites; floor 474). Live proof scripts: `scripts/dbztt-live-proof.cpp`,
+  `scripts/dbztt-live-seq.cpp`, `scripts/psp-tt-live-proof-main.cpp`, and the cue
+  proofs `scripts/dbztt-cue-live-proof.cpp` (snapshot over live dumps),
+  `scripts/dbztt-cue-render.cpp` (renders the snapshot through a mirror of the shipped
+  synth to WAV) and `scripts/dbztt-cue-analyze.py` (Goertzel/pan/rate/level).
+
+## What a blind player can do now
+
+- Start a battle and hear the matchup, then ask Where Am I for both teams' health and
+  the timer, or Status for exact health and ki per fighter. Every fighter is named from
+  the game itself when its definition resolves. Damage bands, partner down, knockouts,
+  ki full/empty/low and the countdown are announced as they cross.
+- Win or lose a fight and hear the result panel's outcome, health percent, max damage,
+  max hits, total score and points, then the post-battle menu row.
+- Move through the front-end menus and hear the screen, the highlighted row and its
+  place; character select and the team setup screens name the character under the
+  cursor; MAP SELECT names the stage under the cursor.
+- Fly the Dragon Walker field and ask Where Am I or Status for position, measured
+  heading and the live mission title/objectives; movement start, direction changes and
+  stopping are announced.
+- Turn on Battle cue sounds and hear, without speech: a centred pulse that quickens as
+  you close on the locked enemy, hit beeps pitched by how much health the damaged
+  fighter has left (enemies right, your team left, a knockout at the bottom of the
+  pitch), an earcon when ki fills, and on the Dragon Walker field a destination beacon
+  that pans to the objective relative to your heading and chirps for height.
+- Read story cutscenes and narration line by line with the game's own speaker names;
+  preview the next or previous line with the item keys. Read "About Mission" tutorial
+  pages when they appear, and ask for them again.
+
+## What a blind player still cannot do (and the scope of each negative)
+
+- Story-battle team membership: OBSERVED LIVE (2026-12-25, Dragon Walker "Defeat
+  Krillin!"): the target-derived rule holds (target 2 -> enemy 2/3, player 0/1; the
+  fighting pair is sparse, slots 0 and 2 populated, 1/3 empty). The reader now locates
+  sparse story arrays and speaks both teams; the "Teams not identified." guard stays
+  for the older dead-pair arrangement.
+- Battle events: Ready and Fight intro calls and the in-fight distance to the lock
+  target ARE spoken now (ctx state 3 -> 4, fighter positions +0xB0). Caveat from the
+  live Dragon Walker story battle: the live slots' +0xB0 positions read all-zero there
+  (only the empty slot 1 held a value), so distance honestly falls back to "Distance
+  unreadable." in that battle; the movement proof is from Free Battle and Training. Guard-breaks,
+  counters and ring-out bounds are NOT announced: a scoped negative across the live
+  battle UI asset set (HP/ki/senzu/hits/radar/defeat/resttime only), the live message
+  tables ("Counter"/"Guard" are move-list labels, 454..482 mission objectives) and the
+  battle state machine; combat action code was not exhaustively decompiled.
+- Field HUD numbers: READ LIVE by the field-gaps card (health, ki, senzu, union stock
+  from the field HUD layer; see above). Status appends the values or
+  "Field HUD not readable." when the chain fails validation. No separate team-count
+  number exists in the HUD data (`DW_TEAM` is a layout node only); the green and blue
+  `2`s are the senzu count and the yellow `0` is union stock.
+- Objective position/direction: READ LIVE by the field-gaps card (shared UI manager
+  marker + world-manager player entity). Spoken as "Objective N units <compass>." on
+  WhereAmI/Status, with "Objective unreadable." on Status when the active marker's
+  positions fail validation. `scripts/psp-tt-bearing.py` / `psp-tt-beacon.py` stay
+  host-side/screenshot-based and are not wired into the adapter, which reads no
+  pixels.
+- Cue snapshot limits (the snapshot itself is implemented; see the cue-snapshot status
+  above): no timer tick and no earcon for low/empty ki (speech covers them; there is no
+  CueSnapshot field for either), the hit-beep pitch IS the health-band readout rather
+  than a separate "below half" earcon, the field beacon keeps sounding on the field
+  pause and See-a-Map overlays because the marker and player entity stay valid there,
+  and Battle cue sounds still defaults OFF on both platforms.
+- Menus not mapped: Select Form and Select Color sub-panels refuse ("This menu is not
+  tracked yet."); Multiplayer was not reached (it raises the game's WLAN-off dialog; Ad
+  Hoc needs a peer and a WLAN switch this emulator session does not have); the MAP
+  SELECT settings values (Time Limit, Senzu Team A/B, Music) are spoken as row names
+  only; Dragon Walker chapter select is not mapped; the Customize stat gauges (attack,
+  defense, technic, DP) are not read; the LOBBY summary's per-slot fighter names, CPU
+  levels and team letters are not read; tutorial pages shown inside battle screens were
+  not reached.
+- Story narration pages never carry a speaker name id, so narration is spoken without a
+  speaker. Multi-objective "then" joining is host-tested on synthetic two-entry data
+  only — every live dump held one objective entry.
+- "Line N of M" depends on the contiguous story-id run found in the loaded chapter
+  script; when no run is found the reader says "Story scene." without a number rather
+  than guessing.
+- Roster cells with no name plate on the measured save are spoken "Locked."; no lock
+  flag was found in RAM. No player-name entry or text-input reader exists for this title.
+- On-device speech: no iPhone or Android phone has run this reader yet. Every claim
+  above is host-tested and live-verified in PPSSPP on the development machine, not
+  heard on hardware.
+
+## Evidence grades
+
+- Live-verified in PPSSPP 1.20.4 (RAM dumps plus screenshots of the same instants):
+  battle state, fighter array layout and moving bases, lock-on target, result record,
+  fighter identity chain (two Free Battles, Training, WIN result screen, LOBBY),
+  every menu listed above, the field predicate/position/heading and its refusals, story
+  dialogue and narration lines, "line N of M" run, tutorial pages, mission list.
+- Host-only (synthetic RAM in `Core/dbztt_adapter_test.cpp`): most refusal paths,
+  edge cases and state transitions, including multi-objective joining, unreadable-box
+  refusals, queue routing, and the command allowlist behaviour.
+- Live-verified by the battle-completeness card: fighter world positions (+0xB0 move
+  during play), the pre-fight intro state (ctx 3 -> 4) and the lock-target distance
+  (Status/WhereAmI, 160 units in the captured intro sample).
+- Live-verified by the field-gaps card (2026-12-25): the field HUD chain and values
+  (HP 30000/30000, ki 200/200, senzu 2, union stock 0, active 1,0) across field, pause
+  and map dumps and after flight; the field objective marker (1610,0,1175) and player
+  entity position (930,0,950 -> 1231.5,0,950 after stick right) with the resulting
+  bearings (716 units east-southeast -> 440 units east-southeast); the real adapter
+  over live dumps speaks them (`dbztt-live-proof`).
+- Live-verified by the cue-snapshot card (2026-12-25): the field cue snapshot over the
+  running PPSSPP session (live dumps live_c1..c3: player entity 1231.5,0,950 ->
+  1474.5,0,950 heading east gave relative bearing 58.9 deg and distance 263; then
+  1474.5,0,1166 heading south gave relative bearing 273.8 deg and distance 136) and over
+  the archived dumps (d4_field 716 units; d7_fly -> d8_fly heading east, relative
+  30.7 deg, 440 units; d3_field had the About Buildings tutorial popup live and the
+  snapshot refused — live confirmation of the popup suppression; d5_pause/d6_map gave
+  the same objective values as the field, documented). Battle snapshot over real battle
+  dumps: battle.bin lock distance 68 -> 7.42 on the synth band, t25 611 -> 45.0, tgt3
+  80 -> 8.22, t42 -> 37.9 with own beep 672.4 Hz left (health fell between the t25 and
+  t42 captures). The rendered cue bytes over a mirror of the shipped synth measured by
+  Goertzel: battle beacon 660 Hz centred at 8.15 Hz (200 units) and 11.0 Hz (10 units),
+  foe beep 600 Hz right-dominant, own beep 282.8 Hz left-dominant, KO beep 300 Hz,
+  ki-full earcon 1560 Hz centred, pause rms 0; field 781 Hz hard left (heading east,
+  target left), 858 Hz centred ahead at 8.94 Hz, 716 Hz behind-left at 3.15 Hz, and a
+  stale heading rendered 858 Hz centred with the 206.6 degree stored bearing ignored.
+- Not proven anywhere yet: on-device speech, guard-break/counter/ring-out calls, and
+  the audio cue path on a real phone (the snapshot and its rendered bytes are verified
+  against a mirror of the shipped synth; no phone has heard it). Story-battle team
+  membership was proven live by the encounter-trigger card (2026-12-25); the live
+  proof is two story-battle dumps read by the real adapter.
+
+## Ground rules that keep biting on this title
+
+- The ELF is pre-linked (`RAM = ELF vaddr`), but the fighter array, story objects, tutorial
+  page, menu contexts and UI root are HEAP objects reached through static pointers and
+  move between entries and sessions. Never pin a heap address.
+- `EBOOT.dec` is relocatable for static code references: read LIVE instructions, not
+  static immediates (the DBZ Another Road rule, same engine family).
+- The field predicate is the layer vtable PLUS a bounded position triple; the triple is
+  intermittent while flying and garbage on the field pause and map overlay. Fail closed.
+  The field HUD and objective readers do NOT use that triple: the HUD chain and the
+  objective/player-entity chain validate themselves, and are appended after the
+  position refusal on pause/map. The world-manager player entity position is the map's
+  own player coordinate and moves with the stick; the triple does not.
+- `node+0x18` is NOT a story-box active flag; the line id at `node+0x94` is the liveness
+  signal. `node+0x94` alone can also read as a one-line run, so a run needs at least two
+  consecutive ids.
+- Menus are a stack of screen contexts: read `layer+0x40` vtable and the cursor from the
+  current context; never assume a cursor pair on another screen is the same screen's.
+- The host suite uses synthetic RAM and stub hosts; a passing host test is not a live
+  proof. Grade claims as loads / reads real state / speaks separately.
+- Never commit ROMs, saves, BIOS files or decompiler output. Research constants live in
+  `docs/design/dbztt-memory.md`; the public repo carries derived facts only.
+- The vision-model traps apply here: trust transcribed strings and counts, magnify crops
+  before believing a negative, and settle screen identity from RAM or a pixel diff.
+
+## Gates run at the field-gaps pass (2026-12-25)
+
+- `scripts/dbztt-adapter-test.sh`: 421 checks, 0 failed.
+- `scripts/test-strength-check.py`: PASS (dbztt floor 419).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- Live proof `dbztt-live-proof` over dumps `d4_field`, `d5_pause`, `d6_map`, `d8_fly`
+  speaks the field HUD values and objective bearing; see docs/research/dbztt-field.md.
+
+## Gates run at the 2026-12-24 pass
+
+- `scripts/dbztt-adapter-test.sh`: 353 checks, 0 failed.
+- `scripts/adapter-tests.sh`: all suites PASS, 0 FAIL lines (including the launcher
+  contract and the announcement-queue mutation suites).
+- `scripts/test-strength-check.py`: PASS (dbztt floor 348, now 351 assertion sites).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- `scripts/oga-ops-check.py`: PASS (all ops tables hold 26 entries).
+- `scripts/verify-core-lists.sh`: PASS (every source list word-splits into real paths).
+- `scripts/gen-android-library.sh --check`: ok, the generated Kotlin matches the registry.
+- `scripts/check-no-roms.sh`: run on a clean archive of the commit.
+- `scripts/build-core.sh`: iOS device core archive builds with the new code.
+
+## Release v0.6.10 (verified 2026-12-24)
+
+Release: https://github.com/devinprater/open-game-access/releases/tag/v0.6.10
+(tag `v0.6.10` = `99c6824`; `git merge-base --is-ancestor` confirmed every adapter
+commit `661a725` through `99c6824` is inside the tag). Both assets were built by CI
+from the tag, downloaded back, and checked on the downloaded bytes:
+
+- `OpenGameAccess-v0.6.10.ipa`: 43,647,967 bytes,
+  sha256 `18561201f9f42ffb74fa6cc6583bdb9d6d3e5c07a63d16e6539178428d07b1d9`.
+  `scripts/verify-ipa.sh` PASS: platform `ios` (device), unsigned, gba-lua 207 files,
+  nes-lua 17 files, 33 cue WAVs, `oga_play_sound` present, no game data. The binary
+  carries 100 `oga::dbztt` symbols (including `kDbztt`) and the dbztt adapter strings
+  and description (126 string hits naming `dbztt` / Tenkaichi / Dragon Walker).
+- `app-gitHub-prod-debug.apk`: 69,675,385 bytes,
+  sha256 `9b4774cea9e6db6ad6054aee26d622025a468dd26d771d9a62583c602d16ef55`.
+  `dbztt` is in `classes16.dex` (the generated `AdapterLibraryData.kt` entry with the
+  Tenkaichi description) and in the arm64-v8a and x86_64
+  `libmelonDS-android-frontend.so` (14 dbztt strings each). The armeabi-v7a library
+  carries no PSP core (the Android PSP core builds for arm64-v8a only, with x86_64
+  present from the same build); the dex entry is ABI-independent.
+- Both files are also in Devin's Windows Downloads as
+  `OpenGameAccess-v0.6.10-dbztt.ipa` and `OpenGameAccess-v0.6.10-dbztt.apk` with the
+  same sha256 values above.
+
+Still not proven on hardware: no phone has run the dbztt reader yet.

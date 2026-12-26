@@ -102,6 +102,7 @@ static int fails = 0, n = 0;
 static const uint32_t FBASE = 0x0973CEE0u, FSTRIDE = 0x1A90u;   // LEGACY fixed array
 static const uint32_t FP_UI_NAME = 0x08A73AD0u, FP_ROSTER = 0x08C85C82u;
 static const uint32_t STATS = 0x08B49000u, FIELD_POS = 0x08B6A08Cu, FIELD_ALT = 0x08B69E0Cu;
+static const uint32_t FIELD_LAYER_PTR = 0x08B63CD8u, FIELD_LAYER = 0x08F004C0u, FIELD_VTABLE = 0x08AEC540u;
 static const uint32_t CTX_PTR = 0x08A7B854u, UI_PTR = 0x08A7B850u;
 static const uint32_t CTX = 0x09CD4C00u;        // measured session address; read via CTX_PTR
 static const uint32_t UI  = 0x09747480u;        // measured UI root; result record at +0x8E0
@@ -113,6 +114,58 @@ static void clearRam(void) { memset(RAM, 0, sizeof RAM); NSPOKEN = NLOGGED = 0; 
 static void setFingerprints(void) {
     putstr(FP_UI_NAME, "40_stage_select_cursor_%02d");
     pututf16(FP_ROSTER, "Goku");
+}
+// The Dragon Walker field screen layer: the live field layer (0x08F004C0) carries
+// vtable 0x08AEC540 at +0x40 (measured live; docs/design/dbztt-memory.md).
+static void setFieldLayer(void) {
+    put32(FIELD_LAYER_PTR, FIELD_LAYER);
+    put32(FIELD_LAYER + 0x40u, FIELD_VTABLE);
+}
+static void setFieldPos(float x, float y, float z) {
+    putf(FIELD_POS, x); putf(FIELD_POS + 4u, y); putf(FIELD_POS + 8u, z);
+}
+// Dragon Walker field HUD chain (live layout: static 0x08AEF748 -> outer vtable 0x08AED3E8,
+// manager at +0x104 vtable 0x08AED7F8, child panel vtable 0x08AED5D0, gauges at +0xB0/
+// +0xB4/+0xB8). All heap addresses are synthetic fixtures inside the 24 MiB RAM map.
+static const uint32_t F_HUD_PTR = 0x08AEF748u, F_HUD_OUTER = 0x0979D040u;
+static const uint32_t F_HUD_MGR = F_HUD_OUTER + 0x104u;
+static void setFieldHud(int hp, int hpMax, int ki, int kiMax, int senzu, int uni, int flags) {
+    uint32_t arr = F_HUD_OUTER + 0x200u, ch = F_HUD_OUTER + 0x240u;
+    uint32_t act = F_HUD_OUTER + 0x340u;
+    uint32_t gs = F_HUD_OUTER + 0x380u, gk = F_HUD_OUTER + 0x3C0u, gu = F_HUD_OUTER + 0x400u;
+    put32(F_HUD_PTR, F_HUD_OUTER);
+    put32(F_HUD_OUTER + 0x40u, 0x08AED3E8u);
+    put32(F_HUD_MGR + 0x40u, 0x08AED7F8u);
+    put32(F_HUD_MGR + 0xA8u, arr);
+    put32(arr, ch); put32(arr + 4u, 0);
+    put32(ch + 0x40u, 0x08AED5D0u);
+    put32(ch + 0x84u, F_HUD_MGR);
+    put32(ch + 0xECu, 0);
+    put32(ch + 0x70u, (uint32_t) hp);
+    put32(ch + 0x74u, (uint32_t) hpMax);
+    put32(F_HUD_MGR + 0xACu, act);
+    put32(act, (uint32_t) flags);
+    put32(F_HUD_MGR + 0xB0u, gs);
+    put32(F_HUD_MGR + 0xB4u, gk);
+    put32(F_HUD_MGR + 0xB8u, gu);
+    put32(gs + 0x08u, (uint32_t) senzu); put32(gs + 0x0Cu, 9);
+    put32(gk + 0x08u, (uint32_t) ki);    put32(gk + 0x0Cu, (uint32_t) kiMax);
+    put32(gu + 0x08u, (uint32_t) uni);   put32(gu + 0x0Cu, 500000);
+}
+// Objective marker + player entity chain (live layout: shared UI manager 0x08A7F708 stores the
+// marker at +0xA8E0 and its active byte at +0xA8F0; static 0x08AEF73C -> world manager whose
+// +0x78 is the player entity, vtable 0x08AEA6C0, position at +0x14/+0x18/+0x1C).
+static const uint32_t F_OBJ_MGR = 0x09750000u, F_WORLD_MGR_PTR = 0x08AEF73Cu;
+static const uint32_t F_WORLD_MGR = 0x09760000u, F_PLAYER = 0x09761000u;
+static void setObjective(int flag, float ox, float oz, float px, float pz) {
+    put32(0x08A7F708u, F_OBJ_MGR);
+    putf(F_OBJ_MGR + 0xA8E0u, ox); putf(F_OBJ_MGR + 0xA8E4u, 0.0f);
+    putf(F_OBJ_MGR + 0xA8E8u, oz); putf(F_OBJ_MGR + 0xA8ECu, 1.0f);
+    put32(F_OBJ_MGR + 0xA8F0u, (uint32_t) flag);
+    put32(F_WORLD_MGR_PTR, F_WORLD_MGR);
+    put32(F_WORLD_MGR + 0x78u, F_PLAYER);
+    put32(F_PLAYER + 0x08u, 0x08AEA6C0u);
+    putf(F_PLAYER + 0x14u, px); putf(F_PLAYER + 0x18u, 0.0f); putf(F_PLAYER + 0x1Cu, pz);
 }
 // Legacy fixed array (menu sentinel / inactive only).
 static void setLegacySlot(int i, uint32_t cur, uint32_t max, uint32_t gc, uint32_t gm) {
@@ -227,7 +280,7 @@ int main(void) {
     CHECK(oga::find_by_game_code("ULUS10234") != a, "other PSP game is not dbztt");
     CHECK(a->coverage && *a->coverage, "coverage present");
     CHECK(a->notes && *a->notes, "notes present");
-    CHECK(a->cue_snapshot == nullptr, "no cue snapshot yet");
+    CHECK(a->cue_snapshot != nullptr, "cue snapshot present");
     CHECK(strstr(a->coverage, "Battle teams") != nullptr, "coverage names the battle reader");
 
     // ---- 2. attach refuses until the live build is proven ----
@@ -300,8 +353,8 @@ int main(void) {
           strcmp(SPOKEN[0],
                  "Battle. Your team: Fighter 1, 96 percent, active. Fighter 2, 50 percent, partner. "
                  "Enemy team: Fighter 3, 95 percent. Fighter 4, 42 percent. "
-                 "Locked on Fighter 3. 42 seconds left.") == 0,
-          "WhereAmI: teams, percents, active/partner, lock target, timer");
+                 "Locked on Fighter 3. Distance 200. 42 seconds left.") == 0,
+          "WhereAmI: teams, percents, active/partner, lock target, distance, timer");
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0],
@@ -309,14 +362,119 @@ int main(void) {
                  "Fighter 2, partner: 15000 of 30000 health, 1000 of 100000 ki. "
                  "Fighter 3, enemy: 28690 of 30000 health, 86060 of 100000 ki. "
                  "Fighter 4, enemy: 12840 of 30000 health, 79920 of 100000 ki. "
-                 "Locked on Fighter 3. 42 seconds left.") == 0,
-          "Status: every fighter's exact health and ki");
+                 "Locked on Fighter 3. Distance 200. 42 seconds left.") == 0,
+          "Status: every fighter's exact health, ki and lock distance");
     // timer in WhereAmI is the live value, not the start value
     buildBattle();
     setCtx(4, 42);
     CHECK(oga::AT(&h), "re-attach for timer 42");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strstr(SPOKEN[0], "42 seconds left.") != nullptr, "live timer spoken");
+
+    // ---- 4b. in-fight distance from the measured fighter positions (+0xB0) ----
+    // Live-verified in PPSSPP Free Battle: slot 0 read 100,0,-100 and slot 2 read 300,0,-100
+    // here, so |slot2 - slot0| = 200 units.
+    buildBattle();
+    setCtx(4, 42);
+    CHECK(oga::AT(&h), "attach for distance tests");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Locked on Fighter 3. Distance 200.") != nullptr,
+          "WhereAmI reads the lock-target distance from the fighter positions");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Locked on Fighter 3. Distance 200.") != nullptr,
+          "Status reads the lock-target distance");
+    putf(BTL_BASE + 2 * FSTRIDE + 0xB0, 400.0f);          // target moves 300 -> 400
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance 300.") != nullptr, "distance follows the moved target");
+    putf(BTL_BASE + 0xB0, 0.0f); putf(BTL_BASE + 0xB4, 0.0f); putf(BTL_BASE + 0xB8, 0.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance unreadable.") != nullptr,
+          "zeroed active-fighter position refuses the distance");
+    CHECK(strstr(SPOKEN[0], "Distance 300.") == nullptr && strstr(SPOKEN[0], "Distance 200.") == nullptr,
+          "no stale numeric distance after a refusal");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Distance") == nullptr, "WhereAmI omits an unreadable distance");
+    putf(BTL_BASE + 0xB0, NAN);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance unreadable.") != nullptr, "NaN position refuses the distance");
+    putf(BTL_BASE + 0xB0, 50000.0f); putf(BTL_BASE + 0xB4, 0.0f); putf(BTL_BASE + 0xB8, -100.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Distance unreadable.") != nullptr,
+          "out-of-arena position refuses the distance");
+
+    // ---- 4c. story-battle team-membership guard ----
+    // Arrangement read live in a story battle: slots 0/1 at 0 HP with no position and
+    // slots 2/3 alive. The target-derived rule would call the dead pair the player's
+    // team; the guard must fail closed instead.
+    buildBattle();
+    setCtx(4, 42);
+    setManager(BTL_BASE, 2);
+    setFighterAt(BTL_BASE, 0, 0, 30000, 0, 100000);
+    setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+    putf(BTL_BASE + 0xB0, 0.0f); putf(BTL_BASE + 0xB4, 0.0f); putf(BTL_BASE + 0xB8, 0.0f);
+    putf(BTL_BASE + FSTRIDE + 0xB0, 0.0f); putf(BTL_BASE + FSTRIDE + 0xB4, 0.0f);
+    putf(BTL_BASE + FSTRIDE + 0xB8, 0.0f);
+    CHECK(oga::AT(&h), "attach for story-arrangement guard");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Teams not identified.") != nullptr,
+          "story arrangement fails closed on the team sides");
+    CHECK(strstr(SPOKEN[0], "Your team") == nullptr, "empty pair not named as the player team");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "active") == nullptr && strstr(SPOKEN[0], "enemy") == nullptr,
+          "Status withholds roles when the sides are unknown");
+    // A wiped player pair that still holds measured positions (the Free Battle lose case)
+    // keeps its sides: the guard is about the empty-slot arrangement, not a knockout.
+    buildBattle();
+    setCtx(4, 30);
+    setFighterAt(BTL_BASE, 0, 0, 30000, 0, 100000);
+    setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+    CHECK(oga::AT(&h), "attach for wiped pair with positions");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Your team: Fighter 1, 0 percent, active.") != nullptr,
+          "positions keep the sides known after a player knockout");
+
+    // ---- 4d. story-battle SPARSE array (live-captured 2026-12-25, Dragon Walker) ----
+    // Story battle "Defeat Krillin!" (1v1): slots 0 and 2 populated, slots 1/3 empty
+    // at 0/0 HP. Live: slot 0 Goku 20600/30000 ki 40000/100000, slot 2 CPU Krillin
+    // 20000/20000 ki 56950/100000, manager target 2, timer 65535 (no limit), base
+    // 0x08FAFF20. The old "two ADJACENT plausible slots" rule missed this array and
+    // the reader said "Not in a battle".
+    buildBattle();
+    setCtx(4, 65535);
+    setFighterAt(BTL_BASE, 0, 20600, 30000, 40000, 100000);
+    put32(BTL_BASE + 0x70, 1);
+    put32(BTL_BASE + FSTRIDE + 0x08, 0);
+    put32(BTL_BASE + FSTRIDE + 0x14, 0); put32(BTL_BASE + FSTRIDE + 0x18, 0);
+    put32(BTL_BASE + FSTRIDE + 0x20, 0); put32(BTL_BASE + FSTRIDE + 0x24, 0);
+    setFighterAt(BTL_BASE, 2, 20000, 20000, 56950, 100000);
+    put32(BTL_BASE + 2 * FSTRIDE + 0x70, 3);
+    put32(BTL_BASE + 3 * FSTRIDE + 0x08, 0);
+    put32(BTL_BASE + 3 * FSTRIDE + 0x14, 0); put32(BTL_BASE + 3 * FSTRIDE + 0x18, 0);
+    put32(BTL_BASE + 3 * FSTRIDE + 0x20, 0); put32(BTL_BASE + 3 * FSTRIDE + 0x24, 0);
+    setManager(BTL_BASE, 2);
+    CHECK(oga::AT(&h), "attach for sparse story battle");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Battle. Your team: Fighter 1. Enemy team: Fighter 3. No time limit.") == 0,
+          "sparse story array found: target-derived sides (player 0/1, enemy 2/3), no limit");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strstr(SPOKEN[0], "Your team: Fighter 1, 68 percent, active.") != nullptr &&
+          strstr(SPOKEN[0], "Enemy team: Fighter 3, 100 percent.") != nullptr,
+          "sparse story WhereAmI names the lone active fighter on each side");
+    CHECK(strstr(SPOKEN[0], "Teams not identified.") == nullptr,
+          "sparse story battle does not fail closed");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Fighter 1, active: 20600 of 30000 health, 40000 of 100000 ki.") != nullptr &&
+          strstr(SPOKEN[0], "Fighter 3, enemy: 20000 of 20000 health, 56950 of 100000 ki.") != nullptr,
+          "sparse story Status reads both live slots");
+    // A sparse array whose target is an EMPTY slot is not trusted as the battle array.
+    setManager(BTL_BASE, 1);
+    put32(BTL_BASE + 0x14, 0); put32(BTL_BASE + 0x18, 0);
+    put32(BTL_BASE + 2 * FSTRIDE + 0x14, 0); put32(BTL_BASE + 2 * FSTRIDE + 0x18, 0);
+    CHECK(oga::AT(&h), "attach for sparse array with empty target");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0,
+          "sparse array with no live HP is refused");
 
     // The array MOVES between battles: the same reader finds it at another address.
     buildBattle(BTL_ALT);
@@ -449,6 +607,43 @@ int main(void) {
     resetSaid(); oga::FR();
     CHECK(NSPOKEN == 0, "timer cues do not repeat");
 
+    // ---- 5b. pre-fight intro calls (ctx state 3 -> 4) ----
+    buildBattle();
+    setCtx(3, 60);
+    CHECK(oga::AT(&h), "attach for intro");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Ready.") == 0, "state 3 speaks Ready");
+    oga::FR();
+    CHECK(NSPOKEN == 1, "Ready does not repeat");
+    // No combat bands or timer speech during the intro, even with critical HP and a low timer.
+    setFighterAt(BTL_BASE, 0, 1000, 30000, 0, 100000);
+    setCtx(3, 4);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "intro stays quiet on HP, ki and timer");
+    // Fight begins: Fight! then the battle summary.
+    setCtx(4, 60);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Fight!") == 0 &&
+          strcmp(SPOKEN[1],
+                 "Battle. Your team: Fighter 1 and Fighter 2. Enemy team: Fighter 3 and Fighter 4. 60 seconds left.") == 0,
+          "state 4 after intro speaks Fight! then the battle summary");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 0, "Fight! and the start line do not repeat");
+    // Entering directly at state 4 (a save loaded mid-fight) has no intro calls.
+    buildBattle();
+    setCtx(4, 42);
+    CHECK(oga::AT(&h), "attach for direct fight");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Battle. Your team:", 18) == 0,
+          "direct state 4 skips Ready and Fight");
+    // Pause/resume never replays the intro.
+    put32(BTL_BASE + 0x610, 8);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Battle paused.", 14) == 0, "paused line");
+    put32(BTL_BASE + 0x610, 0);
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle resumed.") == 0, "resume has no Fight!");
+
     // ---- 6. pause menu and resume ----
     buildBattle();
     CHECK(oga::AT(&h), "attach for pause test");
@@ -508,24 +703,168 @@ int main(void) {
     CHECK(strcmp(SPOKEN[0], "Result. You lose.") != 0 && strcmp(SPOKEN[0], "Result data unreadable.") == 0,
           "result state with no record refuses");
 
-    // ---- 8. field phase (unchanged) ----
+    // ---- 8. Dragon Walker field phase ----
+    // The predicate is the field screen layer (liveness) AND a plausible position triple
+    // (data sanity). Without the layer the triple alone is NOT field: the same addresses
+    // read plausible-looking constants on other screens.
     clearRam(); setFingerprints();
     putf(FIELD_POS, 1565.0f); putf(FIELD_POS + 4, -13.0f); putf(FIELD_POS + 8, 1153.0f);
-    resetSaid(); oga::FR();
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field.") == 0, "field entry announced");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field.") == 0, "field WhereAmI");
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0,
+          "a plausible triple without the field screen layer is not field");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    h.now_ms = 1000;
+    CHECK(oga::AT(&h), "attach for field");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker.") == 0, "field entry announced");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving.") == 0,
+          "field WhereAmI names the triple and that the player is not moving");
     resetSaid(); oga::CM(oga::Command::Status);
-    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Field. Position X 1565, Y minus 13, Z 1153.") == 0,
-          "field Status names the triple");
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
+                 "Field HUD not readable.") == 0,
+          "field Status speaks the triple and the HUD refusal");
+    // Field HUD numbers and objective bearing (live layout): WhereAmI and Status speak them.
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 &&
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
+                 "Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. "
+                 "Objective 283 units northeast.") == 0,
+          "field WhereAmI speaks live HUD numbers and the objective bearing");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Health 30000 of 30000. Ki 200 of 200. Senzu 2. "
+                 "Union stock 0. Objective 283 units northeast.") != nullptr,
+          "field Status speaks the same HUD numbers and objective");
+    // The compass word follows the bearing: due east and south-east.
+    setObjective(1, 1200.0f, 1000.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective 200 units east.") != nullptr, "objective bearing east");
+    setObjective(1, 1200.0f, 1200.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective 283 units southeast.") != nullptr, "objective bearing southeast");
+    // Objective marker inactive -> no objective line (and no refusal on Status).
+    setObjective(0, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective") == nullptr, "inactive objective marker is silent");
+    // Marker active but the player entity chain is broken -> honest refusal on Status.
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    put32(F_PLAYER + 0x08u, 0x0BADBAD0u);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective unreadable.") != nullptr &&
+          strstr(SPOKEN[0], "Health 30000") != nullptr,
+          "active objective with a broken player entity refuses but keeps HUD numbers");
+    // Marker position out of bounds -> refusal too.
+    setObjective(1, 99999.0f, 800.0f, 1000.0f, 1000.0f);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Objective unreadable.") != nullptr, "implausible marker refuses");
+    // HUD chain failures: active flag cleared, or a gauge current above its maximum.
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 0);
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr &&
+          strstr(SPOKEN[0], "Health") == nullptr, "inactive 1P panel refuses the HUD numbers");
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    put32(F_HUD_OUTER + 0x3C0u + 0x08u, 300);   // ki current > max (200)
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr, "ki above max refuses the HUD");
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    put32(F_HUD_MGR + 0x40u, 0x0BADBAD0u);       // manager vtable wrong
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr, "wrong manager vtable refuses");
+    // Field screen with the triple unreadable (live pause/map state) still speaks proven
+    // HUD numbers and objective; the position refusal stays honest in front of them.
+    clearRam(); setFingerprints(); setFieldLayer();
+    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4u, 0.0f); putf(FIELD_POS + 8u, -2305844658481135616.0f);
+    setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+    setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    CHECK(oga::AT(&h), "attach for field pause with HUD");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+          "Dragon Walker. Position unreadable. Health 30000 of 30000. Ki 200 of 200. Senzu 2. "
+          "Union stock 0. Objective 283 units northeast.") == 0,
+          "field pause keeps the position refusal and appends proven HUD/objective");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Position unreadable.") != nullptr &&
+          strstr(SPOKEN[0], "Health 30000 of 30000") != nullptr, "field pause Status too");
+    // Restore the original live-triple fixture for the following heading tests.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    CHECK(oga::AT(&h), "re-attach field for heading tests");
+    resetSaid(); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker.") == 0, "field re-entry announced");
+    // Heading: 15+ units of displacement commits a heading; map axes x east, z south.
+    resetSaid(); setFieldPos(1585.0f, -13.0f, 1153.0f); h.now_ms += 100; oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Moving east.") == 0, "east displacement speaks Moving east.");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Moving east.") != nullptr, "WhereAmI repeats the live heading");
+    // A heading change 100 ms later stays silent (the hysteresis: no chattering while turning).
+    resetSaid(); setFieldPos(1585.0f, -13.0f, 1125.0f); h.now_ms += 100; oga::FR();
+    CHECK(NSPOKEN == 0, "a direction change inside the 1.5 s guard stays silent");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Moving north.") != nullptr,
+          "WhereAmI already reports the new live heading");
+    // Still inside the 1.5 s window: heading stays live, no speech.
+    resetSaid(); h.now_ms += 800; oga::FR();
+    CHECK(NSPOKEN == 0, "fresh heading stays quiet while flying");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Moving north.") != nullptr, "heading still live within the window");
+    // After the guard: a fresh >=60 degree turn announces once.
+    resetSaid(); h.now_ms += 700; setFieldPos(1585.0f, -13.0f, 1155.0f); oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Moving south.") == 0,
+          "a real turn after the guard speaks the new direction once");
+    // Past the window with too little movement: stale, spoken as stale, then Stopped.
+    resetSaid(); h.now_ms += 1600; oga::FR();
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Stopped.") == 0, "heading going stale speaks Stopped.");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(strstr(SPOKEN[0], "Direction stale. Move to refresh.") != nullptr,
+          "stale heading is named stale, not repeated with confidence");
+    // Field pause / map overlay: the layer stays the field screen but the triple is garbage.
+    clearRam(); setFingerprints(); setFieldLayer();
+    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, -2305844658481135616.0f);
+    CHECK(oga::AT(&h), "attach for field pause");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "field screen with unreadable triple refuses as paused");
+    resetSaid(); oga::CM(oga::Command::Status);
+    CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "field pause refusal on Status too");
+    // Off-field garbage (no field layer) is not field.
     clearRam(); setFingerprints();
     putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, -2199023255552.0f); putf(FIELD_POS + 8, -9087579324416.0f);
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "exponent garbage is not field");
-    clearRam(); setFingerprints();
+    clearRam(); setFingerprints(); setFieldLayer();
     putf(FIELD_POS, NAN); putf(FIELD_POS + 4, 1.0f); putf(FIELD_POS + 8, 1153.0f);
+    CHECK(oga::AT(&h), "attach for NaN field");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "NaN is not field");
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0, "NaN triple refuses on the field screen");
+    // The camera-basis constant (-512, -32, -128) is never a world position.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(-512.0f, -32.0f, -128.0f);
+    CHECK(oga::AT(&h), "attach for camera constant");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "camera-basis constant is rejected");
+    // A field TRANSITION was captured live reading (0, 1592, 50944): garbage that the old
+    // bounds accepted. Both horizontal axes must be non-tiny and y bounded.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1.5e-36f, 1592.0f, 50944.0f);
+    CHECK(oga::AT(&h), "attach for transition garbage");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "transition garbage (0, 1592, 50944) is refused");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, 5000.0f, 1153.0f);
+    CHECK(oga::AT(&h), "attach for high-y garbage");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "y outside the altitude bound is refused");
+    // Main menu state seen live: layer is the main menu, triple reads (0,0,-2.5e38).
+    clearRam(); setFingerprints();
+    put32(FIELD_LAYER_PTR, FIELD_LAYER); put32(FIELD_LAYER + 0x40u, 0x08A84748u);
+    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, -2.5554538e38f);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "main menu with garbage triple is not field");
 
     // ---- 9. legacy menu sentinel and precedence ----
     clearRam(); setFingerprints();
@@ -565,7 +904,10 @@ int main(void) {
     resetSaid(); NLOGGED = 0;
     oga::CM(oga::Command::DumpState);
     CHECK(NSPOKEN == 0, "DumpState silent");
-    CHECK(NLOGGED == 7, "DumpState writes phase, four slots, stats and field lines");
+    CHECK(NLOGGED == 10, "DumpState writes phase, four slots, stats, field, HUD and story lines");
+    CHECK(NLOGGED > 8 && strstr(LOGGED[8], "DBZTT fieldhud valid=0") &&
+          strstr(LOGGED[8], "objState=0"), "dump field HUD/objective line");
+    CHECK(NLOGGED > 9 && strstr(LOGGED[9], "DBZTT story state=0"), "dump story line");
     CHECK(NLOGGED > 0 && strstr(LOGGED[0], "phase=battle") && strstr(LOGGED[0], "fingerprint=1") &&
           strstr(LOGGED[0], "base=0x0973CF20") && strstr(LOGGED[0], "target=2") && strstr(LOGGED[0], "sides=1"),
           "dump phase/base/target line");
@@ -575,6 +917,7 @@ int main(void) {
           "dump slot numbering");
     CHECK(NLOGGED > 6 && strstr(LOGGED[6], "plausible=0") && strstr(LOGGED[6], "alt 0x08B69E0C=1565.00 -13.00 1153.00"),
           "dump field lines");
+    CHECK(NLOGGED > 7 && strstr(LOGGED[7], "fieldgate screen=0 live=0"), "dump field gate line");
 
     // ---- 12. detach and re-attach ----
     resetSaid(); oga::DT();
@@ -739,13 +1082,13 @@ int main(void) {
             put32(0x08B63CD8u, layer);
             put32(layer + 0x40, 0x08A8E1E8u);
             put32(layer + 0x14, 0x0959BB80u);
-            put32(0x08E33C9C, cs);
+            put32(layer + 0x29Cu, cs);
             put32(cs + 0x78, (uint32_t) mode);
             put32(cs + 0x90, (uint32_t) sel);
             put32(cs + 0x9C, (uint32_t) customCur);
             put32(cs + 0x68, 0x08E33A74u);
             if (pname) pututf16(0x08E33A74u + 4u, pname); else put32(cs + 0x68, 0u);
-            put32(0x08E33CC0, 0x0959BD00u);
+            put32(layer + 0x2C0u, 0x0959BD00u);
             put32(0x0959BD00u + 0x90, 1);
         };
         buildCustSelect(1, 0, 0, "1111111111");
@@ -836,10 +1179,31 @@ int main(void) {
         buildLobbyFlow(1, 1, 17, "1111111111"); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Videl.") == 0, "training-flow roster row change");
         buildLobbyFlow(2, 1, 0, "1111111111");
+        put32(0x097CFA80u + 0x94u, 1);
         CHECK(oga::AT(&h), "attach for select form in lobby flow");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Form. Form 2.") == 0,
+              "lobby-flow select form names the form cursor");
+        put32(0x097CFA80u + 0x94u, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Form 3.") == 0,
+              "lobby-flow select form cursor change");
+        put32(0x097CFA80u + 0x78u, 3); put32(0x097CFA80u + 0x98u, 1);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Color. Color 2.") == 0,
+              "lobby-flow select color names the color");
+        put32(0x097CFA80u + 0x98u, 4); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range color cursor refuses");
+        // Select Form / Select Color sub-panels in the Customize flow are not reached
+        // live: the screen still refuses honestly.
+        buildCustSelect(2, 0, 0, "1111111111");
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
-              "lobby-flow select form refuses the menu key");
+              "customize-flow mode 2 is refused (not reached live)");
+        buildCustSelect(3, 0, 0, "1111111111");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+              "customize-flow mode 3 is refused (not reached live)");
         // An unknown layer vtable is not a menu.
         clearRam(); setFingerprints();
         put32(0x08B63CD8u, 0x08E33A00u);
@@ -976,6 +1340,28 @@ int main(void) {
               "lobby summary entry names OK?");
         buildFreeFlow(5, 0, 4, 0); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "1P.") == 0, "lobby summary row change");
+        // Select Form / Select Color in the Free Battle flow: modes 2 and 3, cursors at
+        // fc+0x94 (form) and fc+0x98 (color); measured live (dumps fm0..fm2, f_col).
+        buildFreeFlow(2, 0, 0, 0);
+        put32(0x09624040u + 0x94u, 0);
+        CHECK(oga::AT(&h), "attach for free battle select form");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Form. Form 1.") == 0,
+              "free battle select form entry names the form cursor");
+        put32(0x09624040u + 0x94u, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Form 3.") == 0,
+              "free battle select form cursor change");
+        put32(0x09624040u + 0x78u, 3); put32(0x09624040u + 0x98u, 1);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Select Color. Color 2.") == 0,
+              "free battle select color names the color");
+        put32(0x09624040u + 0x98u, 3); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Color 4.") == 0,
+              "free battle select color cursor change");
+        put32(0x09624040u + 0x94u, 6); put32(0x09624040u + 0x78u, 2);
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "out-of-range form cursor refuses");
         // MAP SELECT stage carousel: mode 7, static cursor 0x08E33E4C, 11 slots.
         buildFreeFlow(7, 0, 4, 0);
         put32(0x08E33E4Cu, 2);
@@ -1025,6 +1411,81 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
               "unknown free battle mode refuses");
+
+        // Customize 1..3 / Distribute D-Points screens (mode 0xFFFFFFFF, custom-panel
+        // cursor +0x9C = 0 Distribute, 1..3 Customize N). The stat gauges come from the
+        // layer-relative stat panel (+0x2D0): widget +0x74 attack, +0x78 defense,
+        // +0x7C technic; each widget maps its raw value through its pair table. The
+        // D-points panel is layer +0x2C8 (+0x2C4 pool, +0x2C8 now, +0x2CA ability limit).
+        auto buildCustomStat = [](int cc) {
+            clearRam(); setFingerprints();
+            uint32_t layer = 0x08E33A00u, cs = 0x095A0500u;
+            put32(0x08B63CD8u, layer);
+            put32(layer + 0x40, 0x08A8E1E8u);
+            put32(layer + 0x14, 0x0959BB80u);
+            put32(layer + 0x29Cu, cs);
+            put32(cs + 0x78, 0xFFFFFFFFu);
+            put32(cs + 0x9C, (uint32_t) cc);
+            uint32_t dp = 0x0959C000u, sp = 0x0959C4C0u;
+            put32(layer + 0x2C8u, dp);
+            put32(layer + 0x2D0u, sp);
+            put32(dp + 0x2B4u, 0);
+            put32(dp + 0x2C4u, 4555);
+            put16(dp + 0x2C8u, 0);
+            put8(dp + 0x2CAu, 2);
+            put32(0x08A7F708u, 0x08A80000u);
+            put8(0x08A80000u + 0x4D0Du, 0);
+            put16(0x08A764A0u, 10000);
+            uint32_t wtab = 0x09630000u;
+            uint32_t seg[4] = { 0x09631000u, 0x09631100u, 0x09631200u, 0x09631300u };
+            uint32_t widgets[4] = { 0x09650000u, 0x09650020u, 0x09650040u, 0x09650060u };
+            for (int i = 0; i < 4; i++) {
+                put32(wtab + (uint32_t) i * 8u, (uint32_t) i);
+                put32(wtab + (uint32_t) i * 8u + 4u, seg[i]);
+                put32(widgets[i], seg[0]);
+                put32(widgets[i] + 4u, wtab);
+                put32(widgets[i] + 8u, 0x09641000u + (uint32_t) i * 0x100u);
+                put32(widgets[i] + 0xCu, 4);
+                put32(sp + 0x70u + (uint32_t) i * 4u, widgets[i]);
+            }
+        };
+        buildCustomStat(3);
+        put32(0x09650020u, 0x09631200u);   // attack = key 2
+        put32(0x09650040u, 0x09631000u);   // defense = key 0
+        put32(0x09650060u, 0x09631100u);   // technic = key 1
+        CHECK(oga::AT(&h), "attach for customize stat screen");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Customize 3. Attack 2, defense 0, technique 1. Ability limit 2. "
+              "Character D-points 0 of 10000.") == 0,
+              "customize stat screen speaks the gauge values, ability limit and D-points");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Customize 3. Attack 2, defense 0, technique 1. Ability limit 2. "
+              "Character D-points 0 of 10000.") == 0,
+              "WhereAmI on the customize stat screen re-reads the values");
+        buildCustomStat(0);
+        CHECK(oga::AT(&h), "attach for distribute D-points screen");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+              "Distribute D-Points. D-points 4555. Ability limit 2. Character D-points 0 of 10000.") == 0,
+              "distribute D-points screen speaks the pool, ability limit and D-points");
+        // A gauge whose current value matches no pair refuses its value in words.
+        buildCustomStat(2);
+        put32(0x09650020u, 0);
+        CHECK(oga::AT(&h), "attach for unreadable stat gauge");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Customize 2. Stat values not readable.") == 0,
+              "unreadable stat gauge refuses the values in words");
+        // The old static CS/CU pointers are NOT consulted: a layer-relative context is
+        // required, so a fixture that only fills the old static fails closed.
+        buildCustomStat(3);
+        put32(0x08E33C9C, 0x095A0500u);
+        put32(0x08E33A00u + 0x29Cu, 0u);
+        CHECK(oga::AT(&h), "attach for layer-relative refusal");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "a missing layer-relative cs ctx refuses (old static ignored)");
     }
 
     // ---- 16. fighter identity: names from the game's own character -> name chain ----
@@ -1042,7 +1503,7 @@ int main(void) {
               strcmp(SPOKEN[0],
                      "Battle. Your team: Goku, 96 percent, active. Dr. Gero, 50 percent, partner. "
                      "Enemy team: Android #19, 95 percent. Saibamen, 42 percent. "
-                     "Locked on Android #19. 42 seconds left.") == 0,
+                     "Locked on Android #19. Distance 200. 42 seconds left.") == 0,
               "WhereAmI names every fighter and the lock target");
         resetSaid(); oga::CM(oga::Command::Status);
         CHECK(NSPOKEN == 1 &&
@@ -1051,7 +1512,7 @@ int main(void) {
                      "Dr. Gero, partner: 15000 of 30000 health, 1000 of 100000 ki. "
                      "Android #19, enemy: 28690 of 30000 health, 86060 of 100000 ki. "
                      "Saibamen, enemy: 12840 of 30000 health, 79920 of 100000 ki. "
-                     "Locked on Android #19. 42 seconds left.") == 0,
+                     "Locked on Android #19. Distance 200. 42 seconds left.") == 0,
               "Status names every fighter with exact health and ki");
 
         // Cues carry the real names: lock target, bands, knockout, partner down.
@@ -1095,7 +1556,7 @@ int main(void) {
         resetSaid(); NLOGGED = 0;
         oga::CM(oga::Command::DumpState);
         CHECK(NSPOKEN == 0, "named dump stays silent");
-        CHECK(NLOGGED == 7, "named dump keeps seven log lines");
+        CHECK(NLOGGED == 10, "named dump keeps ten log lines");
         CHECK(NLOGGED > 1 && strstr(LOGGED[1], "name=Goku") && strstr(LOGGED[2], "name=Dr. Gero") &&
               strstr(LOGGED[3], "name=Android #19") && strstr(LOGGED[4], "name=Saibamen"),
               "dump slot lines carry the resolved names");
@@ -1184,6 +1645,615 @@ int main(void) {
         CHECK(oga::AT(&h), "attach for stale named table");
         resetSaid(); oga::CM(oga::Command::WhereAmI);
         CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "stale named table with no battle context refuses");
+    }
+
+    // ---- 17. story scene reader (live-verified layout; docs/research/dbztt-story.md) ----
+    // Synthetic cutscene UI: layer -> dialogue node -> link node -> narration object, with
+    // the story message table as MSG_TABLES[1] and a planted story-script id run in RAM.
+    {
+        const uint32_t ST_LAYER = 0x08E22000u, ST_NODE = 0x08F10000u;
+        const uint32_t ST_LINK = 0x08F11000u, ST_NARR = 0x08F12000u;
+        const uint32_t ST_TABLE = 0x08C90000u, ST_STR = 0x08C94000u;
+        const uint32_t ST_MIN = 10000u, ST_MAX = 10050u;
+        const uint32_t ST_RUN = 0x08F20000u;   // planted script id run
+        uint32_t stCursor = 0;
+        auto beginStoryTables = [&]() {
+            beginNameTables();
+            put8(MTABLE, 100);            // live table header byte ('d'), checked by the story resolver
+            addMsg(1109, "Goku");
+            addMsg(1131, "Raditz");
+            put32(MSG_TABLES + 4u, ST_TABLE);
+            put8(ST_TABLE, 100);
+            put16(ST_TABLE + 2, (uint16_t) ST_MIN);
+            put16(ST_TABLE + 4, (uint16_t) ST_MAX);
+            put16(ST_TABLE + 8 + 4, 0);
+            stCursor = 0;
+        };
+        auto addStory = [&](uint32_t id, const char* text) {
+            put32(ST_TABLE + 0x48 + (id - ST_MIN) * 4u, 0x4000u + stCursor);
+            pututf16(ST_STR + stCursor, text);
+            stCursor += (uint32_t) (strlen(text) + 1) * 2u;
+        };
+        auto setStoryFrame = [&]() {
+            put32(0x08B63CD8u, ST_LAYER);
+            put32(ST_LAYER + 0x40u, 0x08AEC540u);
+            put32(ST_LAYER + 0x90u, ST_NODE);
+            put32(ST_NODE + 0x40u, 0x08AED040u);
+            put32(ST_NODE + 0x0Cu, ST_LINK);
+            put32(ST_LINK, ST_NARR);
+            put32(ST_NARR + 0x40u, 0x08AEE2F8u);
+            put32(ST_NARR + 0x44u, 0x08AEF150u);
+        };
+        auto setDialogue = [&](uint32_t nameId, uint32_t lineId) {
+            put32(ST_NODE + 0x18u, 0);   // live re-entry read 0 here while the box was showing
+            put32(ST_NODE + 0x90u, nameId);
+            put32(ST_NODE + 0x94u, lineId);
+            put32(ST_NARR + 0x98u, 0);
+        };
+        auto setNarration = [&](int count, uint32_t a, uint32_t b, uint32_t c) {
+            // Live narration pages clear the dialogue node's line/name ids (measured: the
+            // page dumps read node+0x90/0x94 = 0 while the narration box was showing).
+            put32(ST_NODE + 0x18u, 0);
+            put32(ST_NODE + 0x90u, 0);
+            put32(ST_NODE + 0x94u, 0);
+            put32(ST_NARR + 0x98u, (uint32_t) count);
+            put32(ST_NARR + 0x74u, a);
+            put32(ST_NARR + 0x78u, b);
+            put32(ST_NARR + 0x7Cu, c);
+        };
+        auto plantRun = [&]() {
+            for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 10010u + k);
+        };
+        auto buildStory = [&]() {
+            clearRam(); setFingerprints(); beginStoryTables();
+            addStory(10010, "Hello there.");
+            addStory(10011, "Next line.");
+            addStory(10012, "Third line.");
+            addStory(10020, "A long time ago...");
+            addStory(10021, "Goku set out on a journey.");
+            addStory(10022, "He met many people.");
+            { uint32_t start = stCursor; addStory(10023, "Where's he?"); put16(ST_STR + start + 5u * 2u, 0x2019u); }
+            addStory(10024, "Uh-oh, this is\nnot good...");
+            addStory(10025, "Last line.");
+            addStory(10040, "......");
+            addStory(10041, "\n \t\n");
+            plantRun();
+            setStoryFrame();
+        };
+
+        // No story box (field pause / map): the field layer is up but neither box is active.
+        buildStory();
+        setNarration(0, 0, 0, 0);
+        CHECK(oga::AT(&h), "attach for story no-box");
+        resetSaid(); oga::FR();
+        CHECK(strstr(SPOKEN[0], "Story") == nullptr, "no story box speaks no story line");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+              "field layer without a story box keeps the field pause refusal");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "outside a story scene the menu key is not a story command");
+        resetSaid(); oga::CM(oga::Command::NextUnactedAlly);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+              "re-read key outside a story scene repeats the current screen");
+
+        // Dialogue: entry says Story scene. then the line with the game's speaker name.
+        buildStory();
+        setDialogue(1109, 10010);
+        CHECK(oga::AT(&h), "attach for story dialogue");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
+              "story entry announces Story scene and the first named line");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "same story line stays quiet on later frames");
+
+        // Advancing to a new line speaks it once, with the new speaker.
+        setDialogue(1131, 10011);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Raditz: Next line.") == 0,
+              "new story line speaks with its own speaker");
+
+        // WhereAmI: line N of M from the planted run (10011 = line 2 of 16), then the line.
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 2 of 16.") == 0 &&
+              strcmp(SPOKEN[1], "Raditz: Next line.") == 0,
+              "WhereAmI reports line N of M and the current line");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene, line 2 of 16.") == 0,
+              "Status reports the story position too");
+
+        // Re-read key repeats the current line, High (no dedup).
+        resetSaid(); oga::CM(oga::Command::NextUnactedAlly);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Raditz: Next line.") == 0,
+              "re-read repeats the current story line");
+
+        // Menu keys preview adjacent script lines without changing what the game shows.
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Third line.") == 0,
+              "next previews the following line");
+        resetSaid(); oga::CM(oga::Command::MenuPrev);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Hello there.") == 0,
+              "previous previews the preceding line");
+        resetSaid(); oga::CM(oga::Command::MenuRight);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Third line.") == 0,
+              "right also previews the following line");
+        resetSaid(); oga::CM(oga::Command::MenuLeft);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Hello there.") == 0,
+              "left also previews the preceding line");
+        resetSaid(); setDialogue(1131, 10010); oga::FR();
+        resetSaid(); oga::CM(oga::Command::MenuPrev);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Start of story scene.") == 0,
+              "previous at the start refuses");
+        setDialogue(1131, 10025); oga::FR();
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "End of story scene.") == 0,
+              "next at the end refuses");
+
+        // Narration page: three active segments (the prologue page), joined in order.
+        setNarration(3, 10020, 10021, 10022);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "A long time ago... Goku set out on a journey. He met many people.") == 0,
+              "narration page joins its three active segments without a speaker");
+        // The trailing slots keep stale ids; only the count decides what is active.
+        setNarration(1, 10012, 10021, 10022);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Third line.") == 0,
+              "narration count 1 ignores the stale trailing slots");
+
+        // Newlines fold, the curly apostrophe stays UTF-8, control-only lines are skipped.
+        setNarration(1, 10024, 0, 0);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Uh-oh, this is not good...") == 0,
+              "newlines fold to spaces");
+        setNarration(1, 10023, 0, 0);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Where") && strstr(SPOKEN[0], "s he?") &&
+              strstr(SPOKEN[0], "\xE2\x80\x99") != nullptr,
+              "curly apostrophe encodes as UTF-8");
+        setDialogue(0, 10040);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "punctuation-only line is skipped, not spoken");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
+              "active box with an unreadable line refuses");
+        setDialogue(0, 10041);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "control-only line is skipped");
+        // Nameless dialogue (name id 0 / unresolvable) omits the speaker; bad narration slot refuses.
+        setDialogue(0, 10010);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[1], "Hello there.") == 0,
+              "unnamed dialogue box speaks the line with no speaker prefix");
+        setNarration(2, 10020, 7777, 0);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "narration page with an out-of-table id refuses silently");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
+              "bad narration slot refuses on Status");
+        setNarration(4, 10020, 10021, 10022);
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Story text not readable.") == 0,
+              "narration count above 3 refuses");
+
+        // Wrong vtables / layer: nothing is a story scene.
+        buildStory();
+        setDialogue(1109, 10010);
+        put32(ST_LAYER + 0x40u, 0x08A84748u);   // main menu layer, not the story layer
+        CHECK(oga::AT(&h), "attach for wrong story layer");
+        resetSaid(); oga::FR();
+        CHECK(strstr(SPOKEN[0], "Story") == nullptr, "wrong layer vtable is not a story scene");
+        buildStory();
+        setDialogue(1109, 10010);
+        put32(ST_NODE + 0x40u, 0x12345678u);
+        CHECK(oga::AT(&h), "attach for wrong story node");
+        resetSaid(); oga::FR();
+        CHECK(strstr(SPOKEN[0], "Story") == nullptr, "wrong node vtable is not a story scene");
+
+        // No planted script run: the line still speaks, position falls back honestly.
+        buildStory();
+        for (uint32_t k = 0; k < 16; k++) put32(ST_RUN + k * 4u, 0);
+        setDialogue(1109, 10010);
+        CHECK(oga::AT(&h), "attach for story without script run");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
+              "without a script run the position falls back to Story scene.");
+
+        // Re-entering a scene speaks its lines again (dedup key carries the scene serial).
+        buildStory();
+        setDialogue(1109, 10010);
+        CHECK(oga::AT(&h), "attach for story re-entry");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0, "first entry speaks");
+        setNarration(0, 0, 0, 0);   // leave the scene
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "leaving the scene is silent");
+        setDialogue(1109, 10010);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Story scene.") == 0 &&
+              strcmp(SPOKEN[1], "Goku: Hello there.") == 0,
+              "re-entering the same scene speaks the line again");
+
+        // Story text goes to the log channel in DumpState too.
+        resetSaid(); NLOGGED = 0;
+        oga::CM(oga::Command::DumpState);
+        CHECK(NSPOKEN == 0 && NLOGGED > 0, "story DumpState is silent and logs");
+        bool storyLog = false;
+        for (int i = 0; i < NLOGGED; i++) if (strstr(LOGGED[i], "DBZTT story state=2")) storyLog = true;
+        CHECK(storyLog, "story dump line carries the live state");
+    }
+
+    // ---- 18. tutorial / help popup ("About Mission") ----
+    {
+        const uint32_t TUT_PTR_ = 0x08AEF84Cu;
+        const uint32_t TUT_OBJ = 0x08E24000u;
+        auto buildTutorial = [&]() {
+            clearRam(); setFingerprints(); beginNameTables();
+            put8(MTABLE, 100);
+            addMsg(13, "About Mission");
+            addMsg(23, "When a number of missions are accomplished,\nstage is cleared.");
+            addMsg(24, "Press the START button at any time to confirm the current Mission.");
+            put32(TUT_PTR_, TUT_OBJ);
+            put32(TUT_OBJ + 0x40u, 0x08A762A8u);
+            put32(TUT_OBJ + 0x388u, 0xFFFFFFFFu);
+            put32(TUT_OBJ + 0x38Cu, 0xFFFFFFFFu);
+        };
+        auto setTutorial = [&](uint32_t titleId, uint32_t bodyId) {
+            put32(TUT_OBJ + 0x38Cu, titleId);
+            put32(TUT_OBJ + 0x388u, bodyId);
+        };
+
+        // Inactive page: ids -1/-1 -> no tutorial speech.
+        buildTutorial();
+        CHECK(oga::AT(&h), "attach for tutorial inactive");
+        oga::FR();   // absorb the initial phase line
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "inactive tutorial page is silent");
+
+        // Page 1 appears: title + body in one announcement, once.
+        setTutorial(13, 23);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: About Mission. When a number of missions are accomplished, stage is cleared.") == 0,
+              "tutorial page announces title and body");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "same tutorial page stays quiet");
+        // Page 2: body changes, title same -> new announcement.
+        setTutorial(13, 24);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: About Mission. Press the START button at any time to confirm the current Mission.") == 0,
+              "next tutorial page announces its new body");
+        // WhereAmI / Status / re-read all give the current page; field cues stay quiet.
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: About Mission. Press the START button at any time to confirm the current Mission.") == 0,
+              "WhereAmI reads the current tutorial page");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Tutorial: About Mission.") != nullptr,
+              "Status reads the current tutorial page");
+        resetSaid(); oga::CM(oga::Command::NextUnactedAlly);
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Tutorial: About Mission.") != nullptr,
+              "re-read repeats the tutorial page");
+        // Field position present but tutorial popup owns the screen: no movement chatter.
+        put32(0x08B63CD8u, 0x08E22000u);
+        put32(0x08E22000u + 0x40u, 0x08AEC540u);
+        putf(0x08B6A08Cu, 1568.0f); putf(0x08B6A090u, -6.0f); putf(0x08B6A094u, 1148.0f);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "field movement chatter is suppressed while a tutorial shows");
+
+        // Body-only page (title -1): speaks the body with no title prefix.
+        setTutorial(0xFFFFFFFFu, 23);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Tutorial: When a number of missions are accomplished, stage is cleared.") == 0,
+              "tutorial page without a title speaks the body only");
+
+        // Unreadable body id -> refusal, silent until asked.
+        setTutorial(13, 7777);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "tutorial page with an unresolvable body is silent");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Tutorial text not readable.") == 0,
+              "unreadable tutorial page refuses when asked");
+
+        // Wrong vtable: not a tutorial page.
+        buildTutorial();
+        setTutorial(13, 23);
+        put32(TUT_OBJ + 0x40u, 0x08AEC540u);
+        CHECK(oga::AT(&h), "attach for tutorial wrong vtable");
+        oga::FR();   // absorb the initial phase line
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "wrong tutorial vtable is silent");
+
+        // Leaving the page is silent and returns to the field reader.
+        buildTutorial();
+        setTutorial(13, 23);
+        CHECK(oga::AT(&h), "attach for tutorial leave");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Tutorial:") != nullptr, "tutorial speaks on entry");
+        setTutorial(0xFFFFFFFFu, 0xFFFFFFFFu);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "leaving the tutorial page is silent");
+    }
+
+    // ---- 19. mission title / objective list ----
+    {
+        const uint32_t MGR = 0x08E0D700u;
+        auto buildMission = [&]() {
+            clearRam(); setFingerprints(); beginNameTables();
+            put8(MTABLE, 100);
+            addMsg(66, "Find Gohan!!");
+            addMsg(67, "Head for Kame House!");
+            put32(0x08A7F708u, MGR);
+            put32(MGR + 0x4230u, 0);
+            // Live field screen: layer vtable plus a plausible position triple.
+            put32(0x08B63CD8u, 0x08E22000u);
+            put32(0x08E22000u + 0x40u, 0x08AEC540u);
+            putf(0x08B6A08Cu, 1568.0f);
+            putf(0x08B6A090u, -6.0f);
+            putf(0x08B6A094u, 1148.0f);
+        };
+        auto setMission = [&](uint32_t pack) { put32(MGR + 0x4230u, pack); };
+
+        // Mission starts on the field: screen line then mission line.
+        buildMission();
+        setMission(0x01u);   // byte 0 = 1 -> id 66
+        CHECK(oga::AT(&h), "attach for mission live");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 2 && strcmp(SPOKEN[0], "Dragon Walker.") == 0 &&
+              strcmp(SPOKEN[1], "Mission: Find Gohan!!") == 0,
+              "mission announced on the field after the screen line");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "unchanged mission stays quiet");
+
+        // Ordered list change: two objectives joined in order.
+        setMission(0x0201u);   // ids 66, 67
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 &&
+              strcmp(SPOKEN[0], "Mission: Find Gohan!! then Head for Kame House!") == 0,
+              "mission list change announces the ordered objectives");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 2 && strcmp(SPOKEN[0], "Mission: Find Gohan!! then Head for Kame House!") == 0,
+              "WhereAmI includes the mission line first");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN >= 2 && strcmp(SPOKEN[0], "Mission: Find Gohan!! then Head for Kame House!") == 0,
+              "Status includes the mission line first");
+
+        // Empty list: no mission line, cleared silently.
+        setMission(0u);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "cleared mission list is silent");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving.") == 0,
+              "with no mission WhereAmI is the field line alone");
+
+        // Unreadable id: fail closed.
+        setMission(0x99u);   // id 0xDA = 218, no text planted
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Mission text not readable.") == 0,
+              "unreadable mission id refuses when asked");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "unreadable mission id is not announced");
+    }
+
+    // ---- 20. host cue snapshot (CueSnapshot / Adapter::cue_snapshot) ----
+    {
+        oga::CueSnapshot cs{};
+        auto snap = [&]() {
+            cs = oga::CueSnapshot{};
+            cs.dist = 999.0f; cs.locked = true; cs.battle = true;   // junk to prove clearing
+            return a->cue_snapshot(&cs);
+        };
+
+        // Outside a battle and outside the field: fail closed, every field cleared.
+        clearRam(); setFingerprints();
+        CHECK(oga::AT(&h), "attach for cue refusal");
+        CHECK(!snap(), "cue refuses outside battle and field");
+        CHECK(!cs.battle && !cs.locked && !cs.field && cs.dist == 0.0f,
+              "a refused cue snapshot clears every field");
+
+        // ---- battle: lock beacon on the scaled synth band, no beep from a primed bar ----
+        buildBattle();
+        CHECK(oga::AT(&h), "attach for battle cues");
+        resetSaid(); oga::FR();
+        CHECK(snap(), "battle cue snapshot accepted");
+        CHECK(cs.battle && cs.locked && !cs.field, "battle lock beacon live");
+        // slot 0 (100,0,-100) to target slot 2 (300,0,-100): 200 units -> t=0.3103 ->
+        // 4 + 0.3103 * 41 = 16.72 on the synth band.
+        CHECK(cs.dist > 16.6f && cs.dist < 16.8f, "battle distance mapped onto the synth band");
+        CHECK(!cs.own_beep && !cs.foe_beep && !cs.focus_cue, "a primed battle raises no beeps");
+        CHECK(cs.foe_beep_hz == 0.0f && cs.own_beep_hz == 0.0f && cs.foe_beep_pan == 0.0f,
+              "silent one-shot fields carry zero hz and pan");
+        CHECK(snap() && !cs.foe_beep && !cs.own_beep, "one-shot events are consumed once");
+
+        // Enemy hit: target slot 2 28690 -> 15000 (fraction 0.5) => 300*4^0.5 = 600 Hz right.
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.foe_beep && !cs.own_beep, "enemy HP drop raises a foe beep");
+        CHECK(cs.foe_beep_pan > 0.79f && cs.foe_beep_pan < 0.81f, "foe beep panned right");
+        CHECK(cs.foe_beep_hz > 599.0f && cs.foe_beep_hz < 601.0f,
+              "foe beep pitch is the new health fraction");
+        CHECK(snap() && !cs.foe_beep, "foe beep sounds once");
+
+        // Player hit: active slot 0 29060 -> 7500 (fraction 0.25) => 200*4^0.25 = 282.8 Hz left.
+        setFighterAt(BTL_BASE, 0, 7500, 30000, 40040, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.own_beep && !cs.foe_beep, "own HP drop raises an own beep");
+        CHECK(cs.own_beep_pan < -0.79f && cs.own_beep_pan > -0.81f, "own beep panned left");
+        CHECK(cs.own_beep_hz > 282.5f && cs.own_beep_hz < 283.2f,
+              "own beep pitch is the new health fraction");
+
+        // Knockout is the floor of the foe range; partner down the floor of the own range.
+        setFighterAt(BTL_BASE, 2, 0, 30000, 86060, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.foe_beep && cs.foe_beep_hz > 299.0f && cs.foe_beep_hz < 301.0f,
+              "enemy knockout sounds at the foe range floor");
+        setFighterAt(BTL_BASE, 1, 0, 30000, 1000, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.own_beep && cs.own_beep_hz > 199.0f && cs.own_beep_hz < 201.0f,
+              "partner down sounds at the own range floor");
+
+        // Two drops on one frame: the lock target wins the foe beep, the active fighter the own.
+        buildBattle();
+        CHECK(oga::AT(&h), "attach for simultaneous drops");
+        oga::FR();                                              // prime the bars
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000); // target, 0.5 -> 600 Hz
+        setFighterAt(BTL_BASE, 3, 6000, 30000, 79920, 100000);  // other enemy, 0.2 -> 395.8 Hz
+        oga::FR();
+        CHECK(snap() && cs.foe_beep && cs.foe_beep_hz > 599.0f && cs.foe_beep_hz < 601.0f,
+              "the lock target's drop wins the frame's foe beep");
+        setFighterAt(BTL_BASE, 0, 15000, 30000, 40040, 100000); // active, 0.5 -> 400 Hz
+        setFighterAt(BTL_BASE, 1, 7500, 30000, 1000, 100000);   // partner, 0.25 -> 282.8 Hz
+        oga::FR();
+        CHECK(snap() && cs.own_beep && cs.own_beep_hz > 399.0f && cs.own_beep_hz < 401.0f,
+              "the active fighter's drop wins the frame's own beep");
+
+        // Ki full raises the gauge-full earcon (focus_cue) once, on the transition only.
+        buildBattle();
+        setFighterAt(BTL_BASE, 0, 30000, 30000, 100000, 100000);
+        CHECK(oga::AT(&h), "attach for ki-full cue");
+        resetSaid(); oga::FR();
+        CHECK(snap() && !cs.focus_cue, "ki full at priming is silent");
+        setFighterAt(BTL_BASE, 0, 30000, 30000, 50000, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && !cs.focus_cue, "ki drop is not an earcon");
+        setFighterAt(BTL_BASE, 0, 30000, 30000, 100000, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.focus_cue, "ki full raises the earcon");
+        CHECK(snap() && !cs.focus_cue, "the ki-full earcon sounds once");
+
+        // Unreadable target position: battle stays true, beacon silent (no lock).
+        buildBattle();
+        setFighterAt(BTL_BASE, 2, 28690, 30000, 86060, 100000);
+        putf(BTL_BASE + 2u * FSTRIDE + 0xB0u, 0.0f);
+        putf(BTL_BASE + 2u * FSTRIDE + 0xB4u, 0.0f);
+        putf(BTL_BASE + 2u * FSTRIDE + 0xB8u, 0.0f);
+        CHECK(oga::AT(&h), "attach for unreadable target position");
+        oga::FR();
+        CHECK(snap() && cs.battle && !cs.locked && cs.dist == 0.0f,
+              "an unreadable target position silences the lock beacon");
+
+        // Pause: no snapshot, and a pending beep is dropped rather than sounded late.
+        buildBattle();
+        CHECK(oga::AT(&h), "attach for pause silence");
+        oga::FR();                                              // prime
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000);
+        oga::FR();                                              // pending foe beep
+        put32(BTL_BASE + 0x610u, 8);
+        resetSaid(); oga::FR();                                 // pause: battle watch reset
+        CHECK(!snap() && !cs.battle, "a paused battle has no cue snapshot");
+        put32(BTL_BASE + 0x610u, 0);
+        resetSaid(); oga::FR();                                 // resume
+        CHECK(snap() && cs.battle && !cs.foe_beep,
+              "a hit that landed before the pause does not sound after it");
+
+        // Result screen: no snapshot.
+        buildBattle();
+        setResult(true, 94, 5, 3250, 12925, 129, 3208);
+        setCtx(7, 0);
+        CHECK(oga::AT(&h), "attach for result cue refusal");
+        oga::FR();
+        CHECK(!snap() && !cs.battle, "the result screen has no cue snapshot");
+
+        // Sides not identified (the dead-pair guard): no panned beeps.
+        buildBattle();
+        setFighterAt(BTL_BASE, 0, 0, 30000, 0, 100000);
+        setFighterAt(BTL_BASE, 1, 0, 30000, 0, 100000);
+        for (int i = 0; i < 2; i++) {
+            putf(BTL_BASE + (uint32_t) i * FSTRIDE + 0xB0u, 0.0f);
+            putf(BTL_BASE + (uint32_t) i * FSTRIDE + 0xB4u, 0.0f);
+            putf(BTL_BASE + (uint32_t) i * FSTRIDE + 0xB8u, 0.0f);
+        }
+        CHECK(oga::AT(&h), "attach for unidentified sides");
+        oga::FR();
+        setFighterAt(BTL_BASE, 2, 15000, 30000, 86060, 100000);
+        resetSaid(); oga::FR();
+        CHECK(snap() && cs.battle && !cs.foe_beep && !cs.own_beep,
+              "unidentified sides raise no panned beeps");
+
+        // ---- field: the objective marker as a positional beacon ----
+        clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+        setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
+        setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        h.now_ms = 2000;
+        CHECK(oga::AT(&h), "attach for field cue");
+        oga::FR();
+        CHECK(snap() && cs.field && cs.battle, "field cue snapshot accepted");
+        CHECK(cs.kind == 2, "field cue uses the destination timbre");
+        // marker (1200,800) from (1000,1000): dx=200, dz=-200 -> 283 units, 45 deg.
+        CHECK(cs.dist > 282.0f && cs.dist < 284.0f, "field cue distance is the real objective distance");
+        CHECK(!cs.heading_live && !cs.bearing_live, "no heading yet: heading_live is false");
+        CHECK(cs.elevation == 0, "a level objective has no elevation");
+        // Move east 20 units: heading 90 deg commits. From (1020,1000) to the marker
+        // (1200,800): dx=180, dz=-200 -> 42.0 deg, 269 units; relative bearing = 42 - 90
+        // -> 312.0 deg (ahead-right quadrant, pan right).
+        setObjective(1, 1200.0f, 800.0f, 1020.0f, 1000.0f);
+        h.now_ms += 100;
+        oga::FR();
+        CHECK(snap() && cs.heading_live && cs.bearing_live, "moving commits a heading");
+        CHECK(cs.bearing_deg > 311.0f && cs.bearing_deg < 313.0f,
+              "bearing is relative to the measured heading");
+        CHECK(cs.dist > 268.0f && cs.dist < 270.0f, "distance follows the player entity");
+        // Stale: no movement for past the stale window.
+        h.now_ms += 2000;
+        oga::FR();
+        CHECK(snap() && cs.field && !cs.heading_live && !cs.bearing_live,
+              "a stale heading is reported stale");
+        // Elevation: above/below the deadband and inside it.
+        h.now_ms += 100;
+        putf(F_OBJ_MGR + 0xA8E4u, 50.0f);
+        oga::FR();
+        CHECK(snap() && cs.elevation == 1, "objective above raises the up chirp");
+        putf(F_OBJ_MGR + 0xA8E4u, -50.0f);
+        oga::FR();
+        CHECK(snap() && cs.elevation == -1, "objective below raises the down chirp");
+        putf(F_OBJ_MGR + 0xA8E4u, 6.0f);
+        oga::FR();
+        CHECK(snap() && cs.elevation == 0, "inside the deadband is level");
+        // Marker gone -> silence; broken player entity -> silence.
+        setObjective(0, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        oga::FR();
+        CHECK(!snap() && !cs.field, "an inactive objective silences the field cue");
+        setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        put32(F_PLAYER + 0x08u, 0x0BADBAD0u);
+        oga::FR();
+        CHECK(!snap() && !cs.field, "a broken player entity silences the field cue");
+        // Tutorial popup and story box own the screen: silence while live.
+        setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+        {
+            const uint32_t TO = 0x08E24000u;
+            put32(0x08AEF84Cu, TO);
+            put32(TO + 0x40u, 0x08A762A8u);
+            put32(TO + 0x388u, 0xFFFFFFFFu);
+            put32(TO + 0x38Cu, 0xFFFFFFFFu);
+        }
+        oga::FR();
+        CHECK(snap() && cs.field, "an inactive tutorial page leaves the field cue live");
+        put32(0x08E24000u + 0x38Cu, 13);
+        oga::FR();
+        CHECK(!snap() && !cs.field, "a live tutorial popup silences the field cue");
+        put32(0x08E24000u + 0x38Cu, 0xFFFFFFFFu);
+        {
+            const uint32_t SL = 0x08E25000u, SN = 0x08E25100u, SLK = 0x08E25200u, SNR = 0x08E25300u;
+            put32(FIELD_LAYER_PTR, SL);
+            put32(SL + 0x40u, FIELD_VTABLE);
+            put32(SL + 0x90u, SN);
+            put32(SN + 0x40u, 0x08AED040u);
+            put32(SN + 0x0Cu, SLK);
+            put32(SLK, SNR);
+            put32(SNR + 0x40u, 0x08AEE2F8u);
+            put32(SNR + 0x44u, 0x08AEF150u);
+            put32(SN + 0x94u, 0);
+            put32(SNR + 0x98u, 0);
+        }
+        oga::FR();
+        CHECK(snap() && cs.field, "a closed story box leaves the field cue live");
+        put32(0x08E25100u + 0x94u, 11000);   // a dialogue line id -> box on screen
+        oga::FR();
+        CHECK(!snap() && !cs.field, "a live story box silences the field cue");
     }
 
     printf("%d checks, %d failed\n", n, fails);

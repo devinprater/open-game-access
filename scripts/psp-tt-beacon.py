@@ -95,44 +95,36 @@ def capture(path: str) -> bool:
 
 
 def locate(path: str):
-    """Return (bearing_deg, centre_x, centre_y, npix) or None. bearing 0 = up, + = clockwise."""
+    """Return (bearing_deg, centre_x, centre_y, npix) or None. bearing 0 = up, + = clockwise.
+
+    Uses the TEMPLATE ROTATION estimator from psp-tt-bearing.py. The old PCA
+    "sparse-perp" method in this file read a live RIGHT-pointing chevron as -168.8 deg
+    (see the docstring there); the template method validated 9/9 on known rotations of
+    the real glyph and reads the two live frames as +0.0 (up) and +90.0 (right).
+    """
+    bearing_mod = _bearing_module()
     im = Image.open(path).convert("RGB")
     a = np.asarray(im)
     r, g, b = a[:, :, 0].astype(np.int16), a[:, :, 1].astype(np.int16), a[:, :, 2].astype(np.int16)
     mask = (np.abs(r - FILL[0]) <= TOL) & (np.abs(g - FILL[1]) <= TOL) & (np.abs(b - FILL[2]) <= TOL)
     ys, xs = np.nonzero(mask)
-    if len(xs) == 0:
-        return None
-
-    xs = xs[::SAMPLE_STEP]; ys = ys[::SAMPLE_STEP]
-    n = len(xs)
-    if n < MIN_PX:
+    if len(xs) < MIN_PX:
         return None
     if xs.max() - xs.min() > MAX_EXTENT or ys.max() - ys.min() > MAX_EXTENT:
         return None
-
     xs = xs.astype(float); ys = ys.astype(float)
     cx, cy = float(xs.mean()), float(ys.mean())
-    dx = xs - cx; dy = ys - cy
-    sxx = float((dx * dx).mean()); syy = float((dy * dy).mean()); sxy = float((dx * dy).mean())
-    theta = 0.5 * math.atan2(2 * sxy, sxx - syy)          # major axis: through the wings
-    pvx, pvy = -math.sin(theta), math.cos(theta)          # perpendicular: the pointing axis
-    proj = dx * pvx + dy * pvy
-    lo, hi = float(proj.min()), float(proj.max())
-    if hi - lo < 1:
-        return None
+    b, err = bearing_mod.bearing_of_grid(bearing_mod.raster(xs, ys))
+    return b, cx, cy, int(len(xs))
 
-    # ⚠️ SCALE-INVARIANT apex tolerance. A fixed 12-pixel tolerance made the SAME glyph read
-    # differently at different rendered sizes: three by-eye-identical up-pointing glyphs read
-    # -101.4, +0.0 and +1.4 deg. Use a fraction of the projection range instead.
-    _span = max(1e-6, hi - lo)
-    def near(v, tol=0.12 * _span):
-        return int((np.abs(proj - v) < tol).sum())
 
-    apex_v = lo if near(lo) < near(hi) else hi            # sparse end = the tip
-    k = int(np.argmin(np.abs(proj - apex_v)))
-    bearing = math.degrees(math.atan2(xs[k] - cx, -(ys[k] - cy)))
-    return bearing, cx, cy, n
+def _bearing_module():
+    import importlib.util, os
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("psp_tt_bearing", os.path.join(here, "psp-tt-bearing.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 # ---------------------------------------------------------------- audio
@@ -198,7 +190,8 @@ def main():
     last_play = 0.0
     last_cue = None
     last_seen = time.time()   # "now" on startup, so the first tick waits a full --hold
-    prev_b = None             # previous bearing, for jump rejection
+    prev_b = None             # previous bearing (debug turn log)
+    _hist = []                # recent bearings for the circular median
     while True:
         if live and not capture(frame):
             if a.once:
@@ -234,15 +227,16 @@ def main():
             b, cx, cy, n = r
             b = ((b + 180) % 360) - 180
             off = abs(b)
-            # ⚠️ Reject single-frame jumps. The bearing occasionally flips by ~180 degrees for one
-            # frame (apex ambiguity): an audit of 24 live glyph frames found only two discrete
-            # readings, ~0 (22 frames, correct) and ~-101 (2 frames, flipped). The flip would produce
-            # exactly the "points the wrong way sometimes" symptom the user reported. A jump of
-            # >60 deg between consecutive frames, with no turn commanded, is noise -- ignore it.
-            if prev_b is not None and abs(((b - prev_b + 180) % 360) - 180) > 60.0:
-                if a.debug:
-                    print("#   bearing jump %+.0f -> %+.0f ignored (apex ambiguity)" % (prev_b, b))
-                b = prev_b
+            # Median filter over the last few readings (circular median) instead of a single
+            # prev-frame jump test: the old estimator had a discrete 180-degree ambiguity flip;
+            # the template estimator has not shown one, but a median still removes a lone bad
+            # reading without smearing a real turn. Window of 3.
+            _hist.append(b)
+            if len(_hist) > 3:
+                del _hist[0]
+            b = _bearing_module().angular_median(_hist)
+            if a.debug and prev_b is not None and abs(((b - prev_b + 180) % 360) - 180) > 60.0:
+                print("#   turn %+.0f -> %+.0f deg" % (prev_b, b))
             prev_b = b
 
             if abs(b) <= a.tol:

@@ -5,8 +5,9 @@ research log: the full record, with retractions; its older status blocks are sta
 This file is the MAP THE ADAPTER USES: every constant in `Core/dbztt_adapter.cpp`,
 how it was observed, and which grade of evidence stands behind it.
 
-Updated by the battle-reader card (2026-12-24), the menu card and the fighter-identity
-card (2026-12-24). The battle map below was measured
+Updated by the battle-reader card (2026-12-24), the menu card, the fighter-identity card,
+the Dragon Walker field card and the story/tutorial/mission card (2026-12-24). The battle
+map below was measured
 against a live PPSSPP 1.20.4 session driving Free Battle, Training and Dragon Walker
 from the existing save, with RAM dumps through the debugger and screenshots of the
 same instants. The identity map was measured the same way in a second session (two
@@ -297,9 +298,9 @@ Scoped negatives for identity:
   menu (entering it raises the game's WLAN-off dialog; Ad Hoc needs a peer and a
   WLAN switch this emulator session does not have), the VALUES of the MAP SELECT
   settings rows (Time Limit 60, Senzu 1/1, music title), Dragon Walker chapter
-  select, the Customize stat gauges (attack / defense / technic / DP), the tutorial
-  overlay pages, and the LOBBY summary's per-slot values (fighter name, CPU level,
-  team letter) refuse with `This menu is not tracked yet.` or are silent.
+  select, the Customize stat gauges (attack / defense / technic / DP), and the
+  LOBBY summary's per-slot values (fighter name, CPU level, team letter) refuse
+  with `This menu is not tracked yet.` or are silent.
   Menus read live: Main Menu (7 rows), 1P pause (6), post-battle menu (4), Battle
   Selection (3), Training mode menu (2), Yes/No confirm dialog, Customize submenu
   (2), Character Select (roster grid, Custom panel, team setup panel row), Free
@@ -307,9 +308,18 @@ Scoped negatives for identity:
   carousel (11 slots). The post-battle
   menu and the result screen share context state 7; the adapter announces the result
   line and then the post-battle menu row when `ui+0x810` holds a valid cursor.
-- **Story dialogue / current-line cursor**: unresolved; the resident script region
-  is not spoken from.
-- **Cue snapshot**: none yet (no host-side audio cue data).
+- **Story dialogue / current-line cursor**: READ LIVE (story card; see the story
+  section below). The resident script region is not spoken from; the live line is
+  read from the cutscene dialogue/narration objects and resolved from `MSG_TABLES[1]`.
+- **Tutorial / help pages**: READ LIVE (story card; see below). The field
+  "About ..." popup is read; tutorial pages shown inside battle screens were not
+  reached.
+- **Cue snapshot**: none yet (no host-side audio cue data). The Dragon Walker field
+  provides the player position and measured heading, the HUD numbers (health, ki,
+  senzu, union stock) and the objective distance/bearing from RAM (field-gaps card);
+  no positional audio cue is wired yet (the old chevron-bearing beacon stays
+  host-side/screenshot-based, though the objective RAM position makes a host cue
+  possible).
 - **Stats block meaning**: unresolved (see correction above).
 
 ## Adapter constants — `Core/dbztt_adapter.cpp`
@@ -330,6 +340,8 @@ Scoped negatives for identity:
 | `R_HEALTH` / `R_MAX_HIT` / `R_MAX_DMG` / `R_TOTAL_SCORE` / `R_ACQUIRED` / `R_TOTAL_PTS` | `+0x0C` / `+0x84` / `+0xFC` / `+0x1EC` / `+0x174` / `+0x1B0` |
 | `BATTLE_STATS` | `0x08B49000` (logged only) |
 | `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` |
+| `FIELD_LAYER_PTR` / `FIELD_VTABLE` | `0x08B63CD8` (static -> layer) / `0x08AEC540` (`layer+0x40`) |
+| `FIELD_HEADING_MIN_MOVE` / `FIELD_HEADING_STALE_MS` | `15.0` units / `1500` ms |
 | `FP_UI_NAME` / `FP_ROSTER` | `0x08A73AD0` / `0x08C85C82` |
 | `MENU_SENTINEL` | `0x3F800000` (legacy fixed array only) |
 | `LAYER_PTR` | `0x08B63CD8` (static -> active UI layer) |
@@ -406,18 +418,371 @@ a story battle remain scoped negatives. Critical/KO bands,
 partner-down, ki bands and the pause-resume line remain synthetic-only. Menu cursors
 and the stats block's meaning remain open (scoped negatives above).
 
-## Field (Dragon Walker flight) position
+## Dragon Walker field — measured map (field card, live-verified)
 
-| address | grade |
-|---|---|
-| `0x08B6A08C` | the field phase gate; live-this-session read 1575, -7, 1141 in the story overworld (alt copy 1556, -6, 1164) |
-| `0x08B69E0C` | second copy, logged only |
+Research record with measurements and scoped negatives: `docs/research/dbztt-field.md`.
 
-The objective position is not found in RAM; the chevron bearing estimator (~92%,
-discrete 180° flip) is not part of this adapter.
+- **Field predicate** = the active UI layer is the field screen AND the position triple is
+  plausible. `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (field screen
+  vtable, build-constant; live on field, pause and map; Main Menu is `0x08A84748`).
+  `WorldTriple(0x08B6A08C)`: finite, |x|,|z| <= 20000, |y| <= 1000, both horizontal axes
+  >= 1, and not the Q7 camera-basis constant (-512, -32, -128).
+- **Position `0x08B6A08C`** (player world position; rest-to-rest cross-validated; live:
+  1568, -6, 1148; 1435, -16, 1341). ⛔ **Intermittent while flying**: streaming into
+  another region reads (0, 1592, 50944), (0, 0, 0) or exponent garbage while the field
+  screen and chevron remain live, then recovers. The adapter refuses position when
+  unreadable ("Dragon Walker. Position unreadable.") and does not claim the game paused.
+- **Heading** — measured from recent positions; the game stores no facing. Map axes x east,
+  z south; north = -z. Commits at 15 units of displacement from an anchor; stale after
+  1.5 s; a direction change is announced only when >= 60 degrees off the last spoken
+  direction and >= 1.5 s since it; stopping speaks "Stopped."
+- **Field HUD values** — READ LIVE (field-gaps card, 2026-12-25; see the new section
+  at the end of this file). The field HUD outer layer is `R32(0x08AEF748)` (vtable
+  0x08AED3E8), manager at +0x104 (vtable 0x08AED7F8); HP current/max = 1P child
+  `+0x70/+0x74` (child at `R32(R32(mgr+0xA8))`, vtable 0x08AED5D0, back-link +0x84,
+  slot +0xEC = 0); gauges at `+0xB0` senzu (2 of 9), `+0xB4` ki (200 of 200), `+0xB8`
+  union stock (0 of 500000), each current at `+0x08` and max at `+0x0C`; active-slot
+  bytes at `R32(mgr+0xAC)`. The green badge 2 is `DW_SENZU_1P`, the blue orb 2 is the
+  `DW_SENZU` digit (sprite `02_2`), the yellow 0 is `BTL_UNION_1P`/`DW_UNIONSTOCK`.
+  The old "not located" note above is superseded.
+- **Mission title / objective list** — READ from the shared UI manager's packed list:
+  `mgr = R32(0x08A7F708)`; `pack = R32(mgr + 0x4230)`; four bytes, each 0 = empty or
+  message id `0x41 + byte` (count fixed at 4 by accessor `0x08A82534`; getter `0x08A824C8`).
+  The story script adds/removes entries through `0x08A8253C` / `0x08A825F4` (decompiled
+  callers `FUN_08849e4c` add / `FUN_08849cb8` remove), and the field pause banner renders
+  the same list (`0x08AD92D4` loop). Live: pack `0x00000001` -> id 66 "Find Gohan!!"
+  throughout the field, tutorial popup and field pause; cleared to 0 during the story
+  cutscenes. The adapter announces "Mission: <title>" when the list appears/changes on the
+  field, and WhereAmI/Status include "Mission: ..." (refusing "Mission text not readable."
+  for an id that does not resolve).
+- **Story lines / cutscene reader** — READ LIVE. Constants are build-constant; the object
+  addresses are heap and re-derived every call from a static pointer.
+  - Layer: `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (same field screen
+    layer as above).
+  - Dialogue box: `node = R32(layer+0x90)`; `R32(node+0x40) == 0x08AED040`. Speaker name
+    id at `node+0x90`, line id at `node+0x94` (0 = no dialogue box). ⛔ `node+0x18` is
+    NOT the active flag: it read `0x00010000` on the first session's Raditz line and `0`
+    on a re-entry session's identical line. The line id itself is the liveness signal
+    (cleared to 0 when the box closes or narration shows).
+  - Narration box: `link = R32(node+0x0C)`; `narr = R32(link)`; `R32(narr+0x40) ==
+    0x08AEE2F8` and `R32(narr+0x44) == 0x08AEF150`. Active segment count `narr+0x98`
+    (0..3); the page's ids at `+0x74`, `+0x78`, `+0x7C` — only the first `count` are
+    active; the trailing slots keep stale ids, so read the count, not the slots. Live:
+    prologue page count 3 -> 10907/10908/10909; chapter page count 1 -> 10916 then
+    10917; Raditz dialogue name 1131 ("Raditz") line 10913.
+  - Text: the story table is `MSG_TABLES[1]` (ids 10000..11208; header checked exactly
+    like `MsgTableValid`: byte0 100, u16 min/max, language base, offsets from +0x48,
+    offsets must be >= header size). Decoder: UTF-16LE, newlines/whitespace fold to one
+    space, control units and U+2026/U+00AE drop to space, other non-ASCII encoded UTF-8
+    (curly apostrophe U+2019 survives), a line with no letter/digit is skipped. Speaker
+    names resolve through any loaded table, strict ASCII.
+  - Line position "line N of M": the chapter's story ids sit in a contiguous run in the
+    loaded script (measured live run 10907..11062, 156 ids; a second copy at
+    0x08F9ECFC holds the same run). The adapter scans main RAM for aligned u32 words in
+    the story table's range, splits them into ascending-consecutive runs (non-id words
+    between records are ignored), requires a run of at least 2 (the dialogue node's own
+    +0x94 word would otherwise read as a one-line run), and reports the longest run
+    containing the current id. Cached until the id leaves the run or the attach/scene
+    changes. With no run found it says "Story scene." without a number.
+  - Speech: "Story scene." on entry, then each line as it changes (speaker prefix
+    "Speaker: line" when the node's name id resolves). WhereAmI/Status: "Story scene,
+    line N of M." then the line. NextUnactedAlly re-reads the line. MenuNext/MenuPrev
+    preview the adjacent script line without touching the game; past the block edges they
+    say "End of story scene." / "Start of story scene.". An active box whose id/text
+    cannot be read says "Story text not readable."
+- **Tutorial / help popup ("About Mission" pages)** — READ LIVE. Static `0x08AEF84C`
+  holds the page object (moves per session: 0x09A71280, 0x09A712C0); `R32(obj+0x40) ==
+  0x08A762A8`; title message id at `obj+0x38C` (13 = "About Mission"), body message id at
+  `obj+0x388` (23 = "When a number of missions are accomplished, stage is cleared.";
+  24 = "Press the START button at any time to confirm the current Mission."); inactive
+  page holds `0xFFFFFFFF` or 0. Decompiled renderer `FUN_08a39240` reads those two fields
+  and resolves them through the UI table. The adapter announces "Tutorial: <title>.
+  <body>" once per page change over the field map, suppresses field chatter while the
+  popup is up, and repeats/refuses on WhereAmI/Status/NextUnactedAlly ("Tutorial text not
+  readable.").
+- **Objective position / bearing** — READ LIVE (field-gaps card, 2026-12-25; see the
+  new section at the end). Marker at `R32(0x08A7F708)+0xA8E0` (4 floats; active byte
+  `+0xA8F0` = 1), player entity at `R32(R32(0x08AEF73C)+0x78)` (vtable 0x08AEA6C0,
+  position `+0x14/+0x18/+0x1C`). Live: marker (1610,0,1175), player (930,0,950) =
+  716 units east-southeast; after a 2.2 s stick-right leg the player entity reached
+  x 1231.5 and the answer became 440 units east-southeast. The old fixed-triple
+  negative is superseded for the objective (the old 0x08B6A08C position line is
+  unchanged).
+- **Objective chevron bearing** — the old PCA estimator read a live right-pointing frame as
+  -168.8 deg. `scripts/psp-tt-bearing.py` (template rotation, 61x61 up template) validated
+  9/9 on known rotations and reads live frames +0.0 (up) and +90.0 (right); used by
+  `psp-tt-beacon.py` with a 3-sample circular median. Not wired into the adapter (it reads
+  no pixels).
 
 ## Read-only
 
 The adapter only reads RAM and never writes it. The forced-WIN probe used the
 debugger to zero enemy HP solely to observe the game's WIN result screen; that was a
 research probe, not adapter behaviour.
+
+## Menu reader additions (t_bfeb2eb2; live-verified; docs/research/dbztt-menus.md)
+
+| constant | address / offset | meaning |
+|---|---|---|
+| `CS_CTX_REL` / `CU_CTX_REL` | `layer+0x29C` / `layer+0x2C0` | character-select ctx / Customize submenu ctx — ALWAYS layer-relative: the old statics `0x08E33C9C`/`0x08E33CC0` only matched a layer at `0x08E33A00` and read 0 when the layer moved to `0x08E33C00` |
+| `DP_PANEL_REL` / `STAT_PANEL_REL` | `layer+0x2C8` / `layer+0x2D0` | Customize D-points/ability panel (live `0x0959C000`), stat-gauge panel (live `0x0959C4C0`) |
+| `FORM_CUR` / `COLOR_CUR` | `+0x94` / `+0x98` on the Free Battle `fc` and lobby-flow `gc` contexts | Select Form cursor (0..5, FORM_MAX 6) / Select Color cursor (0..3, COLOR_MAX 4) |
+| `DP_POOL` / `DP_NOW` / `DP_LIMIT` | `+0x2C4` u32 / `+0x2C8` u16 / `+0x2CA` u8 on the D panel | apportioned D-points (4555) / Character D-Points now (0) / Ability Limit cap (2) |
+| `STAT_MGR_PTR` / `ABILITY_TBL` | `0x08A7F708` / `0x08A764A0` | D-point limit index source / ushort[6] limit table (10000,10000,10000,10000,15000,20000) |
+| gauge widget (`sp+0x70` dpoint, `+0x74` attack, `+0x78` defense, `+0x7C` technic) | `[0]` current segment ptr, `[1]` pair table, `[2]` node, `[3]` pair count | pair table maps raw stat value -> gauge segment pointer; reading the key whose value equals `[0]` gives the drawn stat number (FUN_08a3c458 / FUN_08a3c320) |
+| `VT_FREEBTL` mode 2 / 3 | `fc+0x78` | Select Form / Select Color in Free Battle flow (live `r9`, `f_c0`) |
+| `VT_LOBBYFLOW` mode 2 / 3 | `gc+0x78` | Select Form / Select Color in Training/lobby flow (dumps `t9`, `t14`) |
+| `VT_CHARSEL` mode `0xFFFFFFFF` | `cs+0x9C` 0..3 | Distribute D-Points (0) / Customize 1..3 stat screens (1..3) |
+| Color name table | message ids 496..499 | `Color 1`..`Color 4` (game's own labels) |
+
+Live grades: Free Battle form cursors 0/1/2 (`fm0..fm2`), color cursor 2 (`f_col`),
+Training form/color cursors (`t9`, `t14`), Customize 3 stats and Distribute D-Points
+(`cust3`, `dist1`) all speak the values seen on screenshots `fm1s`, `fm2s`, `f_c0`,
+`c_d2`, `d_l`, `b6`. Form NAMES and LOBBY per-slot values remain scoped negatives
+(see docs/research/dbztt-menus.md); MAP SELECT settings values, Multiplayer and
+menu tutorial overlays remain scoped negatives from the prior card. Host suite 373
+checks, 0 failed; live proof over the dumps above.
+
+
+## Battle completeness — positions, intro calls, distance, events (2026-12-25; docs/reverse-engineering/dbz-tenkaichi-tag-team.md)
+
+- **Fighter positions `+0xB0`** (slot `base + N*0x1A90 + 0xB0`, 3 floats) — LIVE-VERIFIED
+  in Free Battle: slot 0 `-221.5,-2.2,58.3` -> `-157.2,-66.5,189.5` -> `-85.9,-102.5,335.0`
+  -> `-2.5,-3.9,567.8` over 2 s; after the stick was driven slot 0 read `-3.3,-2.6,500.6`
+  and slot 2 `-4.0,0,502.0` -> `6.6,0,504.4` -> `16.3,0,513.8`. Absent slots read `0,0,0`
+  or NaN. The adapter rejects non-finite, out-of-arena (|x|,|z| > 20000, |y| > 2000) and
+  all-zero triples (`FighterPos`).
+- **In-fight distance** = 3D distance between the player's active fighter (`playerPair*2`)
+  and the lock target, from `+0xB0`. Status: `... Locked on <name>. Distance N.`;
+  unreadable position: `Distance unreadable.` (WhereAmI omits the distance instead).
+  Live sample during the intro: slot 0 `(-58.4,0,54.3)`, target slot 2 `(44.4,0,-68.3)`
+  = 160 units.
+- **Pre-fight intro: ctx state 3** — LIVE: entering Training -> Free Training, ctx
+  `0x09CC83C0` read state 3 for ~1.3 s (first run ~1.7 s) and then state 4. At state 3
+  the fighter array was already readable (base `0x0973CF20`, HP 30000/30000/40000/30000,
+  target 2,2, slot 3 position NaN). Adapter speaks `Ready.` in state 3, then `Fight!`
+  and the battle summary when state 4 starts. Entering directly at state 4 (save loaded
+  mid-fight) has no intro call; pause/resume never replays it.
+- **Story-battle team membership — scoped negative, fail-closed guard added.** The rule
+  (enemy pair = target / 2) stays; the earlier story-battle read (slots 2/3 live, 0/1 at
+  0 HP) is guarded: if the derived player pair has no live HP and no readable position
+  while the other pair is alive, `sidesKnown` is cleared -> `Teams not identified.`
+  Attempt to observe a story battle live: resumed the Dragon Walker temp session on the
+  field (mission `Find Gohan!!`), flew ~5 wraps along the chevron bearing-0 line, flew
+  closed loops (16 legs), dismissed the "About Buildings" tutorial (title 15, bodies
+  30..32), pressed every face/system button at the start position; the battle context
+  stayed 0, no encounter triggered. Story battle still NOT observed live.
+- **Guard-break / counter / ring-out — scoped negatives (not announced).** Battle UI
+  asset set read live (`0x08A72218..0x08A731E4`): HP/ki/senzu/hits/radar/defeat/resttime
+  only; `B30_BTL_ALERT_A_%02d`/`30_BTL_ALERT_B_%02d` are radar quadrant markers
+  (`FUN_089da0ac` -> `FUN_089d9be4` angle, 45/135/225/315 groups); `btl_hits_moji`/
+  `btl_hits01/02` are the combo hit counter (`FUN_089ea778`, vtable-called). Message
+  tables: "Counter" (599) and "Guard" (692) are move-list labels; 454..482 are mission
+  objective strings; 24059/24088 D-Item text. Battle state machine states 1..12
+  (`FUN_08857744`/`FUN_08858294`/`FUN_0885af2c`) expose no guard-break/counter/ring-out
+  flag read by the adapter. Combat action code was not exhaustively decompiled, so a
+  per-action voice trigger or action-id field could still exist.
+- **Constants**: `STATE_INTRO = 3`, `OFF_POS = 0xB0` (existing), `FighterPos`,
+  `FighterDistance`, `ActiveToTargetDistance`.
+- Host suite after this card: 398 checks, 0 failed (`scripts/dbztt-adapter-test.sh`).
+
+
+## Story-battle encounter trigger and team sides — LIVE (2026-12-25; see docs/reverse-engineering/dbz-tenkaichi-tag-team.md)
+
+### How a Dragon Walker mission starts its story battle (live, mission 66 -> 67 -> 68)
+
+- The mission title in the pause banner comes from the packed list `R32(0x08A7F708)+0x4230`
+  (each byte = msg id - 0x41): mission 66 `Find Gohan!!`, 67 `Head for Kame House!`,
+  68 `Defeat Krillin!`. The script natives `FUN_08849e4c` (add) / `FUN_08849cb8` (remove)
+  are called from the EBOOT event-script VM (records are `[u8 op][u8 flags][u16 argc][u32 args]`;
+  the loaded chapter script is at 0x08FFA03C and 0x08F9ECFC).
+- Every mission marks its spot twice: on the "See a Map" overlay as a pure-blue ring
+  (RGB 0,0,254) and in the 3D field as a glowing yellow ring (RGB ~248,200-248,40-80).
+  The map arrow (cyan RGB 40,236,255) is the player. Map/arrow calibration: stick right
+  -> arrow +x px, stick up -> arrow -y px, ~93 px/s at full stick, toroidal wrap period
+  ~1480 px on both axes.
+- Trigger sequence confirmed live:
+  1. mission 66: reaching the objective ring at the northeast city completed the mission
+     (pack 0x01 -> 0x02; the map ring moved to Kame House at map px ~783,317).
+  2. mission 67: arriving alone did NOT advance it. Flying into the yellow glow at Kame
+     House (around the giant turtle) shows a bottom-right X prompt; pressing CROSS opens
+     the talk event (story lines 10969..10992 then 10009/10010, closed by CROSS). The
+     mission then cleared (pack 2 -> 0) and mission 68 appeared (pack 3).
+  3. mission 68: the map ring moved east (~963,461). Reaching that objective started the
+     story battle: `ctx = R32(0x08A7B854) = 0x09C6A2C0`, state `+0x80` 3 -> 4, layer
+     vtable `0x08A710F8`. State 3 held an "About Battle" tutorial overlay; CROSS through
+     its pages moved 3 -> 4 and the live fight began (Goku vs CPU Krillin).
+- The `0x08B6A08C` triple is NOT a usable field position: it read 0/garbage while flying
+  and ~1561,-6,1155 at rest. Navigate by the map overlay arrow, not that triple.
+- The battle is started by the field objective/talk prompt; no separate random-encounter
+  spawn table was observed on this path.
+
+### Story battle layout (live RAM, state 4, two captured dumps)
+
+- Base `0x08FAFF20` (heap; lower than the Free Battle `0x0973xxxx` bases — scan the
+  whole 24 MiB). Manager `base-0x1A90 = 0x08FAE490`, lock target `+0x80/+0x84 = 2,2`.
+- Slots (sparse: slots 1/3 empty at 0/0 HP):
+  - slot 0: pno `+0x70` = 1, HP 27590/30000 -> 7650/30000 (Goku, player), ki 40000/100000
+  - slot 1: pno = 2, HP 0/0 (empty partner; its `+0xB0` holds a position)
+  - slot 2: pno = 3, HP 20000/20000 (Krillin, CPU enemy), ki 56950..100000/100000
+  - slot 3: empty (garbage)
+- Sides: target 2 -> enemy pair = target/2 = 1 -> slots 2/3; player pair 0 -> slots 0/1.
+  Confirmed by the live fight (Goku in slot 0 took CPU damage; HUD target "CPU Krillin").
+  `+0x70` player numbers agree: 1/2 = player side, 3 = CPU. `+0x04` and `+0x2C` are 0 on
+  every slot (no team field).
+- `+0xB0` positions read all-zero for the live slots in this story battle (only the empty
+  slot 1 had a value), so distance is honestly "Distance unreadable.".
+- Adapter fix: `LocateBase`/`ChainOk` now accept sparse arrays (>= 1 populated slot per
+  pair, manager target valid and, when 0..3, populated) — the old "two adjacent plausible
+  slots" rule missed the story 1v1 array and the reader said "Not in a battle". Real
+  live proof on two story dumps: "Battle. Your team: Goku. Enemy team: Krillin. No time
+  limit." and "Battle. Goku, active: 7650 of 30000 health, ... Krillin, enemy: 20000 of
+  20000 health ... Locked on Krillin. Distance unreadable. No time limit."
+  Host suite after this card: 405 checks, 0 failed (`scripts/dbztt-adapter-test.sh`).
+
+## Field HUD and objective direction (field-gaps card, live-verified 2026-12-25)
+
+Research record with the decompile path and the live measurements:
+`docs/research/dbztt-field.md`. Runtime modules in the Ghidra TTMOD project: `modules.bin`
+(0x08AA0000..0x08B60000, field HUD/overlay code) and `mod1.bin` (0x08A81000..0x08A9FFFF,
+map/party/manager code). Everything below is heap-resident behind static pointers and
+re-read every tick with a validation gate; no heap address is pinned.
+
+- **Field HUD chain** (live 2026-12-25: outer 0x0979D040, manager 0x0979D144, 1P child
+  0x097B8FC0):
+  - `R32(0x08AEF748)` -> outer layer; `+0x40` vtable `0x08AED3E8` (constructor
+    `FUN_08ad0894`); `+0x60` HUD layer vtable `0x08AECDC0`; manager at `+0x104`.
+  - Manager: `+0x40` vtable `0x08AED7F8` (constructor `FUN_08ad4cac`); `+0xA8` pointer
+    to two child panel pointers; `+0xAC` pointer to two active bytes (live 1,0);
+    `+0xB0` senzu gauge, `+0xB4` ki gauge, `+0xB8` union stock gauge.
+  - Child panel: `+0x40` vtable `0x08AED5D0` (constructor `FUN_08ad3118`); `+0x84`
+    back-link to the manager; `+0xEC` slot (0 = 1P); `+0x70` HP current, `+0x74` HP max.
+  - Gauge object (0x1C bytes): `+0x08` current/displayed (`FUN_08ad30e4`), `+0x0C`
+    clamp maximum (`FUN_08ad30f4`), `+0x00` target, `+0x10` secondary display, `+0x18`
+    animating flag. Manager update `FUN_08ad6098` animates all three via
+    `FUN_08ad300c`.
+  - Values come from the party-member entity through `FUN_08ad5d98` -> entity vtable
+    `+0xAC` -> stats at `entity+0x90` (HP `+0x94/+0x98`, ki floats `+0x9C/+0xA0`).
+    Senzu from `func_0x08a95c5c(vm,0x197)`; union stock from `func_0x08a82980()`.
+  - Live field values: HP 30000 of 30000, ki 200 of 200, senzu 2 of 9, union stock 0
+    of 500000, active slots 1,0. After pause/map and after flight they stayed valid.
+  - Visible badge mapping (LUI named-node trees + runtime positions): green circle 2
+    = `DW_SENZU_1P` (68,41, fill 2.0); blue orb 2 = `DW_SENZU` digit element (79,51,
+    layout doc `02_2`, value from the same senzu gauge); yellow 0 = `BTL_UNION_1P`
+    (12,46) with the `DW_UNIONSTOCK` bar (5,44); ki gauge = `DW_KIRYOKU` (342,0); HP
+    bar layers `DW_HP`/`DW_HP_A/B/C`. `DW_TEAM` is a layout node with no numeric feed
+    found in the HUD module (scoped negative).
+- **Objective marker**: `R32(0x08A7F708)+0xA8E0` four floats (x,y,z,w); byte `+0xA8F0`
+  is 1 while active. `FUN_08a82a2c` (mod1.bin) copies those floats for the See-a-Map
+  overlay; `FUN_08acb27c` uses them for the blue ring. Live mission 66: (1610,0,1175).
+- **Player entity**: `wm = R32(0x08AEF73C)`; `pe = R32(wm+0x78)`; `pe+0x08` vtable
+  `0x08AEA6C0`; world position `pe+0x14/+0x18/+0x1C`. Live start (930,0,950); after
+  left stick x=1.0 for 2.2 s it read (1231.5,0,950) (the map's own coordinate source;
+  the old 0x08B6A08C triple read 1558,-5,1190 over the same move and is not the
+  player).
+- **Adapter behavior**: `FieldHudSnap` (valid only when every chain link validates and
+  values stay in bounds: HP max 1..1000000, ki max 1..100000, senzu max 1..99, union
+  max 1..10000000, current <= max) and `ObjSnap` (state 0 no marker, 1 active but
+  unreadable, 2 live bearing). WhereAmI and Status append ` Health N of M. Ki N of M.
+  Senzu N. Union stock N.` and ` Objective N units <16-point compass>.`; when the field
+  layer is active but the old position triple is unreadable (live pause/map), the
+  proven HUD/objective values are appended after `Dragon Walker. Position unreadable.`.
+  Status refuses ` Field HUD not readable.` and ` Objective unreadable.`; WhereAmI
+  omits unproven extras. An inactive marker (byte not 1) speaks no objective line.
+- **Live proof (`dbztt-live-proof`)**:
+  - dump `d4_field` (field): `Dragon Walker. Position X 1664, Y minus 23, Z 1180. Not
+    moving. Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716
+    units east-southeast.`
+  - dumps `d5_pause`/`d6_map` (pause/map): `Dragon Walker. Position unreadable. Health
+    30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+    east-southeast.` (Status; WhereAmI takes the existing menu precedence and says
+    `Menu.`).
+  - dump `d8_fly` (after 2.2 s stick right): `... Objective 440 units east-southeast.`
+  - LOG line: `DBZTT fieldhud valid=1 hp=30000/30000 ki=200/200 senzu=2 union=0
+    active=10 objState=2 dist=440 dir=east-southeast bearing=120.7`.
+- **Host suite**: `scripts/dbztt-adapter-test.sh` 421 checks, 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 419);
+  `scripts/audit-adapter-speech.py --check` 16 files, 0 violations.
+- **Remaining limits**: the position line still uses the 0x08B6A08C triple (the
+  validated entity position is the honest replacement, recorded as a follow-up); the
+  objective bearing is horizontal 2D and is announced on WhereAmI/Status, not
+  automatically as it changes; there is one marker position (multiple objective list
+  entries share it); no host audio cue yet.
+
+## Host cue snapshot (cue-snapshot card, live-verified 2026-12-25)
+
+The adapter's trailing `cue_snapshot` slot is `dbztt::CueSnapshotFill`. It fills only
+existing `oga::CueSnapshot` fields (Core/adapter.h), so both hosts' synths render it
+unchanged: iOS `Sources/OpenGameAccess/CueSynth.swift`, Android
+`app/src/main/java/com/devin/opengameaccess/PspCueSynth.kt` (both fed through
+`Core/pokecore.cpp`'s one-snapshot-per-frame `CueSnap`; Android's `PspSessionJNI.cpp`
+packs the same poll).
+
+Mapping and constants (`Core/dbztt_adapter.cpp`):
+- Battle (`ctx` state 4, cached array base, not paused, >= 2 slots): `battle=true`;
+  when the player pair's active slot and the lock target both have readable +0xB0
+  positions, `locked=true` and `dist` = the real 3D distance mapped linearly from
+  `CUE_BATTLE_NEAR_UNITS` 20 to `CUE_BATTLE_FAR_UNITS` 600 onto the synth's lock band
+  `CUE_SYNTH_NEAR_UNITS` 4 .. `CUE_SYNTH_FAR_UNITS` 45 (the synth's native band is
+  Dissidia's; live TT lock distances measured 68, 80, 160, 500, 611, so the real value
+  would saturate at 45 — MKU precedent). The synth plays a centred 660 Hz pulse at
+  1.6..11 Hz across that band. No lock / unreadable position -> `locked=false` ->
+  host state 1 -> silence.
+- One-shot events (raised in `BattleCues`, consumed and CLEARED by the first poll that
+  accepts the battle snapshot; reset with the battle watch, so a paused hit never
+  sounds after resume): any HP DROP sets a hit beep whose pitch is
+  `HealthPitch(lo, hi, cur, max) = lo * (hi/lo)^frac` of the damaged fighter's NEW
+  health: enemies 300..1200 Hz (`CUE_FOE_*`) panned +0.8 right, the player's pair
+  200..800 Hz (`CUE_OWN_*`) panned -0.8 left. Knockout lands on the floor (foe 300 Hz,
+  own/partner 200 Hz); the lock target wins a same-frame foe drop, the active fighter
+  an own drop. When sides are not identified (the dead-pair guard) no panned beeps are
+  raised. Ki becoming full raises `focus_cue` (the gauge-full earcon) beside the
+  existing "Ki full." line. First sighting of each slot primes its previous HP silently.
+- Field (field screen layer vtable, no story box or tutorial popup, objective state 2
+  with both positions valid): `field=true`, `kind=CUE_FIELD_KIND` 2 (the host's
+  destination/city timbre, 780 Hz base), `dist` = the real objective distance (host
+  field band 60..2500; live 440..716), `bearing_deg` = objective bearing MINUS the
+  heading measured from the validated player entity (`ReadPlayerPos`, world manager
+  -> +0x78 -> vtable 0x08AEA6C0 -> +0x14), normalised to 0..360 (0 ahead, +90 right).
+  Heading tracker: anchor 15 units of displacement (`FIELD_HEADING_MIN_MOVE`), stale
+  after 1500 ms (`FIELD_HEADING_STALE_MS`), reset when the field screen is not active,
+  so a later field visit cannot inherit an anchor. `heading_live` and `bearing_live`
+  go false when stale (host centres the pan). `elevation` from marker y - player y
+  with a 10-unit deadband. The field beacon keeps sounding on the field pause and
+  See-a-Map overlays (marker and player entity remain valid there, live dumps d5/d6);
+  it is silent when the marker is inactive/unreadable, the player entity chain fails,
+  or a story box (dialogue line or narration page) or tutorial popup is live.
+- The cue snapshot never scans: battle uses `g_baseCache` only (OnFrame's LocateBase
+  result; 0 -> refuse) and the field reads are the same few static-pointer chains the
+  speech path validates. Cheap enough for a per-frame poll.
+- Platform wiring: the per-game Settings allowed-list in both apps was missing dbztt
+  (`GameSettings.swift` / `GameSettings.kt` supportedSettings) — added, so the Battle
+  cue sounds row appears in the game's settings panel. Global default remains OFF.
+- Platform note: the shipped field synth's comment says a stale heading has neutral
+  pitch, but its code computes liveBearing=0 -> ahead=+1, giving the ahead pitch
+  (+10%) and brightness (+20%) with pan centred. Measured: stale heading with a 206.6
+  degree stored bearing rendered 858 Hz centred (fresh would be 710 Hz, pan -0.45).
+
+Live evidence (PPSSPP 1.20.4, ULUS10537):
+- Running session, Dragon Walker field (`live_c1..c3`): c1 player (1231.5,0,950)
+  marker (1610,0,1175) -> `field=1 kind=2 dist=440.0 bearing=120.7 headingLive=0`
+  (absolute bearing, no heading yet). After 1.8 s stick right: player (1474.5,0,950),
+  heading east -> `dist=263.0 bearing=58.9 headingLive=1` (objective abs 148.9 - 90).
+  After 1.6 s stick down (south): player (1474.5,0,1166), heading 180 -> `dist=136.0
+  bearing=273.8 headingLive=1` (objective abs 93.8 - 180 = -86.2).
+- Archived dumps: d4_field `dist=716 bearing=108.3 headingLive=0`; d7_fly -> d8_fly
+  (player x 930 -> 1231.5 east) `dist=440 bearing=30.7 headingLive=1`; d3_field
+  (About Buildings tutorial popup live) refused; d5_pause/d6_map same objective values
+  as the field (documented behaviour).
+- Battle dumps: battle.bin `locked=1 dist=7.42` (real 68); t25 `dist=45.0` (real 611);
+  tgt3 `dist=8.22` (real 80); t42 -> t25-to-t42 real drop produced `ownBeep hz=672.4
+  pan=-0.80`; train.bin `focus=1` on a ki-full transition in the dump sequence.
+- Rendered bytes (`scripts/dbztt-cue-render.cpp` mirror of the shipped synth +
+  `scripts/dbztt-cue-analyze.py` Goertzel): see docs/research/dbztt-adapter-gaps.md
+  evidence grades (660 Hz beacon 8.15/11.0 Hz, 600 Hz foe right, 282.8 Hz own left,
+  1560 Hz earcon centre, pause rms 0; field 781 Hz hard left, 858 Hz ahead 8.94 Hz,
+  716 Hz behind-left 3.15 Hz, stale 858 Hz centred).
+
+Host suite: `scripts/dbztt-adapter-test.sh` 476 checks, 0 failed; test-strength floor
+474; speech audit 16 files, 0 violations; `gen-android-library.sh --check` ok.
+

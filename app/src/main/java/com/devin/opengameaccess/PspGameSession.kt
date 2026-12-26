@@ -27,10 +27,11 @@ import java.io.File
  * session's behavior is untouched by this file's existence; the launcher
  * keeps the two apart by the picked file's extension.
  *
- * ⛔ THE READER IS THE NATIVE HOST'S, DRIVEN FROM HERE (stage 4). The
- * PSP game adapters (Dissidia, Birth by Sleep, Mortal Kombat:
- * Unchained, DBZ: Another Road) attach in PspAdapterHost.cpp, which
- * selects by DISC_ID at load and owns the oga::Host; this session's
+ * ⛔ THE READER IS THE SHARED CORE'S, DRIVEN FROM HERE (stage 4, now
+ * through pokecore). The PSP game adapters (Dissidia, Dissidia 012,
+ * Birth by Sleep, Mortal Kombat: Unchained, DBZ: Another Road, DBZ:
+ * Tenkaichi Tag Team) attach through the shared registry in
+ * Core/adapters.cpp, selected by DISC_ID at load; this session's
  * part is the lifecycle around it: the shared speech bridge is
  * registered with the host when a session lands, readiness is polled
  * once a frame in [runFrame], pad presses are forwarded as adapter
@@ -90,11 +91,13 @@ object PspGameSession {
 
     /**
      * The most the drain lets written audio run ahead of the track's
-     * playback head, in frames (~100 ms at [AUDIO_RATE]). The bound
+     * playback head, in frames (~50 ms at [AUDIO_RATE]). The bound
      * that keeps a press's sound a press's sound and not a late echo
-     * of it: see [audioLoop].
+     * of it: see [audioLoop]. Measured 3,200 frames (~98 ms) steady on
+     * device 2026-12-25 with a ~0.5 s perceived lag on the phone
+     * speakers; halved here beside the core ring cut in psp_core.cpp.
      */
-    private const val AUDIO_MAX_LEAD_FRAMES = AUDIO_RATE / 10
+    private const val AUDIO_MAX_LEAD_FRAMES = AUDIO_RATE / 20
 
     /** One drain read, in frames (~31 ms): the lead bound's granularity. */
     private const val AUDIO_CHUNK_FRAMES = 1024
@@ -889,6 +892,25 @@ object PspGameSession {
             return toWrite
         }
 
+        // Keep the track fed with silence while the core's ring is dry.
+        // The emulation clock rides the Compose frame signal, so opening a
+        // settings screen or any window transition stops the core for as
+        // long as it is up (measured on device 2026-12-25: a 46 s pause
+        // while Devin switched the speech engine). Writing nothing then
+        // leaves the AudioTrack empty, AudioFlinger disables it for an
+        // underrun and its head freezes; on return the session had to force
+        // a write and flush+replay. Silence keeps the track alive and the
+        // lead bound caps how much of it can sit ahead of the next sound.
+        fun writeSilence(maxFrames: Int): Int {
+            val n = minOf(maxFrames, AUDIO_CHUNK_FRAMES)
+            if (n <= 0) return 0
+            java.util.Arrays.fill(buffer, 0, n * 2, 0)
+            PspCueSynth.render(buffer, n)
+            track.write(buffer, 0, n * 2, AudioTrack.WRITE_BLOCKING)
+            audioFramesWritten += n
+            return n
+        }
+
         // The loop's one pause: false when interrupted, which every
         // caller treats as the session ending.
         fun sleepBriefly(): Boolean = try {
@@ -970,10 +992,14 @@ object PspGameSession {
                 if (!sleepBriefly()) break
                 continue
             }
-            // Under the bound: feed the track. A dry ring sleeps
-            // briefly rather than spinning a processor on an empty
-            // queue — it refills as frames run.
-            if (drainChunk(Int.MAX_VALUE) == 0 && !sleepBriefly()) break
+            // Under the bound: feed the track. A dry ring gets
+            // silence up to the bound (see writeSilence) rather than
+            // an empty track AudioFlinger would disable; when the bound
+            // is already reached it sleeps a moment until the head
+            // frees room or the ring refills.
+            if (drainChunk(Int.MAX_VALUE) == 0) {
+                if (writeSilence((AUDIO_MAX_LEAD_FRAMES - lead).toInt()) <= 0 && !sleepBriefly()) break
+            }
         }
     }
 
