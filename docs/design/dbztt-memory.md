@@ -932,3 +932,37 @@ narrative is at the end of `docs/research/dbztt-menus.md`.
   `probe_lobby2` Raditz/CPU Normal, `probe_lobby3` Random/team B/CPU Normal, `battle_tut`
   About Battle Page 1 of 8, `name0` Name 1111111111, `ne_short` Name 11111111,
   `mp_enter` the WLAN-off message.
+
+
+## On-device confirmation (Android emulator, 2026-12-26)
+
+Current main (`4dcb477`) built locally and run on the Android 14 x86_64 emulator (API 34)
+with the measured save `ULUS10537DAT0` (DATA.BIN sha1 `909e599f`). Same values as the
+PPSSPP dumps, now read by the phone build:
+
+- Field Where Am I: `Mission: Find Gohan!!` and `Dragon Walker. Position X 930, Y 0,
+  Z 950. Direction stale. Move to refresh. Health 30000 of 30000. Ki 200 of 200. Senzu 2.
+  Union stock 0. Objective 716 units east-southeast.`
+- Mission / tutorials on field entry: `Mission: Find Gohan!!`; `Tutorial: About Mission.
+  ... Page 1 of 10.`; `Tutorial: About Movement. ... Page 6 of 10.` (page 9 of 10 also).
+- Story: `Story scene, line 6 of 156.` and `line 12 of 156.`; narration line ids resolve
+  (`Eventually, after a fierce battle at the 23rd World Tournament, ... However...`); named
+  dialogue from the game's nameplate (`Raditz: Just as I thought, ...`, `Goku: Hey,
+  Gohan!! Where are you!? Where'd you go!? Uh-oh, this is not good...`); `Moving
+  south-east.` announced once at the story-to-field transition.
+- Main Menu: 7 rows mapped as before; live cursor index (`Main Menu. Option, 7 of 7.`,
+  `... Battle Selection, 2 of 7.`, etc.); `Confirm. Yes or No. No/Yes is selected.`
+- Dragon Walker chapter select: `Dragon Walker chapter select. Chapter 1. Unknown Warrior
+  from Another Planet.` (the screen itself answered `This menu is not tracked yet.` on
+  entry).
+- Battle (title attract demo): names (`Goku and Teen Gohan` / `Cell and Cell Jr.`), lock-on
+  changes, timer callouts, `below half` / `critical` / `knocked out`, `Ki low/full/empty`,
+  `Ready.`, `Fight!`, `Post-battle menu. Rematch, 1 of 4.`
+- Not tracked on device: the Dragon Walker field pause menu (Return to Game, See a Map,
+  Customize, Return to Main Menu) — `Menu rows are not tracked yet.`
+- Environment notes (not adapter): current build memstick is nested
+  (`files/ppsspp-memstick/ppsspp-memstick/PSP/SAVEDATA`); saves pushed as root need
+  `chcon -R u:object_r:app_data_file:s0:c193,c256,c512,c768` (the app's categories) or
+  PPSSPP lists them as Corrupted Data. Emulator ran on the x86_64 IR interpreter at 25-80
+  fps. Evidence: `C:/Users/Public/dbztt-work/evidence/android/` (local).
+

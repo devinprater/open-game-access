@@ -36,7 +36,8 @@ the current code and the live docs it links. Companion records:
   negatives).
 - 6. App integration: DONE on iOS and Android — the command allowlists, library text and
   this map ship in the same commit; shipped in v0.6.10 with CI-built IPA and APK on the
-  tag. OPEN: on-device speech check (no phone has run this reader).
+  tag. On-device speech check: DONE on an Android x86_64 emulator (2026-12-26, see the
+  last section); a physical phone, TalkBack's screen-reader path and iOS remain open.
 
 ## Status after the battle-completeness card (2026-12-25)
 
@@ -513,4 +514,75 @@ from the tag, downloaded back, and checked on the downloaded bytes:
   `OpenGameAccess-v0.6.10-dbztt.ipa` and `OpenGameAccess-v0.6.10-dbztt.apk` with the
   same sha256 values above.
 
-Still not proven on hardware: no phone has run the dbztt reader yet.
+Still not proven on hardware: no phone has run the dbztt reader yet. (Emulator run
+2026-12-26: see the last section — real reader speech was observed on Android, not on a phone.)
+
+
+## On-device speech check — Android emulator (2026-12-26)
+
+Run: current `main` at `4dcb477` built locally with `scripts/android-build-local.sh`
+(APK 114,807,512 bytes, sha256
+`e511c86a20b5b2df2ba29afe617d69ab012fe1471d561ff5491e0644bbed43a8`), installed on the
+Android 14 (API 34, x86_64, google_apis) emulator `test34`, with the Tag Team CSO picked
+through the app's SAF picker and the measured save `ULUS10537DAT0` (DATA.BIN sha1
+`909e599f`) in the app's memstick. PPSSPP ran on the x86_64 IR interpreter (`PSP core:
+IR interpreter (JIT not engaged)`), measured 25-80 fps — usable, not locked real-time.
+TalkBack was off, so speech went through the app's TextToSpeech bridge
+(`com.google.android.tts`); every line below is the app's own `[speech] say|queue:`
+logcat line (tag `PokemonAccess`). The shipped v0.6.10 APK was run first and showed the
+same reader behaviour.
+
+Observed on-device speech (verbatim logcat):
+
+- Session: `Game started.`, `Not in a battle.` (dbztt attached, ULUS10537).
+- Battle (title attract demo): `Ready.`, `Fight!`, `Battle. Your team: Goku and Teen
+  Gohan. Enemy team: Cell and Cell Jr.. 45 seconds left.`, `Locked on Cell.`, `Locked on
+  Cell Jr..`, `30 seconds left.`, `10 seconds left.`, `Cell Jr. below half.`, `Cell Jr.
+  critical.`, `Cell Jr. knocked out.`, `Ki empty.`, `Ki low.`, `Goku below half.`,
+  `Post-battle menu. Rematch, 1 of 4.` (v0.6.10 spoke the same family: `Battle. Your
+  team: Vegeta and Trunks (Sword). Enemy team: Dr. Gero and Android #19. 45 seconds
+  left.`, `Locked on Android #19.`, `Locked on Dr. Gero.`, `Ki low.`).
+- Menus after loading the save: `Main Menu. Dragon Walker, 1 of 7.`; on D-pad changes
+  `Main Menu. Battle Selection, 2 of 7.`, `Main Menu. Free Battle, 3 of 7.`, `Main Menu.
+  Multiplayer, 4 of 7.`, `Main Menu. Option, 7 of 7.`; `Confirm. Yes or No. No is
+  selected.` / `Confirm. Yes or No. Yes is selected.`; `Dragon Walker chapter select.
+  Chapter 1. Unknown Warrior from Another Planet.`; then `Dragon Walker.`, `Story
+  scene.`
+- Story: narration pages (`Eventually, after a fierce battle at the 23rd World
+  Tournament, he defeated King Piccolo, who wanted world domination... He had brought
+  peace back to the world... However...`), `Story scene, line 6 of 156.`, `Raditz: Just
+  as I thought, the creatures here are still alive... That Kakarot...`, `Goku: Hey,
+  Gohan!! Where are you!? Where'd you go!? Uh-oh, this is not good...`, `Story scene,
+  line 12 of 156.`, and `Moving south-east.`
+- Field: `Mission: Find Gohan!!`, `Tutorial: About Mission. Missions are given at a
+  stage. When the mission is completed the story progresses, Page 1 of 10.`, `Tutorial:
+  About Movement. Use the analog stick to move your Character. Page 6 of 10.`, and Where
+  Am I: `Mission: Find Gohan!!` then `Dragon Walker. Position X 930, Y 0, Z 950.
+  Direction stale. Move to refresh. Health 30000 of 30000. Ki 200 of 200. Senzu 2.
+  Union stock 0. Objective 716 units east-southeast.`
+- Where Am I on the title screen: `Not in a battle.`
+
+On-device findings (new gaps, recorded honestly):
+
+- The Dragon Walker field pause menu (Return to Game, See a Map, Customize, Return to
+  Main Menu) is NOT tracked: opening it is silent and a D-pad move answers `Menu rows are
+  not tracked yet.`
+- The Dragon Walker chapter select screen itself answered `This menu is not tracked yet.`
+  when entered; the reader's own `Dragon Walker chapter select. Chapter 1. ...` line was
+  spoken when the stage was confirmed.
+- The attract-demo battle re-spoke the full `Battle. ... N seconds left.` lineup as the
+  timer fell (45, 41, 40, 39, 26, 14, 13, 11, 6, 5, 3 seconds left); v0.6.10 spoke the
+  lineup once per battle.
+- After visiting Settings or Games with readers while a PSP game runs, the header shows
+  `Game screen / No game loaded` while the session keeps running and the game stays
+  controllable (cosmetic header state).
+- Emulator run notes (environment, not adapter): in the current build the memstick is
+  nested (`files/ppsspp-memstick/ppsspp-memstick/PSP/SAVEDATA`); files pushed as root need
+  `chcon -R u:object_r:app_data_file:s0:<app categories>` or PPSSPP lists the save as
+  Corrupted Data (SELinux `avc: denied { open }` on PARAM.SFO).
+- Not proven: iOS (no simulator VoiceOver run), a physical phone, TalkBack's
+  screen-reader path (was off), and the cue tones (emulator has no audio output).
+
+Evidence (local): `C:/Users/Public/dbztt-work/evidence/android/` — README, 12 screenshots
+and logcat captures.
+
