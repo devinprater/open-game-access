@@ -6022,5 +6022,5 @@ Chronological note. Full narrative and exact scoped negatives: `docs/research/db
   `DATA.BIN.bak` (sha1 909e599f...) afterwards; PPSSPP stopped and the temporary task
   removed.
 - **Gates.** Host suite 567 checks 0 failed (`scripts/dbztt-adapter-test.sh`); test-strength
-  floor raised (567 sites); speech audit 0 violations; Android library check matches a
+  floor raised (565 sites); speech audit 0 violations; Android library check matches a
   regenerated file (unchanged registry); live proof over the archived and fresh dumps.
