@@ -101,7 +101,7 @@ static int fails = 0, n = 0;
 // The measured addresses (live-verified in PPSSPP; docs/design/dbztt-memory.md).
 static const uint32_t FBASE = 0x0973CEE0u, FSTRIDE = 0x1A90u;   // LEGACY fixed array
 static const uint32_t FP_UI_NAME = 0x08A73AD0u, FP_ROSTER = 0x08C85C82u;
-static const uint32_t STATS = 0x08B49000u, FIELD_POS = 0x08B6A08Cu, FIELD_ALT = 0x08B69E0Cu;
+static const uint32_t STATS = 0x08B49000u, FIELD_POS = 0x08B6A08Cu, FIELD_ALT = 0x08B69E0Cu;  // legacy triples, logged only
 static const uint32_t FIELD_LAYER_PTR = 0x08B63CD8u, FIELD_LAYER = 0x08F004C0u, FIELD_VTABLE = 0x08AEC540u;
 static const uint32_t CTX_PTR = 0x08A7B854u, UI_PTR = 0x08A7B850u;
 static const uint32_t CTX = 0x09CD4C00u;        // measured session address; read via CTX_PTR
@@ -117,12 +117,23 @@ static void setFingerprints(void) {
 }
 // The Dragon Walker field screen layer: the live field layer (0x08F004C0) carries
 // vtable 0x08AEC540 at +0x40 (measured live; docs/design/dbztt-memory.md).
+// Objective marker + player entity chain (live layout: shared UI manager 0x08A7F708 stores
+// the marker at +0xA8E0 and its active byte at +0xA8F0; static 0x08AEF73C -> world manager
+// whose +0x78 is the player entity, vtable 0x08AEA6C0, position at +0x14/+0x18/+0x1C).
+// The player entity is the adapter's field position and heading source.
+static const uint32_t F_OBJ_MGR = 0x09750000u, F_WORLD_MGR_PTR = 0x08AEF73Cu;
+static const uint32_t F_WORLD_MGR = 0x09760000u, F_PLAYER = 0x09761000u;
 static void setFieldLayer(void) {
     put32(FIELD_LAYER_PTR, FIELD_LAYER);
     put32(FIELD_LAYER + 0x40u, FIELD_VTABLE);
 }
+// The old 0x08B6A08C / 0x08B69E0C triples are diagnostic-only fixtures now: setFieldPos
+// plants the validated player entity chain (world manager -> +0x78 -> vtable -> +0x14).
 static void setFieldPos(float x, float y, float z) {
-    putf(FIELD_POS, x); putf(FIELD_POS + 4u, y); putf(FIELD_POS + 8u, z);
+    put32(F_WORLD_MGR_PTR, F_WORLD_MGR);
+    put32(F_WORLD_MGR + 0x78u, F_PLAYER);
+    put32(F_PLAYER + 0x08u, 0x08AEA6C0u);
+    putf(F_PLAYER + 0x14u, x); putf(F_PLAYER + 0x18u, y); putf(F_PLAYER + 0x1Cu, z);
 }
 // Dragon Walker field HUD chain (live layout: static 0x08AEF748 -> outer vtable 0x08AED3E8,
 // manager at +0x104 vtable 0x08AED7F8, child panel vtable 0x08AED5D0, gauges at +0xB0/
@@ -152,11 +163,8 @@ static void setFieldHud(int hp, int hpMax, int ki, int kiMax, int senzu, int uni
     put32(gk + 0x08u, (uint32_t) ki);    put32(gk + 0x0Cu, (uint32_t) kiMax);
     put32(gu + 0x08u, (uint32_t) uni);   put32(gu + 0x0Cu, 500000);
 }
-// Objective marker + player entity chain (live layout: shared UI manager 0x08A7F708 stores the
-// marker at +0xA8E0 and its active byte at +0xA8F0; static 0x08AEF73C -> world manager whose
-// +0x78 is the player entity, vtable 0x08AEA6C0, position at +0x14/+0x18/+0x1C).
-static const uint32_t F_OBJ_MGR = 0x09750000u, F_WORLD_MGR_PTR = 0x08AEF73Cu;
-static const uint32_t F_WORLD_MGR = 0x09760000u, F_PLAYER = 0x09761000u;
+// Objective marker on the shared UI manager (the player entity chain constants are above,
+// beside setFieldPos so the field-position fixture uses the same chain the adapter reads).
 static void setObjective(int flag, float ox, float oz, float px, float pz) {
     put32(0x08A7F708u, F_OBJ_MGR);
     putf(F_OBJ_MGR + 0xA8E0u, ox); putf(F_OBJ_MGR + 0xA8E4u, 0.0f);
@@ -704,14 +712,13 @@ int main(void) {
           "result state with no record refuses");
 
     // ---- 8. Dragon Walker field phase ----
-    // The predicate is the field screen layer (liveness) AND a plausible position triple
-    // (data sanity). Without the layer the triple alone is NOT field: the same addresses
-    // read plausible-looking constants on other screens.
-    clearRam(); setFingerprints();
-    putf(FIELD_POS, 1565.0f); putf(FIELD_POS + 4, -13.0f); putf(FIELD_POS + 8, 1153.0f);
+    // The predicate is the field screen layer (liveness) AND the validated player entity
+    // position (world manager -> +0x78 -> vtable 0x08AEA6C0 -> +0x14, bounded). Without
+    // the layer the entity alone is NOT field; without the entity the field layer refuses.
+    clearRam(); setFingerprints(); setFieldPos(1565.0f, -13.0f, 1153.0f);
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0,
-          "a plausible triple without the field screen layer is not field");
+          "a valid player entity without the field screen layer is not field");
     clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
     h.now_ms = 1000;
     CHECK(oga::AT(&h), "attach for field");
@@ -720,21 +727,23 @@ int main(void) {
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving.") == 0,
-          "field WhereAmI names the triple and that the player is not moving");
+          "field WhereAmI names the player entity position and that the player is not moving");
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 &&
           strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
                  "Field HUD not readable.") == 0,
-          "field Status speaks the triple and the HUD refusal");
+          "field Status speaks the player entity position and the HUD refusal");
     // Field HUD numbers and objective bearing (live layout): WhereAmI and Status speak them.
+    // setObjective repositions the player entity, so re-attach to reset the heading anchor.
     setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
     setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
+    CHECK(oga::AT(&h), "re-attach at the objective fixture player position");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(NSPOKEN == 1 &&
-          strcmp(SPOKEN[0], "Dragon Walker. Position X 1565, Y minus 13, Z 1153. Not moving. "
+          strcmp(SPOKEN[0], "Dragon Walker. Position X 1000, Y 0, Z 1000. Not moving. "
                  "Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. "
                  "Objective 283 units northeast.") == 0,
-          "field WhereAmI speaks live HUD numbers and the objective bearing");
+          "field WhereAmI speaks the player entity position, live HUD numbers and the objective bearing");
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Health 30000 of 30000. Ki 200 of 200. Senzu 2. "
                  "Union stock 0. Objective 283 units northeast.") != nullptr,
@@ -750,13 +759,15 @@ int main(void) {
     setObjective(0, 1200.0f, 800.0f, 1000.0f, 1000.0f);
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(strstr(SPOKEN[0], "Objective") == nullptr, "inactive objective marker is silent");
-    // Marker active but the player entity chain is broken -> honest refusal on Status.
+    // Marker active but the player entity chain is broken -> honest refusal on Status:
+    // position and objective cannot be proven, so the proven HUD numbers stay alone.
     setObjective(1, 1200.0f, 800.0f, 1000.0f, 1000.0f);
     put32(F_PLAYER + 0x08u, 0x0BADBAD0u);
     resetSaid(); oga::CM(oga::Command::Status);
-    CHECK(strstr(SPOKEN[0], "Objective unreadable.") != nullptr &&
-          strstr(SPOKEN[0], "Health 30000") != nullptr,
-          "active objective with a broken player entity refuses but keeps HUD numbers");
+    CHECK(strstr(SPOKEN[0], "Position unreadable.") != nullptr &&
+          strstr(SPOKEN[0], "Health 30000") != nullptr &&
+          strstr(SPOKEN[0], "Objective") == nullptr,
+          "broken player entity refuses position and withholds the objective but keeps HUD numbers");
     // Marker position out of bounds -> refusal too.
     setObjective(1, 99999.0f, 800.0f, 1000.0f, 1000.0f);
     resetSaid(); oga::CM(oga::Command::Status);
@@ -775,8 +786,9 @@ int main(void) {
     put32(F_HUD_MGR + 0x40u, 0x0BADBAD0u);       // manager vtable wrong
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(strstr(SPOKEN[0], "Field HUD not readable.") != nullptr, "wrong manager vtable refuses");
-    // Field screen with the triple unreadable (live pause/map state) still speaks proven
-    // HUD numbers and objective; the position refusal stays honest in front of them.
+    // Field pause / See-a-Map overlay (live d5_pause / d6_map): the old 0x08B6A08C triple
+    // is garbage there, but the player entity and HUD/objective stay valid, so the honest
+    // answer is the true player position plus the proven HUD/objective numbers.
     clearRam(); setFingerprints(); setFieldLayer();
     putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4u, 0.0f); putf(FIELD_POS + 8u, -2305844658481135616.0f);
     setFieldHud(30000, 30000, 200, 200, 2, 0, 1);
@@ -784,11 +796,12 @@ int main(void) {
     CHECK(oga::AT(&h), "attach for field pause with HUD");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
-          "Dragon Walker. Position unreadable. Health 30000 of 30000. Ki 200 of 200. Senzu 2. "
-          "Union stock 0. Objective 283 units northeast.") == 0,
-          "field pause keeps the position refusal and appends proven HUD/objective");
+          "Dragon Walker. Position X 1000, Y 0, Z 1000. Not moving. "
+          "Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. "
+          "Objective 283 units northeast.") == 0,
+          "field pause reports the valid player entity position and proven HUD/objective");
     resetSaid(); oga::CM(oga::Command::Status);
-    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Position unreadable.") != nullptr &&
+    CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Position X 1000, Y 0, Z 1000.") != nullptr &&
           strstr(SPOKEN[0], "Health 30000 of 30000") != nullptr, "field pause Status too");
     // Restore the original live-triple fixture for the following heading tests.
     clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
@@ -821,26 +834,61 @@ int main(void) {
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(strstr(SPOKEN[0], "Direction stale. Move to refresh.") != nullptr,
           "stale heading is named stale, not repeated with confidence");
-    // Field pause / map overlay: the layer stays the field screen but the triple is garbage.
+    // Field screen with the player entity chain broken (transition / leaving the field):
+    // position is refused honestly; the layer vtable alone never classifies the field.
     clearRam(); setFingerprints(); setFieldLayer();
-    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, -2305844658481135616.0f);
-    CHECK(oga::AT(&h), "attach for field pause");
+    CHECK(oga::AT(&h), "attach for field without a player entity");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
-          "field screen with unreadable triple refuses as paused");
+          "field layer with no player entity refuses position");
     resetSaid(); oga::CM(oga::Command::Status);
     CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
-          "field pause refusal on Status too");
-    // Off-field garbage (no field layer) is not field.
-    clearRam(); setFingerprints();
-    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, -2199023255552.0f); putf(FIELD_POS + 8, -9087579324416.0f);
+          "field entity refusal on Status too");
+    // Each link of the entity chain fails closed: world manager pointer, player pointer,
+    // class vtable, and the bounded position check.
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    put32(F_WORLD_MGR_PTR, 0);
+    CHECK(oga::AT(&h), "attach for missing world manager");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "exponent garbage is not field");
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "missing world manager pointer refuses position");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    put32(F_WORLD_MGR + 0x78u, 0);
+    CHECK(oga::AT(&h), "attach for missing player entity");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "missing player entity pointer refuses position");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1565.0f, -13.0f, 1153.0f);
+    put32(F_PLAYER + 0x08u, 0x0BADBAD0u);
+    CHECK(oga::AT(&h), "attach for wrong entity vtable");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "wrong player entity vtable refuses position");
+    // The old 0x08B6A08C triple is diagnostic only: a plausible legacy triple with no
+    // player entity is refused, and a garbage legacy triple never hides a valid entity
+    // (live d5_pause / live_c2 / live_c3 had exactly that combination).
     clearRam(); setFingerprints(); setFieldLayer();
-    putf(FIELD_POS, NAN); putf(FIELD_POS + 4, 1.0f); putf(FIELD_POS + 8, 1153.0f);
+    putf(FIELD_POS, 1568.0f); putf(FIELD_POS + 4u, -6.0f); putf(FIELD_POS + 8u, 1148.0f);
+    CHECK(oga::AT(&h), "attach for plausible legacy triple only");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
+          "a plausible legacy 0x08B6A08C triple with no player entity is refused");
+    clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(1231.5f, 0.0f, 950.0f);
+    putf(FIELD_POS, 1.5e-36f); putf(FIELD_POS + 4u, 1592.0f); putf(FIELD_POS + 8u, 50944.0f);
+    CHECK(oga::AT(&h), "attach for garbage legacy triple with valid entity");
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position X 1232, Y 0, Z 950. Not moving.") == 0,
+          "garbage legacy triple does not hide the validated player entity position");
+    // Off-field invalid entity (no field layer) is not field.
+    clearRam(); setFingerprints();
+    setFieldPos(0.0f, -2199023255552.0f, -9087579324416.0f);
+    resetSaid(); oga::CM(oga::Command::WhereAmI);
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "exponent garbage entity is not field");
+    clearRam(); setFingerprints(); setFieldLayer();
+    setFieldPos(NAN, 1.0f, 1153.0f);
     CHECK(oga::AT(&h), "attach for NaN field");
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0, "NaN triple refuses on the field screen");
+    CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0, "NaN player position refuses on the field screen");
     // The camera-basis constant (-512, -32, -128) is never a world position.
     clearRam(); setFingerprints(); setFieldLayer(); setFieldPos(-512.0f, -32.0f, -128.0f);
     CHECK(oga::AT(&h), "attach for camera constant");
@@ -859,12 +907,12 @@ int main(void) {
     resetSaid(); oga::CM(oga::Command::WhereAmI);
     CHECK(strcmp(SPOKEN[0], "Dragon Walker. Position unreadable.") == 0,
           "y outside the altitude bound is refused");
-    // Main menu state seen live: layer is the main menu, triple reads (0,0,-2.5e38).
+    // Main menu state seen live: layer is the main menu, player entity reads garbage.
     clearRam(); setFingerprints();
     put32(FIELD_LAYER_PTR, FIELD_LAYER); put32(FIELD_LAYER + 0x40u, 0x08A84748u);
-    putf(FIELD_POS, 0.0f); putf(FIELD_POS + 4, 0.0f); putf(FIELD_POS + 8, -2.5554538e38f);
+    setFieldPos(0.0f, 0.0f, -2.5554538e38f);
     resetSaid(); oga::CM(oga::Command::WhereAmI);
-    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "main menu with garbage triple is not field");
+    CHECK(strcmp(SPOKEN[0], "Not in a battle.") == 0, "main menu with garbage player entity is not field");
 
     // ---- 9. legacy menu sentinel and precedence ----
     clearRam(); setFingerprints();
@@ -915,8 +963,10 @@ int main(void) {
           "dump slot line");
     CHECK(NLOGGED > 4 && strstr(LOGGED[2], "slot[1]") && strstr(LOGGED[3], "slot[2]") && strstr(LOGGED[4], "slot[3]"),
           "dump slot numbering");
-    CHECK(NLOGGED > 6 && strstr(LOGGED[6], "plausible=0") && strstr(LOGGED[6], "alt 0x08B69E0C=1565.00 -13.00 1153.00"),
-          "dump field lines");
+    CHECK(NLOGGED > 6 && strstr(LOGGED[6], "player=0.00 0.00 0.00 entityOk=0") &&
+          strstr(LOGGED[6], "legacy 0x08B6A08C=-2199023255552.00 0.00 0.00") &&
+          strstr(LOGGED[6], "alt 0x08B69E0C=1565.00 -13.00 1153.00"),
+          "dump field player-entity and legacy diagnostic lines");
     CHECK(NLOGGED > 7 && strstr(LOGGED[7], "fieldgate screen=0 live=0"), "dump field gate line");
 
     // ---- 12. detach and re-attach ----
@@ -1989,12 +2039,10 @@ int main(void) {
             addMsg(67, "Head for Kame House!");
             put32(0x08A7F708u, MGR);
             put32(MGR + 0x4230u, 0);
-            // Live field screen: layer vtable plus a plausible position triple.
+            // Live field screen: layer vtable plus the validated player entity chain.
             put32(0x08B63CD8u, 0x08E22000u);
             put32(0x08E22000u + 0x40u, 0x08AEC540u);
-            putf(0x08B6A08Cu, 1568.0f);
-            putf(0x08B6A090u, -6.0f);
-            putf(0x08B6A094u, 1148.0f);
+            setFieldPos(1568.0f, -6.0f, 1148.0f);
         };
         auto setMission = [&](uint32_t pack) { put32(MGR + 0x4230u, pack); };
 

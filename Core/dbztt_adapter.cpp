@@ -39,8 +39,10 @@
  *   result screen speaks from the result record, which matched both screens. The
  *   block is logged only.
  *
- *   Field phase: 0x08B6A08C triple (rest-to-rest cross-validated; intermittent while
- *   flying and garbage on pause/map overlays, so the position line still fails closed).
+ *   Field phase: the field screen layer (0x08B63CD8 -> +0x40 vtable 0x08AEC540) plus the
+ *   validated world-manager player entity position (R32(R32(0x08AEF73C)+0x78), vtable
+ *   0x08AEA6C0, position +0x14/+0x18/+0x1C). The old 0x08B6A08C triple is logged only:
+ *   it is intermittent while flying and is NOT the player position.
  *   FIELD HUD AND OBJECTIVE (live-verified 2026-12-25; docs/research/dbztt-field.md):
  *   static 0x08AEF748 -> field HUD outer layer (vtable 0x08AED3E8, manager at +0x104
  *   vtable 0x08AED7F8). The manager's gauges give senzu (+0xB0 current/+0xC max), ki
@@ -171,13 +173,13 @@ constexpr uint32_t BATTLE_STATS   = 0x08B49000u;  // logged only (did not match 
 constexpr uint32_t OFF_MAX_DAMAGE = 0x44u;
 constexpr uint32_t OFF_MAX_HIT    = 0x54u;
 
-constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;  // player world position (rest-to-rest cross-validated)
+constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;  // LEGACY diagnostic triple (NOT the player position)
 constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;  // second copy, logged only (does not track the player)
 // The Dragon Walker field screen is a UI layer whose vtable is build-constant. Measured live
 // on the flying field (0x08F004C0 -> +0x40 = 0x08AEC540) and stable across pause/map overlays;
 // it is the LIVENESS half of the field predicate (the screen object exists only while the field
-// state is resident). The position triple validity is the DATA half (pause and map screens
-// overwrite it with garbage, so the pair fails closed).
+// state is resident). The validated player entity position (ReadPlayerPos) is the DATA half;
+// the old 0x08B6A08C triple is no longer read for position.
 constexpr uint32_t FIELD_LAYER_PTR = 0x08B63CD8u;  // static -> active UI layer object
 constexpr uint32_t FIELD_VTABLE    = 0x08AEC540u;  // field screen layer vtable (build-constant)
 // ---- Dragon Walker field HUD (live-verified 2026-12-25) --------------------------
@@ -213,9 +215,10 @@ constexpr uint32_t F_GAUGE_MAX        = 0x0Cu;
 // +0x1C. The mission marker position is copied from the shared UI manager
 // R32(0x08A7F708)+0xA8E0 (four floats; x,y,z,w) by FUN_08a82a2c, which the See-a-Map
 // overlay calls for its blue objective ring; byte +0xA8F0 is 1 while the marker is active.
-// The old 0x08B6A08C triple reads garbage on the flying field and on pause/map overlays;
-// these two entity positions are the map's own coordinate source (live: player 930,0,950;
-// objective 1610,0,1175 -> 716 units east-southeast).
+// The old 0x08B6A08C triple is intermittent while flying and garbage on pause/map overlays
+// (it is NOT the player position and is no longer read for position). The map's own
+// coordinate source is the player entity (live: player 930,0,950; objective 1610,0,1175 ->
+// 716 units east-southeast); the field position line now uses the same entity chain.
 constexpr uint32_t F_WORLD_MGR_PTR    = 0x08AEF73Cu;  // static -> world manager
 constexpr uint32_t F_WM_PLAYER        = 0x78u;
 constexpr uint32_t F_ENT_VTABLE       = 0x08u;
@@ -367,7 +370,7 @@ enum Phase {
     kPhaseBattle,     // ctx state 4 + a live four-fighter array
     kPhasePaused,     // ctx state 4 + the 1P pause flag in the live array
     kPhaseResult,     // ctx state 7 + a readable result record
-    kPhaseField,      // the field position triple is a plausible world triple
+    kPhaseField,      // the field screen layer plus a validated player entity position
     kPhaseMenu,       // the float-1.0 menu/character-select sentinel (legacy array)
     kPhaseInactive,   // every legacy slot reads 0/0 (boot, title, attract, cutscene)
 };
@@ -494,8 +497,8 @@ struct Snapshot {
     bool posOk;
     float px, py, pz;
     bool fieldScreen;          // the active UI layer is the Dragon Walker field screen
-    bool fieldLive;            // fieldScreen && posOk: the field state is live and readable
-    bool fieldHeadingLive;     // heading measured from recent movement and still fresh
+    bool fieldLive;            // fieldScreen && posOk: field live and player position readable
+    bool fieldHeadingLive;     // heading measured from the player entity, still fresh
     bool fieldHeadingSeen;     // a heading has been measured at least once this field visit
     float fieldHeadingDeg;     // degrees clockwise from map north (0 N, 90 E)
     uint32_t maxDamageLog, maxHitLog;
@@ -1056,7 +1059,8 @@ static void ReadFieldHud(FieldHudSnap* st)
 }
 
 /// The player entity through the world manager: class vtable check plus a bounded position
-/// triple at +0x14/+0x18/+0x1C. Used by the objective bearing and the cue heading tracker.
+/// triple at +0x14/+0x18/+0x1C. Source of the field position and measured heading (spoken
+/// and cue snapshot) and of the objective bearing's player coordinate.
 static bool ReadPlayerPos(float* x, float* y, float* z)
 {
     uint32_t wm = R32(F_WORLD_MGR_PTR);
@@ -1197,16 +1201,10 @@ static void ReadLineup(Snapshot* s)
 }
 
 // Field heading tracker: anchor-based so a per-frame poll (0.8 units/frame) still accumulates
-// a real displacement before it commits to a heading.
-static bool     g_fldHaveAnchor = false;
-static float    g_fldAnchorX = 0, g_fldAnchorZ = 0;
-static float    g_fldHeadingDeg = 0;
-static bool     g_fldHeadingLive = false;
-static uint64_t g_fldHeadingStamp = 0;
-
-// Entity heading for the field cue: measured from the validated player entity's recent
-// positions (the world-manager entity, NOT the intermittent 0x08B6A08C triple). Same
-// anchor/stale constants as the spoken heading.
+// a real displacement before it commits to a heading. It rides the validated player entity
+// (ReadPlayerPos: world manager -> +0x78 -> vtable 0x08AEA6C0 -> +0x14), the same source
+// as the spoken position and the cue heading; the old 0x08B6A08C triple is never used.
+// One tracker feeds both the spoken heading and the cue snapshot's relative bearing.
 static bool     g_entHaveAnchor = false;
 static float    g_entAnchorX = 0, g_entAnchorZ = 0;
 static float    g_entHeadingDeg = 0;
@@ -1250,11 +1248,6 @@ static void UpdateEntityHeading(float px, float pz)
 
 static void ResetFieldTracker(void)
 {
-    g_fldHaveAnchor = false;
-    g_fldAnchorX = g_fldAnchorZ = 0;
-    g_fldHeadingDeg = 0;
-    g_fldHeadingLive = false;
-    g_fldHeadingStamp = 0;
     ResetEntityHeading();
 }
 
@@ -1402,41 +1395,24 @@ static void ReadSnapshot(Snapshot* s)
 
     s->maxDamageLog = R32(BATTLE_STATS + OFF_MAX_DAMAGE);
     s->maxHitLog    = R32(BATTLE_STATS + OFF_MAX_HIT);
-    s->posOk = WorldTriple(FIELD_POS, &s->px, &s->py, &s->pz);
+    s->posOk = ReadPlayerPos(&s->px, &s->py, &s->pz);
     {
         uint32_t layer = R32(FIELD_LAYER_PTR);
         s->fieldScreen = InRam(layer) && layer + 0x44u < RAM_FULL_HI &&
                          R32(layer + 0x40u) == FIELD_VTABLE;
         s->fieldLive = s->fieldScreen && s->posOk;
-        if (s->fieldLive) {
-            uint64_t now = g_host ? g_host->now_ms : 0;
-            if (!g_fldHaveAnchor) {
-                g_fldAnchorX = s->px; g_fldAnchorZ = s->pz;
-                g_fldHaveAnchor = true;
-            }
-            float dx = s->px - g_fldAnchorX, dz = s->pz - g_fldAnchorZ;
-            if (sqrtf(dx * dx + dz * dz) >= FIELD_HEADING_MIN_MOVE) {
-                float deg = atan2f(dx, -dz) * 57.29578f;
-                if (deg < 0) deg += 360.0f;
-                g_fldHeadingDeg = deg;
-                g_fldHeadingStamp = now;
-                g_fldHeadingLive = true;
-                g_fldAnchorX = s->px; g_fldAnchorZ = s->pz;
-            } else {
-                g_fldHeadingLive = g_fldHeadingStamp != 0 &&
-                                   (now - g_fldHeadingStamp) < FIELD_HEADING_STALE_MS;
-            }
-            s->fieldHeadingLive = g_fldHeadingLive;
-            s->fieldHeadingSeen = g_fldHeadingStamp != 0;
-            s->fieldHeadingDeg = g_fldHeadingDeg;
-        }
         if (s->fieldScreen) {
+            if (s->posOk) {
+                // Position and spoken heading ride the validated player entity; the cue
+                // snapshot's relative bearing uses the same tracker. Leaving the field
+                // resets it so a later field visit cannot inherit an anchor.
+                UpdateEntityHeading(s->px, s->pz);
+                s->fieldHeadingLive = g_entHeadingLive;
+                s->fieldHeadingSeen = g_entHeadingStamp != 0;
+                s->fieldHeadingDeg = g_entHeadingDeg;
+            }
             ReadFieldHud(&s->fhud);
             ReadObjective(&s->obj);
-            // The cue heading rides the validated player entity (the objective chain's own
-            // coordinate), not the intermittent old triple; leaving the field resets it so
-            // a later field visit cannot inherit a stale anchor from another place.
-            if (s->obj.playerOk) UpdateEntityHeading(s->obj.px, s->obj.pz);
         } else {
             ResetEntityHeading();
         }
@@ -2912,11 +2888,14 @@ static void CmdDump(void)
              s.result.points, s.result.totalPoints);
     g_host->log(g_host->ctx, line);
     {
+        float ex = 0, ey = 0, ez = 0;
+        bool eok = ReadPlayerPos(&ex, &ey, &ez);
         float ax = Rf(FIELD_POS), ay = Rf(FIELD_POS + 4u), az = Rf(FIELD_POS + 8u);
         float bx = Rf(FIELD_POS_ALT), by = Rf(FIELD_POS_ALT + 4u), bz = Rf(FIELD_POS_ALT + 8u);
         snprintf(line, sizeof line,
-                 "DBZTT field 0x%08X=%.2f %.2f %.2f plausible=%d alt 0x%08X=%.2f %.2f %.2f",
-                 (unsigned) FIELD_POS, ax, ay, az, s.posOk ? 1 : 0,
+                 "DBZTT field player=%.2f %.2f %.2f entityOk=%d legacy 0x%08X=%.2f %.2f %.2f alt 0x%08X=%.2f %.2f %.2f",
+                 ex, ey, ez, eok ? 1 : 0,
+                 (unsigned) FIELD_POS, ax, ay, az,
                  (unsigned) FIELD_POS_ALT, bx, by, bz);
         g_host->log(g_host->ctx, line);
         snprintf(line, sizeof line,
@@ -3416,8 +3395,8 @@ static void OnFrame(void)
                 break;
             default:
                 if (s.fieldScreen) {
-                    // Field pause, map overlay, or a streamed region: the field layer is
-                    // still the active screen but the position triple is gone. The reader
+                    // Field transition or a broken player entity chain: the field layer is
+                    // still the active screen but the player position is gone. The reader
                     // says so in one line and refuses position until it reads again.
                     if (had && prev == kPhaseField)
                         Say("Dragon Walker. Position unreadable.", "screen", oga::Priority::Normal);

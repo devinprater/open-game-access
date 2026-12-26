@@ -107,6 +107,32 @@ the current code and the live docs it links. Companion records:
   `scripts/test-strength-check.py` PASS (dbztt floor 474); `scripts/audit-adapter-speech.py
   --check` 16 files 0 violations; `scripts/gen-android-library.sh --check` ok.
 
+## Status after the field-position follow-up card (2026-12-25)
+
+- 4. Dragon Walker field: **the position line and heading now read the validated
+  world-manager player entity** (`R32(R32(0x08AEF73C)+0x78)`, vtable `0x08AEA6C0`,
+  position `+0x14/+0x18/+0x1C`), the same chain the objective bearing and cue heading
+  already used. The predicate is the field screen layer vtable plus that validated
+  entity position; every broken link fails closed to `Dragon Walker. Position
+  unreadable.` The old `0x08B6A08C` triple is read only in `CmdDump` as a diagnostic
+  (`DBZTT field player=... entityOk=N legacy 0x08B6A08C=... alt ...`). The separate
+  old-triple heading tracker was removed: one entity tracker feeds both the spoken
+  heading and the cue snapshot's relative bearing. HUD and objective readers were NOT
+  changed. Pause/See-a-Map overlays keep the player entity valid, so the adapter now
+  reports the true (frozen) position there with HUD/objective intact and the heading
+  ages out to stale, instead of a false refusal; the overlays are not separately
+  identifiable in RAM (documented limit). Live proof over the archived PPSSPP dumps:
+  `d4_field`/`d5_pause`/`d6_map` speak `Position X 930, Y 0, Z 950. Not moving. Health
+  30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+  east-southeast.`; `d8_fly` speaks `Position X 1232, Y 0, Z 950. ... Objective 440
+  units east-southeast.` with the legacy triple at 1550,-5,1190; `d7_fly -> d8_fly` and
+  `live_c1 -> live_c2` speak `Moving east.` while c2/c3's legacy triple was garbage
+  `(0, 1592, 50944)`. Gates: `scripts/dbztt-adapter-test.sh` 487 checks 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 485); `scripts/audit-adapter-speech.py
+  --check` 16 files 0 violations; cue live proof values unchanged. Still open: no host
+  audio cue for the countdown/ki-low lines (see cue card), objective bearing not
+  announced automatically, DW_TEAM has no numeric feed.
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -132,11 +158,12 @@ the current code and the live docs it links. Companion records:
   found by stepping the D-pad and matching the RAM value to the photographed row; rows
   are announced when they change and re-read on the menu keys.
 - Dragon Walker field: the field screen layer predicate (`0x08B63CD8` -> layer,
-  `layer+0x40 == 0x08AEC540`) plus a bounded position triple (`0x08B6A08C`). The
-  position triple is INTERMITTENT while flying, so the pair fails closed with
-  "Dragon Walker. Position unreadable." Heading is measured from recent movement (15
-  units of displacement commits a heading; 1.5 s without it makes it stale and "Stopped."
-  is spoken). Field HUD numbers are read live from the field HUD layer
+  `layer+0x40 == 0x08AEC540`) plus the validated world-manager player entity position
+  (`ReadPlayerPos`: `R32(0x08AEF73C)` -> `+0x78` -> vtable `0x08AEA6C0` -> `+0x14/+0x18/
+  +0x1C`, bounded). Every link fails closed with "Dragon Walker. Position unreadable."
+  Heading is measured from the same entity's recent movement (15 units of displacement
+  commits a heading; 1.5 s without it makes it stale and "Stopped." is spoken). Field HUD
+  numbers are read live from the field HUD layer
   (`0x08AEF748` -> vtable `0x08AED3E8`, manager at +0x104): HP 30000/30000, ki
   200/200, senzu 2, union stock 0, active slots 1,0. The objective marker is read
   live from `R32(0x08A7F708)+0xA8E0` (active byte +0xA8F0) and the player entity
@@ -156,8 +183,8 @@ the current code and the live docs it links. Companion records:
   Status, Next waiting ally (the re-read key) and Copy state to log. The pad echoes and
   the stick clicks reach the same commands. The allowlist sweep also found DQ9's
   adapter had no case in the Swift switch, so its full command set is exposed too.
-- Host suite: `scripts/dbztt-adapter-test.sh`, 476 checks, 0 failed (476 assertion
-  sites; floor 474). Live proof scripts: `scripts/dbztt-live-proof.cpp`,
+- Host suite: `scripts/dbztt-adapter-test.sh`, 487 checks, 0 failed (485 assertion
+  sites; floor 485). Live proof scripts: `scripts/dbztt-live-proof.cpp`,
   `scripts/dbztt-live-seq.cpp`, `scripts/psp-tt-live-proof-main.cpp`, and the cue
   proofs `scripts/dbztt-cue-live-proof.cpp` (snapshot over live dumps),
   `scripts/dbztt-cue-render.cpp` (renders the snapshot through a mirror of the shipped
@@ -213,6 +240,11 @@ the current code and the live docs it links. Companion records:
   positions fail validation. `scripts/psp-tt-bearing.py` / `psp-tt-beacon.py` stay
   host-side/screenshot-based and are not wired into the adapter, which reads no
   pixels.
+- Field position on pause/See-a-Map: the player entity stays valid and true there, so
+  the reader reports the frozen position (and the heading goes stale) instead of
+  refusing; the overlays are not separately identified by a RAM flag (the old triple's
+  garbage on them was never a pause signal because it also fails while flying). The
+  `Position unreadable.` refusal now fires only when the entity chain fails.
 - Cue snapshot limits (the snapshot itself is implemented; see the cue-snapshot status
   above): no timer tick and no earcon for low/empty ki (speech covers them; there is no
   CueSnapshot field for either), the hit-beep pitch IS the health-band readout rather
@@ -279,6 +311,15 @@ the current code and the live docs it links. Companion records:
   against a mirror of the shipped synth; no phone has heard it). Story-battle team
   membership was proven live by the encounter-trigger card (2026-12-25); the live
   proof is two story-battle dumps read by the real adapter.
+- Live-verified by the field-position follow-up card (2026-12-25): the real adapter over
+  the archived PPSSPP dumps reads the player entity (930,0,950 in d4/d5/d6; 1231.5,0,950
+  in d8/live_c1; 1474.5,0,950 and 1474.5,0,1166 in live_c2/c3) and speaks it as the field
+  position while the legacy 0x08B6A08C triple is ignored (1664,-23,1180 in d4; garbage in
+  d5/d6/c2/c3; 1550,-5,1190 in d8). Sequence proofs d7->d8 and live_c1->live_c2 speak
+  "Moving east." on the entity move; pause/map speak the true frozen position with HUD
+  and objective intact; each broken entity-chain link fails closed in the host suite.
+  The cue snapshot values over those dumps are unchanged (440/120.7 -> 263/58.9 ->
+  136/273.8).
 
 ## Ground rules that keep biting on this title
 
@@ -287,12 +328,14 @@ the current code and the live docs it links. Companion records:
   move between entries and sessions. Never pin a heap address.
 - `EBOOT.dec` is relocatable for static code references: read LIVE instructions, not
   static immediates (the DBZ Another Road rule, same engine family).
-- The field predicate is the layer vtable PLUS a bounded position triple; the triple is
-  intermittent while flying and garbage on the field pause and map overlay. Fail closed.
-  The field HUD and objective readers do NOT use that triple: the HUD chain and the
-  objective/player-entity chain validate themselves, and are appended after the
-  position refusal on pause/map. The world-manager player entity position is the map's
-  own player coordinate and moves with the stick; the triple does not.
+- The field predicate is the layer vtable PLUS the validated world-manager player
+  entity position (`R32(R32(0x08AEF73C)+0x78)` -> vtable `0x08AEA6C0` -> `+0x14`); every
+  link fails closed. The old `0x08B6A08C` triple is NOT the player position: it is
+  intermittent while flying, garbage on the field pause and map overlay, and logged
+  only as a diagnostic. The HUD chain and the objective/player-entity chain validate
+  themselves. The player entity stays valid on pause/map, so the adapter reports the
+  true frozen position + stale heading there (the overlays are not separately
+  identifiable in RAM).
 - `node+0x18` is NOT a story-box active flag; the line id at `node+0x94` is the liveness
   signal. `node+0x94` alone can also read as a one-line run, so a run needs at least two
   consecutive ids.
@@ -304,6 +347,16 @@ the current code and the live docs it links. Companion records:
   `docs/design/dbztt-memory.md`; the public repo carries derived facts only.
 - The vision-model traps apply here: trust transcribed strings and counts, magnify crops
   before believing a negative, and settle screen identity from RAM or a pixel diff.
+
+## Gates run at the field-position follow-up pass (2026-12-25)
+
+- `scripts/dbztt-adapter-test.sh`: 487 checks, 0 failed.
+- `scripts/test-strength-check.py`: PASS (dbztt floor 485, 485 assertion sites).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- Live proof: `dbztt-live-proof` over `d4_field`, `d5_pause`, `d6_map`, `d8_fly`,
+  `live_c1`; `dbztt-live-seq` over `d4_field -> d5_pause -> d6_map -> d7_fly -> d8_fly`
+  and `live_c1 -> live_c2 -> live_c3 -> live_c4`; `dbztt-cue-live-proof` over
+  `d4_field..d8_fly` and `live_c1..live_c3`. Outputs in docs/research/dbztt-field.md.
 
 ## Gates run at the field-gaps pass (2026-12-25)
 

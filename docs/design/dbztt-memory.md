@@ -141,8 +141,9 @@ twice" note could not be reproduced; treat the block's meaning as unresolved.
   negative.** Reached: Dragon Walker chapter select (Age 761, "Unknown Warrior from
   Another Planet"), story prologue, and the overworld field with the pause menu
   showing Mission `Find Gohan!!`. A story FIELD reads no battle context (ctx pointer
-  0) and the field position triple is plausible (adapter says Field; dump
-  `ram-1798157002496.bin`: X 1575, Y -7, Z 1141). A story BATTLE was not reached:
+  0) and the old field position triple was plausible (adapter said Field; dump
+  `ram-1798157002496.bin`: X 1575, Y -7, Z 1141; the field position line now reads
+  the world-manager player entity instead). A story BATTLE was not reached:
   the overworld requires flying to the mission encounter, and the session stopped at
   the field. The earlier research log's story-battle read (slots 2/3 active, 0/1
   empty) is consistent with the player being pair 2/3 in story, which the
@@ -339,7 +340,7 @@ Scoped negatives for identity:
 | `R_OUTCOME` / `R_OUTCOME_DUP` | `+0x168` / `+0x1A4` (`0x11` LOSE, `0x12` WIN) |
 | `R_HEALTH` / `R_MAX_HIT` / `R_MAX_DMG` / `R_TOTAL_SCORE` / `R_ACQUIRED` / `R_TOTAL_PTS` | `+0x0C` / `+0x84` / `+0xFC` / `+0x1EC` / `+0x174` / `+0x1B0` |
 | `BATTLE_STATS` | `0x08B49000` (logged only) |
-| `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` |
+| `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` (legacy diagnostic triples, logged only — NOT the player position) |
 | `FIELD_LAYER_PTR` / `FIELD_VTABLE` | `0x08B63CD8` (static -> layer) / `0x08AEC540` (`layer+0x40`) |
 | `FIELD_HEADING_MIN_MOVE` / `FIELD_HEADING_STALE_MS` | `15.0` units / `1500` ms |
 | `FP_UI_NAME` / `FP_ROSTER` | `0x08A73AD0` / `0x08C85C82` |
@@ -422,20 +423,28 @@ and the stats block's meaning remain open (scoped negatives above).
 
 Research record with measurements and scoped negatives: `docs/research/dbztt-field.md`.
 
-- **Field predicate** = the active UI layer is the field screen AND the position triple is
-  plausible. `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (field screen
-  vtable, build-constant; live on field, pause and map; Main Menu is `0x08A84748`).
-  `WorldTriple(0x08B6A08C)`: finite, |x|,|z| <= 20000, |y| <= 1000, both horizontal axes
-  >= 1, and not the Q7 camera-basis constant (-512, -32, -128).
-- **Position `0x08B6A08C`** (player world position; rest-to-rest cross-validated; live:
-  1568, -6, 1148; 1435, -16, 1341). ⛔ **Intermittent while flying**: streaming into
-  another region reads (0, 1592, 50944), (0, 0, 0) or exponent garbage while the field
-  screen and chevron remain live, then recovers. The adapter refuses position when
-  unreadable ("Dragon Walker. Position unreadable.") and does not claim the game paused.
-- **Heading** — measured from recent positions; the game stores no facing. Map axes x east,
-  z south; north = -z. Commits at 15 units of displacement from an anchor; stale after
-  1.5 s; a direction change is announced only when >= 60 degrees off the last spoken
-  direction and >= 1.5 s since it; stopping speaks "Stopped."
+- **Field predicate** = the active UI layer is the field screen AND the validated player
+  entity position is plausible. `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540`
+  (field screen vtable, build-constant; live on field, pause and map; Main Menu is
+  `0x08A84748`). Player entity: `wm = R32(0x08AEF73C)`; `pe = R32(wm+0x78)`;
+  `R32(pe+0x08) == 0x08AEA6C0`; position floats at `pe+0x14/+0x18/+0x1C` checked by
+  `WorldTriple`: finite, |x|,|z| <= 20000, |y| <= 1000, both horizontal axes >= 1, and not
+  the Q7 camera-basis constant (-512, -32, -128). Every link fails closed.
+- **Position** — the world-manager player entity (the map's own coordinate source; live:
+  930,0,950 at start; after 2.2 s stick right 1231.5,0,950). The adapter speaks this as the
+  field position ("Dragon Walker. Position X 930, Y 0, Z 950."). The old `0x08B6A08C` /
+  `0x08B69E0C` triples are logged only as diagnostics: they are intermittent while flying
+  (live `live_c2`/`live_c3`: garbage while the entity moved), read garbage on pause/map
+  (live `d5_pause`/`d6_map`), and at rest sit near 1560,-6,1155 — they are NOT the player
+  position. On pause/map the entity stays valid, so the adapter reports the true player
+  position there (not a false refusal); the honest "Dragon Walker. Position unreadable."
+  refusal fires only when the entity chain fails (transition / missing pointer / bad
+  vtable / out-of-bounds position).
+- **Heading** — measured from recent player entity positions; the game stores no facing.
+  Map axes x east, z south; north = -z. Commits at 15 units of displacement from an anchor;
+  stale after 1.5 s; a direction change is announced only when >= 60 degrees off the last
+  spoken direction and >= 1.5 s since it; stopping speaks "Stopped." The spoken heading and
+  the cue snapshot's relative bearing use the same entity tracker.
 - **Field HUD values** — READ LIVE (field-gaps card, 2026-12-25; see the new section
   at the end of this file). The field HUD outer layer is `R32(0x08AEF748)` (vtable
   0x08AED3E8), manager at +0x104 (vtable 0x08AED7F8); HP current/max = 1P child
@@ -506,8 +515,8 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   position `+0x14/+0x18/+0x1C`). Live: marker (1610,0,1175), player (930,0,950) =
   716 units east-southeast; after a 2.2 s stick-right leg the player entity reached
   x 1231.5 and the answer became 440 units east-southeast. The old fixed-triple
-  negative is superseded for the objective (the old 0x08B6A08C position line is
-  unchanged).
+  negative is superseded for the objective, and the field position line now reads the
+  same player entity (the 0x08B6A08C triple is logged only).
 - **Objective chevron bearing** — the old PCA estimator read a live right-pointing frame as
   -168.8 deg. `scripts/psp-tt-bearing.py` (template rotation, 61x61 up template) validated
   9/9 on known rotations and reads live frames +0.0 (up) and +90.0 (right); used by
@@ -684,30 +693,35 @@ re-read every tick with a validation gate; no heap address is pinned.
   values stay in bounds: HP max 1..1000000, ki max 1..100000, senzu max 1..99, union
   max 1..10000000, current <= max) and `ObjSnap` (state 0 no marker, 1 active but
   unreadable, 2 live bearing). WhereAmI and Status append ` Health N of M. Ki N of M.
-  Senzu N. Union stock N.` and ` Objective N units <16-point compass>.`; when the field
-  layer is active but the old position triple is unreadable (live pause/map), the
-  proven HUD/objective values are appended after `Dragon Walker. Position unreadable.`.
+  Senzu N. Union stock N.` and ` Objective N units <16-point compass>.`; when the player
+  entity chain fails, the proven HUD/objective values are appended after the honest
+  `Dragon Walker. Position unreadable.` refusal (the field position source is the entity
+  since the field-position follow-up; the old triple's garbage on pause/map is logged
+  only, and the true position is spoken there).
   Status refuses ` Field HUD not readable.` and ` Objective unreadable.`; WhereAmI
   omits unproven extras. An inactive marker (byte not 1) speaks no objective line.
 - **Live proof (`dbztt-live-proof`)**:
-  - dump `d4_field` (field): `Dragon Walker. Position X 1664, Y minus 23, Z 1180. Not
-    moving. Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716
-    units east-southeast.`
-  - dumps `d5_pause`/`d6_map` (pause/map): `Dragon Walker. Position unreadable. Health
-    30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
-    east-southeast.` (Status; WhereAmI takes the existing menu precedence and says
-    `Menu.`).
-  - dump `d8_fly` (after 2.2 s stick right): `... Objective 440 units east-southeast.`
+  - dump `d4_field` (field): `Dragon Walker. Position X 930, Y 0, Z 950. Not moving.
+    Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+    east-southeast.` (the player entity; the old triple in that dump read 1664,-23,1180).
+  - dumps `d5_pause`/`d6_map` (pause/map): the same line with the same true position,
+    HUD and objective (the player entity stays valid there; the old triple was garbage
+    `0, 0, -2.3e18`). WhereAmI takes the existing menu precedence and says `Menu.`.
+  - dump `d8_fly` (after 2.2 s stick right): `Position X 1232, Y 0, Z 950. ... Objective
+    440 units east-southeast.` (entity 1231.5; old triple 1550,-5,1190).
   - LOG line: `DBZTT fieldhud valid=1 hp=30000/30000 ki=200/200 senzu=2 union=0
-    active=10 objState=2 dist=440 dir=east-southeast bearing=120.7`.
-- **Host suite**: `scripts/dbztt-adapter-test.sh` 421 checks, 0 failed;
-  `scripts/test-strength-check.py` PASS (dbztt floor 419);
+    active=10 objState=2 dist=440 dir=east-southeast bearing=120.7`; field LOG line now
+    reads `DBZTT field player=1231.50 0.00 950.00 entityOk=1 legacy 0x08B6A08C=... alt ...`.
+- **Host suite**: `scripts/dbztt-adapter-test.sh` 487 checks, 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 485);
   `scripts/audit-adapter-speech.py --check` 16 files, 0 violations.
-- **Remaining limits**: the position line still uses the 0x08B6A08C triple (the
-  validated entity position is the honest replacement, recorded as a follow-up); the
-  objective bearing is horizontal 2D and is announced on WhereAmI/Status, not
-  automatically as it changes; there is one marker position (multiple objective list
-  entries share it); no host audio cue yet.
+- **Remaining limits**: the field position line now uses the validated player entity
+  (follow-up card, 2026-12-25); the objective bearing is horizontal 2D and is announced
+  on WhereAmI/Status, not automatically as it changes; there is one marker position
+  (multiple objective list entries share it); the field pause / See-a-Map overlays are
+  not separately identified in RAM, so the reader reports the true (frozen) position and
+  the heading ages out to stale instead of refusing; no host audio cue yet (fixed by the
+  cue-snapshot card, below).
 
 ## Host cue snapshot (cue-snapshot card, live-verified 2026-12-25)
 
@@ -783,6 +797,51 @@ Live evidence (PPSSPP 1.20.4, ULUS10537):
   1560 Hz earcon centre, pause rms 0; field 781 Hz hard left, 858 Hz ahead 8.94 Hz,
   716 Hz behind-left 3.15 Hz, stale 858 Hz centred).
 
-Host suite: `scripts/dbztt-adapter-test.sh` 476 checks, 0 failed; test-strength floor
-474; speech audit 16 files, 0 violations; `gen-android-library.sh --check` ok.
+Host suite after the cue-snapshot card: `scripts/dbztt-adapter-test.sh` 476 checks,
+0 failed; test-strength floor 474; speech audit 16 files, 0 violations;
+`gen-android-library.sh --check` ok.
+
+## Field position from the player entity (follow-up card, live-verified over the dumps)
+
+The field position/heading source in `Core/dbztt_adapter.cpp` is now the validated
+world-manager player entity (the same chain the objective bearing and cue heading
+already used); the old `0x08B6A08C` triple is kept only as a DumpState diagnostic:
+
+- **Predicate**: field screen layer vtable (`0x08B63CD8` -> `+0x40 == 0x08AEC540`) AND
+  `ReadPlayerPos` (world manager `R32(0x08AEF73C)` -> `+0x78` player entity -> vtable
+  `0x08AEA6C0` -> position `+0x14/+0x18/+0x1C` bounded by `WorldTriple`). Any broken
+  link (missing pointer, wrong vtable, NaN/inf, out-of-bounds, camera constant) fails
+  closed to `Dragon Walker. Position unreadable.` (WhereAmI/Status still append proven
+  HUD numbers).
+- **Heading**: one anchor/stale tracker on the entity position feeds both the spoken
+  heading (`Moving east.` / `Stopped.` / stale) and the cue snapshot's relative
+  bearing; the duplicate old-triple tracker was removed.
+- **Pause / See-a-Map honest behavior**: the player entity stays valid on both overlays
+  (the old triple goes garbage there, which was never a pause signal because it also
+  fails while flying). The adapter now speaks the true player position and the frozen
+  heading goes stale; it no longer invents a `Position unreadable.` refusal when the
+  position is in fact readable.
+- **DumpState**: the field LOG line is now
+  `DBZTT field player=X Y Z entityOk=N legacy 0x08B6A08C=... alt 0x08B69E0C=...`.
+- **Live proof over the archived PPSSPP dumps** (`dbztt-live-proof` / `dbztt-live-seq`,
+  real adapter, 2026-12-25):
+  - `d4_field`: player entity 930,0,950, entityOk=1, legacy triple 1664,-23,1180;
+    WhereAmI/Status speak `Dragon Walker. Position X 930, Y 0, Z 950. Not moving. Health
+    30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+    east-southeast.`
+  - `d5_pause` / `d6_map`: entity 930,0,950 entityOk=1, legacy triple garbage
+    (`0, 0, -2.3e18` / alt `0, 1592, 50944`); the same true position + HUD + objective
+    line is spoken.
+  - `d7_fly` -> `d8_fly` (sequence): entity 930,0,950 -> 1231.5,0,950; the sequence
+    speaks `Moving east.` and `d8_fly` proves `Position X 1232, Y 0, Z 950. ... Objective
+    440 units east-southeast.` while the legacy triple read 1550,-5,1190.
+  - running-session dumps `live_c1` -> `live_c2` -> `live_c3`: entity 1231.5,0,950 ->
+    1474.5,0,950 -> 1474.5,0,1166 while the legacy triple was garbage at c2/c3; the
+    sequence speaks `Moving east.` on c2 and the cue snapshot reads `dist=263.0
+    bearing=58.9` (c2) and `dist=136.0 bearing=273.8` (c3), unchanged from the cue card.
+- **Host suite**: `scripts/dbztt-adapter-test.sh` 487 checks, 0 failed; test-strength
+  floor 485 (485 assertion sites); speech audit 16 files, 0 violations. New tests cover
+  each entity chain link failing closed, old-triple garbage with a valid entity, old
+  triple plausible with no entity, pause/map speaking the true position, and the
+  updated dump line.
 

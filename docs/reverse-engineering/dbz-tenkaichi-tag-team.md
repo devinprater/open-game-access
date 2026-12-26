@@ -5887,3 +5887,41 @@ trees.
 - Gates: `scripts/dbztt-adapter-test.sh` 476 checks 0 failed; test-strength floor 474;
   speech audit 16 files 0 violations; gen-android-library --check ok.
 
+## Field-position follow-up card (2026-12-25): position and heading from the player entity
+
+- Switched `Core/dbztt_adapter.cpp` from the old `0x08B6A08C` triple to the validated
+  world-manager player entity (`R32(R32(0x08AEF73C)+0x78)` -> vtable `0x08AEA6C0` ->
+  position `+0x14/+0x18/+0x1C`, bounded by `WorldTriple`). `ReadSnapshot` now calls
+  `ReadPlayerPos` for `posOk/px/py/pz`; fieldLive = field screen layer vtable AND the
+  entity chain. Every broken link (missing world manager/player pointer, wrong vtable,
+  NaN, camera constant, transition garbage, altitude bound) fails closed to
+  `Dragon Walker. Position unreadable.`
+- Removed the duplicate old-triple heading tracker (`g_fld*`): the single entity
+  tracker (`g_ent*`, `UpdateEntityHeading`) now feeds both the spoken heading and the
+  cue snapshot's relative bearing. `ResetFieldTracker` just resets that tracker.
+- Pause / See-a-Map honesty: the player entity stays valid on both overlays (the old
+  triple goes garbage there, but it also fails intermittently while flying, so triple
+  garbage was never a pause signal). The adapter now speaks the true frozen position
+  with HUD and objective intact and the heading ages out to stale; the overlays remain
+  unidentified by any RAM flag (documented limit). The HUD/objective readers were not
+  touched.
+- DumpState field LOG line is now `DBZTT field player=X Y Z entityOk=N legacy
+  0x08B6A08C=... alt 0x08B69E0C=...` — the old triples stay as diagnostics only.
+- Tests: `setFieldPos` now plants the entity chain; added checks for a valid entity
+  without the field layer, each chain link failing closed, a plausible legacy triple
+  with no entity, garbage legacy triple with a valid entity, pause/map speaking the
+  true position, and the new dump line. Host suite 487 checks 0 failed; test-strength
+  floor raised to 485 (485 sites); speech audit 0 violations.
+- Live proof over the archived PPSSPP dumps (real adapter): d4_field -> `Position X 930,
+  Y 0, Z 950. Not moving. Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0.
+  Objective 716 units east-southeast.` (legacy triple 1664,-23,1180 ignored); d5_pause
+  and d6_map -> the same true line while their legacy triple is garbage (0,0,-2.3e18);
+  d8_fly -> `Position X 1232, Y 0, Z 950. ... Objective 440 units east-southeast.`
+  (entity 1231.5,0,950; legacy triple 1550,-5,1190); sequence d7_fly -> d8_fly speaks
+  `Moving east.`; sequence live_c1 -> live_c2 -> live_c3 speaks `Moving east.` on c2
+  while c2/c3's legacy triple is (0,1592,50944) and the cue snapshot still gives
+  440/120.7 -> 263/58.9 -> 136/273.8.
+- Remaining limits: pause/map overlays not separately identifiable in RAM; objective
+  bearing still spoken on WhereAmI/Status only; DW_TEAM still has no numeric feed; no
+  cue field for timer/ki-low lines.
+

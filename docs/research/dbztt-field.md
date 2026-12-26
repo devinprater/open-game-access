@@ -22,14 +22,20 @@ pointer `0x08B63CD8` -> layer object; `layer+0x40` is its vtable.
 | Main Menu | `0x08A84748` | (0, 0, -2.55e38) | live |
 | battle context / attract battle | its own vtable | (0, 0, 0) or exponent garbage | live |
 
-**The predicate is the field screen layer AND a plausible position triple.**
+**The predicate is the field screen layer AND the validated player entity position.**
 The layer vtable is the liveness half (the screen object exists only while the
 field state is resident, and it is a build-constant in the pre-linked ELF); the
-position validity is the data half. Pausing the field does NOT change the layer
-vtable, so the triple's failure is what makes the pause/map refuse. `WorldTriple`
-rejects NaN/inf, anything outside the measured Dragon Walker bounds (|x|,|z| <=
-20000, |y| <= 1000, both horizontal axes non-tiny), and the Q7 camera-basis
+player entity position (`ReadPlayerPos`: `R32(0x08AEF73C)` world manager -> `+0x78`
+player entity -> vtable `0x08AEA6C0` -> floats at `+0x14/+0x18/+0x1C`) is the data
+half. `WorldTriple` rejects NaN/inf, anything outside the measured Dragon Walker bounds
+(|x|,|z| <= 20000, |y| <= 1000, both horizontal axes non-tiny), and the Q7 camera-basis
 constant (-512, -32, -128).
+
+The table above records the old `0x08B6A08C` triple for history: the adapter no longer
+reads it for position (it is kept only as a DumpState diagnostic). While flying it goes
+unreadable for stretches and on pause/map it holds garbage, while the player entity
+stays valid and true in all those states; the follow-up card switched the position line
+and heading to the entity (see "Field position follow-up" below).
 
 ### ⛔ The position triple at 0x08B6A08C is INTERMITTENT while flying
 
@@ -74,14 +80,17 @@ was still drawn (map/pause are the only places it disappears). So:
 
 ### Heading
 
-The game stores no facing; the adapter measures it from its own successive
-positions (map axes: x east, z south; north = -z). Measured flight: a 2.2 s
-stick leg displaced 63-105 units; heading commits at 15 units of displacement
-from an anchor and goes stale 1.5 s after the last commit. Live-dump proof
-(`dbztt-live-seq` on `field1.bin` then `mv1.bin`): 1568,-6,1148 -> 1435,-16,1341
-speaks "Moving south-west." (expected 214.6 deg -> south-west). A direction
-change needs >= 60 degrees and 1.5 s since the last spoken direction, so a
-sweeping turn reads as one or two lines; stopping speaks "Stopped."
+The game stores no facing; the adapter measures it from the validated player entity's
+successive positions (map axes: x east, z south; north = -z). Measured flight: a 2.2 s
+stick leg displaced 63-105 units; heading commits at 15 units of displacement from an
+anchor and goes stale 1.5 s after the last commit. The spoken heading and the cue
+snapshot's relative bearing share this one entity tracker. Live-dump proof over the
+running-session dumps (`live_c1` -> `live_c2`, entity 1231.5,0,950 -> 1474.5,0,950):
+speaks "Moving east." (90 deg). The old field1/mv1 triple pair (1568,-6,1148 ->
+1435,-16,1341) spoke "Moving south-west." under the old tracker; the entity pair is
+the current source. A direction change needs >= 60 degrees and 1.5 s since the last
+spoken direction, so a sweeping turn reads as one or two lines; stopping speaks
+"Stopped."
 
 ## Objective position and bearing — FOUND (field-gaps card, 2026-12-25)
 
@@ -111,10 +120,10 @@ scripted position in the shared UI manager, not a constant in the BSS band.
   adapter speaks it as "Objective 440 units east-southeast." and refuses with
   "Objective unreadable." when the marker is active but either position fails
   validation. When the marker byte is not 1 no objective line is spoken.
-- Still unchanged: the 0x08B6A08C position triple remains the adapter's position line
-  and still fails closed on pause/map/transitions; a follow-up could switch that line
-  to the validated entity position (the true player coordinate) without touching the
-  objective reader.
+- Still unchanged in the field-gaps card: the 0x08B6A08C position triple remained the
+  adapter's position line and failed closed on pause/map/transitions. RESOLVED by the
+  follow-up card below: the position line and heading now read the validated player
+  entity, the objective reader was not changed, and the old triple is diagnostic only.
 
 ## Mission title and objective text
 
@@ -241,22 +250,41 @@ player entity from x 930 to 1231.5 while the HP/ki/senzu values stayed valid.
 
 ```
 field1.bin : Dragon Walker.
-             Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving.
+             (old triple fixture, field-gaps card) Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving.
              Dragon Walker. Position X 1568, Y minus 6, Z 1148. Not moving. Field HUD not readable.
              fieldgate screen=1 live=1 headingSeen=0 headingLive=0 heading=0.0
 fp1/map1   : Screen not recognized.            (entry, pre-suppression: fixed -> Dragon Walker. Position unreadable.)
              Dragon Walker. Position unreadable.
-field1->mv1: Moving south-west.
+field1->mv1: Moving south-west.                 (old triple tracker, superseded)
 ```
+
 (Field-gaps card, 2026-12-25: with a live HUD chain the Status line now reads
 `Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
 east-southeast.` after the position sentence; the old fixtures without a HUD chain
 speak `Field HUD not readable.`.)
 
-Host suite: 284 checks, 0 failed (`scripts/dbztt-adapter-test.sh`), including
-synthetic refusals: plausible triple without the field layer, field screen
-with garbage/NaN/camera-constant/transition-garbage triple, main menu with
-garbage triple, stale heading, direction-change hysteresis.
+(FIELD-POSITION FOLLOW-UP CARD, 2026-12-25 — current output over the live dumps, real
+adapter `dbztt-live-proof` / `dbztt-live-seq`):
+
+```
+d4_field    : Dragon Walker. Position X 930, Y 0, Z 950. Not moving. Health 30000 of
+              30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+              east-southeast.        (old triple in d4: 1664,-23,1180 — ignored)
+d5_pause    : the same position/HUD/objective line (entity valid 930,0,950; old triple
+d6_map        garbage 0,0,-2.3e18; WhereAmI takes menu precedence and says Menu.)
+d7_fly->d8  : Moving east. then Position X 1232, Y 0, Z 950. ... Objective 440 units
+              east-southeast.       (entity 1231.5,0,950; old triple 1550,-5,1190)
+live_c1->c3 : Moving east. on c2; c2/c3 old triple garbage (0,1592,50944) while the
+              entity moved 1231.5,0,950 -> 1474.5,0,950 -> 1474.5,0,1166.
+LOG         : DBZTT field player=930.00 0.00 950.00 entityOk=1 legacy 0x08B6A08C=...
+```
+
+Host suite: 487 checks, 0 failed (`scripts/dbztt-adapter-test.sh`), including
+synthetic refusals: valid entity without the field layer, each broken entity-chain link
+(world manager pointer, player pointer, vtable, NaN, camera constant, transition
+garbage, altitude bound), plausible legacy triple with no entity, garbage legacy triple
+with a valid entity, pause/map reporting the true position, stale heading,
+direction-change hysteresis, and the updated dump LOG line.
 
 
 ## Mission trigger and map navigation (2026-12-25, encounter-trigger card)
@@ -328,4 +356,48 @@ Live verification (PPSSPP 1.20.4, ULUS10537, 2026-12-25):
   host centres on `heading_live=false`. Peak levels -19 to -21 dBFS for the field
   beacon. What this cannot prove: the Swift/Kotlin synths byte-for-byte (no device
   here) — the shipped synths are the reference.
+
+## Field position follow-up — position line now reads the player entity (2026-12-25)
+
+The follow-up card switched `Core/dbztt_adapter.cpp` from the old `0x08B6A08C` triple
+to the validated player entity chain that the objective and cue already used:
+
+- **Predicate**: field screen layer vtable AND `ReadPlayerPos` (world manager
+  `R32(0x08AEF73C)` -> `+0x78` player entity -> vtable `0x08AEA6C0` -> position
+  `+0x14/+0x18/+0x1C` bounded by `WorldTriple`). Every link fails closed; a missing
+  world manager/player pointer, wrong vtable, NaN, camera constant or out-of-bounds
+  position yields `Dragon Walker. Position unreadable.` (WhereAmI/Status still append
+  proven HUD numbers, and Status no longer sees a readable objective when the player
+  entity is broken).
+- **Heading**: the separate old-triple heading tracker was removed; the single entity
+  tracker feeds both the spoken heading (`Moving east.` / `Stopped.` / stale) and the
+  cue snapshot's relative bearing. Live sequence proof `d7_fly -> d8_fly` and
+  `live_c1 -> live_c2` both speak `Moving east.` when the entity moves +x. When the
+  heading goes stale the field line says `Direction stale. Move to refresh.` and the cue
+  sets `heading_live=false`.
+- **Pause / See-a-Map**: the player entity stays valid on both overlays while the old
+  triple goes garbage there. Because the old triple also fails intermittently while
+  flying, its garbage was never a pause signal. The adapter now reports the true player
+  position on pause/map (live `d5_pause`/`d6_map`: 930,0,950 with HUD and objective
+  intact) instead of a false `Position unreadable.` refusal; the overlays are not
+  separately identified in RAM, so the reader reports the frozen position and the
+  heading ages out to stale. This is documented as a limit, not hidden.
+- **Diagnostic**: the old triples are still read in `CmdDump` only:
+  `DBZTT field player=930.00 0.00 950.00 entityOk=1 legacy 0x08B6A08C=1664.00 -23.00
+  1180.00 alt 0x08B69E0C=1664.00 -16.00 1170.00`.
+- **Live proof over the archived dumps** (real adapter, all 24 MiB dumps from the
+  field-gaps/cue sessions): `d4_field`, `d5_pause`, `d6_map` -> `Dragon Walker.
+  Position X 930, Y 0, Z 950. Not moving. Health 30000 of 30000. Ki 200 of 200. Senzu
+  2. Union stock 0. Objective 716 units east-southeast.`; `d8_fly` -> `Position X 1232,
+  Y 0, Z 950. ... Objective 440 units east-southeast.`; `live_c1` -> `live_c2` ->
+  `live_c3` -> `Moving east.` then silence inside the turn guard, while c2/c3's old
+  triple read `(0, 1592, 50944)`.
+- **Gates**: `scripts/dbztt-adapter-test.sh` 487 checks, 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 485);
+  `scripts/audit-adapter-speech.py --check` 16 files, 0 violations;
+  `dbztt-cue-live-proof` over d4/d5/d6/d7/d8/live_c1..c3 unchanged (c1 440/120.7 ->
+  c2 263/58.9 -> c3 136/273.8).
+- **Remaining limits**: pause/map overlays are not separately detectable in RAM (true
+  position spoken, heading goes stale); HUD/objective readers unchanged; the objective
+  bearing is only spoken on WhereAmI/Status; no story/tutorial regression observed.
 
