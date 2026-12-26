@@ -1079,6 +1079,37 @@ int main(void) {
         put32(UI + 0x7C0, 9); resetSaid(); oga::CM(oga::Command::MenuNext);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
               "an out-of-range pause cursor refuses instead of guessing");
+        // The pause list length is live at ui+0x7C8: Free Battle pause has 4 rows (Continue,
+        // View Skill Data, Re-select Character, Return to Main Menu), a story battle pause 3
+        // (no Re-select), Training 6. 0 or out of range keeps the legacy six-row list.
+        buildBattle();
+        put32(UI_PTR, UI);
+        put32(UI + 0x7C8, 4);
+        put32(UI + 0x7C0, 0);
+        put32(BTL_BASE + 0x610, 8);
+        CHECK(oga::AT(&h), "attach for free battle pause rows");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. Continue Battle, 1 of 4.") == 0,
+              "free battle pause entry names its 4-row list");
+        put32(UI + 0x7C0, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Re-select Character.") == 0,
+              "free battle pause row 3 is Re-select Character");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. Re-select Character, 3 of 4.") == 0,
+              "free battle pause WhereAmI maps the row index");
+        put32(UI + 0x7C0, 3); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Return to Main Menu.") == 0,
+              "free battle pause row 4 is Return to Main Menu");
+        put32(UI + 0x7C8, 3); put32(UI + 0x7C0, 2);
+        CHECK(oga::AT(&h), "attach for story battle pause rows");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. Return to Main Menu, 3 of 3.") == 0,
+              "story battle pause has 3 rows (no Re-select Character)");
+        put32(UI + 0x7C8, 0); put32(UI + 0x7C0, 2);
+        CHECK(oga::AT(&h), "attach for legacy pause rows");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Battle paused. CPU, 3 of 6.") == 0,
+              "missing row count keeps the legacy six-row pause list");
         // Paused with no UI root: the phase line still names the rows, and the menu keys refuse.
         clearRam(); setFingerprints();
         put32(CTX_PTR, CTX); setCtx(4, 60);
@@ -1357,6 +1388,41 @@ int main(void) {
         // Not the confirm vtable at P+0x40: the dialog is not claimed.
         put32(0x09C891C0u + 0x40, 0x08A74D00u); resetSaid(); oga::FR();
         CHECK(strncmp(SPOKEN[0], "Confirm.", 8) != 0, "other modal context is not the confirm dialog");
+        // System message dialog (vtable 0x08A75898): live WLAN-off error at DIALOG_PTR with
+        // title id +0x80 = 434 and body id +0x84 = 431 (mp_enter.bin, ULUS10537).
+        {
+            clearRam(); setFingerprints(); beginNameTables(); put8(MTABLE, 100);
+            addMsg(434, "Communication error occurred.");
+            addMsg(431, "The WLAN switch is turned off.  Please turn\nthe WLAN switch on to connect.");
+            put32(0x08B63D14u, 0x09C891D0u);
+            put32(0x09C891D0u + 0x40, 0x08A75898u);
+            put32(0x09C891D0u + 0x80, 434);
+            put32(0x09C891D0u + 0x84, 431);
+            CHECK(oga::AT(&h), "attach for system message dialog");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0],
+                  "Message. Communication error occurred. The WLAN switch is turned off. Please turn the WLAN switch on to connect.") == 0,
+                  "system message dialog reads title and body");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Message. Communication error occurred.", 38) == 0,
+                  "system message dialog re-reads on a menu key");
+            put32(0x09C891D0u + 0x84, 9999);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Message. Communication error occurred.") == 0,
+                  "system message dialog speaks the title alone when the body is unreadable");
+            put32(0x09C891D0u + 0x80, 9998);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "system message dialog with no readable text refuses");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "unreadable system message dialog refuses on entry too");
+            put32(0x09C891D0u + 0x80, 434);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Message. Communication error occurred.", 38) == 0,
+                  "system message dialog recovers when its title resolves again");
+            put32(0x08B63D14u, 0);
+        }
 
         // Free Battle flow: vtable 0x08A83C50, ctx = R32(layer+0x70), mode at +0x78.
         auto buildFreeFlow = [](int mode, int panel, int sel, int okcur) {
@@ -1390,6 +1456,77 @@ int main(void) {
               "lobby summary entry names OK?");
         buildFreeFlow(5, 0, 4, 0); resetSaid(); oga::FR();
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "1P.") == 0, "lobby summary row change");
+        // LOBBY summary per-slot values (live: probe_lobby*.bin, ULUS10537): slot i at
+        // layer+0xBC+i*0x6C (+0x00 raw UTF-16 player name, +0x40 team 0=A/1=B, +0x4C is-CPU,
+        // +0x50 CPU level 0..4 -> message 506+level); variant i at layer+0x26C+i*0x18+4 ->
+        // VAR_MSG message id (70 = random). Each row fails closed on its own.
+        {
+            auto setSlot = [](int i, uint32_t team, uint32_t cpu, uint32_t lvl, const char* name) {
+                uint32_t s = 0x08E33B80u + 0xBCu + (uint32_t) i * 0x6Cu;
+                put32(s + 0x40, team);
+                put32(s + 0x4C, cpu);
+                put32(s + 0x50, lvl);
+                if (name) pututf16(s, name);
+            };
+            auto setVariant = [](int i, uint32_t v) {
+                put32(0x08E33B80u + 0x26Cu + (uint32_t) i * 0x18u + 4u, v);
+            };
+            buildFreeFlow(5, 0, 4, 0);
+            beginNameTables();
+            addMsg(1109, "Goku");
+            addMsg(1131, "Raditz");
+            addMsg(506, "Very Weak"); addMsg(507, "Weak"); addMsg(508, "Normal");
+            addMsg(509, "Strong"); addMsg(510, "Very Strong");
+            put32(VAR_MSG + 0u * 4u, 1109);
+            put32(VAR_MSG + 36u * 4u, 1131);
+            setSlot(0, 0, 0, 2, "1111111111"); setVariant(0, 0);
+            setSlot(1, 0, 1, 2, nullptr);      setVariant(1, 36);
+            setSlot(2, 1, 1, 4, nullptr);      setVariant(2, 70);
+            setSlot(3, 1, 1, 3, nullptr);      setVariant(3, 70);
+            CHECK(oga::AT(&h), "attach for lobby summary values");
+            put32(0x09624040u + 0xA0u, 0); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Lobby. 1P. Goku, team A, player 1111111111, 1 of 5.") == 0,
+                  "lobby summary names the human slot's fighter, team and full player name");
+            put32(0x09624040u + 0xA0u, 1); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "2P CPU. Raditz, team A, CPU Normal.") == 0,
+                  "lobby summary names a CPU slot's fighter, team and level");
+            put32(0x09624040u + 0xA0u, 2); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "3P CPU. Random, team B, CPU Very Strong.") == 0,
+                  "lobby summary reads a random CPU slot as Random");
+            put32(0x09624040u + 0xA0u, 3); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "4P CPU. Random, team B, CPU Strong.") == 0,
+                  "lobby summary reads the fourth slot");
+            put32(0x09624040u + 0xA0u, 4); resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "OK?.") == 0,
+                  "lobby summary OK row carries no slot values");
+            // Per-row refusals: each bad field drops only that row's values.
+            put32(0x09624040u + 0xA0u, 1);
+            setSlot(1, 2, 1, 2, nullptr);           // team out of range
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Lobby. 2P CPU, 2 of 5.") == 0,
+                  "lobby summary refuses a row whose team is out of range");
+            setSlot(1, 0, 1, 7, nullptr);           // CPU level out of range
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Lobby. 2P CPU, 2 of 5.") == 0,
+                  "lobby summary refuses a row whose level is out of range");
+            setSlot(1, 0, 1, 2, nullptr); setVariant(1, 61);   // variant with no message
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Lobby. 2P CPU, 2 of 5.") == 0,
+                  "lobby summary refuses a row whose variant has no name message");
+            setVariant(1, 36); setSlot(1, 1, 1, 2, nullptr);
+            setSlot(1, 0, 0, 2, nullptr);           // human row with no player name
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Lobby. 2P CPU, 2 of 5.") == 0,
+                  "lobby summary refuses a human row with no player name");
+            setSlot(1, 0, 1, 2, nullptr);           // restored
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Lobby. 2P CPU. Raditz, team A, CPU Normal, 2 of 5.") == 0,
+                  "lobby summary recovers after restoring the row");
+        }
         // Select Form / Select Color in the Free Battle flow: modes 2 and 3, cursors at
         // fc+0x94 (form) and fc+0x98 (color); measured live (dumps fm0..fm2, f_col).
         buildFreeFlow(2, 0, 0, 0);
@@ -1438,19 +1575,152 @@ int main(void) {
         buildFreeFlow(8, 0, 0, 0);
         CHECK(oga::AT(&h), "attach for map select settings");
         resetSaid(); oga::FR();
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Time Limit, 1 of 4.") == 0,
-              "map select settings entry names Time Limit");
-        buildFreeFlow(10, 0, 0, 0); resetSaid(); oga::FR();
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Senzu Beans, Team A.") == 0,
-              "settings row change to Senzu Team A");
-        buildFreeFlow(11, 0, 0, 0); resetSaid(); oga::FR();
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Senzu Beans, Team B.") == 0,
-              "settings row change to Senzu Team B");
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Time Limit: 60. Row 1 of 4.") == 0,
+              "map select settings entry names Time Limit and its value");
+        // Value changes while the row stays focused (live: fc+0xAC 0..4 -> 60..No time limit).
+        put32(0x09624040u + 0xACu, 4); resetSaid(); oga::CM(oga::Command::MenuRight);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Time Limit: No time limit. Row 1 of 4.") == 0,
+              "time limit value re-read from RAM");
+        put32(0x09624040u + 0xACu, 9); resetSaid(); oga::CM(oga::Command::MenuRight);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Time Limit. Value not readable. Row 1 of 4.") == 0,
+              "out-of-range time limit value refuses");
+        buildFreeFlow(10, 0, 0, 0); put32(0x09624040u + 0xB4u, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Senzu Beans, Team A: 2.") == 0,
+              "settings row change to Senzu Team A with its value");
+        buildFreeFlow(11, 0, 0, 0); put32(0x09624040u + 0xB8u, 4); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Senzu Beans, Team B: 4.") == 0,
+              "settings row change to Senzu Team B with its value");
         buildFreeFlow(9, 0, 0, 0); resetSaid(); oga::FR();
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Music.") == 0, "settings row change to Music");
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Music. Value not readable.") == 0,
+              "music row without a resolvable track title refuses its value");
         resetSaid(); oga::CM(oga::Command::MenuNext);
-        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Music, 4 of 4.") == 0,
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Map Select settings. Music. Value not readable. Row 4 of 4.") == 0,
               "settings menu key re-reads the row");
+        // Music with the track-title messages loaded (live: m4.bin index 3 = "4. Enigmatic Soul").
+        {
+            buildFreeFlow(9, 0, 0, 0);
+            beginNameTables();
+            put8(MTABLE, 100);
+            addMsg(540, "Dragon Claw");
+            addMsg(543, "Enigmatic Soul");
+            put32(0x09624040u + 0xB0u, 0);
+            CHECK(oga::AT(&h), "attach for music track titles");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Map Select settings. Music: 1. Dragon Claw. Row 4 of 4.") == 0,
+                  "music setting resolves the track title");
+            put32(0x09624040u + 0xB0u, 3); resetSaid(); oga::CM(oga::Command::MenuRight);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Map Select settings. Music: 4. Enigmatic Soul. Row 4 of 4.") == 0,
+                  "music track index change re-reads the title");
+            put32(0x09624040u + 0xB0u, 9); resetSaid(); oga::CM(oga::Command::MenuRight);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Map Select settings. Music. Value not readable. Row 4 of 4.") == 0,
+                  "music index past the 9-track table refuses its value");
+            put32(0x09624040u + 0xB0u, 1); resetSaid(); oga::CM(oga::Command::MenuRight);
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Map Select settings. Music. Value not readable. Row 4 of 4.") == 0,
+                  "music track with no message refuses its title");
+        }
+        // Dragon Walker chapter select: layer vtable 0x08AEE090 with the chapter ctx
+        // (vtable 0x08AEDEA8) -> chapter number + resolved title; wrong/dead ctx refuses.
+        {
+            clearRam(); setFingerprints(); beginNameTables();
+            put8(MTABLE, 100);
+            addMsg(100, "Unknown Warrior from\nAnother Planet");
+            put32(0x08B63CD8u, 0x08E33B80u);
+            put32(0x08E33B80u + 0x40, 0x08AEE090u);
+            put32(0x08E33B80u + 0x14, 0x09624040u);
+            put32(0x09624040u + 0x40, 0x08AEDEA8u);
+            put32(0x09624040u + 0xC0, 1);
+            put32(0x09624040u + 0xCC, 100);
+            CHECK(oga::AT(&h), "attach for dragon walker chapter");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Dragon Walker chapter select. Chapter 1. Unknown Warrior from Another Planet.") == 0,
+                  "dragon walker chapter names number and title");
+            put32(0x09624040u + 0xC0, 5); put32(0x09624040u + 0xCC, 7777);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "dragon walker chapter with unresolvable title refuses");
+            put32(0x09624040u + 0x40, 0x08AEDEA0u); resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "dragon walker screen with wrong ctx vtable refuses");
+            put32(0x09624040u + 0x40, 0x08AEDEA8u);
+            put32(0x09624040u + 0xC0, 0); put32(0x09624040u + 0xCC, 100);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "dragon walker chapter number 0 refuses");
+            put32(0x09624040u + 0xC0, 32);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "dragon walker chapter number past 31 refuses");
+        }
+        // Player name entry: layer vtable 0x08A90EF8, layer+0x10 ctx vtable 0x08A911A0,
+        // typed name buffer +0xEC / length +0xF4 / capacity +0xE8. The grid cursor is
+        // tracked from the host's pad echo (entry resets to top-left '1', axes wrap).
+        {
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, 0x08E33B80u);
+            put32(0x08E33B80u + 0x40, 0x08A90EF8u);
+            put32(0x08E33B80u + 0x10, 0x095A0500u);
+            put32(0x095A0500u + 0x40, 0x08A911A0u);
+            put32(0x095A0500u + 0x128, 32);
+            put32(0x095A0500u + 0x12C, 0x095A1000u);
+            put32(0x095A0500u + 0x134, 3);
+            put16(0x095A1000u, 'A'); put16(0x095A1002u, 'B'); put16(0x095A1004u, 'C');
+            CHECK(oga::AT(&h), "attach for player name entry");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Player name entry. Name ABC. Key 1.") == 0,
+                  "name entry announces the typed name and top-left key");
+            resetSaid(); oga::CM(oga::Command::MenuRight);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "2.") == 0, "name entry right key echo");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "w.") == 0, "name entry down key echo (column kept)");
+            resetSaid(); oga::CM(oga::Command::OskShift);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "W. Shift on.") == 0, "name entry shift key echo");
+            resetSaid(); oga::CM(oga::Command::MenuLeft);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Q.") == 0, "name entry left key echo in shift table");
+            // Typed buffer changed by the game -> the live name is re-spoken.
+            put32(0x095A0500u + 0x134, 4); put16(0x095A1006u, 'D');
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Name ABCD.") == 0,
+                  "name entry speaks the live buffer change");
+            // Live shape (PPSSPP OSK): +0x134 stays the field's max length (10) while the
+            // NUL-terminated text is shorter after a delete (live: 10 chars -> 8 on Circle).
+            put32(0x095A0500u + 0x134, 10);
+            pututf16(0x095A1000u, "11111111");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Name 11111111.") == 0,
+                  "name entry scans the buffer to its NUL instead of trusting the max length");
+            resetSaid(); oga::CM(oga::Command::WhereAmI);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Player name entry. Name 11111111. Key Q.") == 0,
+                  "name entry WhereAmI reads the shortened name and the echoed key");
+            // More characters than the field's max length is not a valid name.
+            pututf16(0x095A1000u, "11111111111");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "name entry refuses a buffer longer than the field max length");
+            pututf16(0x095A1000u, "ABCD"); put32(0x095A0500u + 0x134, 4);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Player name entry. Name ABCD. Key 1.") == 0,
+                  "name entry recovers after the buffer is valid again");
+            resetSaid(); oga::CM(oga::Command::OskFinish);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Finished. Name ABCD.") == 0,
+                  "name entry finish speaks the final name");
+            // Wrong ctx vtable is not the name keyboard: Osk keys stay silent.
+            put32(0x095A0500u + 0x40, 0x08A74858u); resetSaid(); oga::CM(oga::Command::OskFinish);
+            CHECK(NSPOKEN == 0, "name entry echo ignores a non-name-entry screen");
+            // A control code in the name buffer is not a name: the screen refuses.
+            put32(0x095A0500u + 0x40, 0x08A911A0u);
+            put16(0x095A1000u, 0x0007);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "name entry refuses a non-printable name buffer");
+            resetSaid(); oga::CM(oga::Command::MenuRight);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "name entry refuses to echo keys on the refused screen");
+        }
         buildFreeFlow(12, 0, 0, 0);
         CHECK(oga::AT(&h), "attach for unknown map select mode");
         resetSaid(); oga::CM(oga::Command::MenuNext);
@@ -2008,6 +2278,34 @@ int main(void) {
         resetSaid(); oga::CM(oga::Command::WhereAmI);
         CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Tutorial text not readable.") == 0,
               "unreadable tutorial page refuses when asked");
+
+        // Battle tutorial popup: same page object class at DIALOG_PTR (TUT_PTR is 0 while
+        // it shows), title +0x38C, body +0x388, page index +0x390, count +0x384 (live: 8).
+        {
+            const uint32_t BTOBJ = 0x08E25000u;
+            buildTutorial();
+            addMsg(21, "About Battle");
+            addMsg(51, "Reduce your enemy's Health to 0 in battle.");
+            setTutorial(0xFFFFFFFFu, 0xFFFFFFFFu);
+            put32(0x08AEF84Cu, 0);                 // TUT_PTR empty during the battle popup
+            put32(0x08B63D14u, BTOBJ);             // DIALOG_PTR -> tutorial page object
+            put32(BTOBJ + 0x40u, 0x08A762A8u);
+            put32(BTOBJ + 0x38Cu, 21);
+            put32(BTOBJ + 0x388u, 51);
+            put32(BTOBJ + 0x384u, 8);
+            put32(BTOBJ + 0x390u, 1);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 &&
+                  strcmp(SPOKEN[0], "Tutorial: About Battle. Reduce your enemy's Health to 0 in battle. Page 2 of 8.") == 0,
+                  "battle tutorial popup at DIALOG_PTR reads title, body and page");
+            // A normal confirm dialog at DIALOG_PTR is NOT a tutorial page.
+            put32(BTOBJ + 0x40u, 0x08A763E8u);
+            put32(BTOBJ + 0x7Cu, 0);
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Confirm. Yes or No. Yes is selected.") == 0,
+                  "confirm dialog at DIALOG_PTR is read as a confirm, not a tutorial");
+            put32(0x08B63D14u, 0);
+        }
 
         // Wrong vtable: not a tutorial page.
         buildTutorial();

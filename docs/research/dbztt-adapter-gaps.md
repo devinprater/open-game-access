@@ -133,6 +133,68 @@ the current code and the live docs it links. Companion records:
   audio cue for the countdown/ki-low lines (see cue card), objective bearing not
   announced automatically, DW_TEAM has no numeric feed.
 
+## Status after the remaining-menus card (2026-12-25)
+
+- 2/3. Menus: **all seven remaining gaps closed or scoped.** Implemented and
+  live-verified from PPSSPP dumps through the real adapter:
+  - MAP SELECT settings values from the Free Battle flow context `fc = R32(layer+0x70)`:
+    `+0xAC` Time Limit 0..4 (60/120/180/240/no limit), `+0xB0` Music index 0..8 with the
+    game's track title message `540+idx`, `+0xB4`/`+0xB8` Senzu Team A/B 0..4. Spoken as
+    the value (`Map Select settings. Time Limit: 240. Row 1 of 4.`, `Music: 4. Enigmatic
+    Soul.`); an out-of-range value or missing title refuses (`Value not readable.`).
+  - LOBBY summary per-slot values: slot i at `layer+0xBC+i*0x6C` (raw UTF-16 player name
+    at +0x00, team +0x40, is-CPU +0x4C, CPU level +0x50 -> messages 506..510), variant i
+    at `layer+0x26C+i*0x18+4` through `VAR_MSG` (70 = random -> "Random"; above 70
+    refuses). Spoken as
+    `Lobby. 1P. Goku, team A, player 1111111111, 1 of 5.` / `2P CPU. Raditz, team A,
+    CPU Normal.`; each row fails closed on its own. Fixed a live-found truncation: the
+    first cut reused a node+4 reader and spoke "player 11111111" for "1111111111".
+  - Battle tutorial pages: the field tutorial page class (`vtable 0x08A762A8`) reached
+    through `DIALOG_PTR` with `TUT_PTR` 0; title +0x38C, body +0x388, page index +0x390,
+    count +0x384 (live: About Battle, bodies 51..58, page 0/8). Speech adds `Page N of
+    M.` and the dedup key includes the page; cue/suppression accepts either pointer.
+  - Dragon Walker chapter select: layer vtable `0x08AEE090`, `ctx=R32(layer+0x14)`
+    vtable `0x08AEDEA8`; `ctx+0xC0` chapter number 1..31, `ctx+0xCC` title id
+    (22000..22030). Spoken `Dragon Walker chapter select. Chapter 1. Unknown Warrior
+    from Another Planet.`; only the current chapter is listed on this save.
+  - Player name entry: the PSP system OSK (PPSSPP HLE). Layer vtable `0x08A90EF8`,
+    `R32(layer+0x10)` ctx vtable `0x08A911A0`; text field at ctx+0x120 (cap +0x128,
+    buffer +0x12C, max length +0x134 = 10). The guest buffer updates on every key
+    (live-verified), so the name is read live and spoken when it changes; the grid
+    cursor is host-side in the OSK, so the 4x12 grid key is echoed from the pad
+    (Menu keys, OskShift, OskFinish). Retracted the earlier "+0x134 is the length"
+    note: it is the field max length, constant through deletes and typing.
+  - Pause row count now follows the game: `ui+0x7C8` = 4 Free Battle / 3 story battle /
+    6 Training; 0 or out of range keeps the legacy six-row list.
+  - System message dialog (WLAN-off error): `DIALOG_PTR` vtable `0x08A75898`, title id
+    +0x80 (434), body id +0x84 (431); spoken `Message. Communication error occurred. The
+    WLAN switch is turned off. Please turn the WLAN switch on to connect.`
+  - Multiplayer with PPSSPP `EnableWlan = True`: reachable live — Select Room (layer
+    vtable `0x08ABC760`), Create New Room (Mode Free Battle / Use Custom Character No),
+    Room waiting screen (1P host name, Host/Mode/Custom, "Waiting for players to
+    join."), confirm "Closing Room. Are you sure?" (id 421, read by the existing
+    confirm reader). Joining a room still needs a peer. These three screens are NOT
+    mapped; the adapter is silent there.
+- 5. Locked roster cells: still no lock flag (scoped negative restated in
+  `dbztt-menus.md`: grid ctx `0x097CFA80` vtable `0x08A73E18` has no availability
+  field; `VAR_MSG`/`CHID_VARIANT` hold names only; a full-RAM sequence search in
+  `tr_roster_live` found no per-cell lock array). "Locked" = no name plate, spoken as
+  such.
+- 6. Name entry confirm prompt: scoped negative — the measured save saves immediately
+  on Start; the first-run "Is this Player Name ok?" prompt needs an empty save and was
+  not reached (an earlier attempt that removed DATA.BIN and restarted PPSSPP did not
+  reach it either).
+- Also found unmapped: Option menu rows (layer `0x08A90EF8`, ctx vtable `0x08A74858` /
+  `0x08A90D60`); only the name-entry screen under Change Player Name is read.
+- Gates run at this pass: `scripts/dbztt-adapter-test.sh` 544 checks 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 542, 542 assertion sites);
+  `scripts/audit-adapter-speech.py --check` 16 files 0 violations;
+  `scripts/gen-android-library.sh --check` ok; live proof `dbztt-live-proof` over
+  `tl120`, `tl_next`, `m4`, `probe_chapter`, `probe_lobby*`, `battle_tut`, `name0`,
+  `ne_a`, `ne_short`, `mp_enter`. Live session: PPSSPP restarted via a scheduled task
+  in session 1 (session 0 has no window to screenshot), `ppsspp.ini` restored to
+  `EnableWlan = False`, DATA.BIN restored from `DATA.BIN.bak` (sha1 match).
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -200,7 +262,15 @@ the current code and the live docs it links. Companion records:
   max hits, total score and points, then the post-battle menu row.
 - Move through the front-end menus and hear the screen, the highlighted row and its
   place; character select and the team setup screens name the character under the
-  cursor; MAP SELECT names the stage under the cursor.
+  cursor; MAP SELECT names the stage under the cursor and its settings values (time
+  limit, both Senzu counts, the music track title); the LOBBY summary names each
+  slot's fighter, team and CPU level; the Dragon Walker chapter select names the
+  chapter; the Customize stat screens read attack, defense, technique and D-points;
+  the pause menu uses the game's own row count for the mode; a game message dialog
+  (such as the Multiplayer WLAN-off error) is spoken in full.
+- Enter a player name: the name-entry screen reads the live text buffer as you type
+  and announces the key under the OSK cursor from the pad echo; Start speaks the final
+  name.
 - Fly the Dragon Walker field and ask Where Am I or Status for position, measured
   heading and the live mission title/objectives; movement start, direction changes and
   stopping are announced.
@@ -251,14 +321,15 @@ the current code and the live docs it links. Companion records:
   than a separate "below half" earcon, the field beacon keeps sounding on the field
   pause and See-a-Map overlays because the marker and player entity stay valid there,
   and Battle cue sounds still defaults OFF on both platforms.
-- Menus not mapped: Select Form and Select Color sub-panels refuse ("This menu is not
-  tracked yet."); Multiplayer was not reached (it raises the game's WLAN-off dialog; Ad
-  Hoc needs a peer and a WLAN switch this emulator session does not have); the MAP
-  SELECT settings values (Time Limit, Senzu Team A/B, Music) are spoken as row names
-  only; Dragon Walker chapter select is not mapped; the Customize stat gauges (attack,
-  defense, technic, DP) are not read; the LOBBY summary's per-slot fighter names, CPU
-  levels and team letters are not read; tutorial pages shown inside battle screens were
-  not reached.
+- Menus not mapped: the Multiplayer room screens (Select Room, Create New Room, Room
+  waiting screen) — reached live with PPSSPP `EnableWlan = True`, dumps `mp_wlan_on`,
+  `mp_selroom`, `mp_room`, but their cursors/rows were not mapped, so the adapter is
+  silent there; joining a room needs a second PPSSPP/console on the ad hoc network,
+  which this environment cannot provide. The Option menu rows (Volume Settings,
+  Controller, Camera, Install Data, Change Player Name) are not mapped either; only
+  the name-entry screen under Change Player Name is read. Select Form and Select Color
+  in the Customize flow still refuse honestly ("This menu is not tracked yet.") — they
+  were reached and read in the Free Battle and Training flows only.
 - Story narration pages never carry a speaker name id, so narration is spoken without a
   speaker. Multi-objective "then" joining is host-tested on synthetic two-entry data
   only — every live dump held one objective entry.
@@ -266,7 +337,10 @@ the current code and the live docs it links. Companion records:
   script; when no run is found the reader says "Story scene." without a number rather
   than guessing.
 - Roster cells with no name plate on the measured save are spoken "Locked."; no lock
-  flag was found in RAM. No player-name entry or text-input reader exists for this title.
+  flag was found in RAM (see the remaining-menus status: grid ctx, name tables and a
+  full-RAM sequence search came back empty). Player-name entry IS read now (live text
+  buffer plus echoed OSK keys); the first-run "Is this Player Name ok?" confirm was not
+  reached (scoped negative above).
 - On-device speech: no iPhone or Android phone has run this reader yet. Every claim
   above is host-tested and live-verified in PPSSPP on the development machine, not
   heard on hardware.

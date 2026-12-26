@@ -268,6 +268,11 @@ Team A." etc.). **The VALUES are not read** (Time Limit 60, Senzu 1/1, music
 "1. Dragon Claw"): a targeted search for the 60/2/1 backing fields found no clean
 candidate, so the adapter names the row and never guesses a number.
 
+> **UPDATE 2026-12-25 (card t_5b432bfc): the values ARE found and read live.** See
+> "Remaining menus (card t_5b432bfc)" at the end: `fc+0xAC` Time Limit, `fc+0xB0`
+> Music, `fc+0xB4` Senzu A, `fc+0xB8` Senzu B. The "no clean candidate" search looked
+> in the right context but the fields were not diffed across a value change first.
+
 ## Multiplayer — scoped negative (needs WLAN, not reachable in single-instance emulation)
 
 Entering Multiplayer (main menu item 3) raises the game's own dialog
@@ -277,6 +282,12 @@ vtable 0x08A84748 with the dialog overlay). PPSSPP's WLAN switch is off and the
 Ad Hoc mode needs a peer, so the Multiplayer menu itself was not entered and nothing
 about its screens is claimed. The main menu row and its description ARE read; the
 refusal is honest.
+
+> **UPDATE 2026-12-25 (card t_5b432bfc): the WLAN-off dialog is now READ (system
+> message dialog, vtable `0x08A75898`) and Multiplayer IS enterable with
+> `EnableWlan = True` in PPSSPP's ppsspp.ini — Select Room, Create New Room and the
+> Room waiting screen were reached live. Joining still needs a peer. See "Remaining
+> menus (card t_5b432bfc)" at the end.
 
 ## t_bfeb2eb2: layer-relative contexts, Select Form / Select Color, Customize stats
 
@@ -384,12 +395,24 @@ function pointer at `+0xAC`). So the LOBBY rows still speak row labels only
 (`1P`..`4P`, `OK?`); per-slot fighter name / CPU level / team letter remain unscoped
 and are not guessed.
 
+> **UPDATE 2026-12-25 (card t_5b432bfc): WRONG LAYER, and the slots ARE readable.**
+> The decompiled `FUN_08a0e210` layout belongs to the layer `0x08A745F0`; the
+> interactive Free Battle LOBBY screen is the Free Battle flow layer (`0x08A83C50`,
+> `fc = R32(layer+0x70)`, mode 5), whose slot records sit directly in the layer:
+> `layer + 0xBC + i*0x6C` (raw UTF-16 name, team, is-CPU, level) and
+> `layer + 0x26C + i*0x18 + 4` (variant). Live-verified, read and spoken now. See
+> "Remaining menus (card t_5b432bfc)" at the end.
+
 ### Other scoped negatives carried forward (re-checked, unchanged)
 
 - **MAP SELECT settings VALUES** (Time Limit, Senzu A/B, Music): row names only;
-  no value fields located in the settings screen context.
+  no value fields located in the settings screen context. **(RESOLVED 2026-12-25:
+  values read live from `fc+0xAC/0xB0/0xB4/0xB8`; see the end of this file.)**
 - **Multiplayer menu**: entering raises the WLAN-off dialog; not enterable in
-  single-instance emulation.
+  single-instance emulation. **(PARTLY RESOLVED 2026-12-25: the dialog is read, and
+  with PPSSPP WLAN enabled the Select Room / Create New Room / Room screens are
+  reachable; joining needs a peer. Those three screens are still unmapped; see the
+  end of this file.)**
 - **"About ..." tutorial overlay pages on menus**: `TUT_PTR` (`0x08AEF84C`) is 0
   in the Customize tutorial dumps `cz1/cz2`, so the menu overlay is a different
   object from the field tutorial popup the story card reads; the underlying menu
@@ -414,3 +437,248 @@ lobby_live  (LOBBY summary, OK? focused)              -> Lobby. OK?, 5 of 5.
 Screenshots: `fm1s.png`, `fm2s.png`, `f_c0.png`, `f_c1b.png`, `c_d1.png`, `c_d2.png`,
 `b5.png` (Custom panel + Ability Limit/D-Points), `d_l.png` (Customize 3 stats),
 `b6.png` (Distribute D-Points). Host suite 373 checks, 0 failed.
+
+
+## Remaining menus (card t_5b432bfc, 2026-12-25, PPSSPP 1.20.4 ULUS10537)
+
+Everything below is live-verified in PPSSPP with RAM dumps and screenshots of the same
+instants; dumps are in `C:/Users/Public/dbztt-work` (`tl120`, `tl_next`, `m4`,
+`dw_prompt`, `probe_chapter`, `lobby_now`, `probe_lobby`, `probe_lobby2`,
+`probe_lobby3`, `battle_tut`, `name0`, `ne_a`, `ne_b`, `ne_short`, `mp_enter`,
+`mp_wlan_on`, `mp_selroom`, `mp_room`).
+
+### MAP SELECT settings values — FOUND AND READ
+
+Free Battle flow layer vtable `0x08A83C50`, `fc = R32(layer+0x70)`. The settings
+screens are flow modes `8` Time Limit, `10` Senzu Team A, `11` Senzu Team B, `9` Music
+(the mode word is `fc+0x78`; the row mapping in `ReadMenu` was already live):
+
+- `fc + 0xAC` — Time Limit index `0..4` -> printed `60, 120, 180, 240, ∞`
+  (message ids 512, 514, 515, 513, 516). Left/right cycles and wraps 4 -> 0.
+  Screenshots `tl_montage`; dumps `tl120` (index 1 -> 120) and `tl_next` (index 3 ->
+  240).
+- `fc + 0xB0` — Music track index `0..8` (9 tracks, wraps 8 -> 0). The printed title
+  is the game's own message id `540 + index` (540 Dragon Claw, 541 Fighting of the
+  Spirit, 542 Force Majeure, 543 Enigmatic Soul, 544 Burst Open ... 548 Explosion),
+  shown as `"<index+1>. <title>"` ("1. Dragon Claw" at 0). Screenshots
+  `music_montage`; dump `m4` (index 3 -> "4. Enigmatic Soul").
+- `fc + 0xB4` — Senzu Team A count `0..4` (wraps).
+- `fc + 0xB8` — Senzu Team B count `0..4` (wraps).
+
+A value change while the row stays focused is only announced when the host forwards
+the D-pad (the adapter's MenuLeft/Right re-read the row from RAM); `on_frame` alone
+sees no cursor change. Adapter speech: `Map Select settings. Time Limit: 240. Row 1
+of 4.` / `Senzu Beans, Team A: 2.` / `Map Select settings. Music: 4. Enigmatic Soul.
+Row 4 of 4.` An out-of-range index or an unresolvable title refuses that value:
+`Time Limit. Value not readable.` (host-tested).
+
+### Dragon Walker chapter select — FOUND AND READ
+
+Screen layer vtable `0x08AEE090`; `ctx = R32(layer+0x14)` with vtable at `ctx+0x40 ==
+0x08AEDEA8`. The chapter entry copy sits in the context: `ctx+0xC0` = chapter number
+(1-based, 1..31), `ctx+0xC4`/`+0xC8` = map coords, `ctx+0xCC` = title message id
+(ids 22000..22030 are the 31 chapter titles: 22000 "Unknown Warrior from\nAnother
+Planet" ... 22030 "Battle for the Universe"), `ctx+0xD0` = `0xFFFFFFFF`.
+
+Live (`dw_prompt`, `probe_chapter`, `tutmenu_full`): chapter 1 / 22000; the header
+shows "10/12" style pages ("L 1/1 R"), row "Unknown Warrior from Another Planet".
+Only the current chapter is listed on the measured save (1 row, 1 page); up/down do
+nothing. A temp-data prompt (confirm dialog `0x08A763E8`) appears when temp data
+exists. Triangle opens the Trial Adventure details screen with an "About Trial
+Adventure" popup that is NOT the field tutorial class (`0x08A75AD8`, body text copied
+inline at obj+0x9c, page list at obj+0x84).
+
+Adapter speech: `Dragon Walker chapter select. Chapter 1. Unknown Warrior from
+Another Planet.` (multi-line titles folded to one line). Chapter 0 / 32, a dead ctx
+vtable or an unresolvable title refuse (`This menu is not tracked yet.`).
+
+### LOBBY summary per-slot values — FOUND AND READ
+
+Same Free Battle flow layer (`0x08A83C50`). The screen's own thunks at the vtable
+(`vtable+0xAC`: `a0 + 108*i + 0xBC`, `a0 = layer`; `vtable+0xA4`: `a0 + 24*i +
+0x26C`) name the records:
+
+- slot `i` at `layer + 0xBC + i*0x6C`:
+  - `+0x00` — raw UTF-16 player name (32-unit buffer, human slot only; live
+    "1111111111"). **No LUI id word in front** — the first implementation reused
+    `ReadU16Ascii` (which reads from node+4) and truncated the first two characters
+    ("player 11111111" from "1111111111" in the live proof); fixed by decoding
+    straight from the slot and host-tested with the 10-character name.
+  - `+0x40` team (0 = A, 1 = B; live 0,0,1,1), `+0x4C` is-CPU (0 human, 1 CPU),
+    `+0x50` CPU level index `0..4` -> messages 506..510 (Very Weak, Weak, Normal,
+    Strong, Very Strong; live Normal=2, changed to Strong=3 by right on the 4P row),
+    `+0x54` = 1 for the human slot only.
+- character variant `i` at `layer + 0x26C + i*0x18`, field `+4`: variant < 70
+  resolves through `VAR_MSG[0x08A72100][variant]` -> message id; 70 = random (live
+  CPU slots 2/3 = variant 70 -> "Random"); live slot 1 variant 36 = Raditz, slot 0
+  variant 0 = Goku, m4/tl120 slots 2/3 = 59 (Cell) / 65 (Super Buu).
+
+Adapter speech (LOBBY OK? screen, rows 1P..4P then OK?):
+`Lobby. 1P. Goku, team A, player 1111111111, 1 of 5.` on entry/WhereAmI and
+`2P CPU. Raditz, team A, CPU Normal.` on row change. Each row fails closed on its own
+(team > 1, CPU > 1, level >= 5, unknown variant, missing message, empty player name
+-> the plain row label only). Live proof over `probe_lobby` / `probe_lobby2`:
+`Lobby. 1P. Goku, team A, player 1111111111, 1 of 5.` and `2P CPU. Raditz, team A,
+CPU Normal.`
+
+### Battle tutorial pages — FOUND AND READ
+
+The in-battle tutorial is the SAME page-object class as the field tutorial (vtable
+`0x08A762A8`: title `+0x38C`, body `+0x388`) but reached through the modal dialog
+pointer `DIALOG_PTR = 0x08B63D14`; `TUT_PTR` (`0x08AEF84C`) reads 0 while it shows.
+Page list at `obj+0x84` (0x18 stride: `{id, 1, 2, bodyId, titleId, 4}`), page index
+`+0x390`, page count `+0x384`.
+
+Live story battle (ctx state 3, dump `battle_tut`): title id 21 "About Battle", body
+ids 51..58, page count 8. A cross advanced body 51 -> 52 (page 0 -> 1); six crosses
+closed the tutorial and ctx went 3 -> 4. `ReadTutorial` now tries `TUT_PTR` then
+`DIALOG_PTR`; the speech adds `Page N of M.` when a page list is present, and the
+dedup key includes the page index so two pages with the same body id cannot merge.
+`TutorialPopupOnScreen` (cue/suppression) accepts either pointer. A normal confirm
+dialog (`0x08A763E8`) at `DIALOG_PTR` is not claimed as a tutorial (host-tested).
+Live proof: `Tutorial: About Battle. Reducing your enemy's Health to 0 in battle is
+your goal. Page 1 of 8.`
+
+### Pause list length — READ FROM THE GAME
+
+`ui + 0x7C8` is the pause menu's row count (cursor at `ui + 0x7C0`): Free Battle 4
+rows (Continue, View Skill Data, Re-select Character, Return to Main Menu), a story
+battle pause 3 (no Re-select Character), Training 6. The adapter maps the cursor
+through the corresponding row list; 0/out-of-range keeps the legacy six-row list
+(fixtures, unseen states). Live dumps `d5_pause` and the story-battle pause show the
+counts; host-tested for 4, 3 and the legacy fallback.
+
+### Player name entry — the PSP system OSK (live: PPSSPP HLE)
+
+The Option flow layer vtable `0x08A90EF8`; `R32(layer+0x10)` is the flow's active
+ctx. When the name entry is up, that ctx has vtable `0x08A911A0`; the text-field
+widget is embedded at `ctx+0x120`:
+
+- `+0x128` capacity 32, `+0x12C` UTF-16 buffer pointer (live 0x91B6938), `+0x134`
+  field max length **10**, committed-name pointer `+4`.
+
+> **RETRACTION: `+0x134` is the field's MAX LENGTH, not the text length.** The
+> earlier note ("length +0xF4 ... 0xa") read 0x134 while the text happened to be 10
+> characters. Live 2026-12-25: after Circle (Delete) the buffer held 8 characters
+> while `+0x134` stayed 10; typing two characters brought it back to 10; typing at
+> 10 does nothing. The adapter therefore scans the NUL-terminated buffer for the
+> text and uses `+0x134` only as a sanity bound (text longer than it refuses).
+
+Grid: the dialog is PPSSPP's HLE of the PSP system keyboard (`sceUtilityOsk`), so the
+cursor and in-progress text live in the emulator, not in game RAM — no RAM cursor
+exists. Measured grid: 4 rows x 12 columns (normal / Shift), right wraps 12 cols
+('-' -> '+' -> '1'), down wraps 4 rows (8 downs returned to row 1), entry resets the
+cursor to top-left '1'. Rows: `1234567890-+`, `qwertyuiop[]`, `asdfghjkl;@~`,
+`zxcvbnm,./?\`; shifted: `!@#$%^&*()_+`, `QWERTYUIOP{}`, `ASDFGHJKL:"``,
+`ZXCVBNM<>?|`. (PPSSPP's shared Latin keyboard has a fifth symbol row; this field's
+input type does not show it, so the adapter keeps its own 4-row table rather than
+the 5-row shared `Core/osk_echo.h` grid.)
+
+The guest buffer updates on EVERY key press, live (Circle took 10 characters to 8 at
+once; Right Right Cross appended "55"; a cross at the 10-character limit did
+nothing). The adapter reads that buffer as the name and speaks `Name <text>.` when it
+changes; `Command::OskType/OskDelete/OskSpace` change the buffer and are announced
+through the name watcher. `MenuNext/Prev/Left/Right` move the echoed grid cursor and
+speak the key (`2.`); `OskShift` toggles the table (`W. Shift on.`); `OskFinish`
+speaks `Finished. Name <text>.` from RAM. A non-printable or over-long buffer refuses
+the screen (`This menu is not tracked yet.`). Live proof: `ne_a`/`ne_b`/`name0`
+-> `Player name entry. Name 1111111111. Key 1.`; `ne_short` (after a live Delete)
+-> `Player name entry. Name 11111111. Key 1.` — the 10->8 character live change
+proves the scan.
+
+Scoped negative: the first-run "Is this Player Name ok?" confirm was not reached.
+The measured save saves immediately on Start and returns to the Option menu with the
+header showing the new name (screenshots `opt_after`, and the load screen's "Player
+Name: 1111111133"). Reaching the first-run prompt needs an empty save; an earlier
+attempt that removed DATA.BIN and restarted PPSSPP did not reach it either, and the
+save was restored from `C:/Users/Public/dbztt-work/DATA.BIN.bak`.
+
+### System message dialog — FOUND AND READ (the WLAN-off error)
+
+`DIALOG_PTR` with vtable `0x08A75898` is the game's system message dialog: title
+message id at `+0x80`, body message id at `+0x84` (resolved through the UI message
+table; the game also copies the body inline at `+0x9C`). One "Next" prompt.
+
+Live (screenshots `mp_enter`, dump `mp_enter`): entering Multiplayer with PPSSPP's
+WLAN off gives ids 434 "Communication error occurred." and 431 "The WLAN switch is
+turned off.  Please turn\nthe WLAN switch on to connect." Adapter speech:
+`Message. Communication error occurred. The WLAN switch is turned off. Please turn
+the WLAN switch on to connect.` (title or body alone when only one resolves; the
+plain refusal when neither does — all host-tested). The adapter never claims a
+confirm dialog or a tutorial as a message.
+
+### Multiplayer with WLAN enabled — reached live; room screens still unmapped
+
+PPSSPP 1.20.4: `[Network] EnableWlan = False` in
+`Documents/PPSSPP/PSP/SYSTEM/ppsspp.ini` is the WLAN switch the game sees; with
+`EnableWlan = True` (and PPSSPP's own "Ad Hoc multiplayer: Relay server mode"
+overlay) Main Menu -> Multiplayer opens the game's screens:
+
+- **Select Room** (layer vtable `0x08ABC760`, `ctx = R32(layer+0x14)`): header
+  "Select Room", the room list (empty with no peers) and a single highlighted row
+  "Create New Room" with description id 406 "Create your own room, and wait for
+  another player to Join." (dumps `mp_wlan_on`, `mp_selroom`).
+- **Create New Room**: rows "Mode: Free Battle" (arrowed value) and "Use Custom
+  Character: No", description "Select either "Battle Selection" or "Free
+  Battle".", START Confirm / O Back. Confirm opens the room.
+- **Room waiting screen**: header "Room", rows 1P..4P with the host's name on 1P
+  ("1111111133" live) and "OK!", right side Host / Mode Free Battle / Custom No,
+  message id 433 "Waiting for players to join."; O Back raises the confirm dialog
+  "Closing Room. Are you sure?" (id 421, vtable `0x08A763E8` — the existing confirm
+  reader covers it) (dump `mp_room`).
+
+What is NOT done: the Select Room / Create New Room / Room screens have no reader —
+`ReadMenu` returns `kMenuNone` on the `0x08ABC760` layer, so the adapter is silent
+there (no wrong speech; `Menu rows are not tracked yet.` on a menu key is not
+emitted because the layer is not claimed: on those screens WhereAmI falls through to
+the phase line). Their cursors/rows were not mapped; the candidates in the context
+(e.g. `ctx+0x30c/0x378/0x3e8` holding the Yes/No message ids 5/6 of a value popup)
+are not enough to identify the focused row without stepping the D-pad. Joining a room
+needs a second PPSSPP/console on the ad hoc network, which this single-instance
+environment cannot provide: a room can be created and it waits ("Waiting for players
+to join."), but no join, member list change, or room-list entry from a peer was
+observed. PPSSPP's own overlay (clock-frequency prompt, relay-server notice) is
+emulator UI, not game RAM, and is outside any reader.
+
+Live session hygiene: `ppsspp.ini` was restored to `EnableWlan = False` and DATA.BIN
+restored from `C:/Users/Public/dbztt-work/DATA.BIN.bak` (sha1 match) after the run.
+
+### Locked roster cells — still no lock flag (scoped negative)
+
+Re-checked on `tr_roster_live` (roster grid screen) and the live dumps above: the
+roster screen's grid ctx (`0x097CFA80`, vtable `0x08A73E18`, mode `+0x78`, selection
+`+0x90`, name-plate pointer `+0x68`) carries no availability field; `VAR_MSG`
+(`0x08A72100`) and `CHID_VARIANT` (`0x08A69720`) hold names only; a full-RAM search of
+`tr_roster_live` for u8/u16/u32 arrays containing the roster's variant-id or
+message-id sequence (Raditz/Nappa/Saibamen/Cui order) found none, and no per-cell
+lock byte was found in the grid context. So "Locked" remains "no name plate at this
+cell on this save" — the only observable — not a game lock state. Not claimed as a
+lock flag.
+
+### Option menu rows — not mapped
+
+The Option menu (layer vtable `0x08A90EF8`; ctx at `layer+0x10` with vtable
+`0x08A74858`, or `0x08A90D60` in a later boot) has rows Volume Settings, Controller,
+Camera, Install Data, Change Player Name. Only the name-entry screen under Change
+Player Name is read (its ctx vtable is `0x08A911A0`); with the Option list itself on
+screen the adapter returns no menu and says `Menu.` on WhereAmI. Live: screenshots
+`opt_cur`, `opt3`.
+
+### Verification (live dumps through the real adapter, 2026-12-25)
+
+```
+tl120      (MAP SELECT Time Limit index 1)   -> Map Select settings. Time Limit: 120. Row 1 of 4.
+tl_next    (Time Limit index 3)               -> Map Select settings. Time Limit: 240. Row 1 of 4.
+m4         (Music index 3)                    -> Map Select settings. Music: 4. Enigmatic Soul. Row 4 of 4.
+probe_chapter (Dragon Walker chapter 1)       -> Dragon Walker chapter select. Chapter 1. Unknown Warrior from Another Planet.
+probe_lobby   (LOBBY OK? cursor 0)            -> Lobby. 1P. Goku, team A, player 1111111111, 1 of 5.
+probe_lobby2  (LOBBY OK? cursor 1)            -> Lobby. 2P CPU. Raditz, team A, CPU Normal, 2 of 5.
+probe_lobby3  (LOBBY OK? cursor 2)            -> Lobby. 3P CPU. Random, team B, CPU Normal, 3 of 5.
+battle_tut    (in-battle tutorial, page 0/8)  -> Tutorial: About Battle. Reducing your enemy's Health to 0 in battle is your goal. Page 1 of 8.
+name0         (name entry, 10-char name)      -> Player name entry. Name 1111111111. Key 1.
+ne_a          (name entry, edited to ...1133) -> Player name entry. Name 1111111133. Key 1.
+ne_short      (name entry after a live Delete)-> Player name entry. Name 11111111. Key 1.
+mp_enter      (Multiplayer, WLAN off)         -> Message. Communication error occurred. The WLAN switch is turned off. Please turn the WLAN switch on to connect.
+```
+
+Host suite after this card: 544 checks, 0 failed (542 assertion sites; floor 542).

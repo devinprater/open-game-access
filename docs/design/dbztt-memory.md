@@ -845,3 +845,62 @@ already used); the old `0x08B6A08C` triple is kept only as a DumpState diagnosti
   triple plausible with no entity, pause/map speaking the true position, and the
   updated dump line.
 
+
+
+## Remaining menus and input (card t_5b432bfc, 2026-12-25)
+
+All addresses below are ELF vaddrs (RAM = vaddr), live-verified in PPSSPP 1.20.4
+ULUS10537; the evidence dumps are in `C:/Users/Public/dbztt-work` and the full live
+narrative is at the end of `docs/research/dbztt-menus.md`.
+
+- **MAP SELECT settings values** (Free Battle layer `0x08A83C50`, `fc = R32(layer+0x70)`):
+  `fc+0xAC` Time Limit 0..4 -> 60/120/180/240/no limit (msg 512,514,515,513,516);
+  `fc+0xB0` Music 0..8 -> track title msg `540+idx` (`<idx+1>. <title>`);
+  `fc+0xB4` Senzu Team A 0..4; `fc+0xB8` Senzu Team B 0..4; mode word `fc+0x78` = 8 TL,
+  10 Senzu A, 11 Senzu B, 9 Music, 7 stage carousel. Dumps `tl120`, `tl_next`, `m4`.
+- **Dragon Walker chapter select** (layer vtable `0x08AEE090`, `ctx = R32(layer+0x14)`
+  vtable `0x08AEDEA8`): `ctx+0xC0` chapter 1..31, `ctx+0xCC` title message id
+  (22000..22030), `ctx+0xD0` 0xFFFFFFFF. Dumps `dw_prompt`, `probe_chapter`,
+  `tutmenu_full`.
+- **LOBBY summary per-slot values** (Free Battle layer `0x08A83C50`): slot i at
+  `layer+0xBC+i*0x6C` — `+0x00` raw UTF-16 player name (no LUI id word), `+0x40` team
+  0=A/1=B, `+0x4C` is-CPU, `+0x50` CPU level 0..4 -> msg 506..510, `+0x54` human flag;
+  variant i at `layer+0x26C+i*0x18` field `+4` -> `VAR_MSG[0x08A72100][variant]` ->
+  message id (70 = random -> "Random"). Dumps `lobby_now`, `probe_lobby*`.
+- **Battle tutorial pages**: same page-object vtable `0x08A762A8` as the field tutorial
+  (title `+0x38C`, body `+0x388`), reached via `DIALOG_PTR 0x08B63D14` while `TUT_PTR
+  0x08AEF84C` is 0; page index `+0x390`, page count `+0x384`, page list `+0x84`
+  (0x18 stride). Live: title 21 "About Battle", bodies 51..58, 8 pages (`battle_tut`).
+- **Pause row count**: `ui+0x7C8` (cursor `ui+0x7C0`): 4 Free Battle, 3 story battle,
+  6 Training; mapped through `kPauseRows` (legacy six-row list for 0/unknown).
+- **Player name entry** (Option flow layer `0x08A90EF8`, `R32(layer+0x10)` ctx vtable
+  `0x08A911A0`): text widget `ctx+0x120` — capacity `+0x128` (32), buffer pointer
+  `+0x12C` (UTF-16, NUL-terminated), field max length `+0x134` (10), committed-name
+  pointer `+4`. The buffer updates live on every OSK key; `+0x134` is the max length,
+  NOT the text length (retraction in the menus doc). The grid cursor and the OSK
+  dialog live in PPSSPP's HLE of `sceUtilityOsk` (host C++), so the adapter echoes the
+  4x12 grid from the pad (Menu keys + OskShift/OskFinish/OskType/OskDelete/OskSpace)
+  with its own 4-row table. Dumps `name0`, `ne_a`, `ne_b`, `ne_short`.
+- **System message dialog** (`DIALOG_PTR`, vtable `0x08A75898`): title message id
+  `+0x80`, body message id `+0x84` (live WLAN-off error: 434 "Communication error
+  occurred." / 431 "The WLAN switch is turned off. ..."); body also copied inline at
+  `+0x9C`. Dump/screenshot `mp_enter`.
+- **Multiplayer (WLAN enabled)**: layer vtable `0x08ABC760`, `ctx = R32(layer+0x14)`;
+  Select Room -> Create New Room -> Room waiting screen; confirm "Closing Room. Are you
+  sure?" is id 421 on the existing confirm vtable `0x08A763E8`. Dumps `mp_wlan_on`,
+  `mp_selroom`, `mp_room`. Not mapped (scoped negative); PPSSPP `[Network] EnableWlan`
+  in `ppsspp.ini` was toggled for the run and restored to False; DATA.BIN restored from
+  `DATA.BIN.bak`.
+- **Locked roster cells**: no lock flag found (grid ctx `0x097CFA80` vtable `0x08A73E18`
+  has no availability field; `VAR_MSG`/`CHID_VARIANT` are names only; sequence search in
+  `tr_roster_live` empty). "Locked" = no name plate.
+- **Option menu rows**: unmapped (layer `0x08A90EF8`, ctx vtable `0x08A74858` /
+  `0x08A90D60`); only the name-entry screen is read.
+- **Host suite / gates**: 544 checks, 0 failed; test-strength floor 542 (542 sites);
+  speech audit 16 files 0 violations; Android library regenerated from the updated
+  registry description. Live proof (real adapter over dumps): `tl120` Time Limit 120,
+  `tl_next` 240, `m4` Music 4. Enigmatic Soul, `probe_chapter` Chapter 1. Unknown
+  Warrior from Another Planet, `probe_lobby` Goku/team A/player 1111111111,
+  `probe_lobby2` Raditz/CPU Normal, `probe_lobby3` Random/team B/CPU Normal, `battle_tut`
+  About Battle Page 1 of 8, `name0` Name 1111111111, `ne_short` Name 11111111,
+  `mp_enter` the WLAN-off message.

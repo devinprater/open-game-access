@@ -5925,3 +5925,42 @@ trees.
   bearing still spoken on WhereAmI/Status only; DW_TEAM still has no numeric feed; no
   cue field for timer/ki-low lines.
 
+
+
+## 2026-12-25 — remaining menus and input (card t_5b432bfc)
+
+Chronological note of what was found live, what was retracted, and what stays open.
+Full narrative and verification table: `docs/research/dbztt-menus.md` (end section).
+
+- MAP SELECT values: `fc+0xAC` Time Limit, `fc+0xB0` Music (title = msg 540+idx),
+  `fc+0xB4`/`+0xB8` Senzu A/B, live in flow modes 8/9/10/11. The earlier "no clean
+  candidate" negative was a search without a before/after value diff.
+- Dragon Walker chapter select: layer `0x08AEE090`, ctx `0x08AEDEA8`, chapter number
+  `ctx+0xC0` (1..31), title id `ctx+0xCC` (22000..22030). One row on the measured save.
+- LOBBY summary slots: the decompiled `FUN_08a0e210` layout was for the layer
+  `0x08A745F0` (a different class); the Free Battle LOBBY slots are at
+  `layer+0xBC+i*0x6C` and variants at `layer+0x26C+i*0x18+4`. A first cut reused
+  `ReadU16Ascii` (node+4) on the raw UTF-16 name and spoke "player 11111111" for a
+  10-character name — fixed and host-tested with the full name.
+- Battle tutorial pages: same object class (`0x08A762A8`) behind `DIALOG_PTR` while
+  `TUT_PTR` is 0; page index +0x390, count +0x384 (About Battle, bodies 51..58, 8 pages).
+- Pause list length: `ui+0x7C8` = 4 (Free Battle) / 3 (story) / 6 (Training).
+- Player name entry: the grid is PPSSPP's HLE PSP system OSK; the game buffer
+  (`ctx+0x12C`) tracks keys live. RETRACTION: `+0x134` (= +0xF4 from the older note) is
+  the field MAX LENGTH (10), not the text length — after a live Delete the buffer held
+  8 characters while `+0x134` stayed 10, typing returned it to 10, and a key press at 10
+  did nothing. The reader now scans the buffer to its NUL. The cursor is host-side, so
+  grid keys are echoed from the pad using a 4-row table (the shared `osk_echo.h` Latin
+  grid has 5 rows and this field's input type hides the symbol row).
+- System message dialog: `DIALOG_PTR` vtable `0x08A75898`, title id +0x80, body id +0x84
+  (434/431 for the WLAN-off error). Now spoken as `Message. ...`.
+- Multiplayer: with PPSSPP `EnableWlan = True` the mode IS enterable (Select Room,
+  Create New Room, Room waiting screen); joining needs a peer. Those three screens are
+  unmapped (silent, no wrong speech). The earlier "not reachable in single-instance
+  emulation" negative is replaced by this scoped one (reached, not mapped; join needs a
+  peer).
+- Still open: locked-roster lock flag (none found), first-run name confirm prompt (not
+  reached; needs an empty save), Option menu rows (unmapped), multiplayer room screens
+  (dumps kept), Customize-flow Select Form/Color (refuse; read only in the battle flows).
+- Gates: host suite 544 checks 0 failed; test-strength floor 542; speech audit 0
+  violations; Android library regenerated; live proof over the dumped screens.
