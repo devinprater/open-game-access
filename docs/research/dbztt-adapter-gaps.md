@@ -657,3 +657,34 @@ named gap with its scope above.
 - `scripts/check-no-roms.sh`: run on a clean archive of the release commit.
 - `scripts/build-core.sh`: iOS device core archive builds; `libpokecore.a` carries the
   `dbztt` symbols.
+
+## Release v0.6.11 (verified 2026-12-26)
+
+Release: https://github.com/devinprater/open-game-access/releases/tag/v0.6.11
+(tag `v0.6.11` = `6287ade`; `git merge-base --is-ancestor` confirmed every commit from
+`ab858a5` through `6287ade` — the dbztt gap-closure cards and the Dissidia 012 / PSP audio
+changes — is inside the tag). Both assets were built by CI from the tag (the iOS device IPA
+and Android APK workflows both concluded success), downloaded back, and checked on the
+downloaded bytes:
+
+- `OpenGameAccess-v0.6.11.ipa`: 43,669,111 bytes,
+  sha256 `daca900191e501d9d8d55dd21ae38db63c2f62238f3853cd5217659601a87965`.
+  `scripts/verify-ipa.sh` PASS: platform `ios` (device), unsigned, gba-lua 207 files,
+  nes-lua 17 files, 33 cue WAVs, `oga_play_sound` present, no game data. The binary carries
+  136 dbztt symbol lines including `oga::kDbztt`, 165 strings naming `dbztt` /
+  Tenkaichi / Dragon Walker, the name-entry literals (`Player name entry. Name`,
+  `Finished. Name`), the `poke_cue` bindings, and the `Name entry` command title.
+- `app-gitHub-prod-debug.apk`: 69,709,037 bytes,
+  sha256 `42631feb847f7af2acee14e22a6c0595e7ce29f0b0f2d12bd280050550f110ed`.
+  `dbztt` and `Name entry` are in `classes16.dex` (the generated `AdapterLibraryData.kt`
+  entry; the dbztt command list now includes 31). The arm64-v8a and x86_64
+  `libmelonDS-android-frontend.so` each carry 7 `dbztt` strings, 5 Tenkaichi strings, the
+  `nativePspCuePoll` JNI symbol, `poke_cue_snapshot`, and the `Player name entry. Name`
+  literal. The armeabi-v7a library carries no PSP core (unchanged from v0.6.10).
+- Both files are also in Devin's Windows Downloads as
+  `OpenGameAccess-v0.6.11-dbztt.ipa` and `OpenGameAccess-v0.6.11-dbztt.apk` with the same
+  sha256 values above.
+
+Still not proven on hardware: no physical phone has run the reader, TalkBack's
+screen-reader path was off, iOS VoiceOver has not run it, and the cue tones are not
+audible in the emulator (no audio output).
