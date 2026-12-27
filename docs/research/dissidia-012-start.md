@@ -20627,3 +20627,24 @@ form. Engage / Cancel" and the five fixed battles:
   and An Untold Tale (3 of 4, Scenario 000) among them. The old save is at
   Chapter 6, not Chapter 7, so the unlock notice needs a save cleared
   through Chapter 7 from scratch.
+
+### Accepted scoped negatives (decision of 2026-12-26)
+
+The scoped negatives listed above are ACCEPTED for Main Scenario 012
+completion on this board and are owned by follow-up card `t_170ddeb6`
+(configured and queued to run next). This card is closed with them open:
+
+* Chapter 7's Frozen Continent and Ryukahn boards (and Snow of Sorrow) -
+  not reached; only Gateway of Melting Snows is tabled.
+* A freshly triggered Chapter 7 completion / Scenario 013 unlock notice -
+  the 100% save already had Scenario 013 and 000 unlocked; the old save is
+  at Chapter 6, so the notice needs a save cleared through Chapter 7 from
+  scratch.
+* The Epilogue's optional blue gateways (Gateway of Lost Innocence,
+  Recurring Tragedy) - not walked or tabled.
+* A reader for the firmware save dialog raised by a Stigma autosave
+  ("Unable to autosave. Proceed to save and deletion screens?").
+
+Everything else in Main Scenario 012 (Prologue, Chapters 1-7, the Epilogue
+through the ending) is tabled and live-verified as recorded above and in
+addenda 94, 141, 146 and 148. No code changes were made for this decision.
