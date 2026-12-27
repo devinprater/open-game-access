@@ -1675,9 +1675,13 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceArtWitch18, kPieceArtParty3, kPieceArtFlash24,
                         kPieceFor1Harlequin19, kPieceFor1Girl18, kPieceFor2Pirate19, kPieceFor2Wraith19,
                         kPieceInhBrawler13, kPieceInhHarlequin13, kPieceInhHarlequin19, kPieceInhParty3,
-                        kPieceMeltingBrawler4, kPieceMeltingBrawler1, kPieceMeltingPirate1, kPieceMeltingSummoner4 };
+                        kPieceMeltingBrawler4, kPieceMeltingBrawler1, kPieceMeltingPirate1, kPieceMeltingSummoner4,
+                        kPieceFrozenBrawler4Ocs, kPieceFrozenSummoner1Ocs, kPieceFrozenDragoon1Ult, kPieceFrozenFlash4Ocs,
+                        kPieceFrozenTree16Ocs, kPieceFrozenBrawler4Rift,
+                        kPieceSnow7Wraith7Kefka, kPieceSnow7Flash11Ocs, kPieceSnow7Summoner11Ocs, kPieceSnow7Despot11Rift, kPieceSnow7Gunner7Kefka,
+                        kPieceRyu7Flash16Ocs, kPieceRyu7Dragoon11Ocs, kPieceRyu7Brawler11Panda };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[119] = {
+static const BoardPieceInfo kBoardPieces[133] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -1927,6 +1931,48 @@ static const BoardPieceInfo kBoardPieces[119] = {
       "Lv 1. Battle stage: Order's Sanctuary. KP chance: Win battle", true },
     { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 4. Battle stage: Old Chaos Shrine",
       "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
+    // Chapter 7's Frozen Continent (live 2026-12-26 on the 100% save's replay: the board's
+    // entry panel read "KP Chance: Win within 90 seconds"; every battle piece's VS screen and
+    // Opponent Info screen was read live, and the prompt KP chance is that panel's).
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 4. Battle stage: Old Chaos Shrine",
+      "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 1. Battle stage: Old Chaos Shrine",
+      "Lv 1. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 1. Battle stage: Ultimecia's Castle",
+      "Lv 1. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 4. Battle stage: Old Chaos Shrine",
+      "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 16. Battle stage: Old Chaos Shrine",
+      "Lv 16. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 4. Battle stage: The Rift",
+      "Lv 4. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    // Chapter 7's Snow of Sorrow (live 2026-12-26; the entry panel read "KP Chance: Win within
+    // 90 seconds"). Same disc set as Chapter 2's Snow of Sorrow, so IdentifyBoard tells them
+    // apart by piece model (kSnow7Sig). Disc 11's piece ran two battles: Fleeting Flash Lv 11
+    // then Ephemeral Summoner Lv 11 (both Old Chaos Shrine), consumed after both; the table
+    // names the first battle the prompt showed. Disc 20 held an enemy06 piece record that
+    // never raised a prompt when crossed from disc 21, so it is tabled as a generic manikin
+    // (its identity was never measured).
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 7. Battle stage: Kefka's Tower",
+      "Lv 7. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 11. Battle stage: Old Chaos Shrine",
+      "Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 11. Battle stage: Old Chaos Shrine",
+      "Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 11. Battle stage: The Rift",
+      "Lv 11. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 7. Battle stage: Kefka's Tower",
+      "Lv 7. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    // Chapter 7's Ryukahn Gateway (live 2026-12-26; its field panel read "KP Chance: Win
+    // battle"). Disc 10 holds an enemy04 record behind the Kain talk piece on disc 11; the
+    // Kain piece never cleared and blocked disc 11 on every approach, so disc 10 was never
+    // reached and is tabled as a generic manikin rather than guessed.
+    { "Fleeting Flash", "Fleeting Flash", "Lv 16. Battle stage: Old Chaos Shrine",
+      "Lv 16. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 11. Battle stage: Old Chaos Shrine",
+      "Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 11. Battle stage: Pandaemonium",
+      "Lv 11. Battle stage: Pandaemonium. KP chance: Win battle", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -2010,7 +2056,13 @@ static const BoardDisc kSagesDiscs[22] = {
     { 42, nullptr, -10, 4,   kPieceChest },
     { 44, nullptr, -2,  4,   kPieceNone },
 };
-struct BoardDef { const BoardDisc* discs; int nDiscs; int entryGrid; int stigmaGrid; };
+// A piece-model signature breaks ties between two boards with the same disc fingerprint
+// and geometry (Chapter 2's and Chapter 7's Snow of Sorrow share both): each grid must
+// hold a live piece whose definition model name is the one listed.
+struct BoardPieceSig { int grid; const char* model; };
+struct BoardDef { const BoardDisc* discs; int nDiscs; int entryGrid; int stigmaGrid;
+                  const BoardPieceSig* sig = nullptr; int nSig = 0; };
+static bool PieceModelAt(int grid, const char* model);
 static const BoardDef kPrologueDef = { kBoardDiscs, 14, 21, 27 };
 static const BoardDef kLakeDef = { kLakeDiscs, 19, 20, 55 };
 static const BoardDef kSagesDef = { kSagesDiscs, 22, 20, -1 };
@@ -2636,8 +2688,92 @@ static const BoardDisc kMeltingDiscs[19] = {
     { 44, nullptr, -2, 4, kPieceNone },
 };
 static const BoardDef kMeltingDef = { kMeltingDiscs, 19, 20, 35 };
-static const BoardDef* const kKnownBoards[28] = { &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef };
+// Chapter 7's Frozen Continent (live 2026-12-26 from the 100% save's Chapter 7 replay; the
+// field's counted route led there once the ground was read with height). 18 discs, entry 21
+// at (-14,-4), no Stigma: the finish is the ??? piece on disc 3 (type 4), which is Ultimecia
+// Lv 12 at Ultimecia's Castle and leads into the chapter's closing scene. Imaginary Brawler
+// Lv 4 (Old Chaos Shrine) on 2; Ephemeral Summoner Lv 1 (Old Chaos Shrine) on 10; Delusory
+// Dragoon Lv 1 (Ultimecia's Castle) on 12; Fleeting Flash Lv 4 (Old Chaos Shrine) on 20;
+// Fallacious Tree Lv16 (Old Chaos Shrine) on 24; Imaginary Brawler Lv 4 (The Rift) on 42;
+// chest on 25 (20 gil); Potion pickup on 52.
+static const BoardDisc kFrozenDiscs[18] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceFrozenBrawler4Ocs },
+    { 3, nullptr, -6, -12, kPieceUnknown },
+    { 10, nullptr, -18, -8, kPieceFrozenSummoner1Ocs },
+    { 12, nullptr, -10, -8, kPieceFrozenDragoon1Ult },
+    { 20, nullptr, -18, -4, kPieceFrozenFlash4Ocs },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceFrozenTree16Ocs },
+    { 25, nullptr, 2, -4, kPieceChest },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceFrozenBrawler4Rift },
+    { 52, nullptr, -10, 8, kPiecePotion },
+};
+static const BoardDef kFrozenDef = { kFrozenDiscs, 18, 21, -1 };
+// Chapter 7's Snow of Sorrow (live 2026-12-26). Same 16-disc set, entry 22 and Stigma 42 as
+// Chapter 2's Snow of Sorrow, but a different piece population, so the piece model is the
+// tie-breaker: disc 24 holds enemy01 and disc 33 enemy02 here, where Chapter 2's board has
+// nothing on either. Counterfeit Wraith Lv 7 (Kefka's Tower) on 2; Fleeting Flash Lv 11 then
+// Ephemeral Summoner Lv 11 (both Old Chaos Shrine) on 11; Imitation Despot Lv 11 (The Rift)
+// on 24; Transient Gunner Lv 7 (Kefka's Tower) on 33; chests on 0 and 3 (20 and 50 gil).
+// The enemy06 record on disc 20 is tabled as a generic manikin (see kBoardPieces).
+static const BoardDisc kSnow7Discs[16] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceSnow7Wraith7Kefka },
+    { 3, nullptr, -6, -12, kPieceChest },
+    { 11, nullptr, -14, -8, kPieceSnow7Flash11Ocs },
+    { 20, nullptr, -18, -4, kPieceManikin },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceSnow7Despot11Rift },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceSnow7Gunner7Kefka },
+    { 42, nullptr, -10, 4, kPieceStigma },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+};
+static const BoardPieceSig kSnow7Sig[2] = { { 24, "enemy01" }, { 33, "enemy02" } };
+static const BoardDef kSnow7Def = { kSnow7Discs, 16, 22, 42, kSnow7Sig, 2 };
+// Chapter 7's Ryukahn Gateway (live 2026-12-26; NOT Chapter 6's Ryukahn, which has a
+// different disc set). 18 discs, entry 42 at (-10,4), Stigma on 2 at (-10,-12) -- it plays
+// the chapter's closing Kain scene and reads "Level finished." with no battle. Kain assist
+// piece on 11; Fleeting Flash Lv 16 (Old Chaos Shrine) on 30; Delusory Dragoon Lv 11 (Old
+// Chaos Shrine) on 23; Imaginary Brawler Lv 11 (Pandaemonium) on 13; chest on 40 (20 gil).
+// Disc 10's enemy04 piece sits behind the disc-11 Kain piece, which did not clear on any
+// repeated talk and blocked the way to it; it is tabled as a generic manikin.
+static const BoardDisc kRyukahn7Discs[18] = {
+    { 2, nullptr, -10, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceManikin },
+    { 11, nullptr, -14, -8, kPieceKain },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceRyu7Brawler11Panda },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceRyu7Dragoon11Ocs },
+    { 30, nullptr, -18, 0, kPieceRyu7Flash16Ocs },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceChest },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardDef kRyukahn7Def = { kRyukahn7Discs, 18, 42, 2 };
+static const BoardDef* const kKnownBoards[31] = { &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -2714,6 +2850,12 @@ static const BoardDef* IdentifyBoard(void)
             const BoardDisc* s = DiscForGrid(def, def->stigmaGrid);
             if (!s) continue;
             if (!DiscCoords(s->grid, &x, &z) || x != s->x || z != s->z) continue;
+        }
+        if (def->sig && def->nSig) {
+            bool sigOk = true;
+            for (int i = 0; i < def->nSig && sigOk; i++)
+                if (!PieceModelAt(def->sig[i].grid, def->sig[i].model)) sigOk = false;
+            if (!sigOk) continue;
         }
         return def;
     }
@@ -2822,6 +2964,25 @@ static uint32_t PieceDef(uint32_t i, int grid, uint32_t* rec)
 static bool PieceLive(uint32_t rec)
 {
     return g_host->read16(g_host->ctx, rec + 2u) == 1u && g_host->read16(g_host->ctx, rec + 4u) == 2u;
+}
+// True when a live piece stands on `grid` whose definition's model name (at def+0) is
+// `model` (NUL-terminated). The piece definition's first bytes are the model string
+// ("enemy01", "asist", "step": measured live and by parse_board); used only to tell two
+// boards with the same disc fingerprint apart.
+static bool PieceModelAt(int grid, const char* model)
+{
+    if (!g_host || !model) return false;
+    for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
+        uint32_t rec, def = PieceDef(i, grid, &rec);
+        if (!def || !PieceLive(rec)) continue;
+        size_t k = 0;
+        for (; model[k]; k++)
+            if (g_host->read8(g_host->ctx, def + (uint32_t) k) != (uint8_t) model[k]) break;
+        if (model[k]) continue;
+        if (g_host->read8(g_host->ctx, def + (uint32_t) k) != 0) continue;
+        return true;
+    }
+    return false;
 }
 // True when the game shows the piece on `grid` used up and nothing live there.
 static bool BoardPieceUsed(int grid)

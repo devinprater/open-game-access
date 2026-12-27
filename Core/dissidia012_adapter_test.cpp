@@ -2406,6 +2406,68 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame();
   ram[0x095cd41c]=0x08b82a30u+8u*6u; a->on_frame(); CHECK(said.back()=="Scan: disc 6. Treasure Chest \u2014 Contains helpful items.","scan solitude chest");
   ram[0x095cd41c]=0xFFFFFFFFu;
+  // 2026-12-26: Chapter 7's Frozen Continent (live from the 100% save's replay) -- a
+  // 90-second board whose finish is the ??? piece on disc 3, not a Stigma.
+  ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,2,3,10,12,20,21,22,23,24,25,30,31,32,33,41,42,52}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // entry disc 21 at (-14,-4)
+  ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: Fleeting Flash on disc 20. Right: disc 22, empty. Up: nothing. Down: disc 31, empty.","frozen continent entry");
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*3u;
+  a->on_frame(); CHECK(said.back()=="On disc 3. ??? here. Left: Imaginary Brawler on disc 2. Right: nothing. Up: nothing. Down: nothing.","frozen boss disc");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","frozen brawler prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 1. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","frozen dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Fallacious Tree \u2014 Lv 16. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","frozen tree prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 4. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","frozen rift brawler prompt");
+  ram[0x08b82a24]=2; ram[0x095d123c]=0x08b82a30u+8u*2u; ram[0x095cd410]=0x08b82a30u+8u*3u;
+  a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","frozen boss prompt");
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u;
+  ram[0x095cd410]=0x08b82a30u+8u*52u; a->on_frame(); CHECK(said.back()=="Potion. Engage / Cancel","frozen potion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*3u;
+  // Chapter 7's Snow of Sorrow has the same disc fingerprint and geometry as Chapter 2's:
+  // the piece models tell them apart. The two sig discs hold enemy01/enemy02 live here.
+  ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,11,20,21,22,23,24,31,32,33,42,43,53}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry disc 22 at (-10,-4)
+  ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // Stigma disc 42 at (-10,4)
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,24,"enemy01"); model(1,3,33,"enemy02");
+    for (int i=2;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 22, the entry disc. Left: disc 21, empty. Right: disc 23, empty. Up: nothing. Down: disc 32, empty.","snow7 entry");
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
+    a->on_frame(); CHECK(said.back()=="On disc 21. Left: enemy manikin on disc 20. Right: disc 22, the entry disc. Up: Fleeting Flash on disc 11. Down: disc 31, empty.","snow7 disc 21");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 7. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","snow7 wraith prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Imitation Despot \u2014 Lv 11. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","snow7 despot prompt");
+    // With the piece models gone the same disc set falls through to Chapter 2's table.
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: Idle Sky Pirate on disc 20. Right: disc 22, empty. Up: Idle Sky Pirate on disc 11. Down: Fleeting Flash on disc 31.","snow2 falls through when the models are absent"); }
+  // 2026-12-26: Chapter 7's Ryukahn Gateway (not Chapter 6's Ryukahn: different disc set).
+  ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {2,10,11,12,13,15,16,21,23,30,31,32,33,35,36,40,42,44}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // entry disc 42 at (-10,4)
+  ram[0x095cd570+0x40*2]=0xC1200000u; ram[0x095cd570+0x40*2+8]=0xC1400000u;   // Stigma disc 2 at (-10,-12)
+  ram[0x08b82a24]=42; ram[0x095d123c]=0x08b82a30u+8u*42u; ram[0x095cd410]=0x08b82a30u+8u*42u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","ryu7 entry");
+  ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u;
+  a->on_frame(); CHECK(said.back()=="On disc 12. Left: Kain on disc 11. Right: Imaginary Brawler on disc 13. Up: Stigma of Chaos on disc 2. Down: nothing.","ryu7 disc 12");
+  ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Kain \u2014 Assist Character. Engage / Cancel","ryu7 kain prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 16. Battle stage: Old Chaos Shrine. KP chance: Win battle. Engage / Cancel","ryu7 flash prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win battle. Engage / Cancel","ryu7 dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 11. Battle stage: Pandaemonium. KP chance: Win battle. Engage / Cancel","ryu7 brawler prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","ryu7 stigma prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame();
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.

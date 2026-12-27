@@ -20648,3 +20648,102 @@ completion on this board and are owned by follow-up card `t_170ddeb6`
 Everything else in Main Scenario 012 (Prologue, Chapters 1-7, the Epilogue
 through the ending) is tabled and live-verified as recorded above and in
 addenda 94, 141, 146 and 148. No code changes were made for this decision.
+
+
+## Addendum 150: Chapter 7's later boards and Ryukahn (2026-12-26, follow-up t_170ddeb6)
+
+A. FIELD ROUTE TO FROZEN CONTINENT FOUND. On the 100% save's Chapter 7 replay,
+clearing Melting Snows again (four battle pieces, one of them two battles, then
+the Stigma's "Unable to autosave" box chain and the firmware save) landed on the
+Chapter 7 field at (260,345) as Tifa Lv 100 (HP 9049), with Solitude and
+Treachery, Frozen Continent, Snow of Sorrow and Ryukahn all open. The adapter's
+spoken route was tried first and failed at (247,338): its ground grid ignores
+height, so it routes across cliff tiers (its "behind 42 units" first leg walks
+into a wall). A height-aware BFS over the same ground faces (read the point y at
++4 of each face vertex; allow a step only when |dh| <= 0.6) found the valley
+path (260,345) -> (232,316) -> west along z~319 -> (160,320) -> (154,314) ->
+(149,308) -> (146,302) -> gate (133.47,286.67). Walked live; the gate is
+gate03_04 and its title card read "Frozen Continent. KP Chance: Win within 90
+seconds. Rules: Disabled. Skills: Enabled." The adapter's height-unaware route
+is a real defect for a blind player here and is filed as a follow-up (F).
+
+B. FROZEN CONTINENT TABLED (kFrozenDef). 18 discs, entry 21 at (-14,-4); no
+Stigma: the finish is the ??? piece on disc 3 (model step, type 4), which is
+Ultimecia Lv 12 at Ultimecia's Castle, and after her victory the closing Kain
+and Zidane scene plays and the field is re-entered ("Exited the gateway.").
+Pieces, every battle read from its VS and Opponent Info screens: disc 2
+Imaginary Brawler Lv 4, Old Chaos Shrine (HP 1023); disc 10 Ephemeral Summoner
+Lv 1, Old Chaos Shrine (HP 1000); disc 12 Delusory Dragoon Lv 1, Ultimecia's
+Castle (HP 1000); disc 20 Fleeting Flash Lv 4, Old Chaos Shrine (HP 1340);
+disc 24 Fallacious Tree Lv 16, Old Chaos Shrine (HP 2859); disc 42 Imaginary
+Brawler Lv 4, The Rift (HP 1023); chest on 25 ("Obtained 20 gil from chest!");
+Potion pickup on 52 ("HP recovered 100%!"). Panel KP chance: Win within 90
+seconds.
+
+C. SNOW OF SORROW (CHAPTER 7) TABLED (kSnow7Def). Same 16-disc fingerprint,
+entry 22 and Stigma 42 as Chapter 2's Snow of Sorrow but a different piece
+population, so IdentifyBoard now takes a piece-model signature as a tie-break:
+this board holds enemy01 on disc 24 and enemy02 on disc 33 where Chapter 2's
+holds none. Live pieces: disc 2 Counterfeit Wraith Lv 7, Kefka's Tower (HP
+1364; the prompt before it was misnamed "Phantasmal Harlequin Lv 7, Lunar
+Subterrane" by the old Chapter 2 table, which is exactly the defect the new
+table and signature fix); disc 11 Fleeting Flash Lv 11, Old Chaos Shrine (HP
+1606) then, as a second battle on the same piece, Ephemeral Summoner Lv 11,
+Old Chaos Shrine (HP 1800); disc 24 Imitation Despot Lv 11, The Rift (HP 1800);
+disc 33 Transient Gunner Lv 7, Kefka's Tower (HP 1364); chests on 0 (20 gil) and
+3 (50 gil). The enemy06 piece record on disc 20 never raised a prompt when
+crossed from disc 21, so it is tabled as a generic manikin (identity not
+measured). Panel KP chance: Win within 90 seconds. Stigma (42) read "Level
+finished." and returned to the field.
+
+D. RYUKAHN GATEWAY (CHAPTER 7) TABLED (kRyukahn7Def; NOT Chapter 6's Ryukahn,
+which has a different disc set). 18 discs, entry 42 at (-10,4), Stigma on disc
+2. Field panel: "Ryukahn Gateway. KP Chance: Win battle. Rules: Disabled.
+Skills: Enabled." Live pieces: disc 13 Imaginary Brawler Lv 11, Pandaemonium
+(HP 1606); disc 23 Delusory Dragoon Lv 11, Old Chaos Shrine (HP 1606); disc 30
+Fleeting Flash Lv 16, Old Chaos Shrine (HP 1909; the guide said Lv 10); disc 40
+chest ("Obtained 20 gil from chest!"); disc 11 Kain, Assist Character (a talk
+piece: its prompt repeated and the talk's two lines, "There is nothing to
+discuss..." and "Well aren't you stubborn? But I'm pretty stubborn myself, you
+know.", repeated identically on every later engage; the piece never cleared and
+blocked disc 11, so disc 10's enemy04 behind it was never reached and is tabled
+as a generic manikin). The Stigma on disc 2 is not a battle here: its engagement
+played the chapter's long Kain scene, then "Level finished." and the chapter
+card "Chapter 7 - Ally, 8 of 9. Tifa Lockhart, Lv 100. Fighting the manikins
+alone, Tifa decides to rush back to Sanctuary.", then "Chapter 7 - Ally. Tifa
+Lockhart, Lv 100. [Bonus Line: Lv 2] Play this story? Yes" (a further Cross
+accepted the default Yes and restarted Chapter 7 on Melting Snows's board).
+Chapter 7 completion is therefore live-verified on the 100% save, but NO new
+scenario unlock notice appeared: that save already had Scenario 013 and
+Confessions of the Creator, and the old save is still at Chapter 6, so the
+fresh-unlock notice on a save lacking 013 remains unverified.
+
+E. THE AUTOSAVE DIALOG IS ALREADY READ, AND THE SAVE SCREEN AFTER IT IS NOT.
+The Stigma's "Unable to autosave" prompt is the game's own message box at
+0x08B84B54 and the existing reader speaks it live: "Unable to autosave.
+Proceed to the save and deletion screens? Yes"; Cross -> "Abort saving? No";
+Cross -> "Proceed to save? (Selecting "No" will take you to the deletion
+screen) Yes"; Cross -> the emulator's Save list. (Right did not move the box's
+cursor in the headless driver, which sends raw pad presses without the app's
+MenuLeft/Right echoes, so answering No there was not exercised headless.) The
+firmware Save screen that follows is silent: the adapter speaks the stale board
+line over it. Its request at 0x08BAEF18 was read before and after the screen
+closed: size 0x600, code ULUS10566, mode 5, name "GameData00", result 0, focus
+0x5C8 = 0 in both, so no guest-RAM field distinguishes "screen up" from
+"closed"; the Data Management save reader's witness (Options object +0x484 =
+0x210) is absent in this flow. The clean fix is a host verb that reports the
+emulator's own savedata screen is displayed; a guess from this request would
+talk over the game after the screen closes.
+
+F. Follow-up work filed: the field route grid ignores ground height (it routes
+over cliff tiers on Chapter 7's snowfield); see section A for the measured
+height-aware method. Also remaining: the Epilogue's optional blue gateways
+(Gateway of Lost Innocence, Recurring Tragedy) were not reached this session.
+
+G. Host tests: 20 new checks in Core/dissidia012_adapter_test.cpp cover
+Frozen Continent (entry neighbors, prompts, boss prompt, Potion), the Snow of
+Sorrow signature (Chapter 7 names with enemy01/enemy02 models live, Chapter 2
+falling through when they are absent) and Ryukahn Chapter 7 (entry, disc 12
+neighbors, Kain, the three battle prompts and the Stigma). Suite: 3026 passed,
+0 failed; scripts/test-strength-baseline.txt bumped 2325 -> 2345.
+kKnownBoards is 31 entries and kBoardPieces 133.
