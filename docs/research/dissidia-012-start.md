@@ -20808,7 +20808,7 @@ lacking 013; the old save is at Chapter 6) and the firmware Save screen after
 the autosave dialog (no guest-RAM witness; see addendum 150 E).
 
 
-## Addendum 152: Main Scenario 013's Prologue, Chapter 1 and Chapter 2 (2026-12-27, t_4a3fa8d6)
+## Addendum 152: Main Scenario 013's Prologue, Chapter 1 and Chapter 2 (2026-12-27, t_4a3fa8d6; Chapter 2 completed in the same session)
 
 A. REACHED THROUGH STORY MODE ON THE 100% SAVE. The shell's scenario select (state 0x69,
 picks 4) reads The Twelfth Cycle (1 of 4), The Final Battle (2 of 4, Main Scenario 013),
@@ -20849,8 +20849,8 @@ the fix: Chapter 2's entry speaks "On disc 20. Left: nothing. Right: Emblem on d
 nothing. Down: nothing." when the board activates. Host checks: garbage mode word holds the
 arrival; a 1/1 piece holds it and it speaks once the piece goes live.
 
-D. BOARDS TABLED (ten, kKnownBoards[34..43] as kForsaken13Def, kCh1FirstDef, kGgeDef,
-kBtcDef, kDrgDef, kGulg13Def, kCh2FirstDef, kCh2NmDef, kCh2GdDef, kCh2OmenDef). Every
+D. BOARDS TABLED (eleven, kKnownBoards[34..44] as kForsaken13Def, kCh1FirstDef, kGgeDef,
+kBtcDef, kDrgDef, kGulg13Def, kCh2FirstDef, kCh2NmDef, kCh2GdDef, kCh2OmenDef, kCh2SlDef). Every
 level, stage, HP where read, chest amount and prompt string below was read live; the KP
 chance in each promptDesc is the board's own top-left panel line, checked on a prompt
 screenshot for every board except Chapter 1's first board (its prompt read "KP Win within
@@ -20927,6 +20927,22 @@ Cecil, Firion, Tidus) are talk pieces that stay live and block their disc.
     Stigma's scene is Cosmos and the Onion Knight about Terra and the Cloud of Darkness ->
     "Level finished." -> field (-87,241): Seasonless Gateway, Gateway to the Shrine.
 
+11. Seasonless Gateway (field gate key 61 at (-34,295.01); the field panel read "Seasonless
+    Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled.", so the piece
+    prompts are Win within 90 seconds and the Phantasmal Girl on 50 has her own table entry
+    because the Omen board's KP chance differs). 19 discs, entry 31 at (-14,0), no Stigma: the
+    finish is the ??? piece (type 13) on 55 at (2,8), the CLOUD OF DARKNESS Lv 20 at World of
+    Darkness (HP 3304). Its victory ("Heh, that was to be expected.", Wraith's Desire x1,
+    Sealed Darkness x1, 1 AP, 500 gil, 10 PP) plays Chapter 2's ending scenes (the Onion
+    Knight and Terra, the crystal, the Emperor) and returns to the story select; pressing
+    Cross there restarts Chapter 2, whose board 1 map and opening narration replay ("the boy
+    traveled with Terra, a girl with magical powers, in search of their crystals"). So this
+    board IS Chapter 2's final one and CHAPTER 2 IS COMPLETE. Counterfeit Wraith Lv 18
+    (Crystal Tower) on 10; Counterfeit Youth Lv 13 (Crystal World) on 33 and 43; False
+    Stalwart Lv 18 (Crystal Tower) on 23; Phantasmal Girl Lv 18 (Crystal World) on 50;
+    chest on 60 (500 gil); Emblem tiles on 30 (magic critical rate up) and 32 (Booster
+    Accessory multiplier).
+
 E. FIELD ROAMERS. A walker on Chapter 2's field hit a roaming manikin (ctrl state 5 "ROAMER
 CONTACT"): Counterfeit Wraith Lv 13, Crystal World (HP 1727), a normal field battle whose
 VS, Opponent Info and results (Star's Core, Wraith's Desire) all read; won, back on the
@@ -20935,20 +20951,25 @@ field.
 F. SCOPED NEGATIVES FOR THIS CARD.
 - Gateway to the Shrine (key 254 at (-24.44,9.07), the third Chapter 2 field gate) is named
   and panelled correctly ("Gateway to the Shrine. KP Chance: Win within 90 seconds. Rules:
-  Enabled. Skills: Enabled.") but ENTRY WAS NOT ACHIEVED: the portal stands in an arch whose
-  base blocks the player 0.62 units from the anchor (screenshot), plain Cross, a dash toward
-  the anchor from 1.2-1.9 and 3-5 units on eight bearings, and walking in all left state 2.
-  So the Shrine's board, Seasonless Gateway, and Chapter 2's remaining boards, boss and
-  clear screen are not tabled.
+  Enabled. Skills: Enabled.") but ENTRY WAS NOT ACHIEVED during Chapter 2: the portal stands
+  in an arch whose base blocks the player 0.62 units from the anchor (screenshot), plain
+  Cross, a dash toward the anchor from 1.2-1.9 and 3-5 units on eight bearings, and walking
+  in all left state 2 while the state was 20 on Seasonless Gateway from the same spot. It is
+  most likely a later chapter's gate present in the same Chapter 2 field map (Seasonless
+  Gateway turned out to be Chapter 2's last board, so nothing of Chapter 2 is behind the
+  Shrine); it has not been entered or tabled.
+- The Chapter 2 clear card itself was passed by scripted Cross presses (the story returned
+  to the select and restarted Chapter 2), so its wording was not recorded; the chapter's
+  ending scenes and the return to the select are verified.
 - Chapters 3, 4 and 5 were not started: their cards read live (Terra Branford Lv 100, Cecil
   Harvey Lv 100, Tidus Lv 100; difficulties 2, 2 and 3 of 5) but none of their fields or
   boards is tabled.
 - Scenario 013's fresh-unlock notice and chapter-clear unlock screens are again not observed
   (the 100% save already has everything unlocked).
 
-G. Host tests: 25 new checks (GATE_MAX 33/65, the 1/1-piece and garbage-mode arrival holds,
+G. Host tests: 33 new checks (GATE_MAX 33/65, the 1/1-piece and garbage-mode arrival holds,
 the game-table lead names for both scenarios, and every tabled 013 board's entry, neighbour
-names and prompt strings, plus the West Melmond fall-through). Suite: 3109 passed, 0 failed;
-scripts/test-strength-baseline.txt bumped 2394 -> 2421. kKnownBoards is 43 entries
-(indices 0..42; the ten 013 boards sit at the end, with kCh2FirstDef first in the list for
-its signature) and kBoardPieces 181.
+names and prompt strings, plus the West Melmond fall-through). Suite: 3117 passed, 0 failed;
+scripts/test-strength-baseline.txt bumped 2394 -> 2425. kKnownBoards is 44 entries
+(indices 0..43; the eleven 013 boards sit at the end, with kCh2FirstDef first in the list
+for its signature) and kBoardPieces 186.

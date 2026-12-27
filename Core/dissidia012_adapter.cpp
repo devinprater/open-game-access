@@ -1694,9 +1694,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C2Knight9Ocs, kPiece13C2Summoner5Wod, kPiece13C2Wraith5Wod, kPiece13C2Youth9Ocs,
                         kPiece13C2FalseHero9Prima, kPiece13C2Harlequin5Prima, kPiece13C2Flash9Lunar, kPiece13C2Thief9Lunar,
                         kPiece13C2Champion18Lunar, kPiece13C2Gunner18Crystal, kPiece13C2Gunner13Lunar, kPiece13C2Soldier18Crystal,
-                        kPiece13C2Thief13Dreams, kPiece13C2Stalwart13Dreams, kPiece13C2Harlequin24Prima, kPiece13C2Girl18Crystal };
+                        kPiece13C2Thief13Dreams, kPiece13C2Stalwart13Dreams, kPiece13C2Harlequin24Prima, kPiece13C2Girl18Crystal,
+                        kPiece13C2Wraith18Crystal, kPiece13C2Youth13Crystal, kPiece13C2Youth13CrystalB, kPiece13C2Stalwart18Crystal,
+                        kPiece13C2Girl18CrystalW };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[181] = {
+static const BoardPieceInfo kBoardPieces[186] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2097,6 +2099,16 @@ static const BoardPieceInfo kBoardPieces[181] = {
       "Lv 24. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
     { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Crystal World",
       "Lv 18. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 18. Battle stage: Crystal Tower",
+      "Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 13. Battle stage: Crystal World",
+      "Lv 13. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 13. Battle stage: Crystal World",
+      "Lv 13. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 18. Battle stage: Crystal Tower",
+      "Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Crystal World",
+      "Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3246,8 +3258,42 @@ static const BoardDisc kCh2OmenDiscs[18] = {
     { 62, nullptr, -10, 12, kPieceNone },
 };
 static const BoardDef kCh2OmenDef = { kCh2OmenDiscs, 18, 30, 44 };
-static const BoardDef* const kKnownBoards[43] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef };
+// Chapter 2's Seasonless Gateway (live 2026-12-27; field gate key 61). 19 discs, entry 31 at
+// (-14,0), no Stigma: the finish is the ??? piece (type 13) on 55 at (2,8), the Cloud of
+// Darkness Lv 20 at World of Darkness, whose victory plays the chapter's ending scenes (the
+// Onion Knight and Terra; "We have been defeated by a child!", the crystal, the Emperor) and
+// returns to the story select, so this board IS Chapter 2's final one. Counterfeit Wraith
+// Lv 18 (Crystal Tower) on 10; Counterfeit Youth Lv 13 (Crystal World) on 33 and 43; False
+// Stalwart Lv 18 (Crystal Tower) on 23; Phantasmal Girl Lv 18 (Crystal World) on 50 (its
+// own entry: this board's KP chance differs from the Omen board's); chest on 60 (500 gil); Emblem tiles on 30 and 32
+// (magic critical rate up; Booster Accessory multiplier) named from the game's own text.
+// The gate panel read "Seasonless Gateway. KP Chance: Win within 90 seconds. Rules:
+// Enabled. Skills: Enabled." The next chapter's opening narration replays the Chapter 2
+// board 1 map, which is why this board's clear sends the run back there.
+static const BoardDisc kCh2SlDiscs[19] = {
+    { 10, nullptr, -18, -8, kPiece13C2Wraith18Crystal },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C2Stalwart18Crystal },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPiece13C2Youth13Crystal },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPiece13C2Youth13CrystalB },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPiece13C2Girl18CrystalW },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceUnknown },
+    { 60, nullptr, -18, 12, kPieceChest },
+};
+static const BoardDef kCh2SlDef = { kCh2SlDiscs, 19, 31, -1 };
+static const BoardDef* const kKnownBoards[44] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -11874,10 +11920,10 @@ const Adapter kDissidia012 = {
     "optional blue gateways (Lost Innocence, Recurring Tragedy) are tabled. "
     "Scenario 013 (Light to All) reads its chapter cards with every lead "
     "character's name and level and its difficulty; its Prologue board, Chapter "
-    "1's five boards and Chapter 2's first four boards (through the Omen of "
-    "Destruction) are tabled, with every battle prompt, chest and finish. "
-    "Chapter 2's Gateway to the Shrine could not be entered, and Chapters 3 to 5 "
-    "are not tabled yet.",
+    "1's five boards and all five of Chapter 2's boards (through the Seasonless "
+    "Gateway's Cloud of Darkness, the chapter's end) are tabled, with every "
+    "battle prompt, chest and finish. Chapter 2's Gateway to the Shrine could not "
+    "be entered, and Chapters 3 to 5 are not tabled yet.",
 };
 
 } // namespace oga

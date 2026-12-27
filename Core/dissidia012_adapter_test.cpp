@@ -2687,6 +2687,20 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Crystal World. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen girl prompt");
   ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch2 omen stigma prompt");
   ram[0x095cd410]=0x08b82a30u+8u*4u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 omen chest prompt");
+  // Chapter 2's Seasonless Gateway (19 discs, entry 31 at (-14,0), no Stigma; ??? on 55).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {10,20,23,24,25,30,31,32,33,34,35,40,43,44,50,53,54,55,60}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*31]=0xC1600000u; ram[0x095cd570+0x40*31+8]=0;   // entry 31 at (-14,0)
+  ram[0x08b82a24]=31; ram[0x095d123c]=0x08b82a30u+8u*31u; ram[0x095cd410]=0x08b82a30u+8u*31u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 31, the entry disc. Left: disc 30, empty. Right: disc 32, empty. Up: nothing. Down: nothing.","s13 ch2 seasonless entry");
+  ram[0x095cd410]=0x08b82a30u+8u*10u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless wraith prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 13. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless youth prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless stalwart prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 13. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless youth 43 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*55u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch2 seasonless ??? prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*60u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 seasonless chest prompt");
   ram[0x08b83714+0x68]=2; a->on_frame();
   }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
