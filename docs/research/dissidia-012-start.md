@@ -20806,3 +20806,149 @@ blue gateways) are now tabled and live-verified; still open from that list are
 a freshly triggered Scenario 013 unlock notice (needs a save at Chapter 7
 lacking 013; the old save is at Chapter 6) and the firmware Save screen after
 the autosave dialog (no guest-RAM witness; see addendum 150 E).
+
+
+## Addendum 152: Main Scenario 013's Prologue, Chapter 1 and Chapter 2 (2026-12-27, t_4a3fa8d6)
+
+A. REACHED THROUGH STORY MODE ON THE 100% SAVE. The shell's scenario select (state 0x69,
+picks 4) reads The Twelfth Cycle (1 of 4), The Final Battle (2 of 4, Main Scenario 013),
+An Untold Tale (3 of 4) and Reports (4 of 4), Left/Right wrapping; pick 1 opens Main
+Scenario 013's chapter select (state 0xCD): twelve rows from SM_ROWS1 at 0x08A93A7A (the
+Prologue, Chapters 1 to 10, the Epilogue, ids 0..11 in order), every chapter card read
+live: "Prologue - A Final Hope, 1 of 12. Warrior of Light, Lv 100. Difficulty: 1 of 5",
+"Chapter 1 - Beyond Doubt, 2 of 12. Cloud Strife, Lv 100. Difficulty: 1 of 5", ..., "Chapter
+10 - Champions of Her Will, 11 of 12. Warrior of Light, Lv 100. Difficulty: 5 of 5",
+"Epilogue - Conclusion of the Cycle, 12 of 12. Warrior of Light, Lv 100. Difficulty: 6 of 6"
+(the game's own epilogue line has six stars, "Difficulty: \u2605\u2605\u2605\u2605\u2605\u2605",
+read "6 of 6"). The play box reads "Chapter 1 - Beyond Doubt. Cloud Strife, Lv 100. [Bonus
+Line: Lv 2] Play this story? Yes". The scenario-1 lead records sit at block+0x92C from
+record 9 (ids 1, 13, 5, 11, 7, 19, 3, 15, 17, 9, 1, 1); the prologue's, Chapter 1's and
+Chapter 5's leads (Warrior of Light, Cloud Strife, Tidus) were confirmed on upscaled card
+screenshots. Lead names now come from the game's own select table (0x08A864D0, d at +6,
+id at +8 -> the story pak's table 10) instead of the six hardcoded 012 names, so every one
+of the 32 ids is named; an id with no table entry still speaks no name (host test).
+
+B. THE PROLOGUE FIELD HELD 33 GATES AND GATE_MAX WAS 32. On Chapter 1's first field the
+gate manager held 33 entries; FieldGates returned 0 at n > 32, so Guide (R3) listed only
+orbs and the gateway panel never spoke. GATE_MAX is 64 now (host check: 33 allowed, 65
+rejected). With the fix the Prologue field at (27,27) read "Gateways: Forsaken Kingdom, 107
+units behind; Gateway to Departure, 161 units on foot: ..." and Guide stepped through the
+orbs and the named gateways; the gate panel at 2 units read "Forsaken Kingdom. KP Chance:
+Win within 90 seconds. Rules: Enabled. Skills: Enabled." (the game's own record has bits 0,
+so Rules and Skills both read Enabled; 013's gateways differ from 012's "Rules: Disabled").
+
+C. A 013 CHAPTER OPENS ON A BOARD BEFORE ITS PIECES ARE LIVE. Chapters open directly on a
+board (no field) after the card, the play box, the opening caption and scene. During that
+opening the board is already in ctrl state 21 with its disc records loaded, but the board
+object's mode word is garbage (0x96CD100 on Chapter 2's entry, measured for the whole
+scene) and every piece record reads +2 == 1, +4 == 1 (not live). The reader announced the
+arrival at once and called the Emblem on disc 21 "empty". Now the fresh arrival waits for a
+real mode word (mode <= 0x100) and for every piece on an existing disc to leave the 1/1
+state (BOARD_PIECE_WAIT 900 frames, so a board that never settles still speaks). Live after
+the fix: Chapter 2's entry speaks "On disc 20. Left: nothing. Right: Emblem on disc 21. Up:
+nothing. Down: nothing." when the board activates. Host checks: garbage mode word holds the
+arrival; a 1/1 piece holds it and it speaks once the piece goes live.
+
+D. BOARDS TABLED (ten, kKnownBoards[34..43] as kForsaken13Def, kCh1FirstDef, kGgeDef,
+kBtcDef, kDrgDef, kGulg13Def, kCh2FirstDef, kCh2NmDef, kCh2GdDef, kCh2OmenDef). Every
+level, stage, HP where read, chest amount and prompt string below was read live; the KP
+chance in each promptDesc is the board's own top-left panel line, checked on a prompt
+screenshot for every board except Chapter 1's first board (its prompt read "KP Win within
+90 seconds" on the screenshot of fc_prompt_12) and Gulg (the gateway panel's line).
+Unless noted, a chest gave 500 gil and an Emblem tile is named from the board pak's own
+text by LivePiece (type 11; "Emblem" in Scan with the effect in its description line:
+Physical Critical Rate Up, Booster Accessory multiplier, Initial Bravery, Stage Bravery,
+Magic Critical Rate Up, Bravery at start of battle), and assist pieces (type 9, Terra,
+Cecil, Firion, Tidus) are talk pieces that stay live and block their disc.
+
+1. Prologue: Forsaken Kingdom (field gate key 41). 18 discs, entry 20 at (-18,-4), Stigma
+   25 at (2,-4). False Hero Lv 8 OCS on 23; Fleeting Flash Lv 8 OCS on 24; chest 52. Finish:
+   Stigma scene (Cosmos) -> "Level finished." -> chapter select. A hidden type-12 switch on
+   21 showed no line.
+2. Chapter 1 board 1 (no title card). 21 discs, entry 52 at (-10,8), Stigma 2 at (-10,-12).
+   Fleeting Flash Lv 8 Pandaemonium - Top Floor on 10; False Hero Lv 5 OCS on 12; Capricious
+   Thief Lv 8 Pandaemonium - Top Floor on 14; Capricious Thief Lv 5 OCS on 22; chests 0, 4,
+   21; Tidus assist 34. Its entry has no dialogue; Stigma -> crystal scene -> "Level
+   finished." -> field (114,-24): Gateway of Good and Evil, Beyond the Continent, Pravoka
+   Gateway.
+3. Gateway of Good and Evil (key 84; KP BRV Break within 60 sec). 19 discs, entry 32 at
+   (-10,0), no Stigma: the finish is the ??? piece (type 13) on 15, Firion Lv 14 The Rift,
+   whose victory plays the Firion/Garland scene and "Exited the gateway." Delusory Dragoon
+   Lv 5 Pandaemonium on 52; Imaginary Brawler Lv 8 Pandaemonium - Top Floor on 44;
+   Ephemeral Vision Lv 8 The Rift on 12; Imaginary Champion Lv 5 Pandaemonium on 23; Firion
+   assist 24 ("The enemies here aren't that strong, but we should still prepare."; stays
+   live, so disc 24 is a dead end and the path to the finish goes 13 -> 14 -> 15); chest 45.
+   Its first move off the entry disc plays a multi-page line ("There are manikins of
+   unfamiliar faces, aren't there?"). Field after: (145,54).
+4. Beyond the Continent (key 85; BRV Break within 60 sec). 18 discs, entry 30 at (-18,0),
+   Stigma 50 at (-18,8). Delusory Knight Lv 9 OCS on 22 and 51; Ephemeral Vision Lv 9 M.S.
+   Prima Vista on 52; Imaginary Champion Lv 15 M.S. Prima Vista on 34; Imaginary Soldier Lv
+   15 OCS on 54; chests 23 and 35; Cecil assist 33; entry scene "So, everyone believes they
+   can obtain their crystal, huh?"; Stigma -> scene -> "Level finished." -> field (205,37).
+5. Dried River Gateway (key 86 at (220.44,110.99); KP Win within 90 seconds; the other open
+   gate there is key 88 Pravoka Gateway at (249.11,79.25), not visited). 15 discs, entry 3 at
+   (-6,-12), Stigma 40 at (-18,4). Delusory Warlock Lv 20 Crystal World on 10; Imaginary
+   Soldier Lv 14 Planet's Core on 24; Fallacious Wanderer Lv 14 Crystal World on 43;
+   Phantasmal Harlequin Lv 19 Sky Fortress Bahamut on 41; chest 0 already used. Stigma ->
+   wild rose/Sephiroth scene -> "Level finished." -> field (220,109): Gulg Gateway.
+6. Gulg Gateway (key 87; Win within 90 seconds). 20 discs, entry 11 at (-14,-8), no Stigma:
+   ??? on 25, Sephiroth Lv 20 Planet's Core; its victory plays the chapter's long ending
+   (Cosmos, Chaos) and "Exited the gateway." to the Chapter 1 card. Idle Sky Pirate Lv 14
+   OCS on 3; Capricious Reaper Lv 25 Sky Fortress Bahamut on 31; Transient Gunner Lv 14 OCS
+   on 32; Counterfeit Wraith Lv 19 Sky Fortress Bahamut on 34; Potion 41 ("Potion - Restores
+   HP and EX Gauge to 100%. Engage / Cancel" -> "HP recovered 100%!"); chest 51. The enemy03
+   piece on disc 0 has no neighbour in the set and was never reachable (kPieceNone).
+7. Chapter 2 board 1 (no title card). 17 discs, entry 20 at (-18,-4), Stigma 26 at (6,-4).
+   Its disc set, entry and Stigma match Scenario 012's West Melmond Gateway exactly, so the
+   board is identified by piece models (enemy03 on 1, enemy00 on 22, enemy01 on 24) and
+   listed before kWestMelmondDef; with the models gone the same board falls through to West
+   Melmond's table (host test). Delusory Knight Lv 9 OCS on 1; Ephemeral Summoner Lv 5 World
+   of Darkness on 22; Counterfeit Wraith Lv 5 World of Darkness on 24; Counterfeit Youth Lv 9
+   OCS on 41; chests 2 and 51; Terra assist 12; Emblem 21. KP Win within 90 seconds (prompt
+   screenshot: "KP Win within 90 seconds", "Booster Accessory x5"). Stigma -> Terra/Onion
+   Knight scene -> "Level finished." -> field (-243,136): North Melmond Gateway 143 on foot,
+   Gateway to Decay, Gateway to the Shrine.
+8. North Melmond Gateway (key 58; Win within 90 seconds). 17 discs, entry 63 at (-6,12),
+   Stigma 3 at (-6,-12). False Hero Lv 9 M.S. Prima Vista on 13 (HP 1, Bravery 729: a
+   Gambler's Spirit fight); Phantasmal Harlequin Lv 5 M.S. Prima Vista on 22; Fleeting Flash
+   Lv 9 Lunar Subterrane on 34; Capricious Thief Lv 9 Lunar Subterrane on 52; chest 35; Terra
+   assist 45. Stigma -> scene -> "Level finished." -> field (-125,65): Gateway to Decay,
+   Gateway to the Shrine, Omen of Destruction.
+9. Gateway to Decay (key 59; Win within 90 seconds). Entering plays a moogle dialogue before
+   the board. 17 discs, entry 20 at (-18,-4), no Stigma: ??? on 46, Terra Lv 14 Old Chaos
+   Shrine; victory -> "Exited the gateway." to field (-85,87). Imaginary Champion Lv 18
+   Lunar Subterrane on 14; Transient Gunner Lv 18 Crystal Tower on 25; Transient Gunner Lv
+   13 Lunar Subterrane on 44; Imaginary Soldier Lv 18 Crystal Tower on 45; Summonstone chest
+   26 already used; Terra assist 11.
+10. Omen of Destruction (key 60; KP BRV Break within 60 sec, prompt screenshot). 18 discs,
+    entry 30 at (-18,0), Stigma 44 at (-2,4). Capricious Thief Lv 13 Dream's End on 33 (HP
+    1727); False Stalwart Lv 13 Dream's End on 23 (HP 1727); Phantasmal Harlequin Lv 24 M.S.
+    Prima Vista on 14 (HP 3538); Phantasmal Girl Lv 18 Crystal World on 43 (HP 2030); chest 4.
+    Stigma's scene is Cosmos and the Onion Knight about Terra and the Cloud of Darkness ->
+    "Level finished." -> field (-87,241): Seasonless Gateway, Gateway to the Shrine.
+
+E. FIELD ROAMERS. A walker on Chapter 2's field hit a roaming manikin (ctrl state 5 "ROAMER
+CONTACT"): Counterfeit Wraith Lv 13, Crystal World (HP 1727), a normal field battle whose
+VS, Opponent Info and results (Star's Core, Wraith's Desire) all read; won, back on the
+field.
+
+F. SCOPED NEGATIVES FOR THIS CARD.
+- Gateway to the Shrine (key 254 at (-24.44,9.07), the third Chapter 2 field gate) is named
+  and panelled correctly ("Gateway to the Shrine. KP Chance: Win within 90 seconds. Rules:
+  Enabled. Skills: Enabled.") but ENTRY WAS NOT ACHIEVED: the portal stands in an arch whose
+  base blocks the player 0.62 units from the anchor (screenshot), plain Cross, a dash toward
+  the anchor from 1.2-1.9 and 3-5 units on eight bearings, and walking in all left state 2.
+  So the Shrine's board, Seasonless Gateway, and Chapter 2's remaining boards, boss and
+  clear screen are not tabled.
+- Chapters 3, 4 and 5 were not started: their cards read live (Terra Branford Lv 100, Cecil
+  Harvey Lv 100, Tidus Lv 100; difficulties 2, 2 and 3 of 5) but none of their fields or
+  boards is tabled.
+- Scenario 013's fresh-unlock notice and chapter-clear unlock screens are again not observed
+  (the 100% save already has everything unlocked).
+
+G. Host tests: 25 new checks (GATE_MAX 33/65, the 1/1-piece and garbage-mode arrival holds,
+the game-table lead names for both scenarios, and every tabled 013 board's entry, neighbour
+names and prompt strings, plus the West Melmond fall-through). Suite: 3109 passed, 0 failed;
+scripts/test-strength-baseline.txt bumped 2394 -> 2421. kKnownBoards is 43 entries
+(indices 0..42; the ten 013 boards sit at the end, with kCh2FirstDef first in the list for
+its signature) and kBoardPieces 181.

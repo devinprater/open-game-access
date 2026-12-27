@@ -2672,6 +2672,21 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 13. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay gunner 13 prompt");
   ram[0x095cd410]=0x08b82a30u+8u*45u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay soldier prompt");
   ram[0x095cd410]=0x08b82a30u+8u*46u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch2 decay ??? prompt");
+  // Chapter 2's Omen of Destruction (18 discs, entry 30 at (-18,0), Stigma 44 at (-2,4)).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {4,12,13,14,21,22,23,30,31,32,33,41,43,44,52,53,54,62}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*30]=0xC1900000u; ram[0x095cd570+0x40*30+8]=0;   // entry 30 at (-18,0)
+  ram[0x095cd570+0x40*44]=0xC0000000u; ram[0x095cd570+0x40*44+8]=0x40800000u;   // Stigma 44 at (-2,4)
+  ram[0x08b82a24]=30; ram[0x095d123c]=0x08b82a30u+8u*30u; ram[0x095cd410]=0x08b82a30u+8u*30u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 ch2 omen entry");
+  ram[0x08b82a24]=32; ram[0x095d123c]=0x08b82a30u+8u*32u;
+  ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 13. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen thief prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 13. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen stalwart prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 24. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Crystal World. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch2 omen stigma prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*4u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 omen chest prompt");
   ram[0x08b83714+0x68]=2; a->on_frame();
   }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance

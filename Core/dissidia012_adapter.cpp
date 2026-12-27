@@ -1693,9 +1693,10 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13GulgPirate14Ocs, kPiece13GulgReaper25Bahamut, kPiece13GulgGunner14Ocs, kPiece13GulgWraith19Bahamut, kPiece13GulgPotion,
                         kPiece13C2Knight9Ocs, kPiece13C2Summoner5Wod, kPiece13C2Wraith5Wod, kPiece13C2Youth9Ocs,
                         kPiece13C2FalseHero9Prima, kPiece13C2Harlequin5Prima, kPiece13C2Flash9Lunar, kPiece13C2Thief9Lunar,
-                        kPiece13C2Champion18Lunar, kPiece13C2Gunner18Crystal, kPiece13C2Gunner13Lunar, kPiece13C2Soldier18Crystal };
+                        kPiece13C2Champion18Lunar, kPiece13C2Gunner18Crystal, kPiece13C2Gunner13Lunar, kPiece13C2Soldier18Crystal,
+                        kPiece13C2Thief13Dreams, kPiece13C2Stalwart13Dreams, kPiece13C2Harlequin24Prima, kPiece13C2Girl18Crystal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[177] = {
+static const BoardPieceInfo kBoardPieces[181] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2088,6 +2089,14 @@ static const BoardPieceInfo kBoardPieces[177] = {
       "Lv 13. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
     { "Imaginary Soldier", "Imaginary Soldier", "Lv 18. Battle stage: Crystal Tower",
       "Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 13. Battle stage: Dream's End",
+      "Lv 13. Battle stage: Dream's End. KP chance: BRV Break within 60 sec", true },
+    { "False Stalwart", "False Stalwart", "Lv 13. Battle stage: Dream's End",
+      "Lv 13. Battle stage: Dream's End. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 24. Battle stage: M.S. Prima Vista",
+      "Lv 24. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Crystal World",
+      "Lv 18. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3207,8 +3216,38 @@ static const BoardDisc kCh2GdDiscs[17] = {
     { 51, nullptr, -14, 8, kPieceNone },
 };
 static const BoardDef kCh2GdDef = { kCh2GdDiscs, 17, 20, -1 };
-static const BoardDef* const kKnownBoards[42] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef };
+// Chapter 2's Omen of Destruction (live 2026-12-27; the field gate key 60, the second gate
+// after Gateway to Decay). 18 discs, entry 30 at (-18,0), Stigma on 44 at (-2,4). Capricious
+// Thief Lv 13 (Dream's End) on 33; False Stalwart Lv 13 (Dream's End) on 23; Phantasmal
+// Harlequin Lv 24 (M.S. Prima Vista) on 14; Phantasmal Girl Lv 18 (Crystal World) on 43;
+// chest on 4 (500 gil); Emblem tiles on 13 and 32 (magic critical rate up; stage bravery up
+// at battle start) named from the game's own text. KP chance BRV Break within 60 sec (the
+// prompt's panel read "KP BRV Break within 60 sec"). The Stigma's scene is Cosmos and the
+// Onion Knight about Terra and the Cloud of Darkness, then "Level finished." to the field
+// at (-87,241) with Seasonless Gateway and Gateway to the Shrine left open.
+static const BoardDisc kCh2OmenDiscs[18] = {
+    { 4, nullptr, -2, -12, kPieceChest },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C2Harlequin24Prima },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C2Stalwart13Dreams },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPiece13C2Thief13Dreams },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPiece13C2Girl18Crystal },
+    { 44, nullptr, -2, 4, kPieceStigma },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 62, nullptr, -10, 12, kPieceNone },
+};
+static const BoardDef kCh2OmenDef = { kCh2OmenDiscs, 18, 30, 44 };
+static const BoardDef* const kKnownBoards[43] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -11772,7 +11811,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), Story Mode's scenario and chapter screens (the chapter card's lead character and level, including Chapter 7's Tifa Lockhart) and the Epilogue's Player Select party-order screen (help line, roster order with names and levels, cursor, pick and swap, OK) and its Bonus Line play box, the Report pages, story subtitles such as the opening movie's and the ending's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), Story Mode's scenario and chapter screens (the chapter card's lead character and level, including Chapter 7's Tifa Lockhart, and Scenario 013's twelve chapters with each lead's name and level) and the Epilogue's Player Select party-order screen (help line, roster order with names and levels, cursor, pick and swap, OK) and its Bonus Line play box, the Report pages, story subtitles such as the opening movie's and the ending's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -11831,11 +11870,14 @@ const Adapter kDissidia012 = {
     "Life and To a Foreign World's three floors, including round-robin party "
     "pieces that name every foe; boards entered from the chapter shell read their "
     "prompts, Scan and dialogue through the board's fixed object. Chapter 7's "
-    "gateway boards after Solitude and Treachery (Melting Snows, Frozen "
-    "Continent, Snow of Sorrow, Ryukahn) and the Epilogue's optional blue "
-    "gateways (Gateway of Lost Innocence, Recurring Tragedy) are not tabled yet. "
-    "Chapter 7's Gateway of Melting Snows is tabled; its later boards (Frozen "
-    "Continent, Snow of Sorrow, Ryukahn) are not.",
+    "later boards (Frozen Continent, Snow of Sorrow, Ryukahn) and the Epilogue's "
+    "optional blue gateways (Lost Innocence, Recurring Tragedy) are tabled. "
+    "Scenario 013 (Light to All) reads its chapter cards with every lead "
+    "character's name and level and its difficulty; its Prologue board, Chapter "
+    "1's five boards and Chapter 2's first four boards (through the Omen of "
+    "Destruction) are tabled, with every battle prompt, chest and finish. "
+    "Chapter 2's Gateway to the Shrine could not be entered, and Chapters 3 to 5 "
+    "are not tabled yet.",
 };
 
 } // namespace oga
