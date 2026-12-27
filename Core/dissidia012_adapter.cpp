@@ -954,7 +954,10 @@ static int g_lastCellX = INT32_MIN, g_lastCellY = INT32_MIN;
 // atan2(z, x)) is to the walker's left (measured on the disc by stick pushes at six camera
 // turns, addendum 81). So "ahead left" is the stick's up-left.
 static const uint32_t CTRL_GATES = 0x88u, WORLD_MGR = 0x09AEF8D8u, FIELD_CAM = 0x08BAEA90u;
-static const uint32_t GATE_MAX = 32u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
+// The gate manager's count is bounded at 64: the Scenario 013 Prologue field's map (Forsaken
+// Kingdom, addendum 152) holds 33 entries and the old bound of 32 dropped EVERY gateway on it,
+// so Guide named only orbs and the gateway panel never spoke.
+static const uint32_t GATE_MAX = 64u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
 struct FieldGate { float dist, ang, x, z; int key; };
 static bool FieldPtr(uint32_t a) { return RamPtr(a) && !(a & 3u); }
 // The world object the manager's +0x210 picks; 0 when it picks neither.
@@ -1681,9 +1684,16 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceSnow7Wraith7Kefka, kPieceSnow7Flash11Ocs, kPieceSnow7Summoner11Ocs, kPieceSnow7Despot11Rift, kPieceSnow7Gunner7Kefka,
                         kPieceRyu7Flash16Ocs, kPieceRyu7Dragoon11Ocs, kPieceRyu7Brawler11Panda,
                         kPieceRtSummoner24Dreams, kPieceRtGunner24Ult, kPieceRtGirl24Kefka, kPieceRtPirate24Bahamut, kPieceRtDragoon24Lunar,
-                        kPieceLiHarlequin19Cradle, kPieceLiWitch24Crystal, kPieceLiStalwart24Rift, kPieceLiChampion35Rift };
+                        kPieceLiHarlequin19Cradle, kPieceLiWitch24Crystal, kPieceLiStalwart24Rift, kPieceLiChampion35Rift,
+                        kPiece13ProlFalseHero, kPiece13ProlFleetingFlash,
+                        kPiece13C1CapThief5Ocs, kPiece13C1FleetingFlash8Pand, kPiece13C1FalseHero5Ocs, kPiece13C1CapThief8Pand,
+                        kPiece13GgeDelusoryDragoon5Pand, kPiece13GgeImaginaryBrawler8Pand, kPiece13GgeEphemeralVision8Rift, kPiece13GgeImaginaryChampion5Pand,
+                        kPiece13BtcDelusoryKnight9Ocs, kPiece13BtcEphemeralVision9Prima, kPiece13BtcImaginaryChampion15Prima, kPiece13BtcImaginarySoldier15Ocs,
+                        kPiece13DrgDelusoryWarlock20Crystal, kPiece13DrgImaginarySoldier14Core, kPiece13DrgFallaciousWanderer14Crystal, kPiece13DrgPhantasmalHarlequin19Bahamut,
+                        kPiece13GulgPirate14Ocs, kPiece13GulgReaper25Bahamut, kPiece13GulgGunner14Ocs, kPiece13GulgWraith19Bahamut, kPiece13GulgPotion,
+                        kPiece13C2Knight9Ocs, kPiece13C2Summoner5Wod, kPiece13C2Wraith5Wod, kPiece13C2Youth9Ocs };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[142] = {
+static const BoardPieceInfo kBoardPieces[169] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2000,6 +2010,66 @@ static const BoardPieceInfo kBoardPieces[142] = {
       "Lv 24. Battle stage: The Rift. KP chance: BRV Break within 60 seconds", true },
     { "Imaginary Champion", "Imaginary Champion", "Lv 35. Battle stage: The Rift",
       "Lv 35. Battle stage: The Rift. KP chance: BRV Break within 60 seconds", true },
+    // Scenario 013 (addendum 152). Battle prompts read live at each piece on the 100% save's
+    // Story Mode run of the Prologue through Chapter 1's Dried River Gateway; the KP chance in
+    // each promptDesc is the board panel's own line (Prologue, Chapter 1's first board and
+    // Dried River: Win within 90 seconds; Gateway of Good and Evil and Beyond the Continent:
+    // BRV Break within 60 sec). VS and Opponent Info screens read every level and stage.
+    { "False Hero", "False Hero", "Lv 8. Battle stage: Order's Sanctuary",
+      "Lv 8. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 8. Battle stage: Order's Sanctuary",
+      "Lv 8. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 5. Battle stage: Old Chaos Shrine",
+      "Lv 5. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 8. Battle stage: Pandaemonium - Top Floor",
+      "Lv 8. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "False Hero", "False Hero", "Lv 5. Battle stage: Old Chaos Shrine",
+      "Lv 5. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 8. Battle stage: Pandaemonium - Top Floor",
+      "Lv 8. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 5. Battle stage: Pandaemonium",
+      "Lv 5. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 8. Battle stage: Pandaemonium - Top Floor",
+      "Lv 8. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 8. Battle stage: The Rift",
+      "Lv 8. Battle stage: The Rift. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 5. Battle stage: Pandaemonium",
+      "Lv 5. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 9. Battle stage: Order's Sanctuary",
+      "Lv 9. Battle stage: Order's Sanctuary. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 9. Battle stage: M.S. Prima Vista",
+      "Lv 9. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 15. Battle stage: M.S. Prima Vista",
+      "Lv 15. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 15. Battle stage: Order's Sanctuary",
+      "Lv 15. Battle stage: Order's Sanctuary. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 20. Battle stage: Crystal World",
+      "Lv 20. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 14. Battle stage: Planet's Core",
+      "Lv 14. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 14. Battle stage: Crystal World",
+      "Lv 14. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 19. Battle stage: Sky Fortress Bahamut",
+      "Lv 19. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 14. Battle stage: Order's Sanctuary",
+      "Lv 14. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 25. Battle stage: Sky Fortress Bahamut",
+      "Lv 25. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 14. Battle stage: Order's Sanctuary",
+      "Lv 14. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 19. Battle stage: Sky Fortress Bahamut",
+      "Lv 19. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    // Gulg Gateway's Potion pickup, whose prompt the game gives a description (the 012
+    // Potion pieces on other boards show no description line).
+    { "Potion", "Potion", "Restores HP and EX Gauge to 100%", nullptr, true },
+    { "Delusory Knight", "Delusory Knight", "Lv 9. Battle stage: Old Chaos Shrine",
+      "Lv 9. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 5. Battle stage: World of Darkness",
+      "Lv 5. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 5. Battle stage: World of Darkness",
+      "Lv 5. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 9. Battle stage: Old Chaos Shrine",
+      "Lv 9. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -2862,8 +2932,210 @@ static const BoardDisc kLostInnocenceDiscs[18] = {
     { 36, nullptr, 6, 0, kPieceChest },
 };
 static const BoardDef kLostInnocenceDef = { kLostInnocenceDiscs, 18, 11, 1 };
-static const BoardDef* const kKnownBoards[33] = { &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef };
+// Scenario 013's Prologue board (live 2026-12-27 on the 100% save's Story Mode, addendum 152):
+// the field gate "Forsaken Kingdom" (key 41). 18 discs, entry 20 at (-18,-4), Stigma on 25
+// at (2,-4). False Hero Lv 8 (Order's Sanctuary) on 23; Fleeting Flash Lv 8 (Order's
+// Sanctuary) on 24; chest on 52 (500 gil); the buff tiles on 22/23 (type 11 Emblem pieces)
+// are named from the game's own text by LivePiece and are not tabled. The hidden switch on
+// 21 (type 12) never showed a line and is not tabled.
+static const BoardDisc kForsaken13Discs[18] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13ProlFalseHero },
+    { 24, nullptr, -2, -4, kPiece13ProlFleetingFlash },
+    { 25, nullptr, 2, -4, kPieceStigma },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceChest },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+};
+static const BoardDef kForsaken13Def = { kForsaken13Discs, 18, 20, 25 };
+// Main Scenario 013 Chapter 1's first board (live 2026-12-27; the chapter opens directly on
+// it after the card, its play box and the opening captions and scene). 21 discs, entry 52 at
+// (-10,8), Stigma on 2 at (-10,-12). Fleeting Flash Lv 8 (Pandaemonium - Top Floor) on 10;
+// False Hero Lv 5 (Old Chaos Shrine) on 12; Capricious Thief Lv 8 (Pandaemonium - Top
+// Floor) on 14; Capricious Thief Lv 5 (Old Chaos Shrine) on 22; chests 500 gil each on 21,
+// 23 and 35 (the 23 and 35 chests belong to later boards); here: chests on 0, 4 and 21 (500
+// gil each); Tidus assist on 34; the Emblem buff tile on 32 and the chest on 23 belong to
+// the next board's text (see kBoardPieces) -- this board holds the chests on 0, 4 and 21 and
+// the Emblem on 32. Tidus assist on 34.
+static const BoardDisc kCh1FirstDiscs[21] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceStigma },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPiece13C1FleetingFlash8Pand },
+    { 12, nullptr, -10, -8, kPiece13C1FalseHero5Ocs },
+    { 14, nullptr, -2, -8, kPiece13C1CapThief8Pand },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceChest },
+    { 22, nullptr, -10, -4, kPiece13C1CapThief5Ocs },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceNone },
+};
+static const BoardDef kCh1FirstDef = { kCh1FirstDiscs, 21, 52, 2 };
+// Chapter 1's Gateway of Good and Evil (live 2026-12-27). 19 discs, entry 32 at (-10,0), no
+// Stigma: the finish is the ??? piece (type 13) on 15, Firion Lv 14 at The Rift, and after
+// the win a scene plays and the gateway is exited. Delusory Dragoon Lv 5 (Pandaemonium) on
+// 52; Imaginary Brawler Lv 8 (Pandaemonium - Top Floor) on 44; Ephemeral Vision Lv 8 (The
+// Rift) on 12; Imaginary Champion Lv 5 (Pandaemonium) on 23; Firion assist on 24 (a talk
+// piece that stayed live and blocked its disc); chest on 45 (500 gil). Buff tiles (Emblem)
+// on 22 and 42 are named from the game's own text.
+static const BoardDisc kGgeDiscs[19] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13GgeEphemeralVision8Rift },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceUnknown },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13GgeImaginaryChampion5Pand },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPiece13GgeImaginaryBrawler8Pand },
+    { 45, nullptr, 2, 4, kPieceChest },
+    { 52, nullptr, -10, 8, kPiece13GgeDelusoryDragoon5Pand },
+    { 53, nullptr, -6, 8, kPieceNone },
+};
+static const BoardDef kGgeDef = { kGgeDiscs, 19, 32, -1 };
+// Chapter 1's Beyond the Continent (live 2026-12-27). 18 discs, entry 30 at (-18,0), Stigma
+// on 50 at (-18,8). Delusory Knight Lv 9 (Order's Sanctuary) on 22 and 51; Ephemeral Vision
+// Lv 9 (M.S. Prima Vista) on 52; Imaginary Champion Lv 15 (M.S. Prima Vista) on 34;
+// Imaginary Soldier Lv 15 (Order's Sanctuary) on 54; chests 500 gil each on 23 and 35; Cecil
+// assist on 33 (a talk piece that blocked its disc); Emblem tile on 44 named from live text.
+static const BoardDisc kBtcDiscs[18] = {
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPiece13BtcDelusoryKnight9Ocs },
+    { 23, nullptr, -6, -4, kPieceChest },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13BtcImaginaryChampion15Prima },
+    { 35, nullptr, 2, 0, kPieceChest },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceStigma },
+    { 51, nullptr, -14, 8, kPiece13BtcDelusoryKnight9Ocs },
+    { 52, nullptr, -10, 8, kPiece13BtcEphemeralVision9Prima },
+    { 54, nullptr, -2, 8, kPiece13BtcImaginarySoldier15Ocs },
+};
+static const BoardDef kBtcDef = { kBtcDiscs, 18, 30, 50 };
+// Chapter 1's Dried River Gateway (live 2026-12-27). 15 discs, entry 3 at (-6,-12), Stigma
+// on 40 at (-18,4). Delusory Warlock Lv 20 (Crystal World) on 10; Imaginary Soldier Lv 14
+// (Planet's Core) on 24; Fallacious Wanderer Lv 14 (Crystal World) on 43; Phantasmal
+// Harlequin Lv 19 (Sky Fortress Bahamut) on 41; chest on 0 (already used on this save);
+// Emblem tiles on 20 and 23 (initial bravery and booster accessory) named from live text.
+static const BoardDisc kDrgDiscs[15] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPiece13DrgDelusoryWarlock20Crystal },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13DrgImaginarySoldier14Core },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceStigma },
+    { 41, nullptr, -14, 4, kPiece13DrgPhantasmalHarlequin19Bahamut },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPiece13DrgFallaciousWanderer14Crystal },
+};
+static const BoardDef kDrgDef = { kDrgDiscs, 15, 3, 40 };
+// Chapter 1's Gulg Gateway (live 2026-12-27; the chapter's last board, its ??? on 25 is
+// Sephiroth Lv 20 at Planet's Core and beating him plays the chapter's closing scene and
+// "Exited the gateway." to the Story Mode chapter card). 20 discs, entry 11 at (-14,-8), no
+// Stigma: the finish is the ??? piece (type 13) on 25 at (2,-4). Idle Sky Pirate Lv 14
+// (Order's Sanctuary) on 3; Capricious Reaper Lv 25 (Sky Fortress Bahamut) on 31; Transient
+// Gunner Lv 14 (Order's Sanctuary) on 32; Counterfeit Wraith Lv 19 (Sky Fortress Bahamut) on
+// 34; Potion pickup on 41 ("Potion — Restores HP and EX Gauge to 100%.", "HP recovered
+// 100%!"); chest on 51 (500 gil). The enemy03 piece on disc 0 sits on a disc with no
+// neighbour in the set and was never reachable, so it is not tabled (kPieceNone). Emblem
+// tiles on 12 and 30 are named from the game's own text.
+static const BoardDisc kGulg13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13GulgPirate14Ocs },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceUnknown },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPiece13GulgReaper25Bahamut },
+    { 32, nullptr, -10, 0, kPiece13GulgGunner14Ocs },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13GulgWraith19Bahamut },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiece13GulgPotion },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceChest },
+};
+static const BoardDef kGulg13Def = { kGulg13Discs, 20, 11, -1 };
+// Main Scenario 013 Chapter 2's first board (live 2026-12-27; the chapter opens directly on
+// it after the card, the play box, the opening caption and scene). Its disc geometry, entry
+// disc 20 and Stigma 26 match Chapter 4's West Melmond Gateway in Scenario 012 exactly, so
+// the piece models are the tie-break (added after the first live read named West Melmond's
+// pieces over this board): enemy03 on disc 1, enemy00 on 22 and enemy01 on 24 here. 17 discs,
+// entry 20 at (-18,-4), Stigma on 26 at (6,-4). Delusory Knight Lv 9 (Old Chaos Shrine) on
+// 1; Ephemeral Summoner Lv 5 (World of Darkness) on 22; Counterfeit Wraith Lv 5 (World of
+// Darkness) on 24; Counterfeit Youth Lv 9 (Old Chaos Shrine) on 41; chests 500 gil each on
+// 2 and 51; Terra assist on 12; Emblem tile on 21; KP chance Win within 90 seconds (the
+// prompt's own top-left panel read "KP Win within 90 seconds").
+static const BoardDisc kCh2FirstDiscs[17] = {
+    { 1, nullptr, -14, -12, kPiece13C2Knight9Ocs },
+    { 2, nullptr, -10, -12, kPieceChest },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPiece13C2Summoner5Wod },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C2Wraith5Wod },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceStigma },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiece13C2Youth9Ocs },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceChest },
+};
+static const BoardPieceSig kCh2FirstSig[3] = { { 1, "enemy03" }, { 22, "enemy00" }, { 24, "enemy01" } };
+static const BoardDef kCh2FirstDef = { kCh2FirstDiscs, 17, 20, 26, kCh2FirstSig, 3 };
+static const BoardDef* const kKnownBoards[40] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -3055,6 +3327,25 @@ static bool PieceLive(uint32_t rec)
 {
     return g_host->read16(g_host->ctx, rec + 2u) == 1u && g_host->read16(g_host->ctx, rec + 4u) == 2u;
 }
+// False while any piece on a board disc is still in its pre-activation state (record +2 == 1 and
+// +4 == 1): Scenario 013's chapters load the board's disc records and piece definitions before
+// the opening scene, and every piece reads 1/1 until the scene and tutorial tips end (measured
+// 2026-12-27 on Chapter 2's entry, where the Emblem on disc 21 went live only afterwards and
+// the reader had already said "disc 21, empty"). Empty slots (no definition, or definition
+// without a disc) do not count. The caller bounds the wait.
+static bool PiecesSettled(void)
+{
+    if (!g_host) return true;
+    for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
+        uint32_t rec = BOARD_PIECES + PIECE_REC * i;
+        uint32_t def = u32(rec + 0x20u);
+        if (!Aligned(def)) continue;
+        int grid = S16(def + 0x18u);
+        if (grid < 0 || grid >= 70 || !DiscExists(grid)) continue;
+        if (g_host->read16(g_host->ctx, rec + 2u) == 1u && g_host->read16(g_host->ctx, rec + 4u) == 1u) return false;
+    }
+    return true;
+}
 // True when a live piece stands on `grid` whose definition's model name (at def+0) is
 // `model` (NUL-terminated). The piece definition's first bytes are the model string
 // ("enemy01", "asist", "step": measured live and by parse_board); used only to tell two
@@ -3172,6 +3463,9 @@ static bool g_boardSeenOff = false;   // a frame without a live board since atta
 // entry, and it still shows the beaten foe's piece record live for 25 frames, so a board
 // first seen after a fight, or first seen at all, speaks only once it has been up this long.
 static const uint32_t BOARD_SETTLE_FRAMES = 40u;
+// How long a fresh board's arrival waits for its piece records to leave the pre-activation
+// 1/1 state (the 013 chapters' opening scene). A board that never settles still speaks.
+static const uint32_t BOARD_PIECE_WAIT = 900u;
 // The battle overlay's code stays loaded after a fight, on the field too, and the board
 // states start a few frames before it is replaced (6 frames entering Sage's Path), so only
 // the overlay held this long in the board states counts as a fight.
@@ -3358,6 +3652,20 @@ static bool BoardFrame(void)
             return true;
         }
         int mode = BoardMode();
+        // Scenario 013's chapters open on a board that is already live (state 21) while the
+        // opening captions, scene and tutorial tips play; the board object's mode word is not
+        // a real mode until the board activates, and the piece records are not live either
+        // (measured 2026-12-27 on Chapter 2's entry: mode 0x96CD100 and every piece 1/1 for
+        // the whole scene, the Emblem on disc 21 live only afterwards). Announcing then said
+        // "disc 21, empty" for a disc that holds an Emblem. Wait for a real mode word.
+        if (mode > 0x100) {
+            BoardMoneyWatch(fresh);
+            return true;
+        }
+        if (!PiecesSettled() && g_frameNo - g_boardFreshAt < BOARD_PIECE_WAIT) {
+            BoardMoneyWatch(fresh);
+            return true;
+        }
         bool up = BoardPromptUp(mode);
         // Customization covers the board: a disc not yet told waits until it closes (addendum 134).
         if (grid != g_boardGrid && mode != (int) BOARD_MODE_CUSTOM) {
@@ -7874,7 +8182,8 @@ static bool SmChapter(const SmView& v, bool strict, const char* lead, char* out,
 static const uint32_t SM_LEAD = 0x92Cu, SM_LEAD_STRIDE = 0x14u, SM_LEAD_SCEN1 = 9u, SM_LEAD_MAX = 20u;
 static const uint32_t CHR_BASE_PTR = 0x089D712Cu, CHR_BASE_OFF = 0xF58u, CHR_REC = 0x778u, CHR_PAGE = 0x773u;
 static const uint32_t CHR_CUR = 0xD5u, CHR_CUR_STEP = 0xC6u, CHR_COUNT = 32u;
-struct SmLead { const char* name; int id, level; };
+struct SmLead { char name[96]; int id, level; };
+static bool PartyMemberName(uint32_t pak, uint32_t id, char* out, size_t cap);
 // A character's current level from the save's record table, 0 when it cannot be read.
 static int CharLevel(int id)
 {
@@ -7897,7 +8206,7 @@ static int CharLevel(int id)
 }
 static bool SmLeadOf(const SmView& v, SmLead* out)
 {
-    out->name = nullptr; out->id = 0; out->level = 0;
+    out->name[0] = 0; out->id = 0; out->level = 0;
     if (v.scen != 0 && v.scen != 1) return false;
     uint32_t idx = (v.scen == 0 ? 0u : SM_LEAD_SCEN1) + (uint32_t) v.id;
     if (idx > SM_LEAD_MAX || v.blk + SM_LEAD + SM_LEAD_STRIDE * (idx + 1u) > 0x0A000000u) return false;
@@ -7906,18 +8215,18 @@ static bool SmLeadOf(const SmView& v, SmLead* out)
     int lvl = CharLevel(id);
     if (lvl < 1) return false;
     out->id = id; out->level = lvl;
-    static const struct { int id; const char* name; } kNames[] = {
-        { 31, "Lightning" }, { 30, "Vaan" }, { 27, "Laguna Loire" }, { 28, "Yuna" }, { 24, "Kain Highwind" },
-        { 26, "Tifa Lockhart" },
-    };
-    for (const auto& n : kNames) if (n.id == id) out->name = n.name;
+    // The name comes from the game's own character table (0x08A864D0 -> the story pak's table
+    // 10), the same table Player Select uses: it holds every one of the 32 playable and story
+    // fighters, so Scenario 013's leads (Warrior of Light, Cloud Strife, ...) are named too
+    // (addendum 152; prologue card read live). A character the table cannot name stays unnamed.
+    PartyMemberName(u32(v.blk + SM_PAK), (uint32_t) id, out->name, sizeof out->name);
     return true;
 }
 static bool SmLeadLine(const SmView& v, char* out, size_t cap)
 {
     out[0] = 0;
     SmLead l;
-    if (!SmLeadOf(v, &l) || !l.name) return false;
+    if (!SmLeadOf(v, &l) || !l.name[0]) return false;
     snprintf(out, cap, "%s, Lv %d.", l.name, l.level);
     return true;
 }
