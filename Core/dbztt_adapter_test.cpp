@@ -3024,6 +3024,166 @@ int main(void) {
             CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Player name entry. Name AB. Key") != nullptr,
                   "Option name-entry branch still takes precedence");
         }
+    // ---- 20. title screen, first-run path and layer-hosted dialogs (live 2026-12-26) ----
+    {
+        const uint32_t TL = 0x08E33B40u;
+        auto setTitle = [&](uint32_t a, uint32_t b, uint32_t c, uint32_t row) {
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, TL);
+            put32(TL + 0x40u, 0x08A8E850u);
+            put32(TL + 0x48u, a);
+            put32(TL + 0x4Cu, b);
+            put32(TL + 0x50u, c);
+            put32(TL + 0x94u, row);
+        };
+        // Press-START splash (live: 2,1,2 / 3,2,3): the title layer is up, no menu row.
+        setTitle(2, 1, 2, 0);
+        CHECK(oga::AT(&h), "attach for title splash");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Title screen. Press Start to open the menu.") == 0,
+              "title splash announces Press Start instead of not in a battle");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Title screen. Press Start to open the menu.") == 0,
+              "menu key at the title splash hints at Start, not not tracked");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Title screen. Press Start to open the menu.") == 0,
+              "WhereAmI at the title splash");
+        // Menu rows animating in (live: 4,2,4): not a menu yet, no false row.
+        put32(TL + 0x48u, 4); put32(TL + 0x4Cu, 2); put32(TL + 0x50u, 4);
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 0, "title menu opening transition is silent while rows animate");
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "transition frame speaks neither the splash hint nor a menu row");
+        // Settled title menu (live: 5,4,5), fresh save: cursor 0 = New Game.
+        setTitle(5, 4, 5, 0);
+        CHECK(oga::AT(&h), "attach for title menu");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Title menu. New Game, 1 of 3.") == 0,
+              "title menu entry names New Game");
+        put32(TL + 0x94u, 1); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Load Game.") == 0,
+              "title menu row change to Load Game");
+        put32(TL + 0x94u, 2); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Install Data.") == 0,
+              "title menu row change to Install Data");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Title menu. Install Data, 3 of 3.") == 0,
+              "WhereAmI on the title menu");
+        resetSaid(); oga::CM(oga::Command::Status);
+        CHECK(NSPOKEN >= 1 && strcmp(SPOKEN[0], "Title menu. Install Data, 3 of 3.") == 0,
+              "Status on the title menu");
+        put32(TL + 0x94u, 3); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "title menu cursor out of range refuses");
+        put32(TL + 0x94u, 0); put32(TL + 0x40u, 0x08A84748u);
+        resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "title vtable mismatch is not a title menu");
+
+        // Layer-hosted Yes/No dialogs (DIALOG_PTR 0): name confirm and save confirm.
+        auto setLayerDialog = [&](uint32_t vt, uint32_t cur) {
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, 0x08E42F40u);
+            put32(0x08E42F40u + 0x40u, vt);
+            put32(0x08E42F40u + 0x7Cu, cur);
+            put32(0x08B63D14u, 0);
+        };
+        setLayerDialog(0x08A8ECE0u, 0);   // "Is this Player Name ok?"
+        CHECK(oga::AT(&h), "attach for name confirm dialog");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Confirm. Yes or No. Yes is selected.") == 0,
+              "layer-hosted name confirm reads Yes");
+        put32(0x08E42F40u + 0x7Cu, 1); resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "No.") == 0, "layer-hosted name confirm cursor change");
+        resetSaid(); oga::CM(oga::Command::WhereAmI);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Confirm. Yes or No. No is selected.") == 0,
+              "WhereAmI on a layer-hosted confirm");
+        setLayerDialog(0x08A763E8u, 0);   // "Save the Save Data to storage media?" default Yes
+        CHECK(oga::AT(&h), "attach for save confirm dialog");
+        resetSaid(); oga::FR();
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Confirm. Yes or No. Yes is selected.") == 0,
+              "layer-hosted save confirm reads Yes");
+        put32(0x08E42F40u + 0x7Cu, 2); resetSaid(); oga::CM(oga::Command::MenuNext);
+        CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+              "layer-hosted confirm cursor out of range refuses");
+
+        // Layer-hosted message popup (vtable 0x08A75AD8): the boot autosave notice and the
+        // first-run "Enter Player Name." notice; page/body come from the popup record.
+        {
+            const uint32_t POP = 0x08E33BC0u;
+            clearRam(); setFingerprints(); beginNameTables(); put8(MTABLE, 100);
+            addMsg(878, "This game supports autosave.\nWhen your storage media access indicator is flashing, please do not remove the storage media.");
+            put32(0x08B63CD8u, POP);
+            put32(POP + 0x40u, 0x08A75AD8u);
+            put32(POP + 0x89Cu, 0);
+            put32(POP + 0x8ACu, 1);
+            for (uint32_t i = 0; i < 8; i++) {
+                put32(POP + 0x8B0u + i * 0x1Cu, 0xFFFFFFFFu);
+                put32(POP + 0x8B4u + i * 0x1Cu, 0xFFFFFFFFu);
+            }
+            put32(POP + 0x8B0u, 0xFFFFFFFFu);
+            put32(POP + 0x8B4u, 878);
+            put32(0x08B63D14u, 0);
+            CHECK(oga::AT(&h), "attach for layer message popup");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strncmp(SPOKEN[0], "Message. This game supports autosave. When your storage media access indicator is flashing", 90) == 0,
+                  "boot autosave popup at the layer reads its body");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "This game supports autosave.") != nullptr,
+                  "popup re-reads on a menu key");
+            put32(POP + 0x8B4u, 7777);
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "This menu is not tracked yet.") == 0,
+                  "popup with an unresolvable body refuses");
+            put32(0x08B63D14u, 0);
+        }
+
+        // First-run (New Game) player-name entry: LAYER_PTR 0, context at 0x08A8F424.
+        {
+            const uint32_t NC = 0x08E31100u, NB = 0x08E311BCu;
+            auto setNgName = [&](const char* name) {
+                clearRam(); setFingerprints();
+                put32(0x08B63CD8u, 0);
+                put32(0x08A8F424u, NC);
+                put32(NC + 0x04u, 0x08A8ED68u);
+                put32(NC + 0xB0u, NB);
+                put32(NC + 0xB4u, 2);
+                put32(NC + 0xB8u, 10);
+                pututf16(NB, name);
+            };
+            setNgName("AB");
+            CHECK(oga::AT(&h), "attach for first-run name entry");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Player name entry. Name AB. Key") != nullptr,
+                  "first-run name entry reads the live name buffer");
+            setNgName("");
+            CHECK(oga::AT(&h), "attach for empty first-run name");
+            resetSaid(); oga::FR();
+            CHECK(NSPOKEN == 1 && strstr(SPOKEN[0], "Player name entry. Name (empty). Key") != nullptr,
+                  "empty first-run name entry speaks (empty)");
+            // The "Enter Player Name." popup just before it has the ctx but no field yet.
+            clearRam(); setFingerprints();
+            put32(0x08B63CD8u, 0);
+            put32(0x08A8F424u, NC);
+            put32(NC + 0x04u, 0x08A8ED68u);
+            CHECK(oga::AT(&h), "attach for name-entry context without a field");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+                  "name-entry context without a field is not claimed");
+            setNgName("AB");
+            put32(NC + 0x04u, 0x08A84748u);
+            CHECK(oga::AT(&h), "attach for bad name-entry class");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+                  "wrong class marker refuses the first-run name entry");
+            setNgName("A\x01""B");
+            CHECK(oga::AT(&h), "attach for nonprintable name");
+            resetSaid(); oga::CM(oga::Command::MenuNext);
+            CHECK(NSPOKEN == 1 && strcmp(SPOKEN[0], "Menu rows are not tracked yet.") == 0,
+                  "nonprintable name entry text refuses");
+        }
+    }
     printf("%d checks, %d failed\n", n, fails);
     return fails ? 1 : 0;
 }

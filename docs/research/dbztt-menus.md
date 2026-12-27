@@ -776,3 +776,43 @@ opt_row7            wrap to Volume Settings       -> Option. Volume Settings, 1 
 
 Host suite after card t_b864d039: 611 checks, 0 failed (609 assertion sites; floor
 609, raised from 570).
+
+## Title screen and first-run path (card t_72b02c94, live 2026-12-26)
+
+**Why the Main Menu never tracked on a fresh boot.** The Main Menu check was right all
+along (live: vtable `0x08A84748`, ctx row 0, window consecutive mod 7). The screen before
+it was untracked: pressing START at the title raises a 3-row menu (New Game / Load Game /
+Install Data) on a different layer, vtable `0x08A8E850`, so every menu key returned
+kMenuNone and spoke "Menu rows are not tracked yet." With the measured save in the
+memstick the default row is Load Game (1) and loads straight to the Main Menu; a fresh
+install starts with New Game (0) and needs the whole first-run path.
+
+**Measured layout.**
+
+- Title layer: `R32(0x08B63CD8)` -> +0x40 = `0x08A8E850` on both the attract "Press
+  START Button" splash and the title menu (the attract battle itself uses layer vtable
+  `0x08A710F8`). The splash leaves the cursor word 0, so the menu is identified by its
+  three UI animation-state fields: splash `(0,0xFFFFFFFF,0)` -> `(2,1,2)` -> `(3,2,3)`,
+  opening `(4,2,4)` for ~0.5 s, settled menu `(5,4,5)` steady.
+- Title menu cursor: layer+0x94, 0..2 = New Game, Load Game, Install Data. Wraps 2->0 and
+  0->2. Default 0 without save data, 1 with.
+- Boot autosave notice and the first-run notices ("Enter Player Name.", "Player Name has
+  not been entered.") are popup class `0x08A75AD8` hosted as the ACTIVE LAYER (page 0,
+  count 1; body ids 878 and 1044), not at `DIALOG_PTR`.
+- "Is this Player Name ok?": layer vtable `0x08A8ECE0`, cursor layer+0x7C (0 Yes, 1 No,
+  default No). "Save the Save Data to storage media?": layer vtable `0x08A763E8`,
+  cursor layer+0x7C (0 Yes default, 1 No). `DIALOG_PTR` is 0 on both.
+- First-run player-name entry: while the PSP system OSK is up `LAYER_PTR` is 0 and the
+  name-entry context is at static `0x08A8F424` (ctx+0x04 class marker `0x08A8ED68`); the
+  text field is at ctx+0xB0 (UTF-16 buffer pointer), +0xB4 mode 2, +0xB8 max length 10.
+  The buffer updates on every key press (`11aadd` live).
+- The PPSSPP savedata dialog (NEW DATA / Load completed) is emulator UI, not game RAM.
+- After New Game is saved the Main Menu reads vtable `0x08A84748`, ctx row 0, window
+  `[0,1,2,3,4]`.
+
+**Adapter (Core/dbztt_adapter.cpp).** `kMenuTitle` ("Title menu. New Game, 1 of 3.") only
+at `(5,4,5)` and cursor < 3; the splash speaks "Title screen. Press Start to open the
+menu." on entry, Where Am I, Status and menu keys; the layer-hosted popup is read as a
+Message through `ReadPopupPages`; the two layer-hosted confirms read through the existing
+confirm path; the first-run OSK reuses `kMenuNameEntry` through `ReadNewGameNameEntry`.
+Host suite: 646 checks, 0 failed (floor 646).

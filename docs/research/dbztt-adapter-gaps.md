@@ -189,10 +189,11 @@ the current code and the live docs it links. Companion records:
   field; `VAR_MSG`/`CHID_VARIANT` hold names only; a full-RAM sequence search in
   `tr_roster_live` found no per-cell lock array). "Locked" = no name plate, spoken as
   such.
-- 6. Name entry confirm prompt: scoped negative — the measured save saves immediately
-  on Start; the first-run "Is this Player Name ok?" prompt needs an empty save and was
-  not reached (an earlier attempt that removed DATA.BIN and restarted PPSSPP did not
-  reach it either).
+- 6. Name entry confirm prompt: WAS a scoped negative — the measured save saves
+  immediately on Start and the first-run "Is this Player Name ok?" prompt was not
+  reached. Reached from a fresh no-save boot on 2026-12-26 (first-run path section at the
+  end of this file): the name confirm, the save confirm and the first-run player-name
+  entry are now read.
 - Also found unmapped: Option menu rows (layer `0x08A90EF8`, ctx vtable `0x08A74858` /
   `0x08A90D60`); only the name-entry screen under Change Player Name is read.
 - Gates run at this pass: `scripts/dbztt-adapter-test.sh` 544 checks 0 failed;
@@ -688,3 +689,64 @@ downloaded bytes:
 Still not proven on hardware: no physical phone has run the reader, TalkBack's
 screen-reader path was off, iOS VoiceOver has not run it, and the cue tones are not
 audible in the emulator (no audio output).
+
+## Title screen and the first-run path (fresh-boot bug fix, 2026-12-26)
+
+**The bug.** On a fresh install (Devin's phone, and Sarah's clean sarah-phone AVD with the
+same hash-verified build) the Main Menu was never tracked: after "Game started." every
+menu key answered "Menu rows are not tracked yet." 50 times. The kMenuMain check itself was
+never wrong — live RAM at the Main Menu reads layer vtable `0x08A84748`, ctx row 0, window
+`[0,1,2,3,4]` (fresh) or `[6,0,1,2,3]` (scrolled), consecutive mod 7. The player simply
+never got there: the title screen's START menu (New Game / Load Game / Install Data) is a
+different layer (`0x08A8E850`) that `ReadMenu` did not know, so the screen stayed
+untracked. Earlier PPSSPP and emulator checks all had the measured save in the memstick
+and a human/scripted operator who walked past the title menu visually; with a save the
+default row is Load Game (row 1), which loads straight into the Main Menu, so the gap
+never showed.
+
+**Mechanism (live, PPSSPP 1.20.4, ULUS10537, fresh no-save boot + measured-save boot).**
+
+| state | layer+0x40 | +0x48/+0x4C/+0x50 | +0x94 | spoken |
+|---|---|---|---|---|
+| attract demo | `0x08A710F8` | - | - | (no title layer) |
+| Press START splash | `0x08A8E850` | `(0,0xFFFFFFFF,0)` -> `(2,1,2)` -> `(3,2,3)` | 0 | Title screen. Press Start to open the menu. |
+| menu opening (~0.5 s) | `0x08A8E850` | `(4,2,4)` | stale 0 | (silent) |
+| title menu | `0x08A8E850` | `(5,4,5)` steady | cursor 0..2 | Title menu. New Game, 1 of 3. |
+| Enter Player Name popup | layer = popup `0x08A75AD8` | page 0 count 1, body id 0x414 | - | Message. Enter Player Name. ... |
+| name entry OSK | LAYER_PTR = 0; ctx `R32(0x08A8F424)` | field ptr +0xB0, maxlen +0xB8 = 10 | - | Player name entry. Name (empty). Key 1. |
+| Is this Player Name ok? | `0x08A8ECE0` | cursor +0x7C: 0 Yes, 1 No (default No) | - | Confirm. Yes or No. No is selected. |
+| Save the Save Data...? | `0x08A763E8` | cursor +0x7C: 0 Yes (default), 1 No | - | Confirm. Yes or No. Yes is selected. |
+| Main Menu (after New Game) | `0x08A84748` | ctx row 0, window [0,1,2,3,4] | - | Main Menu. Dragon Walker, 1 of 7. |
+
+The three state fields are the only splash/menu difference (the splash leaves the cursor
+word at 0); the adapter claims the title menu only at `(5,4,5)`, so the splash never speaks
+a row. The boot autosave notice and the first-run name notices are the page-list popup
+class (`0x08A75AD8`) hosted as the active layer (not at `DIALOG_PTR`), so `ReadPopupPages`
+decodes them as a Message. The two first-run confirms are the confirm class hosted as the
+active layer with `DIALOG_PTR` 0. The first-run name entry's text field is at
+ctx+0xB0/+0xB8 and updates on every OSK key press (live `11aadd`), so the existing name
+entry speech and key echo work there too.
+
+**Live proof through the real adapter over the fresh-boot RAM dumps** (`live_titlesplash`,
+`live_titlemenu_fresh`, `live_bootpopup`, `live_namepopup`, `live_osk_empty`,
+`live_osk_typed`, `live_nameok`, `live_saveconf`, `live_mainmenu_newgame` in
+`C:/Users/Public/dbztt-work/`):
+
+```
+live_titlesplash       -> Title screen. Press Start to open the menu.
+live_titlemenu_fresh   -> Title menu. New Game, 1 of 3.
+live_bootpopup         -> Message. This game supports autosave. When your storage media access indicator is flashing, ...
+live_namepopup         -> Message. Enter Player Name. Player Name can be changed anytime from the Option Menu.
+live_osk_empty         -> Player name entry. Name (empty). Key 1.
+live_osk_typed         -> Player name entry. Name 11aadd. Key 1.
+live_nameok            -> Confirm. Yes or No. No is selected.
+live_saveconf          -> Confirm. Yes or No. Yes is selected.
+live_mainmenu_newgame  -> Main Menu. Dragon Walker, 1 of 7.
+```
+
+Gates: `scripts/dbztt-adapter-test.sh` 646 checks, 0 failed (floor raised 609 -> 646);
+`scripts/test-strength-check.py` PASS; `scripts/audit-adapter-speech.py --check` 0
+violations; `scripts/gen-android-library.sh` regenerated (the adapter notes now list the
+title menu, first-run name entry and notices). Still open: the PPSSPP savedata dialog
+(NEW DATA / Load completed) is emulator UI, not game RAM; the title menu labels are
+transcribed from screenshots (no UI message ids were found for them).

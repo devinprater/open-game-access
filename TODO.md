@@ -311,6 +311,17 @@
   Yes/No confirm, Dragon Walker chapter select, story narration and named dialogue,
   mission/tutorial pages, and field Where Am I (position X 930 Y 0 Z 950, health/ki/senzu,
   objective bearing). Details in `docs/research/dbztt-adapter-gaps.md`.
+  Fresh-boot title-screen fix (2026-12-26): on a fresh install the Main Menu was
+  unreachable because the Title menu (START: New Game / Load Game / Install Data, layer
+  vtable 0x08A8E850, cursor +0x94, settled state +0x48/+0x4C/+0x50 = 5/4/5) was untracked
+  and ReadMenu returned kMenuNone. The adapter now reads the Title menu, says "Title
+  screen. Press Start to open the menu." on the Press-START splash, reads the boot
+  autosave and first-run notices (message popup class 0x08A75AD8 at the active layer), the
+  first-run player-name entry (context static 0x08A8F424, text field +0xB0/+0xB8) and both
+  first-run confirms (name confirm 0x08A8ECE0, save confirm VT_CONFIRM, cursor +0x7C).
+  Live-proofed on PPSSPP RAM dumps of the whole fresh-boot path up to the Main Menu after
+  New Game; host suite 646 checks (floor 646). Still to retest on the Android emulator with
+  a fresh memstick (title menu, first-run name entry, confirms).
 
 - [x] **Dissidia first-battle vertical slice:** host-verified with synthetic RAM built from the validated layout (same rule as the other adapter tests: no PSP boot on this host). `dissidia-adapter-test.sh` now covers the YES/NO dialog confirm branch (YES speaks) and cancel branch (NO speaks) on both dialog systems, dialog nav re-reading RAM, the title -> Play Plan -> Bonus Day path, and the first accessible battle screen (self + foe speech). 56 checks pass locally; live-RAM re-proof is now unblocked (real PSP core landed — see below) but not yet run.
 - [x] **Reconcile pending Windows-only work:** 0 untracked scripts and 0 untracked docs (2026-09-27). Update 2026-10-03: the Windows tree and the WSL mirror are retired — `~/oga-work` is the only tree (see `docs/where-things-run.md`); the sync/stage scripts were removed and `scripts/git-hooks/pre-commit` is the ROM guard. The 85 Windows-only files were all obsolete one-shot commit/sync helpers whose payloads the repo had superseded (verified by content diff); deleted. The adapter-contribution guide and announcement-queue proposals are tracked under `docs/proposals/` (the latter sketches the C queue API behind the policy in `docs/design/announcement-queue.md`). The Chrono Trigger DS notes were removed (SNES version instead; git history keeps them). The Dissidia battle-audio spec is tracked at `docs/proposals/dissidia-battle-audio.md` (in-battle cues, speech for menus/queries only). The `reverse-engineering/ctds/` dir holds SNES ChronoAccess research (live WRAM verification) and is tracked. (Chrono Trigger DS research dropped — SNES version instead.)

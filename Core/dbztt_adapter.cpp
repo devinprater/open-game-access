@@ -1884,6 +1884,21 @@ static const char* kPausedLine =
 // ---------------------------------------------------------------------------
 constexpr uint32_t LAYER_PTR      = 0x08B63CD8u;  // static -> active UI layer (screen ctx)
 constexpr uint32_t VT_MAINMENU    = 0x08A84748u;  // layer+0x40 vtable: Main Menu
+// Title screen layer (live: every boot; same vtable for the attract "Press START Button"
+// splash and the 3-row title menu that START raises). START is the only way past it, so
+// this is the first menu a fresh player meets; without it the Main Menu is unreachable.
+// Live 2026-12-26 (fresh save + measured save, PPSSPP and the Android build):
+//   splash:  +0x48/+0x4C/+0x50 = (0,0xFFFFFFFF,0) -> (2,1,2) -> (3,2,3)
+//   opening: (4,2,4) for ~0.5 s while the rows animate in (cursor still stale 0)
+//   menu:    (5,4,5) steady while the 3-row menu is up; cursor at +0x94 0..2
+//            0 New Game, 1 Load Game (default when save data exists), 2 Install Data
+// The three state fields are the only difference between splash and menu: the splash
+// leaves the cursor word 0 too, so the cursor alone cannot tell them apart.
+constexpr uint32_t VT_TITLEMENU   = 0x08A8E850u;  // layer+0x40 vtable: Title screen (splash + title menu)
+constexpr uint32_t TM_ROW         = 0x94u;        // title menu cursor 0..2
+constexpr uint32_t TM_STATE_A     = 0x48u;        // settled title menu: +0x48 = 5
+constexpr uint32_t TM_STATE_B     = 0x4Cu;        //                       +0x4C = 4
+constexpr uint32_t TM_STATE_C     = 0x50u;        //                       +0x50 = 5
 constexpr uint32_t VT_CHARSEL     = 0x08A8E1E8u;  // Customize-flow screen vtable
 constexpr uint32_t VT_LOBBYFLOW   = 0x08A8FEB8u;  // Training / Free Battle flow vtable
 // The Customize-flow contexts are reached through the ACTIVE LAYER's own child
@@ -1926,6 +1941,21 @@ constexpr uint32_t VT_MESSAGE     = 0x08A75898u;
 constexpr uint32_t MSG_TITLE_ID   = 0x80u;
 constexpr uint32_t MSG_BODY_ID    = 0x84u;
 constexpr uint32_t DIALOG_CUR     = 0x7Cu;        // P+0x7C confirm cursor: 0 Yes, 1 No
+// The same Yes/No confirm class is also hosted as the ACTIVE LAYER (not DIALOG_PTR):
+//   Save confirm "Save the Save Data to storage media?" (vtable 0x08A763E8 == VT_CONFIRM,
+//   cursor +0x7C, default Yes) after the first-run player name is accepted.
+//   Name confirm "Is this Player Name ok?" (vtable 0x08A8ECE0, cursor +0x7C, default No).
+// Both have DIALOG_PTR 0 and LAYER_PTR -> the dialog, so DIALOG_PTR alone missed them.
+constexpr uint32_t VT_NAMEOK      = 0x08A8ECE0u;  // layer+0x40 vtable: "Is this Player Name ok?"
+// First-run (New Game) player-name entry: while the PSP system keyboard is up the active
+// layer pointer is 0 and the name-entry context is published at this static (live:
+// 0x08E31100; 0 on every other screen, including the "Enter Player Name." popup just
+// before it). The text-field widget is embedded at ctx+0xB0: +0xB0 UTF-16 buffer pointer,
+// +0xB4 mode (2), +0xB8 max length (10). The buffer updates on every OSK key press.
+constexpr uint32_t NAME_CTX_PTR   = 0x08A8F424u;  // static -> first-run name-entry context
+constexpr uint32_t NG_NE_CLASS    = 0x08A8ED68u;  // ctx+0x04 class marker (live, same on both screens)
+constexpr uint32_t NG_NE_BUF_OFF  = 0xB0u;        // ctx -> UTF-16 text buffer pointer
+constexpr uint32_t NG_NE_MAXLEN_OFF = 0xB8u;      // ctx -> field max length (10 live)
 constexpr uint32_t VT_BATTLESEL   = 0x08AA7298u;  // Battle Selection layer vtable
 constexpr uint32_t BS_CUR         = 0x6Cu;        // Battle Selection layer +0x6C cursor 0..2
 constexpr uint32_t TR_MENU_CTX    = 0x08E33C00u;  // Training mode menu context (static)
@@ -2067,6 +2097,9 @@ constexpr uint32_t MSG_OPT_OFF     = 21036u;
 static const char* const kMainRows[7] = {
     "Dragon Walker", "Battle Selection", "Free Battle", "Multiplayer", "Customize", "Training",
     "Option" };
+// Title menu rows (START at the title screen; live-verified labels in PPSSPP on both a
+// fresh save and the measured save; default cursor 0 without save data, 1 with).
+static const char* const kTitleRows[3] = { "New Game", "Load Game", "Install Data" };
 static const char* const kPauseRows[6] = {
     "Continue Battle", "View Skill Data", "CPU", "Reset standing location",
     "Re-select Character", "Return to Main Menu" };
@@ -2124,6 +2157,7 @@ static const char* const kRosterName[47] = {
 
 enum MenuKind {
     kMenuNone = 0,
+    kMenuTitle,        // Title menu (START at the title screen): 3 rows
     kMenuMain,         // Main Menu: 6 rows, scrolling window of 4 visible
     kMenuPause,        // 1P pause menu in battle: 6 rows
     kMenuPostBattle,   // post-battle menu: 4 rows
@@ -2349,6 +2383,47 @@ static void ReadLobbySummary(uint32_t layer, MenuState* m)
     }
 }
 
+/// First-run (New Game) player-name entry: the PSP system keyboard's context, published
+/// at NAME_CTX_PTR, carries the text-field widget at ctx+0xB0 (+0xB0 UTF-16 buffer
+/// pointer, +0xB8 max length). Fails closed unless the buffer is in RAM, the max length
+/// is sane, every unit is printable and the text fits within the field.
+static bool ReadNewGameNameEntry(uint32_t ne, MenuState* m)
+{
+    if (!InRam(ne) || ne + NG_NE_MAXLEN_OFF + 4u >= RAM_FULL_HI) return false;
+    if (R32(ne + 0x04u) != NG_NE_CLASS) return false;
+    uint32_t buf = R32(ne + NG_NE_BUF_OFF);
+    uint32_t maxLen = R32(ne + NG_NE_MAXLEN_OFF);
+    if (maxLen < 1u || maxLen > 32u) return false;                          // live: 10
+    if (buf < RAM_LO + 2u || buf + (maxLen + 1u) * 2u >= RAM_FULL_HI) return false;
+    uint32_t len = 0;
+    for (; len < maxLen && len < (uint32_t) (sizeof m->typedName - 1); len++) {
+        uint16_t chh = R16(buf + len * 2u);
+        if (!chh) break;
+        if (chh < 0x20u || chh > 0x7Eu) return false;
+        m->typedName[len] = (char) chh;
+    }
+    if (len == maxLen && R16(buf + len * 2u) != 0) return false;            // over-long / unterminated
+    m->typedName[len] = 0;
+    m->kind = kMenuNameEntry;
+    m->cursor = g_neRow * 12 + g_neCol;
+    m->count = 48;
+    m->itemIndex = m->cursor;
+    return true;
+}
+
+/// True while the title screen shows the attract "Press START Button" splash (the title
+/// layer is up with its splash animation state, before START raises the menu or while the
+/// menu rows are still animating in).
+static bool TitleSplashActive(void)
+{
+    if (!g_host || !BuildOk()) return false;
+    uint32_t layer = R32(LAYER_PTR);
+    if (!InRam(layer) || layer + TM_STATE_C + 4u >= RAM_FULL_HI) return false;
+    if (R32(layer + 0x40u) != VT_TITLEMENU) return false;
+    uint32_t a = R32(layer + TM_STATE_A);
+    return !(a == 5u && R32(layer + TM_STATE_B) == 4u && R32(layer + TM_STATE_C) == 5u) && a <= 3u;
+}
+
 static void ReadMenu(MenuState* m)
 {
     memset(m, 0, sizeof *m);
@@ -2415,8 +2490,46 @@ static void ReadMenu(MenuState* m)
             m->kind = kMenuUntracked;
             return;
         }
+        // Yes/No dialogs hosted as the ACTIVE LAYER (DIALOG_PTR is 0 on both): the
+        // first-run "Save the Save Data to storage media?" confirm (VT_CONFIRM) and
+        // "Is this Player Name ok?" (VT_NAMEOK); cursor +0x7C 0 Yes, 1 No.
+        uint32_t lay = R32(LAYER_PTR);
+        if (InRam(lay) && lay + DIALOG_CUR + 4u < RAM_FULL_HI) {
+            uint32_t lvt = R32(lay + 0x40u);
+            if (lvt == VT_CONFIRM || lvt == VT_NAMEOK) {
+                uint32_t c = R32(lay + DIALOG_CUR);
+                if (c < 2u) {
+                    m->kind = kMenuConfirm;
+                    m->cursor = (int) c;
+                    m->count = 2;
+                    m->itemIndex = (int) c;
+                    m->row = kYesNoRows[c];
+                    return;
+                }
+            }
+            // Generic message popup hosted as the active layer (vtable 0x08A75AD8): the
+            // boot autosave notice, the first-run "Enter Player Name." notice and the
+            // empty-name warning. Same class as the page-list popup, so ReadPopupPages()
+            // decodes it (title id +0x00, body id +0x04 of the active page record).
+            if (lvt == POPUP_VTABLE && lay + POPUP_PAGES_OFF + POPUP_PAGES_MAX * POPUP_PAGE_STRIDE < RAM_FULL_HI) {
+                TutorialSnap ps;
+                memset(&ps, 0, sizeof ps);
+                ReadPopupPages(lay, &ps);
+                if (ps.state == 2) {
+                    m->kind = kMenuMessage;
+                    m->count = 1;
+                    m->itemIndex = 0;
+                    snprintf(m->msgTitle, sizeof m->msgTitle, "%s", ps.title);
+                    snprintf(m->msgBody, sizeof m->msgBody, "%s", ps.body);
+                    return;
+                }
+                if (ps.state == 1) {
+                    m->kind = kMenuUntracked;   // popup whose text did not resolve
+                    return;
+                }
+            }
+        }
     }
-
     // --- the battle UI root: pause cursor and post-battle menu ---
     uint32_t ui = R32(UI_PTR);
     if (InRam(ui)) {
@@ -2468,8 +2581,28 @@ static void ReadMenu(MenuState* m)
 
     // --- the active UI layer decides the screen family ---
     uint32_t layer = R32(LAYER_PTR);
-    if (!InRam(layer)) return;
+    if (!InRam(layer)) {
+        // First-run (New Game) player-name entry: the PSP system keyboard is up and no
+        // layer is published; the name-entry context static carries the live text field.
+        ReadNewGameNameEntry(R32(NAME_CTX_PTR), m);
+        return;
+    }
     uint32_t vt = R32(layer + 0x40);
+    if (vt == VT_TITLEMENU) {
+        // The Press-START splash shares this layer/vtable; its three UI animation-state
+        // fields are 0..3 and it leaves the cursor word at 0. Only the settled 3-row
+        // title menu (5,4,5) is claimed, so the splash never speaks a menu row.
+        if (R32(layer + TM_STATE_A) != 5u || R32(layer + TM_STATE_B) != 4u ||
+            R32(layer + TM_STATE_C) != 5u) return;
+        uint32_t row = R32(layer + TM_ROW);
+        if (row >= 3u) return;
+        m->kind = kMenuTitle;
+        m->cursor = (int) row;
+        m->count = 3;
+        m->itemIndex = (int) row;
+        m->row = kTitleRows[row];
+        return;
+    }
     if (vt == VT_MAINMENU) {
         uint32_t ctx = R32(layer + M_CTX);
         if (!InRam(ctx)) return;
@@ -3016,7 +3149,8 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuMpCreateRoom: return "Create New Room";
         case kMenuMpRoom:       return "Room";
         case kMenuMpConfirm:    return "Confirm";
-        case kMenuOption:       return "Option";
+        case kMenuOption:     return "Option";
+        case kMenuTitle:      return "Title menu";
         case kMenuMain:       return "Main Menu";
         case kMenuPause:      return "Battle paused";
         case kMenuPostBattle: return "Post-battle menu";
@@ -3185,6 +3319,10 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
             else
                 snprintf(out, cap, "Option. %s, %d of %d.", m.row ? m.row : "Row",
                          m.itemIndex + 1, m.count);
+            return;
+        case kMenuTitle:
+            snprintf(out, cap, "Title menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.itemIndex + 1, m.count);
             return;
         case kMenuMain:
             snprintf(out, cap, "Main Menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
@@ -3671,7 +3809,8 @@ static void CmdWhereAmI(void)
             Say("Menu.", "whereami", oga::Priority::High);
             return;
         case kPhaseInactive:
-            Say("Not in a battle.", "whereami", oga::Priority::High);
+            if (TitleSplashActive()) Say("Title screen. Press Start to open the menu.", "whereami", oga::Priority::High);
+            else Say("Not in a battle.", "whereami", oga::Priority::High);
             return;
         default:
             if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "whereami", oga::Priority::High);
@@ -3725,7 +3864,8 @@ static void CmdStatus(void)
             Say("Menu.", "status", oga::Priority::High);
             return;
         case kPhaseInactive:
-            Say("Not in a battle.", "status", oga::Priority::High);
+            if (TitleSplashActive()) Say("Title screen. Press Start to open the menu.", "status", oga::Priority::High);
+            else Say("Not in a battle.", "status", oga::Priority::High);
             return;
         default:
             if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "status", oga::Priority::High);
@@ -4280,8 +4420,12 @@ static void OnFrame(void)
                 // A tracked menu owns the announcement; the generic "not in a battle"
                 // filler would otherwise talk over the Main Menu and the roster.
                 if (g_menuKind == kMenuNone &&
-                    !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
-                    Say("Not in a battle.", "screen", oga::Priority::Normal);
+                    !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult))) {
+                    if (TitleSplashActive())
+                        Say("Title screen. Press Start to open the menu.", "screen", oga::Priority::Normal);
+                    else
+                        Say("Not in a battle.", "screen", oga::Priority::Normal);
+                }
                 break;
             default:
                 if (s.fieldScreen) {
@@ -4337,7 +4481,10 @@ static void Command(Command cmd)
                 break;
             }
             if (ms.kind == kMenuNone) {
-                Say("Menu rows are not tracked yet.", "menu", oga::Priority::High);
+                if (TitleSplashActive())
+                    Say("Title screen. Press Start to open the menu.", "menu", oga::Priority::High);
+                else
+                    Say("Menu rows are not tracked yet.", "menu", oga::Priority::High);
             } else if (ms.kind == kMenuUntracked) {
                 Say("This menu is not tracked yet.", "menu", oga::Priority::High);
             } else {
@@ -4449,7 +4596,7 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     dbztt::CueSnapshotFill,   // battle lock beacon + hit-beep health + ki-full earcon; field objective beacon
-    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, field HUD numbers and objective bearing, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, menus with live values (Map Select settings, LOBBY summary slots, Select Form/Color, Customize stats, Dragon Walker chapter select), player name entry with echoed keyboard keys, system message dialogs, screen changes, and cue sounds: a lock-on distance pulse, health-pitched hit beeps, a ki-full earcon and a field objective beacon",
+    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, field HUD numbers and objective bearing, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, menus with live values (title menu, first-run name entry, Map Select settings, LOBBY summary slots, Select Form/Color, Customize stats, Dragon Walker chapter select), player name entry with echoed keyboard keys, system message dialogs, the boot autosave notice, screen changes, and cue sounds: a lock-on distance pulse, health-pitched hit beeps, a ki-full earcon and a field objective beacon",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
@@ -4463,19 +4610,25 @@ const Adapter kDbztt = {
     "transcribed list, and an unresolved slot is spoken as Fighter N instead. "
     "Where Am I gives the battle summary; Status gives each fighter's exact health "
     "and ki. The fighter array is located at runtime because it moves between "
-    "battles. Menus are read live: the Main Menu's seven rows, the pause menu with the "
+    "battles. Menus are read live: the Title menu (New Game, Load Game, "
+    "Install Data) that START opens at the title screen, the Main Menu's seven rows, "
+    "the pause menu with the "
     "game's own row count (six in Training, four in Free Battle, three in a story "
     "battle), the post-battle menu's four rows, the Battle Selection menu, the Training "
-    "mode menu, the Yes or No confirm dialog, the system message dialog (the WLAN-off "
-    "error is read from its title and body message ids), the Customize menu, the "
+    "mode menu, the Yes or No confirm dialog (including the first-run name and save "
+    "confirms), the system message dialog (the WLAN-off "
+    "error is read from its title and body message ids), the boot autosave notice and "
+    "the first-run name notices, the Customize menu, the "
     "Customize character panel with its stat gauges, the Character Select roster grid "
     "with each character's name and the player name, Select Form and Select Color, "
     "the team setup panel row, the Free Battle LOBBY summary with each slot's fighter, "
     "team letter, CPU level or player name, the Map Select stage carousel, the Map "
     "Select settings values (time limit, both Senzu counts, the music track title), "
     "and the Dragon Walker chapter select (chapter number and title). The selected row "
-    "is spoken when it changes, and the menu keys re-read it. On the player name entry "
-    "screen the live text buffer is read as the name changes and the key under the OSK "
+    "is spoken when it changes, and the menu keys re-read it. The title screen's Press "
+    "Start splash says to press Start. On the player name entry "
+    "screen (from the Option menu or the first run) the live text buffer is read as the "
+    "name changes and the key under the OSK "
     "cursor is echoed from the pad, because the cursor lives in the emulator's OSK. "
     "In the Dragon Walker story field the reader speaks "
     "where you are (X, Y, Z) and which way you are moving; the direction is measured "

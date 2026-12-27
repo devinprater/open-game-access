@@ -1019,6 +1019,22 @@ constructor). Retraction: the Module dialog class `0x08ABC618` is separate from 
 EBOOT confirm class `0x08A763E8`; Circle on Select Room raises the latter (message
 524 "End connection and return to Main Menu?"), covered by the old confirm reader.
 
+### Title screen and first-run path (layer vtable `0x08A8E850`, live 2026-12-26)
+
+| Fact | Address | Verified value / rule |
+|---|---|---|
+| Title layer | `R32(0x08B63CD8)` -> +0x40 | vtable `0x08A8E850` on the Press-START splash and the title menu; `0x08A710F8` is the attract demo layer |
+| Splash vs menu state | layer+0x48, +0x4C, +0x50 | splash `(0,0xFFFFFFFF,0)` -> `(2,1,2)` -> `(3,2,3)`; opening `(4,2,4)` (~0.5 s); settled menu `(5,4,5)` steady |
+| Title menu cursor | layer+0x94 | 0..2: 0 New Game, 1 Load Game (default when save data exists), 2 Install Data |
+| Layer-hosted message popup | `R32(0x08B63CD8)` +0x40 | vtable `0x08A75AD8` (same class as the page-list popup): boot autosave notice (body id 878), first-run "Enter Player Name." notice (body id 1044); page +0x89C, count +0x8AC, record +0x8B0 (+0 title id, +4 body id) |
+| First-run name confirm | layer+0x40 | vtable `0x08A8ECE0` ("Is this Player Name ok?"); cursor +0x7C 0 Yes, 1 No (default No); `DIALOG_PTR` 0 |
+| Save confirm | layer+0x40 | vtable `0x08A763E8` (VT_CONFIRM); cursor +0x7C 0 Yes (default), 1 No; `DIALOG_PTR` 0 |
+| First-run name entry | static `0x08A8F424` | `LAYER_PTR` 0 while the PSP OSK is up; ctx+0x04 class marker `0x08A8ED68`; ctx+0xB0 UTF-16 buffer pointer, +0xB4 mode 2, +0xB8 max length 10; buffer live-updates per key (`11aadd`) |
+| Main Menu after New Game | static `0x08B63CD8` -> +0x40 | vtable `0x08A84748`, ctx row 0, window `[0,1,2,3,4]` |
+
+The title menu labels have no UI message ids found; they are transcribed from screenshots.
+The PPSSPP savedata dialog (NEW DATA / Load completed) is emulator UI, not game RAM.
+
 ### Option menu (layer vtable `0x08A90EF8`)
 
 | Fact | Address | Verified value / rule |
