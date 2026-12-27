@@ -27,9 +27,10 @@ static std::vector<std::string> qsaid; static void qspk(void*,const char*s,bool,
 static std::string g_dirs; static int g_dirsFull=0;
 static uint32_t lsaves(void*,char*b,uint32_t cap){ if(g_dirsFull){ memset(b,'A',cap-1); b[cap-1]=0; return cap-1; } uint32_t n=(uint32_t)std::min<size_t>(g_dirs.size(),cap-1); memcpy(b,g_dirs.data(),n); b[n]=0; return n; }
 static uint32_t g_padHeld=0; static void ppad(void*,uint32_t* held,uint32_t* pressed){ if(held) *held=g_padHeld; if(pressed) *pressed=0; }
+static bool g_udlg=false; static bool udlg(void*){ return g_udlg; }
 static void setfp(){ ram[0x08871e28]=1007028381u; ram[0x08871e2c]=3301742380u; ram[0x088a9dec]=2946826240u; ram[0x088a9df0]=16797733u; ram[0x088d75f4]=2947547136u; ram[0x088d75f8]=2947612676u; }
 int main(){
-  oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;
+  oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;h.utility_dialog=udlg;
   const oga::Adapter*a=&oga::kDissidia012;
   CHECK(!strcmp(a->game_code,"ULUS10566"),"game code");
   CHECK(oga::find_by_game_code("ULUS10566")==a,"registry");
@@ -5586,6 +5587,74 @@ bad("shop: another block state",B+0xb3c,9);
       del(); ram[SD+0x5C8]=1; a->on_frame(); CHECK(said.back()=="Delete. 1 of 3: another game's save, a."+DKEYS,"delete: the first"); close();
       del(); ram[SD+0x5C8]=5; a->on_frame(); CHECK(said.back()=="Delete. Not sure which save is chosen. Up to the top finds it."+DKEYS,"delete: other start rules, not sure"); close();
       for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=LIST&&ad<LIST+420); it=drop?ram.erase(it):std::next(it); }
+      h.list_saves=nullptr; g_dirs=""; ram[O+0x484]=0x10; ram[O+4]=1; a->on_frame(); }
+    // The firmware Save list raised after the autosave dialog chain (addendum 154): the same
+    // Save screen as Data Management's, but with no Options witness (O + 0x484 reads 0x10).
+    // The request at 0x08BAEF18 is mode 5 "GameData00" with focus 0 and reads identically
+    // before and after the screen closes, so the witness is the emulator's own active-dialog
+    // flag (Host::utility_dialog). The Save screen is read only while that flag is true and
+    // the request is a list save, with no message box or keyboard on top.
+    { const uint32_t SD=0x08BAEF18u, LIST=0x08BAED38u;
+      auto put=[](uint32_t ad,const char*s){ size_t i=0; for(;s[i];i++) ram[ad+i]=(uint8_t)s[i]; ram[ad+i]=0; };
+      auto say=[&](oga::Command c){ a->command(c); return said.back(); };
+      using C=oga::Command;
+      const std::string KEYS=" Up and Down choose a slot, Cross saves there, Circle goes back.";
+      const std::string SAVING="Saving. Circle goes back when it's done.";
+      auto names=[&](){ for(int i=0;i<16;i++){ char b[16]; snprintf(b,sizeof b,"GameData%02d",i); put(LIST+20*i,b); } put(LIST+320,""); };
+      auto save=[&](){ ram[SD]=0x600; put(SD+0x3C,"ULUS10566"); ram[SD+0x30]=5; put(SD+0x4C,"GameData00"); ram[SD+0x1C]=0; ram[SD+0x60]=LIST; ram[SD+0x5C8]=0; names(); ram[O+0x484]=0x10; };
+      auto close=[&](){ g_udlg=false; a->on_frame(); };
+      h.list_saves=lsaves; g_dirs="ULUS10566GameData00\n"; ram[O+4]=1; a->on_frame();
+      k=said.size(); save(); a->on_frame(); CHECK(said.size()==k,"autosave save: no host dialog, silent");
+      g_udlg=true; save(); a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: arrives on the slot named");
+      a->on_frame(); CHECK(said.size()==k+1,"autosave save: said once");
+      CHECK(say(C::WhereAmI)=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: Where Am I");
+      k=said.size(); run(35); a->command(C::MenuNext); CHECK(said.size()==k,"autosave save: Down while it fades, silent");
+      a->on_frame(); CHECK(say(C::MenuNext)=="Not sure which slot is chosen. Up to the top finds it.","autosave save: Down at the fade's edge, not sure");
+      run(4); CHECK(say(C::MenuPrev)=="Slot 1 of 16, your save.","autosave save: Up settles it");
+      CHECK(say(C::MenuNext)=="Slot 2 of 16, empty.","autosave save: Down to an empty slot");
+      a->command(C::OskType); CHECK(said.back()==SAVING,"autosave save: an empty slot saves at once");
+      CHECK(say(C::WhereAmI)==SAVING,"autosave save: Where Am I while saving");
+      close(); CHECK(said.back()=="Saved.","autosave save: closed after a save, says Saved.");
+      // The stale request stays after the screen closes; with the flag down it says nothing.
+      k=said.size(); save(); a->on_frame(); CHECK(said.size()==k,"autosave save: stale request after close, silent");
+      a->command(C::WhereAmI); CHECK(said.back().rfind("Save.",0)!=0,"autosave save: query after close does not name the screen");
+      // The overwrite question and Cancel.
+      g_dirs="ULUS10566GameData00\n"; g_udlg=true; save(); a->on_frame(); run(42);
+      CHECK(say(C::OskType)=="Do you want to overwrite the data? No","autosave save: Cross on a save asks on No");
+      CHECK(say(C::MenuLeft)=="Yes","autosave save: Left to Yes");
+      CHECK(say(C::OskDelete)=="Slot 1 of 16, your save.","autosave save: Circle back to the list");
+      k=said.size(); ram[SD+0x1C]=1; close(); CHECK(said.size()==k,"autosave save: Circle on the list, silent");
+      // The message box on top speaks; the Save screen is said again once the box is gone.
+      { const uint32_t MD=0x08B84B54u;
+        g_udlg=true; save(); a->on_frame(); CHECK(said.back().rfind("Save. Slot 1",0)==0,"autosave save: screen up before the box");
+        ram[MD]=0x2C4; ram[MD+0x34]=1; put(MD+0x3C,"Proceed to save?"); ram[MD+0x23C]=0x10; ram[MD+0x240]=0; a->on_frame();
+        CHECK(said.back()=="Proceed to save? Yes","autosave save: the box on top speaks");
+        a->command(C::WhereAmI); CHECK(said.back()=="Proceed to save? Yes","autosave save: Where Am I on the box");
+        ram[MD+0x240]=1; a->on_frame(); CHECK(said.back()=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: screen again once the box is gone");
+        for(uint32_t i=0;i<0x2C4;i++) ram.erase(MD+i); a->on_frame(); }
+      // A keyboard on top suppresses the Save screen even while the request is stale.
+      k=said.size(); ram[0x096ae20c]=9; ram[0x096aea6c]=8;   // the keyboard is not under the title
+      ram[0x096aec1c]=8; ram[0x096aea70]=0; ram[0x096aec00]=0x096aeecc; ram[0x096aec0c]=0x096aecd0; ram[0x096aec18]=4;
+      const char* nm="PPSSPP"; for(int i=0;nm[i];i++) ram[0x096aecd0+2*i]=(uint8_t)nm[i];
+      save(); a->on_frame(); CHECK(said.back().rfind("Save.",0)!=0,"autosave save: keyboard on top, no Save line");
+      a->command(C::WhereAmI); CHECK(said.back().rfind("Save.",0)!=0,"autosave save: keyboard query, no Save line");
+      ram.erase(0x096aec1c); ram.erase(0x096aec00); ram.erase(0x096aec0c); ram.erase(0x096aec18); for(int i=0;i<20;i++) ram.erase(0x096aecd0+2*i); ram.erase(0x096aea70);
+      close(); k=said.size(); a->on_frame(); CHECK(said.size()==k,"autosave save: keyboard gone, flag down, silent");
+      // Each piece of the request missing, or the host verb absent: silent.
+      auto off=[&](const char* what,std::function<void()> f){ g_udlg=true; save(); f(); size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2;
+        a->command(C::WhereAmI); CHECK(quiet&&said.back().rfind("Save.",0)!=0,what); g_udlg=false; for(uint32_t i=0;i<16;i++) ram.erase(SD+0x3C+i); a->on_frame(); };
+      off("autosave save: other request size",[&](){ ram[SD]=0x5FC; });
+      off("autosave save: the other game's code",[&](){ put(SD+0x3C,"ULUS10437"); });
+      off("autosave save: answered",[&](){ ram[SD+0x1C]=1; });
+      off("autosave save: another slot named",[&](){ put(SD+0x4C,"GameData01"); });
+      off("autosave save: list load",[&](){ ram[SD+0x30]=4; });
+      off("autosave save: list all delete",[&](){ ram[SD+0x30]=7; put(SD+0x4C,"GameData*"); });
+      g_udlg=true; save(); h.utility_dialog=nullptr; k=said.size(); a->on_frame(); CHECK(said.size()==k,"autosave save: no host verb, silent");
+      h.utility_dialog=udlg; close();
+      // The Options witness still works without the host verb.
+      g_udlg=false; save(); ram[O+0x484]=0x210; a->on_frame(); CHECK(said.back()=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: Options witness alone still gates the screen");
+      close();
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=LIST&&ad<LIST+360); it=drop?ram.erase(it):std::next(it); }
       h.list_saves=nullptr; g_dirs=""; ram[O+0x484]=0x10; ram[O+4]=1; a->on_frame(); }
     // Every check fails closed: silent, and Where Am I gives no Options line.
     auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame();

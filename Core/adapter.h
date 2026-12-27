@@ -103,6 +103,14 @@ struct Host {
     /// change the game's audio. Used by the PSP reader to place the voices of
     /// SCREAM sound handles after the game has started them.
     bool (*write32)(void* ctx, uint32_t addr, uint32_t value);
+    /// Whether the emulator itself is displaying one of its own utility
+    /// dialogs (the PSP savedata lists, a system message box, the system
+    /// keyboard). The firmware draws these host-side, so their only witness
+    /// is the emulator's own state. PPSSPP exposes one active flag for every
+    /// dialog type; an adapter pairs it with its own request witnesses to
+    /// tell which screen is up. Optional: nullptr means this host cannot
+    /// tell, and an adapter must not use it as a witness.
+    bool (*utility_dialog)(void* ctx);
 };
 
 /// One accessibility query, mapped to whatever the player's input device sends.

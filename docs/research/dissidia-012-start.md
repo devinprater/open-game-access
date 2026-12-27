@@ -21066,3 +21066,50 @@ z 40..75 between her (58,20) and the gate (58,80)): the route goes round the cli
 ("81 units on foot: ahead left 28 units, then bear right"), a gate on the upper tier is
 "no way on foot", and a NaN height leaves the lower corridor shut. Suite: 3134 passed,
 0 failed; scripts/test-strength-baseline.txt bumped 2450 -> 2453.
+
+
+## Addendum 154: the firmware Save screen raised by an autosave and Save and Quit is spoken (t_722e546e)
+
+A. ROOT CAUSE AND FIX. The savedata Save list itself was already read in Data Management
+(addendum 109), but that reader's witness is the Options widget (O + 0x484 = 0x210). The
+Save screen raised by the Stigma autosave chain has no Options witness (O + 0x484 reads
+0x10), and its request block at 0x08BAEF18 reads the same before and after the screen
+closes (size 0x600, code ULUS10566, mode 5, name GameData00, result 0, focus 0), so no
+guest word tells when it is up. PPSSPP's utility layer already keeps the answer host-side:
+sceUtility.cpp's exported `currentDialogActive` is true while any firmware utility dialog
+is displayed and false once the game asks for its shutdown. psp_core now exposes
+`psp_utility_dialog_active` (the flag, false before boot); OgaCoreOps gained a trailing
+`utility_dialog` verb; Host gained a trailing `utility_dialog` callback wired through
+pokecore's BuildHost. PPSSPP v2.0 exports only the one active flag (the dialog type beside
+it is file-static), so the Dissidia 012 adapter uses it as the witness for the Save list
+only when the request is the savedata Save request (size 0x600, code ULUS10566, result 0,
+mode 5, name GameData00), the message-box reader is not up, and no keyboard is up. The
+Delete and Load lists still require their own guest witnesses. The Save reader's existing
+slot list (the request's +0x60 names matched against the memory stick's folders), start
+rule (focus 0 to the named slot), fade (39 frames), and pad-echo tracking for the slot
+cursor, overwrite question and Save/Cancel are reused unchanged.
+
+B. LIVE VERIFICATION. Rebuilt the host driver (psp_core glue, adapter, announce, osk_echo
+and the flexible main against the v2.0 PPSSPP object set; psp_core.cpp compiles with the
+current v2.0 headers). On sd_probe.state (Save screen up) the arrival line is "Save. Slot 1
+of 20, your save. Up and Down choose a slot, Cross saves there, Circle goes back."; WhereAmI
+repeats it; Down echoes "Slot 2 of 20, empty."; Up "Slot 1 of 20, your save."; Cross on slot
+1 "Do you want to overwrite the data? No"; Left "Yes"; Circle "Slot 1 of 20, your save.".
+A raw Circle closed the screen and the next firmware box read "Game was not saved. Proceed
+to the save and deletion screens? Yes". From autosave_dlg.state the box chain reads "Unable
+to autosave. Proceed to the save and deletion screens? Yes" then "Proceed to save?
+(Selecting "No" will take you to the deletion screen) Yes", and the Save line follows the
+board line on arrival; it is not spoken over either box. sd_life1.state and sd_life2.state
+(the request still stale at mode 5, "GameData00", result 0) read their in-game dialogue
+("I'm—exhausted.", "I still haven't seen Light or the others— Is everyone alright?")
+with no Save line at arrival or on WhereAmI.
+
+C. HOST TESTS. 32 new checks in Core/dissidia012_adapter_test.cpp cover: the request
+without a host dialog flag staying silent; arrival, WhereAmI, fade edge, cursor up and
+down, overwrite question, Left to Yes, Circle back to the list, an empty-slot save and
+"Saved."; the stale request after the flag drops staying silent; the message box on top
+winning and the Save line returning once it closes; a keyboard on top suppressing the Save
+line; each request field missing (size, game code, result, name, mode 4, mode 7 delete)
+and a null host verb staying silent; and the Options witness still working with no host
+verb. Suite: 3166 passed, 0 failed; scripts/test-strength-baseline.txt bumped 2453 ->
+2480 (count 2480). audit-adapter-speech.py --check: 0 violations.

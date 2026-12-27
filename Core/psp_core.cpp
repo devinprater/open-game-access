@@ -46,6 +46,7 @@
 #include "Core/ELF/ParamSFO.h"
 #include "Core/MemMap.h"
 #include "Core/HLE/sceCtrl.h"
+#include "Core/HLE/sceUtility.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/SaveState.h"
 #include "Core/System.h"
@@ -56,6 +57,12 @@
 #include "GPU/Software/SoftGpu.h"
 #include "Core/Screenshot.h"
 #include "Core/Debugger/Breakpoints.h"
+
+// PPSSPP's utility layer keeps one exported flag for "a firmware dialog is on
+// screen" (sceUtility.cpp). The dialog type beside it is file-static upstream,
+// so this is the only host-visible signal; the adapter combines it with the
+// game's savedata request to identify the screen.
+extern bool currentDialogActive;
 
 // ---- software-only GPU factory (replaces GPU/GPU.cpp) -----------------------
 // GPU.cpp's factory references every hardware backend (GLES/Vulkan/D3D11) by
@@ -781,6 +788,12 @@ bool psp_load_state(PspCore *core, const char *path)
     for (int i = 0; i < 600 && !done; i++) SaveState::Process();
     if (!done) SetError(core, "The saved state could not be loaded.");
     return done;
+}
+
+bool psp_utility_dialog_active(PspCore *core)
+{
+    if (!core || !core->booted) return false;
+    return currentDialogActive;
 }
 
 unsigned long long psp_frames_completed(PspCore *core)

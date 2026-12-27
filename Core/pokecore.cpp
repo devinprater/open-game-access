@@ -1070,6 +1070,15 @@ static uint32_t HostListSaves(void* ctx, char* buf, uint32_t cap)
     return core->backend.ops->list_saves(core->backend.state, buf, cap);
 }
 
+/* The adapter's firmware-dialog verb (Host::utility_dialog): the backend's own
+ * active-dialog flag. NULL on backends with no such notion. */
+static bool HostUtilityDialog(void* ctx)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->backend.ops || !core->backend.ops->utility_dialog) return false;
+    return core->backend.ops->utility_dialog(core->backend.state);
+}
+
 /* The adapter's sound-chip verbs (Host::spu_read / spu_write / spu_key_ons):
  * the PlayStation backend's SPU voice registers. Other consoles leave them
  * null, and a reader that needs them sees the refusal. */
@@ -1124,6 +1133,7 @@ static void BuildHost(PokeCore* core)
     core->host.spu_write      = HostSpuWrite;
     core->host.spu_key_ons    = HostSpuKeyOns;
     core->host.write32        = HostWrite32;
+    core->host.utility_dialog = HostUtilityDialog;
     core->host.ctx        = core;
 }
 
@@ -3226,6 +3236,7 @@ static const OgaCoreOps* NdsOpsTable(void)
         NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
         NULL,                       /* read_save_card: no save medium on this console */
         NULL,                       /* list_saves: no save folders on this console */
+        NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
     return &kTable;
 }

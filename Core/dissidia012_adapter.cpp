@@ -11278,13 +11278,23 @@ static char g_dmName[DM_MAX][DM_NAME];   // Save: the list's names; Delete: the 
 static bool g_dmHas[DM_MAX];             // Save: that slot's folder is on the card
 static int DmUp(void)
 {
+    if (!g_host || u32(SD_PARAM) != SD_SIZE || !AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) || u32(SD_PARAM + SD_RESULT) != 0u) return DM_OFF;
+    const uint32_t mode = u32(SD_PARAM + SD_MODE);
+    const bool saveReq = mode == SD_LISTSAVE && AsciiAt(SD_PARAM + SD_NAME, "GameData00", true);
+    const bool deleteReq = mode == SD_LISTALLDELETE && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true);
     const uint32_t o = MenuA(OPT_OBJ);
-    if (!g_host || u32(o) != OPT_TAG || u32(o + 0x2Cu) != o || u32(o + 0x18u) != OPT_SHOWN) return DM_OFF;
-    if (u32(o + OPT_STATE) != OPT_STATE_SAVEDATA) return DM_OFF;
-    if (u32(SD_PARAM) != SD_SIZE || !AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) || u32(SD_PARAM + SD_RESULT) != 0u) return DM_OFF;
-    uint32_t mode = u32(SD_PARAM + SD_MODE);
-    if (mode == SD_LISTSAVE && AsciiAt(SD_PARAM + SD_NAME, "GameData00", true)) return DM_SAVE;
-    if (mode == SD_LISTALLDELETE && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)) return DM_DELETE;
+    if (u32(o) == OPT_TAG && u32(o + 0x2Cu) == o && u32(o + 0x18u) == OPT_SHOWN && u32(o + OPT_STATE) == OPT_STATE_SAVEDATA) {
+        if (saveReq) return DM_SAVE;
+        if (deleteReq) return DM_DELETE;
+        return DM_OFF;
+    }
+    // The Save list raised after the autosave dialog chain (addendum 150 E) has no Options
+    // witness: O + 0x484 reads 0x10 while it is up, and the request block reads the same before
+    // and after it closes. The emulator's own active-dialog flag is the witness; the visible
+    // request is a list save, and no message box or keyboard covers it. Only Save is taken
+    // this way: a Delete list or Load screen still needs its own guest witness.
+    if (saveReq && g_host->utility_dialog && g_host->utility_dialog(g_host->ctx) && !MdUp() && NameStep() != NAME_KBD)
+        return DM_SAVE;
     return DM_OFF;
 }
 static int DmFcardUp(void)

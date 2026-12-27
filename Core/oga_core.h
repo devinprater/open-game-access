@@ -198,6 +198,16 @@ typedef struct OgaCoreOps {
      * then a NUL, and returns the bytes before the NUL; 0 when there are
      * none. Read-only, like read_save_card. */
     uint32_t (*list_saves)(void* state, char* buf, uint32_t cap);
+
+    /* ---- the emulator's own utility dialog, for adapters that narrate
+     * firmware-drawn screens ----
+     *
+     * TRAILING member, NULL by default. True while the backend's utility layer
+     * reports one of its own dialogs on screen (the PSP's savedata lists, a
+     * system message box, the system keyboard). Read-only; NULL = this console
+     * has no such notion. The Dissidia 012 Save list raised after an autosave
+     * has no guest-RAM witness, so its adapter gates the reader on this. */
+    bool (*utility_dialog)(void* state);
 } OgaCoreOps;
 
 /* A live backend: which ops, and the state they act on. */
