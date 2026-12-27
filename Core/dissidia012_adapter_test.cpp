@@ -1906,6 +1906,19 @@ int main(){
     ram[0x095cd0c2]=0; ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=0x19; ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82ae8u; a->on_frame();
     a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("On D.",0)==0,"board mode: focus on the chest disc she stands on, query reads her disc");
     ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd0c0]=6; a->on_frame();
+    // A board entered from the chapter shell (controller state 21, the Epilogue's included)
+    // leaves ctrl+0x84 zero; the board object sits at the fixed 0x095CD080, so prompts still
+    // open and read there (live 2026-12-26, addendum 149).
+    { uint32_t sv=ram[0x08b83714+0x68]; ram[0x08b83714+0x68]=3; a->on_frame();   // off the board first: fresh
+      ram[0x08b83714+0x68]=21; ram[0x08b83714+0x84]=0;
+      ram[0x095cd0c0]=6; ram[0x095cd410]=0x08b82ae0u;
+      for(int i=0;i<45;i++) a->on_frame();   // fresh board settles first
+      k=said.size(); ram[0x095cd410]=0x08b82ae8u; ram[0x095cd0c0]=0x18; a->on_frame();
+      CHECK(said.size()==k+1 && said.back()==chest,"board mode: state 21 board at the fixed object opens its prompt");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==chest,"board mode: state 21 query reads the open prompt");
+      ram[0x095cd0c0]=6; a->on_frame();
+      ram[0x08b83714+0x68]=sv; ram[0x08b83714+0x84]=0x095cd080u;
+      ram[0x095cd410]=0x08b82ae0u; ram[0x095cd41c]=0xFFFFFFFFu; ram[0x095d123c]=0x08b82ae0u; ram[0x08b82a24]=22; a->on_frame(); }
     ram[0x095cd410]=0x08b82ae0u; ram[0x08b83714+0x84]=0; ram[0x095cd0c0]=0; a->on_frame(); }
   // Addendum 134: a board met fresh with the focus still on a piece (Cancel keeps it) and no
   // prompt open says her disc only; a prompt then opened, or really open at attach, is said.
@@ -3783,10 +3796,13 @@ int main(){
     ram[rec+0xd5]=19; ram[rec+1]=7; ram[CP]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no character table, no lead");
     ram[CP]=0x0a000000u; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: character table outside RAM, no lead");
     ram[CP]=0x08baed38u;
-    // A valid record whose character is not one of the verified names stays unnamed (id 26 Tifa,
-    // level 1 on the disc's chapter table; not seen on a chapter card here).
-    ram[rec]=26; ram[rec+0xd5]=1; ram[BLK+0x92c+3*0x14]=26; arrive(0xcd);
+    // A valid record whose character is not one of the verified names stays unnamed (id 29,
+    // not seen on a chapter card here).
+    ram[rec]=29; ram[rec+0xd5]=1; ram[BLK+0x92c+3*0x14]=29; arrive(0xcd);
     CHECK(said.back()==head+" "+syn,"lead: an unverified name speaks no name");
+    ram[rec]=26; ram[rec+0xd5]=7; ram[BLK+0x92c+3*0x14]=26; arrive(0xcd);
+    CHECK(said.back()==head+" Tifa Lockhart, Lv 7. "+syn,"lead: Chapter 7's Tifa card");
+    ram[rec]=27; ram[rec+0xd5]=19; ram[BLK+0x92c+3*0x14]=27;
     ram[rec]=27; ram[rec+0xd5]=19; ram[BLK+0x92c+3*0x14]=27;
     // The second scenario's lead records start at +0x9: a valid id with no verified name stays silent.
     ram[BLK+0x2b8]=2; ram[BLK+0x2b4]=1; ram[BLK+0x308+4]=1;
@@ -3796,6 +3812,69 @@ int main(){
     CHECK(said.back()==std::string(t1)+". "+s1,"lead: second scenario's lead is unnamed, no lead sentence");
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x4000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"lead: cleared, silent"); }
+  // Story Mode's Epilogue screens (live 2026-12-26, 100% save): the Player Select
+  // party-order screen is state 0x131 and the Bonus Line "Play this story?" box that follows
+  // it is state 0x136. Player Select's party ids are {id, job} pairs at block+0x3A4C, the
+  // cursor at +0x3A78 (0 to 4 the slots, 5 OK), the pick mode at +0x3A80 (mirrored +0x3A98;
+  // 5 normal, 4 picking), the picked slot at +0x3AA0. Names come from the story pak's table
+  // 10 through the select table at 0x08A864D0 (number d at +6, id at +8); the help is table
+  // 10 line 103 with the game's bullet asterisk dropped; levels from the record table.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, PH=0x099fb5c0, P=0x096b5080,
+      TB2=P+0x2000, TB10=P+0x4000, TO=0x08bf0000, R0=0x08a93a32, R1=0x08a93a7a, CP=0x089d712c, QB=0x08a864d0;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13;
+    ram[P+0x10+16]=0x2000; ram[P+0x10+80]=0x4000;
+    ram[TB2]=90; ram[TB10]=104;
+    const char* tt="Chapter 3 - Clues"; const char* sy="Laguna ends up within a gateway."; const char* pl="Play this story?";
+    uint32_t o2=0x80, o10=0x80;
+    put(TB2,o2,4,txt({},tt)); put(TB2,o2,25,txt({},sy)); put(TB2,o2,55,txt({},pl));
+    put(TB10,o10,58,txt({},"Tifa Lockhart")); put(TB10,o10,59,txt({},"Laguna Loire"));
+    put(TB10,o10,60,txt({},"Yuna")); put(TB10,o10,61,txt({},"Vaan")); put(TB10,o10,62,txt({},"Lightning"));
+    put(TB10,o10,103,txt({},"Cannot change party roster.\n*Party can be repositioned at any time."));
+    ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
+    ram[R0+8*3]=4; ram[R0+8*3+2]=25; ram[R0+8*3+4]=55; ram[R0+8*3+6]=86;
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[BLK+0x2b8]=1; ram[BLK+0x2b4]=0; ram[BLK+0x308]=0;
+    ram[BLK+0x628]=3; ram[BLK+0x628+0x30]=1; ram[BLK+0x2bc]=0; ram[BLK+0x2c4]=0;
+    slot(10,(uint32_t)strlen(tt)); slot(11,(uint32_t)strlen(sy)); slot(4,(uint32_t)strlen(pl));
+    const uint32_t base=0x08baed38u+0xf58u;
+    ram[CP]=0x08baed38u;
+    auto chr=[&](uint32_t idx,int id,int lv){ uint32_t r=base+idx*0x778u; ram[r]=id; ram[r+1]=lv; ram[r+0x773]=0; ram[r+0xd5]=lv; };
+    chr(25,27,19); chr(26,28,14); chr(27,30,21); chr(28,31,25); chr(29,26,7);
+    ram[BLK+0x92c+3*0x14]=27;
+    const int pids[5]={31,30,27,28,26};
+    for(int i=0;i<5;i++){ ram[BLK+0x3A4C+8*i]=pids[i]; ram[BLK+0x3A4C+8*i+4]=0; }
+    const int did[5]={29,28,26,27,25};
+    for(int i=0;i<5;i++){ ram[QB+12*i+6]=did[i]; ram[QB+12*i+8]=pids[i]; }
+    ram[BLK+0x3A78]=5; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5; ram[BLK+0x3AA0]=0;
+    ram[BLK+0x2ac]=0x131;
+    const std::string order="1st Lightning, Lv 25. 2nd Vaan, Lv 21. 3rd Laguna Loire, Lv 19. 4th Yuna, Lv 14. 5th Tifa Lockhart, Lv 7.";
+    const std::string help="Cannot change party roster. Party can be repositioned at any time.";
+    size_t k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Player Select. "+help+" "+order+" OK.","party: arrival reads the roster and the help");
+    a->on_frame(); CHECK(said.size()==k+1,"party: no repeat");
+    ram[BLK+0x3A78]=0; a->on_frame(); CHECK(said.back()=="1st Lightning, Lv 25","party: cursor row");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Select. "+help+" "+order+" OK. On 1st Lightning, Lv 25.","party: query reads the screen");
+    ram[BLK+0x3A80]=4; ram[BLK+0x3A98]=4; ram[BLK+0x3AA0]=0; a->on_frame();
+    CHECK(said.back()=="1st Lightning picked up. Move to a slot and press Cross to swap, Circle to cancel.","party: member picked up");
+    ram[BLK+0x3A78]=1; a->on_frame(); CHECK(said.back()=="2nd Vaan, Lv 21. Cross to swap.","party: move while picking");
+    ram[BLK+0x3A4C]=30; ram[BLK+0x3A4C+8]=31; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5; a->on_frame();
+    CHECK(said.back()=="Swapped. 1st Vaan, Lv 21. 2nd Lightning, Lv 25. 3rd Laguna Loire, Lv 19. 4th Yuna, Lv 14. 5th Tifa Lockhart, Lv 7.","party: swap reads the new order");
+    ram[BLK+0x3A78]=5; a->on_frame(); CHECK(said.back()=="OK","party: OK row");
+    // Guards: a cursor past OK, a mode without its mirror, a zero party id.
+    ram[BLK+0x3A78]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k&& (a->command(oga::Command::WhereAmI),said.back()=="Not on the field."),"party: cursor out of range, silent");
+    ram[BLK+0x3A78]=5; ram[BLK+0x3A98]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: mode mirror mismatch, silent");
+    ram[BLK+0x3A98]=5; ram[BLK+0x3A4C]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: party id 0, silent");
+    ram[BLK+0x3A4C]=31; ram[BLK+0x3A4C+8]=30; a->on_frame(); CHECK(said.back()=="Player Select. "+help+" "+order+" OK.","party: recovers after guards");
+    // The Bonus Line play box's state 0x136 reads like SM_PLAY.
+    ram[BLK+0x2ac]=0x136; ram[BLK+0x2c4]=0; a->on_frame();
+    CHECK(said.back()==std::string("Chapter 3 - Clues. Laguna Loire, Lv 19. Play this story? Yes"),"play box 0x136: reads the chapter, lead and Yes");
+    ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","play box 0x136: No");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u) || (f>=QB && f<QB+12u*32u)) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: cleared, silent"); }
   // Story Mode's Report pages (addendum 140): the report showing and its page from the block, the
   // page's line through the object's +0x1C rows (table 4, slot 23), aqua terms (0x1F, a letter,
   // a colour up to 0x1B), the term pointed at, and the "Watch this story?" box from table 3.

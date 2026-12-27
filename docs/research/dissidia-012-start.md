@@ -20423,3 +20423,180 @@ STILL UNKNOWN: opening captions for Chapters 3 to 5 were not re-walked
 here (addendum 146's reader is generic); the second scenario's lead
 names; the Tifa card's name; and whether the lead header appears on any
 other Story Mode box.
+
+## Addendum 149: the loaded-save menus, Chapter 7's card, and the Epilogue from Player Select to the ending
+
+Session of 2026-12-26 on the 100% save (`DISSIDIA.BIN` md5
+0613ba8dd8ceb55f3311f9bb5358b5a3 at the start; PLAYER Cerulean, 304:51:41;
+copied as `~/d12s/save100`). Live driver `~/d12s/adapter-drv-flex` built
+from this tree against `/home/devin/oga-ppsspp-enemy/obj/*.o`. Every test
+address below was read live; the host suite is 3006 checks, 0 failed; the
+test-strength gate is 2325 sites; `scripts/adapter-tests.sh` PASS.
+
+### The loaded save's start menu and Load dialog
+
+* On a save loaded from the title (the 100% save), the main menu read
+  "Not on the field." before this session. Two addresses were wrong for
+  that boot: `MENU_ARENA_WORD` (`0x08B84B28`) held `0x095CD080` — the board
+  object, not a menu arena — while the start menu sat at the fixed
+  `0x0968CA40`-relative words; and the Load dialog's lingering title struct
+  at `0x096AEBE0` had word `+8 = 0x1E` (not `0xFFFFFFFF`), so the old
+  title gate matched the dialog. `MenuA` now uses the arena word's base only
+  when the start-menu pak handle at base+0x22034 is a real `mess pak`, else
+  the fixed base if that holds, else the shifted one (the shifted-arena test
+  still passes). `TitleStructUp()` checks the fixed pointer fields
+  (`+0xC 0x096EDCC0`, `+0x10 0xBE43`, `+0x14 0x096F9B80`, `+0x18 0x5482`)
+  and the cursor word pair, so the Load dialog no longer speaks the title
+  behind it. The load-screen text ("Load. Cross to load your save, Circle
+  to go back.", the save dialog's Date, PLAYER, Time) and the main menu
+  ("PLAY TIME 304:52:01", PLAYER Cerulean, top-right Customization / Mognet
+  / SPECIAL) were checked on `afterload.state`.
+* The field pause's Save and Quit box was checked live on the Prologue field
+  after the ending: "Paused. Save and Quit. Save current progress and return
+  to the Start Menu." then Cross -> "Save and return to the Start Menu?
+  No."; Left -> "Yes", Right -> "No", Circle -> back to the row. The story
+  pause's wording ("Save and return to the title screen?") and the Story
+  Mode Quicksave-detected box remain covered by the existing host checks
+  and addendum 97; they were not re-walked live here.
+
+### Chapter 7's card
+
+* Tifa Lockhart (character id 26) was added to the verified lead names.
+  Live on the 100% save's Chapter 7 card: "Chapter 7 - Ally, 8 of 9. Tifa
+  Lockhart, Lv 100. ...". The lead test that used id 26 as its unverified
+  example now uses id 29, and a new check asserts the Tifa card line.
+
+### Boards entered from the chapter shell (controller state 21)
+
+* On the Epilogue board `ctrl+0x84` read 0 while the board object sat at
+  the fixed `0x095CD080` (the board reader's cells). `BoardMode()` read -1,
+  so prompts, Scan and Customization could not open, and `TalkLive()` lost
+  the board's dialogue (the board's dialogue box at e32 was silent: "True.
+  We don't get to choose who or where we fight..."). `BoardObj()` now falls
+  back to `0x095CD080` when the controller state is 21, and `TalkLive()`
+  tries that object's runner (`0x095CD080+0x70`). Live after the fix: the
+  e32 dialogue speaks, and the Epilogue board's "Treasure Chest — Contains
+  helpful items. Engage / Cancel", "Kain — Assist Character. Engage /
+  Cancel" and "Stigma of Chaos — Engaging this piece finishes the level.
+  Engage / Cancel" all read. A host check builds a state-21 board with
+  `ctrl+0x84 = 0` and requires the chest prompt to open.
+
+### The Epilogue's Player Select (state 0x131) and Bonus Line play box (0x136)
+
+Live from the 100% save's Epilogue card: Cross opens Player Select, then
+OK opens the "Play this story?" box at state 0x136, then the opening
+captions and the story scene. Player Select fields in the Story Mode block
+(`0x096C8800` in this boot):
+
+* `+0x3A4C`: five `{u32 id, u32 job}` pairs (ids 31, 30, 27, 28, 26 =
+  Lightning, Vaan, Laguna Loire, Yuna, Tifa Lockhart; job 0).
+* `+0x3A78`: cursor, 0 to 4 the slots, 5 OK; Up and Down wrap over the six
+  rows. While a member is picked up the cursor cycles only the five slots
+  (no OK).
+* `+0x3A80`: mode, 5 normal, 4 picking; its mirror is at `+0x3A98` (not
+  +0x3A90: that word is zero). `+0x3AA0`: the picked slot (after a pick;
+  before any pick it holds `0x48210000`, so it is read only while picking).
+* Cross on a member picks it up; Cross on another swaps the two and
+  returns the mode to 5; Circle cancels the pick; Circle in normal mode
+  leaves for the carousel. The picked member's slot is marked on screen
+  while picking; the swap leaves the cursor on the target slot.
+* Names: the select table at `0x08A864D0` (12 bytes an entry, number `d` at
+  +6, id at +8) maps an id to a `d`; the story pak's table 10 lists the
+  original cast at `6+d` (d 1..22), Chaos at 65, the 012 cast at `33+d`
+  (d 24..29), Gilgamesh (d 30) at 64, Prishe (d 31) at 63, Feral Chaos
+  (d 32) at 121. The help line is table 10 line 103, "Cannot change party
+  roster. *Party can be repositioned at any time."; the bullet asterisk is
+  dropped for speech. Levels come from `*(0x089D712C)+0xF58` (0x778-byte
+  records; +0 the id, +0x773 page, current level at +page*0xC6+0xD5, else
+  +1).
+* Speech live: "Player Select. Cannot change party roster. Party can be
+  repositioned at any time. 1st Lightning, Lv 100. 2nd Vaan, Lv 100. 3rd
+  Laguna Loire, Lv 100. 4th Yuna, Lv 100. 5th Tifa Lockhart, Lv 100. OK.";
+  cursor rows "5th Tifa Lockhart, Lv 100"; pick "3rd Laguna Loire picked
+  up. Move to a slot and press Cross to swap, Circle to cancel."; pick
+  move "2nd Vaan, Lv 100. Cross to swap."; swap "Swapped. [the new five
+  in order]"; OK "OK."; WhereAmI repeats the whole screen with the focus.
+  The party screen's own prompt says "Player Select" and "Cannot change
+  party roster"; no assist choice is offered here — Kain is an assist piece
+  on each board, as the guide's party setup describes.
+* The Bonus Line box at 0x136 reads like SM_PLAY: "Epilogue - An
+  Undocumented Battle. Lightning, Lv 100. [Bonus Line: Lv 14] Play this
+  story? Yes" (state 0x136, row from the block's +0x2C4).
+
+### Epilogue boards tabled (live prompts, VS screens, Round-Robin Info toggle)
+
+All six are in `kKnownBoards` (now 27 entries; `kBoardPieces` 115).
+The round-robin prompts name the first foe; the VS screens name each foe
+with its stage, and the Round-Robin panel's Info toggle (R) swaps the
+enemy list for its stage list.
+
+* Conflicting Virtues (17 discs; entry 1 at -14,-12; Stigma 5 at 2,-12):
+  Imaginary Brawler Lv 13, Orphan's Cradle, KP Win battle, on 10; a
+  round-robin pair Fleeting Flash Lv 13 (Orphan's Cradle) and False
+  Stalwart Lv 19 (Crystal World) on 14; a round-robin pair Delusory
+  Dragoon Lv 13 (Orphan's Cradle) and False Stalwart Lv 19 (Lunar
+  Subterrane) on 41; Kain on 25; chest (50 gil) on 42. Disc 21 is a hidden
+  switch piece (type 12) that opens the party-battle tutorial.
+* Inherited Memories (20 discs; entry 43 at -6,4; Stigma 0 at -18,-12):
+  Phantasmal Harlequin Lv 13, Pandaemonium, on 13 (it ran two battles:
+  the second VS was Phantasmal Harlequin Lv 19, Dream's End — the piece is
+  consumed after both); Imaginary Brawler Lv 13, Pandaemonium, on 12;
+  Phantasmal Harlequin Lv 19, Dream's End, on 22; a round-robin party of
+  Idle Sky Pirate Lv 13 (Pandaemonium), Phantasmal Harlequin Lv 19
+  (Dream's End) and Delusory Dragoon Lv 19 (Dream's End) on 35 (stages
+  from R); chest (Phoenix Down; already opened on the 100% save, record
+  consumed) on 25; Kain on 44. KP chance Win within 90 seconds.
+* Gateway of Artificial Life (20 discs; entry 30 at -18,0; Stigma 36 at
+  6,0): Transient Witch Lv 18, Kefka's Tower, on 12; Fleeting Flash Lv 24,
+  Sky Fortress Bahamut, on 43; a round-robin party of Counterfeit Wraith
+  Lv 18 and False Stalwart Lv 18 (Kefka's Tower) and Imitation Despot Lv 24
+  (Sky Fortress Bahamut) on 35; Kain on 44; chest on 53; switch on 31 opens
+  the KP-chance tutorial. KP chance BRV Break within 60 seconds.
+* To a Foreign World floor 1 (11 discs; entry 30 at -18,0; Stigma 38 at
+  14,0): Phantasmal Harlequin Lv 19, Sky Fortress Bahamut, on 34;
+  Phantasmal Girl Lv 18, Crystal World, on 37; chest on 32 (1000 gil;
+  consumed on this save). KP chance Win battle.
+* Floor 2 (18 discs; entry 37 at 10,0; Stigma 10 at -18,-8): Idle Sky
+  Pirate Lv 19, Dream's End, on 34; Counterfeit Wraith Lv 19, Sky Fortress
+  Bahamut, on 22. KP chance Win battle.
+* Floor 3 (16 discs; entry 30 at -18,0; Stigma -1): the exit is the ???
+  piece on 38 at 14,0 (type 13), which begins the five final battles; the
+  switches on 31 and 34 open board tips.
+
+### The Epilogue walked end to end
+
+Player Select -> play box -> opening captions ("Restore hope for the future
+by crushing the gate to the Rift whence the manikins come―") -> story
+scene subtitles -> Conflicting Virtues (Imaginary Brawler beaten in one
+rotation with the Lv 100 party; round-robin pairs beat two battles each;
+"Victory set! Remainder of battles canceled."; Kain talk; chest "Obtained
+50 gil from chest!"; Stigma scene -> field). Field routes spoken by the
+adapter were followed by an auto-walker ("behind 26 units, then bear
+left") to Inherited Memories (title card; long scene; board; fights;
+Stigma scene; back to field), Gateway of Artificial Life (title card;
+board; party; Stigma scene; "Level finished."; field talk to Laguna), To a
+Foreign World floors 1-3 (each Stigma transitions the floor; scenes between
+floors), then the ??? prompt "??? — Engage this piece to find its true
+form. Engage / Cancel" and the five fixed battles:
+
+* Vaan Lv 100 vs Kefka Lv 22, Empyreal Paradox. (The VS reader's line was
+  seen for the later four; the first battle's VS was skipped by the script's
+  five-press advance, which is a harness skip, not a reader gap: the four
+  VS lines read: "Tifa, level 100, versus Ultimecia, level 24. Stage:
+  Empyreal Paradox.", "Yuna, level 100, versus The Emperor, level 24.
+  Stage: Empyreal Paradox.", "Laguna, level 100, versus Cloud of Darkness,
+  level 22. Stage: Empyreal Paradox.", "Lightning, level 100, versus
+  Garland, level 39. Stage: Empyreal Paradox.")
+* All five results screens read (AP, gil, PP, items, materials); the long
+  ending played: subtitles and narration read through Cosmos's fall and
+  the dragon's ritual, then the Story Mode shell read "The Twelfth Cycle,
+  1 of 4" and the Prologue card. (Blind Cross presses then started a fresh
+  Prologue; that is the game's shell accepting New Game, not a reader bug.)
+* Scoped negative: this 100% save already had Scenario 013 and Confessions
+  of the Creator unlocked, so the "new tale added"/PP Catalog unlock
+  notices were not newly observed here; the shell's four-scenario count and
+  the full clear path were observed. The optional blue gateways (Gateway
+  of Lost Innocence, Recurring Tragedy) and Chapter 7's later boards
+  (Melting Snows, Frozen Continent, Snow of Sorrow, Ryukahn) were not
+  walked or tabled in this session; the earlier session's unresolved field
+  route to Frozen Continent still blocks a live Chapter 7 clear.

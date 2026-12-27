@@ -96,6 +96,16 @@ static bool Attach(const Host* host)
 static const uint32_t TITLE_CURSOR = 0x096AE20Cu;
 static const char* kTitleEntries[3] = { "New Game", "Load Game", "Extras" };
 
+// The title's struct is also up behind its Load Game dialog, where word +8 is no longer
+// 0xFFFFFFFF (it read 0x1E on the dialog, 2026-12-26), so the dialog's owner is checked by the
+// two file pointers and sizes instead.
+static bool TitleStructUp(void)
+{
+    if (!g_host) return false;
+    if ((u32(TITLE_CURSOR - 4) & 0xFFu) != 1u || u32(TITLE_CURSOR - 8) != 0u) return false;
+    return u32(TITLE_CURSOR + 0xC) == 0x096EDCC0u && u32(TITLE_CURSOR + 0x10) == 0xBE43u
+        && u32(TITLE_CURSOR + 0x14) == 0x096F9B80u && u32(TITLE_CURSOR + 0x18) == 0x5482u;
+}
 static int TitleIndex(void)
 {
     if (!g_host) return -1;
@@ -493,6 +503,13 @@ static bool TalkLive(void)
     uint32_t board = RamPtr(ctrl) ? u32(ctrl + BOARD_OF_CTRL) : 0;
     vm = RamPtr(board) && !(board & 3u) ? u32(board + BOARD_TALK) : 0;
     if (vm != TALK_VM && TalkRunner(vm)) { g_talkVm = vm; return true; }
+    // A board entered from the chapter shell (state 21, the Epilogue's among them) has
+    // ctrl+0x84 zero while the board object sits at the fixed words inside 0x095CD080 (the
+    // board reader's own cells): its runner at +0x70 is live there. Measured 2026-12-26.
+    if (RamPtr(ctrl) && u32(ctrl + 0x68u) == 21u) {
+        vm = u32(0x095CD080u + BOARD_TALK);
+        if (vm != TALK_VM && TalkRunner(vm)) { g_talkVm = vm; return true; }
+    }
     return false;
 }
 
@@ -765,11 +782,26 @@ static bool TalkFrame(void)
 // chained readers, story select and dialogue, spoke).
 static const uint32_t MENU_ARENA_WORD = 0x08B84B28u, MENU_ARENA_FIXED = 0x0968CA40u;
 static bool ArenaPtr(uint32_t a) { return a >= 0x08800000u && a < 0x0A000000u && !(a & 3u); }
+// The menu is at the fixed addresses unless the arena word names a different base: but on
+// some boots the arena word holds a heap pointer that is not the menu's (0x095CD080 on the
+// loaded save, 2026-12-26, while the start menu sat at the fixed words), so the base is the
+// one whose start-menu pak handle is a real "mess pak": fixed when that holds, else shifted.
+static bool MenuPakOk(uint32_t base)
+{
+    uint32_t h = u32(base + (0x096AEA74u - MENU_ARENA_FIXED));
+    if (!ArenaPtr(h)) return false;
+    uint32_t p = u32(h);
+    return ArenaPtr(p) && u32(p) == 0x7373656Du && u32(p + 4u) == 0x6B617020u;
+}
 static uint32_t MenuA(uint32_t a)
 {
     uint32_t base = u32(MENU_ARENA_WORD);
     if (!ArenaPtr(base) || base == MENU_ARENA_FIXED) return a;
-    return base + (a - MENU_ARENA_FIXED);
+    uint32_t shifted = base + (a - MENU_ARENA_FIXED);
+    bool f = MenuPakOk(MENU_ARENA_FIXED), sh = MenuPakOk(base);
+    if (sh) return shifted;
+    if (f) return a;
+    return shifted;
 }
 static const uint32_t MAIN_CURSOR = 0x096AEBECu, MAIN_MIRROR = 0x096AEC14u;
 // The start menu's submenus (addendum 95) keep their cursor in the setup id's word, 0x096AEC1C,
@@ -1638,9 +1670,13 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceTree7Wod90, kPieceFlash7Crystal90, kPieceDragoon7Crystal90, kPieceFlash3Ultimecia90, kPieceGunner6Crystal90, kPieceTree13Wod90,
                         kPieceFlash13Ultimecia90, kPieceTerra, kPieceVaan, kPieceJecht, kPieceZidane, kPieceFirion,
                         kPieceSummonstone, kPiecePotion, kPieceWarriorOfLight,
-                        kPieceDragoon1Ultimecia90, kPieceWraith4Pandaemonium90, kPieceFlash4Pandaemonium90, kPieceVision4Ocs90, kPieceDespot1Ocs90 };
+                        kPieceDragoon1Ultimecia90, kPieceWraith4Pandaemonium90, kPieceFlash4Pandaemonium90, kPieceVision4Ocs90, kPieceDespot1Ocs90,
+                        kPieceBrawler13, kPiecePartyFlashStalwart, kPiecePartyDragoonStalwart,
+                        kPieceArtWitch18, kPieceArtParty3, kPieceArtFlash24,
+                        kPieceFor1Harlequin19, kPieceFor1Girl18, kPieceFor2Pirate19, kPieceFor2Wraith19,
+                        kPieceInhBrawler13, kPieceInhHarlequin13, kPieceInhHarlequin19, kPieceInhParty3 };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[101] = {
+static const BoardPieceInfo kBoardPieces[115] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -1839,6 +1875,46 @@ static const BoardPieceInfo kBoardPieces[101] = {
       "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
     { "Imitation Despot", "Imitation Despot", "Lv 1. Battle stage: Old Chaos Shrine",
       "Lv 1. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    // Epilogue: Conflicting Virtues (2026-12-26 live: prompts read off the board and
+    // VS screens; the two party pieces are round-robin pairs, so both foes are named).
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 13. Battle stage: Orphan's Cradle",
+      "Lv 13. Battle stage: Orphan's Cradle. KP chance: Win battle", true },
+    { "Fleeting Flash and False Stalwart", "Fleeting Flash and False Stalwart",
+      "Lv 13 and Lv 19. Battle stages: Orphan's Cradle and Crystal World",
+      "Lv 13 and Lv 19. Battle stages: Orphan's Cradle and Crystal World. KP chance: Win battle", true },
+    { "Delusory Dragoon and False Stalwart", "Delusory Dragoon and False Stalwart",
+      "Lv 13 and Lv 19. Battle stages: Orphan's Cradle and Lunar Subterrane",
+      "Lv 13 and Lv 19. Battle stages: Orphan's Cradle and Lunar Subterrane. KP chance: Win battle", true },
+    // Epilogue: Gateway of Artificial Life (2026-12-26 live on the board; the party piece's
+    // stages came from the Round-Robin panel's Info toggle: R swaps names and levels for
+    // stages. KP chance on the board is BRV Break within 60 sec).
+    { "Transient Witch", "Transient Witch", "Lv 18. Battle stage: Kefka's Tower",
+      "Lv 18. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 seconds", true },
+    { "Counterfeit Wraith and False Stalwart and Imitation Despot", "Counterfeit Wraith and False Stalwart and Imitation Despot",
+      "Lv 18 and Lv 18 and Lv 24. Battle stages: Kefka's Tower, Kefka's Tower and Sky Fortress Bahamut",
+      "Lv 18 and Lv 18 and Lv 24. Battle stages: Kefka's Tower, Kefka's Tower and Sky Fortress Bahamut. KP chance: BRV Break within 60 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 24. Battle stage: Sky Fortress Bahamut",
+      "Lv 24. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 60 seconds", true },
+    // Epilogue: To a Foreign World, floors 1-3 (2026-12-26 live prompts and VS screens).
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 19. Battle stage: Sky Fortress Bahamut",
+      "Lv 19. Battle stage: Sky Fortress Bahamut. KP chance: Win battle", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Crystal World",
+      "Lv 18. Battle stage: Crystal World. KP chance: Win battle", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 19. Battle stage: Dream's End",
+      "Lv 19. Battle stage: Dream's End. KP chance: Win battle", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 19. Battle stage: Sky Fortress Bahamut",
+      "Lv 19. Battle stage: Sky Fortress Bahamut. KP chance: Win battle", true },
+    // Epilogue: Inherited Memories (2026-12-26 live prompts; the party piece's stages from
+    // the Round-Robin Info toggle; KP chance Win within 90 seconds).
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 13. Battle stage: Pandaemonium",
+      "Lv 13. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 13. Battle stage: Pandaemonium",
+      "Lv 13. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 19. Battle stage: Dream's End",
+      "Lv 19. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate and Phantasmal Harlequin and Delusory Dragoon", "Idle Sky Pirate and Phantasmal Harlequin and Delusory Dragoon",
+      "Lv 13 and Lv 19 and Lv 19. Battle stages: Pandaemonium, Dream's End and Dream's End",
+      "Lv 13 and Lv 19 and Lv 19. Battle stages: Pandaemonium, Dream's End and Dream's End. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -2365,8 +2441,161 @@ static const BoardDisc kSolitudeDiscs[19] = {
     { 46, nullptr, 6, 4, kPieceNone },
 };
 static const BoardDef kSolitudeDef = { kSolitudeDiscs, 19, 21, 20 };
-static const BoardDef* const kKnownBoards[21] = { &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef };
+// Epilogue, "An Undocumented Battle": the Conflicting Virtues board (live 2026-12-26 from
+// the 100% save's chapter card). 17 discs, entry disc 1 at (-14,-12), Stigma on 5 at
+// (2,-12). Battle pieces: Imaginary Brawler Lv 13 on 10; the round-robin party of Fleeting
+// Flash Lv 13 (Orphan's Cradle) and False Stalwart Lv 19 (Crystal World) on 14; the
+// round-robin party of Delusory Dragoon Lv 13 (Orphan's Cradle) and False Stalwart Lv 19
+// (Lunar Subterrane) on 41. Kain's assist piece is on 25, the chest (50 gil) on 42. Disc 21
+// holds a hidden switch piece (type 12) that opens the party-battle tutorial; it raises no
+// prompt and is spoken as empty.
+static const BoardDisc kConflictingDiscs[17] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceBrawler13 },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiecePartyFlashStalwart },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceKain },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiecePartyDragoonStalwart },
+    { 42, nullptr, -10, 4, kPieceChest },
+};
+static const BoardDef kConflictingDef = { kConflictingDiscs, 17, 1, 5 };
+// Epilogue: Gateway of Artificial Life (live 2026-12-26). 20 discs, entry disc 30 at
+// (-18,0), Stigma on 36 at (6,0). Battle pieces: Transient Witch Lv 18 (Kefka's Tower) on
+// 12; Fleeting Flash Lv 24 (Sky Fortress Bahamut) on 43; a round-robin party of Counterfeit
+// Wraith Lv 18, False Stalwart Lv 18 (both Kefka's Tower) and Imitation Despot Lv 24 (Sky
+// Fortress Bahamut) on 35, the choke point before the Stigma. Kain's assist piece is on 44,
+// the chest on 53; the switch on 31 opens the KP-chance tutorial.
+static const BoardDisc kArtLifeDiscs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceArtWitch18 },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceArtParty3 },
+    { 36, nullptr, 6, 0, kPieceStigma },
+    { 43, nullptr, -6, 4, kPieceArtFlash24 },
+    { 44, nullptr, -2, 4, kPieceKain },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceChest },
+    { 61, nullptr, -14, 12, kPieceNone },
+};
+static const BoardDef kArtLifeDef = { kArtLifeDiscs, 20, 30, 36 };
+// Epilogue: To a Foreign World, floor 1 (live 2026-12-26). 11 discs, entry 30 at (-18,0),
+// Stigma on 38 at (14,0). Phantasmal Harlequin Lv 19 (Sky Fortress Bahamut) on 34,
+// Phantasmal Girl Lv 18 (Crystal World) on 37; the chest on 32 (1000 gil on a fresh visit;
+// already opened on this 100% save, so its record reads consumed). Both battle pieces block
+// the way to the exit on this layout.
+static const BoardDisc kFor1Discs[11] = {
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceChest },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceFor1Harlequin19 },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceFor1Girl18 },
+    { 38, nullptr, 14, 0, kPieceStigma },
+};
+static const BoardDef kFor1Def = { kFor1Discs, 11, 30, 38 };
+// Floor 2. 18 discs, entry 37 at (10,0), Stigma on 10 at (-18,-8). Idle Sky Pirate Lv 19
+// (Dream's End) on 34, Counterfeit Wraith Lv 19 (Sky Fortress Bahamut) on 22; both lie on
+// the only way to the exit.
+static const BoardDisc kFor2Discs[18] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceStigma },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceFor2Wraith19 },
+    { 28, nullptr, 14, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceFor2Pirate19 },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceNone },
+};
+static const BoardDef kFor2Def = { kFor2Discs, 18, 37, 10 };
+// Floor 3: the last floor. 16 discs, entry 30 at (-18,0). No Stigma of Chaos: the exit is the
+// ??? piece on 38 at (14,0) (type 13, "Engage this piece to find its true form"), which
+// begins the five fixed battles and the ending, so stigmaGrid is -1. The two switch pieces
+// (31, 34) open board tips and raise no prompt.
+static const BoardDisc kFor3Discs[16] = {
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 38, nullptr, 14, 0, kPieceUnknown },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 46, nullptr, 6, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+};
+static const BoardDef kFor3Def = { kFor3Discs, 16, 30, -1 };
+// Epilogue: Inherited Memories (live 2026-12-26). 20 discs, entry 43 at (-6,4), Stigma 0
+// at (-18,-12). Imaginary Brawler Lv 13 (Pandaemonium) on 12; Phantasmal Harlequin Lv 13
+// (Pandaemonium) on 13 -- the piece ran two battles, the second VS Phantasmal Harlequin
+// Lv 19 (Dream's End), consumed after both; Phantasmal Harlequin Lv 19 (Dream's End) on 22;
+// a round-robin party of Idle Sky Pirate Lv 13 (Pandaemonium), Phantasmal Harlequin Lv 19
+// and Delusory Dragoon Lv 19 (both Dream's End) on 35; chest (Phoenix Down; already opened
+// on this 100% save) on 25; Kain on 44. KP chance Win within 90 seconds.
+static const BoardDisc kInheritedDiscs[20] = {
+    { 0, nullptr, -18, -12, kPieceStigma },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceInhBrawler13 },
+    { 13, nullptr, -6, -8, kPieceInhHarlequin13 },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceInhHarlequin19 },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceChest },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceInhParty3 },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceKain },
+    { 55, nullptr, 2, 8, kPieceNone },
+};
+static const BoardDef kInheritedDef = { kInheritedDiscs, 20, 43, 0 };
+static const BoardDef* const kKnownBoards[27] = { &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -2738,11 +2967,21 @@ static bool g_boardPromptOpen = false;  // the prompt now up has been announced
 // pointer still on the piece it last targeted, though no prompt is open (addendum 134). The
 // first look after that only notes the target; a prompt reopened there is told by the mode word.
 static bool g_boardPromptFresh = false;
-static int BoardMode(void)              // -1 when the board object can't be read
+// A board entered from the chapter shell (state 21, the Epilogue's among them) leaves
+// ctrl+0x84 zero while the board object sits at the fixed words inside 0x095CD080 (the same
+// area the board reader's cells use). Without this the mode word read -1, so prompts, Scan and
+// Customization on a 21 board could not open (measured 2026-12-26 on the Epilogue board).
+static uint32_t BoardObj(void)
 {
     uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
     uint32_t board = RamPtr(ctrl) ? u32(ctrl + BOARD_OF_CTRL) : 0;
-    if (!RamPtr(board) || (board & 3u)) return -1;
+    if ((!RamPtr(board) || (board & 3u)) && RamPtr(ctrl) && u32(ctrl + 0x68u) == 21u) board = 0x095CD080u;
+    return RamPtr(board) && !(board & 3u) ? board : 0;
+}
+static int BoardMode(void)              // -1 when the board object can't be read
+{
+    uint32_t board = BoardObj();
+    if (!board) return -1;
     return (int) u32(board + BOARD_MODE);
 }
 static bool BoardPromptUp(int mode) { return mode == (int) BOARD_MODE_OPENING || mode == (int) BOARD_MODE_PROMPT; }
@@ -7104,6 +7343,23 @@ static const uint32_t SM_LIST = 0x628u, SM_LIST_SIZE = 0x2CCu, SM_LIST_COUNT = 0
 static const uint32_t SM_ROWS0 = 0x08A93A32u, SM_ROWS1 = 0x08A93A7Au, SM_ORDER1 = 0x08A93ADAu;
 static const uint32_t SM_SCENARIO = 0x69u, SM_PROGRESS = 0x6Eu, SM_CONTINUE = 0x73u, SM_CHAPTERS = 0xCDu;
 static const uint32_t SM_PLAY = 0xD2u, SM_ABANDON = 0xD7u, SM_DEPART = 0x19Au;
+// The Epilogue's two screens (measured on the disc 2026-12-26, the 100% save loaded): the
+// Player Select party-order screen is state 0x131 and the "Play this story?" box that follows
+// it is state 0x136 (a Bonus Line box). Rows 0-7 of the game's chapter table put the Bonus
+// Line question in the fourth field too, so the box reads like SM_PLAY's with its row field.
+static const uint32_t SM_PLAYER = 0x131u, SM_PLAY_ALT = 0x136u;
+// Player Select: the five party members are {id, job} pairs from the block at +0x3A4C (8 bytes
+// each); +0x3A78 is the cursor (0 to 4 the slots, 5 OK); +0x3A80 (mirrored at +0x3A98) is 5
+// normally and 4 while a member is picked up, +0x3AA0 the picked slot. Cross on a member picks
+// it up; Cross on another swaps the two (the cursor then stays on the target); Circle cancels
+// the pick; Circle off a pick leaves for the carousel; Up and Down wrap the six rows. The pak's
+// table 10 line 103 is the help "Cannot change party roster. *Party can be repositioned at any
+// time." and its character names follow QbNameLine's numbering with table 10's offsets.
+static const uint32_t SM_PARTY_LIST = 0x3A4Cu, SM_PARTY_CURSOR = 0x3A78u;
+static const uint32_t SM_PARTY_MODE = 0x3A80u, SM_PARTY_MODE2 = 0x3A98u, SM_PARTY_SRC = 0x3AA0u;
+static const uint32_t SM_PARTY_SLOTS = 5u, SM_PARTY_ITEMS = 6u;
+static const uint32_t SM_PARTY_NORMAL = 5u, SM_PARTY_PICK = 4u;
+static const int SM_PARTY_TEXT = 10, SM_PARTY_HELP = 103;
 // The Report pages after a chapter (addendum 140). In the block: +0x2D0 the report showing (an
 // index into the s16 report ids from +0x32C), +0x2D4 its page and +0x2D8 how many pages. The
 // page's text is a line of the pak's table 4 in slot 23. The game finds that line through the
@@ -7159,7 +7415,7 @@ static void SmStars(char* s, size_t cap)
     snprintf(tail, sizeof tail, "%s", e);
     snprintf(p, cap - (size_t) (p - s), "%d of %d%s", on, all, tail);
 }
-struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row, report, page, pages, line; };
+struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row, report, page, pages, line; int pcur = -1, pmode = -1, psrc = -1; uint32_t pids[5] = {0, 0, 0, 0, 0}; };
 static uint32_t SmRowAddr(int scen, int id) { return (scen == 0 ? SM_ROWS0 : SM_ROWS1) + 8u * (uint32_t) id; }
 // The Report screens: the report, its page and the page's line, as the game looks it up.
 static bool SmReportNow(uint32_t obj, SmView* v)
@@ -7239,7 +7495,7 @@ static bool SmNow(SmView* v)
     v->state = u32(v->blk + SM_STATE);
     uint32_t s = v->state;
     if (s == SM_REPORT || s == SM_REPORT_TERM || s == SM_REPORT_WATCH) return SmReportNow(obj, v);
-    if (s != SM_SCENARIO && s != SM_PROGRESS && s != SM_CONTINUE && s != SM_CHAPTERS && s != SM_PLAY && s != SM_ABANDON && s != SM_DEPART) return false;
+    if (s != SM_SCENARIO && s != SM_PROGRESS && s != SM_CONTINUE && s != SM_CHAPTERS && s != SM_PLAY && s != SM_ABANDON && s != SM_DEPART && s != SM_PLAYER && s != SM_PLAY_ALT) return false;
     uint32_t h = u32(v->blk + SM_PAK);
     v->text = PakTable(h, SM_TEXT);
     v->stages = PakTable(h, SM_STAGES);
@@ -7262,8 +7518,21 @@ static bool SmNow(SmView* v)
             if (id < ids) { v->chapter = (int) c; v->chapters = (int) n; v->id = (int) id; }
         }
     }
-    if ((s == SM_CHAPTERS || s == SM_PLAY) && v->id < 0) return false;
-    if (s != SM_SCENARIO && s != SM_CHAPTERS && v->row != 0 && v->row != 1) return false;
+    if ((s == SM_CHAPTERS || s == SM_PLAY || s == SM_PLAY_ALT || s == SM_PLAYER) && v->id < 0) return false;
+    if (s != SM_SCENARIO && s != SM_CHAPTERS && s != SM_PLAYER && v->row != 0 && v->row != 1) return false;
+    if (s == SM_PLAYER) {
+        uint32_t cur = u32(v->blk + SM_PARTY_CURSOR), mode = u32(v->blk + SM_PARTY_MODE);
+        if (cur >= SM_PARTY_ITEMS || mode != u32(v->blk + SM_PARTY_MODE2)) return false;
+        if (mode != SM_PARTY_NORMAL && mode != SM_PARTY_PICK) return false;
+        uint32_t src = u32(v->blk + SM_PARTY_SRC);
+        if (mode == SM_PARTY_PICK && (src >= SM_PARTY_SLOTS || cur >= SM_PARTY_SLOTS)) return false;
+        for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) {
+            uint32_t id = u32(v->blk + SM_PARTY_LIST + 8u * i);
+            if (id < 1u || id > 32u || !QbChar(0)) return false;
+            v->pids[i] = id;
+        }
+        v->pcur = (int) cur; v->pmode = (int) mode; v->psrc = (int) src;
+    }
     return true;
 }
 // The story in progress: its title and stage, as the box's panel shows them.
@@ -7313,6 +7582,26 @@ static const uint32_t SM_LEAD = 0x92Cu, SM_LEAD_STRIDE = 0x14u, SM_LEAD_SCEN1 = 
 static const uint32_t CHR_BASE_PTR = 0x089D712Cu, CHR_BASE_OFF = 0xF58u, CHR_REC = 0x778u, CHR_PAGE = 0x773u;
 static const uint32_t CHR_CUR = 0xD5u, CHR_CUR_STEP = 0xC6u, CHR_COUNT = 32u;
 struct SmLead { const char* name; int id, level; };
+// A character's current level from the save's record table, 0 when it cannot be read.
+static int CharLevel(int id)
+{
+    if (id < 1 || id > (int) CHR_COUNT) return 0;
+    uint32_t p = u32(CHR_BASE_PTR);
+    if (!RamPtr(p)) return 0;
+    uint32_t base = p + CHR_BASE_OFF;
+    if (!RamPtr(base) || base + CHR_REC * CHR_COUNT > 0x0A000000u) return 0;
+    uint32_t rec = 0;
+    for (uint32_t i = 0; i < CHR_COUNT; i++) {
+        uint32_t r = base + CHR_REC * i;
+        if ((int) g_host->read8(g_host->ctx, r) == id) { rec = r; break; }
+    }
+    if (!rec) return 0;
+    uint32_t page = g_host->read8(g_host->ctx, rec + CHR_PAGE);
+    int lvl = 0;
+    if (page <= 8u) lvl = (int) g_host->read8(g_host->ctx, rec + page * CHR_CUR_STEP + CHR_CUR);
+    if (lvl < 1) lvl = (int) g_host->read8(g_host->ctx, rec + 1u);
+    return lvl >= 1 && lvl <= 100 ? lvl : 0;
+}
 static bool SmLeadOf(const SmView& v, SmLead* out)
 {
     out->name = nullptr; out->id = 0; out->level = 0;
@@ -7321,24 +7610,12 @@ static bool SmLeadOf(const SmView& v, SmLead* out)
     if (idx > SM_LEAD_MAX || v.blk + SM_LEAD + SM_LEAD_STRIDE * (idx + 1u) > 0x0A000000u) return false;
     int id = (int) g_host->read8(g_host->ctx, v.blk + SM_LEAD + SM_LEAD_STRIDE * idx);
     if (id < 1 || id > (int) CHR_COUNT) return false;
-    uint32_t p = u32(CHR_BASE_PTR);
-    if (!RamPtr(p)) return false;
-    uint32_t base = p + CHR_BASE_OFF;
-    if (!RamPtr(base) || base + CHR_REC * CHR_COUNT > 0x0A000000u) return false;
-    uint32_t rec = 0;
-    for (uint32_t i = 0; i < CHR_COUNT; i++) {
-        uint32_t r = base + CHR_REC * i;
-        if ((int) g_host->read8(g_host->ctx, r) == id) { rec = r; break; }
-    }
-    if (!rec) return false;
-    uint32_t page = g_host->read8(g_host->ctx, rec + CHR_PAGE);
-    int lvl = 0;
-    if (page <= 8u) lvl = (int) g_host->read8(g_host->ctx, rec + page * CHR_CUR_STEP + CHR_CUR);
-    if (lvl < 1) lvl = (int) g_host->read8(g_host->ctx, rec + 1u);
-    if (lvl < 1 || lvl > 100) return false;
+    int lvl = CharLevel(id);
+    if (lvl < 1) return false;
     out->id = id; out->level = lvl;
     static const struct { int id; const char* name; } kNames[] = {
         { 31, "Lightning" }, { 30, "Vaan" }, { 27, "Laguna Loire" }, { 28, "Yuna" }, { 24, "Kain Highwind" },
+        { 26, "Tifa Lockhart" },
     };
     for (const auto& n : kNames) if (n.id == id) out->name = n.name;
     return true;
@@ -7350,6 +7627,63 @@ static bool SmLeadLine(const SmView& v, char* out, size_t cap)
     if (!SmLeadOf(v, &l) || !l.name) return false;
     snprintf(out, cap, "%s, Lv %d.", l.name, l.level);
     return true;
+}
+// Player Select's character names: the story pak's table 10 lists the original cast from line
+// 7 (number d 1 to 22), Chaos at 65, the 012 cast from line 57 (d 24 to 29), then Gilgamesh (d
+// 30) at 64, Prishe (d 31) at 63 and Feral Chaos (d 32) at 121. d is the select table's +6.
+static int PartyNameLine(int d)
+{
+    if (d >= 1 && d <= 22) return 6 + d;
+    if (d == 23) return 65;
+    if (d >= 24 && d <= 29) return 33 + d;
+    if (d == 30) return 64;
+    if (d == 31) return 63;
+    if (d == 32) return 121;
+    return -1;
+}
+static bool PartyMemberName(uint32_t pak, uint32_t id, char* out, size_t cap)
+{
+    out[0] = 0;
+    for (uint32_t i = 0; i < QB_CHAR_MAX; i++) {
+        uint32_t e = QbChar(i);
+        if (!e || (uint32_t) SmH(e + 8u) != id) continue;
+        int line = PartyNameLine((int) SmH(e + 6u));
+        if (line < 0) return false;
+        size_t shown;
+        return MsgLine(PakTable(pak, (uint32_t) SM_PARTY_TEXT), line, out, cap, &shown) && out[0];
+    }
+    return false;
+}
+static bool PartyOrderLine(const SmView& v, char* out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) {
+        char name[96], part[192];
+        if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[i], name, sizeof name)) return false;
+        int lv = CharLevel((int) v.pids[i]);
+        if (lv) snprintf(part, sizeof part, "%s%s %s, Lv %d.", i ? " " : "", kOrdinals[i], name, lv);
+        else snprintf(part, sizeof part, "%s%s %s.", i ? " " : "", kOrdinals[i], name);
+        size_t pl = strlen(part);
+        if (n + pl + 1 > cap) return false;
+        memcpy(out + n, part, pl + 1);
+        n += pl;
+    }
+    return true;
+}
+static bool PartyHelpLine(const SmView& v, char* out, size_t cap)
+{
+    size_t shown;
+    if (!MsgLine(PakTable(u32(v.blk + SM_PAK), (uint32_t) SM_PARTY_TEXT), SM_PARTY_HELP, out, cap, &shown) || !out[0]) return false;
+    // The game's bullet asterisk is not read aloud; drop it and any space it leaves.
+    char* w = out;
+    for (char* r = out; *r; r++) {
+        if (*r == '*') continue;
+        if (*r == ' ' && w != out && w[-1] == ' ') continue;
+        *w++ = *r;
+    }
+    *w = 0;
+    return out[0] != 0;
 }
 // The screen's line: whole (its question, then the row) or the row alone. A panel is drawn a
 // few frames after its screen: strict waits for all of it (false until then).
@@ -7374,9 +7708,39 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
         SmLeadLine(v, lead, sizeof lead);
         if (!SmChapter(v, strict, lead, line, sizeof line)) return false;
         break; }
-    case SM_CONTINUE: case SM_ABANDON: case SM_DEPART: case SM_PLAY: {
+    case SM_PLAYER: {
+        char order[512], help[256];
+        if (!PartyOrderLine(v, order, sizeof order)) return false;
+        if (!whole) {
+            if (v.pcur >= (int) SM_PARTY_SLOTS) { snprintf(line, sizeof line, "OK"); break; }
+            char name[96];
+            if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.pcur], name, sizeof name)) return false;
+            int lv = CharLevel((int) v.pids[v.pcur]);
+            if (lv) snprintf(line, sizeof line, "%s %s, Lv %d", kOrdinals[v.pcur], name, lv);
+            else snprintf(line, sizeof line, "%s %s", kOrdinals[v.pcur], name);
+            break;
+        }
+        if (!PartyHelpLine(v, help, sizeof help)) return false;
+        char on[192] = "";
+        if (v.pmode == (int) SM_PARTY_PICK) {
+            char name[96];
+            if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.psrc], name, sizeof name)) return false;
+            snprintf(on, sizeof on, " Holding %s %s; Cross a slot to swap, Circle to cancel.", kOrdinals[v.psrc], name);
+            snprintf(line, sizeof line, "Player Select. %s %s%s", help, order, on);
+        } else {
+            if (v.pcur < (int) SM_PARTY_SLOTS) {
+                char name[96];
+                if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.pcur], name, sizeof name)) return false;
+                int lv = CharLevel((int) v.pids[v.pcur]);
+                if (lv) snprintf(on, sizeof on, " On %s %s, Lv %d.", kOrdinals[v.pcur], name, lv);
+                else snprintf(on, sizeof on, " On %s %s.", kOrdinals[v.pcur], name);
+            }
+            snprintf(line, sizeof line, "Player Select. %s %s OK.%s", help, order, on);
+        }
+        break; }
+    case SM_CONTINUE: case SM_ABANDON: case SM_DEPART: case SM_PLAY: case SM_PLAY_ALT: {
         if (!whole) { snprintf(line, sizeof line, "%s", yn); break; }
-        if (v.state == SM_PLAY) {
+        if (v.state == SM_PLAY || v.state == SM_PLAY_ALT) {
             uint32_t r = SmRowAddr(v.scen, v.id);
             bool second = (u32(v.blk + SM_FLAGS) & 0x20u) != 0;
             if (v.scen != 0) second = !second;
@@ -7428,10 +7792,55 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
 }
 static const int SM_WAIT = 20;   // frames a new screen or chapter waits for its panel
 static int g_smWait = 0;
+// Player Select (state 0x131) has its own change tracking: the cursor, the pick flag, the picked
+// slot and the order can each change without the state changing.
+static bool g_pmOn = false;
+static int g_pmCur = -1, g_pmMode = -1, g_pmSrc = -1;
+static uint32_t g_pmIds = 0;
+static uint32_t PartyIdsHash(const SmView& v) { uint32_t h = 0; for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) h = h * 33u + v.pids[i]; return h; }
+static void PartyReset(void) { g_pmOn = false; g_pmCur = -1; g_pmMode = -1; g_pmSrc = -1; g_pmIds = 0; }
+static void PartyFrame(const SmView& v)
+{
+    uint32_t ids = PartyIdsHash(v);
+    bool arrive = !g_pmOn;
+    bool orderCh = g_pmOn && ids != g_pmIds;
+    bool modeCh = g_pmOn && v.pmode != g_pmMode;
+    bool curMove = g_pmOn && v.pcur != g_pmCur;
+    bool srcCh = g_pmOn && v.pmode == (int) SM_PARTY_PICK && v.psrc != g_pmSrc;
+    if (!arrive && !orderCh && !modeCh && !curMove && !srcCh) return;
+    char line[1400];
+    if (arrive) {
+        SmSay(v, true, false, oga::Priority::Normal);
+    } else if (orderCh) {
+        char order[512];
+        if (PartyOrderLine(v, order, sizeof order)) { snprintf(line, sizeof line, "Swapped. %s", order); SayLine(line, oga::Priority::Normal); }
+    } else if (modeCh && v.pmode == (int) SM_PARTY_PICK) {
+        char name[96];
+        if (PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.psrc], name, sizeof name)) {
+            snprintf(line, sizeof line, "%s %s picked up. Move to a slot and press Cross to swap, Circle to cancel.", kOrdinals[v.psrc], name);
+            SayLine(line, oga::Priority::Normal);
+        }
+    } else if (curMove || modeCh || srcCh) {
+        if (v.pmode == (int) SM_PARTY_PICK && v.pcur < (int) SM_PARTY_SLOTS) {
+            char name[96];
+            if (PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.pcur], name, sizeof name)) {
+                int lv = CharLevel((int) v.pids[v.pcur]);
+                if (lv) snprintf(line, sizeof line, "%s %s, Lv %d. Cross to swap.", kOrdinals[v.pcur], name, lv);
+                else snprintf(line, sizeof line, "%s %s. Cross to swap.", kOrdinals[v.pcur], name);
+                SayLine(line, oga::Priority::Normal);
+            }
+        } else {
+            SmSay(v, false, false, oga::Priority::Normal);
+        }
+    }
+    g_pmOn = true; g_pmCur = v.pcur; g_pmMode = v.pmode; g_pmSrc = v.psrc; g_pmIds = ids;
+}
 static void StoryFrame(void)
 {
     SmView v;
-    if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; return; }
+    if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; PartyReset(); return; }
+    if (v.state == SM_PLAYER) { PartyFrame(v); return; }
+    PartyReset();
     bool report = v.state == SM_REPORT || v.state == SM_REPORT_TERM || v.state == SM_REPORT_WATCH;
     uint32_t key = report ? v.state | ((uint32_t) v.report << 16) : v.state | ((uint32_t) v.scen << 16) | ((uint32_t) v.pick << 20);
     // A report's page turns within the report; its box's cursor moves.
@@ -9826,12 +10235,18 @@ static const char* const SD_PREV = "ULUS10437";
 static const uint32_t SD_LIST = 0x60u, SD_LIST_ENTRY = 20u, SD_LIST_MAX = 64u;
 static const uint32_t SD_NO_DATA = 0x80110307u;   // the result after Circle on "There is no data"
 static const uint32_t SD_CODE = 0x3Cu, SD_CODE_LEN = 9u;
+// The request outlives the dialog: after a load finishes (the 100% save loaded from the title,
+// 2026-12-26) the block still reads mode 4, "GameData*", result 0 on the main menu, so the reader
+// said "Load. Cross to load your save..." over every screen past it. The dialog is up only while
+// the screen that opened it still is: the title behind its Load Game, or Data Config behind its
+// Transfer save data.
 static bool SdLoadUp(void)
 {
-    return g_host && u32(SD_PARAM) == SD_SIZE
-        && (AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) || AsciiAt(SD_PARAM + SD_CODE, SD_PREV, true))
-        && u32(SD_PARAM + SD_MODE) == SD_LISTLOAD && AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)
-        && u32(SD_PARAM + SD_RESULT) == 0u;
+    if (!g_host || u32(SD_PARAM) != SD_SIZE) return false;
+    if (!AsciiAt(SD_PARAM + SD_CODE, SD_SELF, true) && !AsciiAt(SD_PARAM + SD_CODE, SD_PREV, true)) return false;
+    if (u32(SD_PARAM + SD_MODE) != SD_LISTLOAD || !AsciiAt(SD_PARAM + SD_NAME, "GameData*", true)) return false;
+    if (u32(SD_PARAM + SD_RESULT) != 0u) return false;
+    return TitleStructUp() || ConfigIndex() >= 0;
 }
 // Whether any save the list asks for is on the memory stick: the screen lists the folders named
 // the game's code and one of the request's save names (GameData00, GameData01, ...), and says
@@ -10682,7 +11097,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), Story Mode's scenario and chapter screens and the Report pages, story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), Story Mode's scenario and chapter screens (the chapter card's lead character and level, including Chapter 7's Tifa Lockhart) and the Epilogue's Player Select party-order screen (help line, roster order with names and levels, cursor, pick and swap, OK) and its Bonus Line play box, the Report pages, story subtitles such as the opening movie's and the ending's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -10733,7 +11148,17 @@ const Adapter kDissidia012 = {
     "they aren't read yet. Story Mode reads its scenario screen, the story-in-progress, "
     "continue, abandon and play boxes, the chapter carousel with each chapter's title, "
     "place and synopsis and, where the lead character's name is known, that lead's "
-    "name and level, and the Report pages with their aqua terms and story boxes.",
+    "name and level, and the Report pages with their aqua terms and story boxes. "
+    "The Epilogue's Player Select screen (state 0x131) says its help, the five "
+    "party members in order with levels, the cursor, the pick-up and swap prompts "
+    "and OK; its Bonus Line play box (0x136) reads like the other play boxes. "
+    "The Epilogue's boards are tabled: Conflicting Virtues, Gateway of Artificial "
+    "Life and To a Foreign World's three floors, including round-robin party "
+    "pieces that name every foe; boards entered from the chapter shell read their "
+    "prompts, Scan and dialogue through the board's fixed object. Chapter 7's "
+    "gateway boards after Solitude and Treachery (Melting Snows, Frozen "
+    "Continent, Snow of Sorrow, Ryukahn) and the Epilogue's optional blue "
+    "gateways (Gateway of Lost Innocence, Recurring Tragedy) are not tabled yet.",
 };
 
 } // namespace oga
