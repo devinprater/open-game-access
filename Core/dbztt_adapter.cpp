@@ -3439,6 +3439,25 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
 static MenuKind g_menuKind = kMenuNone;
 static int g_menuCursor = -1, g_menuItem = -1, g_menuPanel = -1;
 
+/// Dedup key for ONE settled menu state: kind, cursor, item index, panel and a
+/// hash of the visible row text (so long room lines still fit the key). The pad
+/// echo and the frame watch share this key, per the announcement queue's rule
+/// that the VALUE belongs in the key: the frame watch's re-announcement of the
+/// row the echo already spoke is suppressed as a duplicate, while a moved cursor
+/// or changed value produces a different key and is never swallowed.
+static void MenuRowKey(const MenuState& m, char* out, size_t cap)
+{
+    char row[256];
+    MenuRowLine(m, row, sizeof row);
+    uint32_t h = 2166136261u;
+    for (const unsigned char* p = (const unsigned char*) row; *p; p++) {
+        h ^= (uint32_t) *p;
+        h *= 16777619u;
+    }
+    snprintf(out, cap, "m:%d:%d:%d:%d:%08x", (int) m.kind, m.cursor, m.itemIndex,
+             m.panel, (unsigned) h);
+}
+
 static void ResetMenuWatch(void)
 {
     g_menuKind = kMenuNone;
@@ -3490,7 +3509,9 @@ static void MenuWatch(void)
     char line[256];
     if (entered) MenuStateLine(m, line, sizeof line);
     else MenuRowLine(m, line, sizeof line);
-    Say(line, "menu", oga::Priority::Normal);
+    char mk[64];
+    MenuRowKey(m, mk, sizeof mk);
+    SayKey(line, "menu", oga::Priority::Normal, mk);
 }
 
 // ---------------------------------------------------------------------------
@@ -4490,7 +4511,9 @@ static void Command(Command cmd)
             } else {
                 char ml[256];
                 MenuStateLine(ms, ml, sizeof ml);
-                Say(ml, "menu", oga::Priority::High);
+                char mk[64];
+                MenuRowKey(ms, mk, sizeof mk);
+                SayKey(ml, "menu", oga::Priority::High, mk);
             }
             break;
         }

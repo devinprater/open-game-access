@@ -816,3 +816,47 @@ menu." on entry, Where Am I, Status and menu keys; the layer-hosted popup is rea
 Message through `ReadPopupPages`; the two layer-hosted confirms read through the existing
 confirm path; the first-run OSK reuses `kMenuNameEntry` through `ReadNewGameNameEntry`.
 Host suite: 646 checks, 0 failed (floor 646).
+
+## Menu D-pad echo (card t_0473f8a6, live 2026-12-26)
+
+**What was wrong.** Pressing the D-pad on a tracked menu spoke the row the cursor had
+just LEFT: at the Title menu Down from Load Game said "Load Game" while the cursor moved
+to Install Data; the same on the Main Menu. Two causes, both shared by every adapter's
+pad echo:
+
+1. **The echo read RAM inside the press handler, before the frame consumed the input.**
+   `PspGameSession.pressButton` calls `set_button` then `forwardPadEcho` -> `poke_command`,
+   and the adapter's `Command` ran synchronously there. PPSSPP latches and polls the pad a
+   frame or two later again (measured on-device: 2 core frames alone still raced, and a
+   held D-pad can move the cursor more than once), so `ReadMenu` saw the old cursor.
+2. **The frame watcher's correction could be lost, and there was no shared value key.**
+   Both the echo and `MenuWatch` passed `Say(text, "menu", ...)` with NO dedup key
+   (`dbztt_adapter.cpp` `Say`), so the queue's dedup was not what dropped the line: the
+   watcher's Normal row line (default 1500 ms expiry) expired while the High echo's
+   estimated speech (~2 s for "Title menu. New Game, 1 of 3.") was still in flight. The
+   announcement queue's dedup contract is that the VALUE belongs in the key anyway.
+
+**Fix.** `Core/pokecore.cpp` defers pad-echo commands (`MenuNext/Prev/Left/Right` and the
+`Osk*` echoes) queued by `poke_command` and dispatches them in `EndFrame`, after the frame
+that consumed the button and after every player pad button is released (plus two frames),
+before the adapter `on_frame` hook. The echo therefore reads the settled state and the
+frame watcher runs after it. `Core/dbztt_adapter.cpp` puts the settled menu state in the
+dedup key (`MenuRowKey`: kind, cursor, item index, panel, hash of the row line) shared by
+the echo and `MenuWatch`: an identical repeat of the row the echo just spoke is suppressed
+as a duplicate, a moved cursor or changed value gets a new key and always speaks.
+
+**Verified on the Android emulator** (AVD test34, x86_64, Android 14, fresh local build,
+`dbztt.cso` and the measured save). Speech is the app's `[speech]` logcat line; Where Am I
+was checked after every press:
+
+- Title menu: Where -> "Title menu. Load Game, 2 of 3."; Down -> "Title menu. Install Data,
+  3 of 3." (Where: Install Data); Down -> "Title menu. New Game, 1 of 3." (Where: New
+  Game, wrap 2->0); Down -> "Title menu. Load Game, 2 of 3." (Where: Load Game).
+- Load Game (Cross on the PSP Load screen, Circle to close) -> Main Menu: Where -> "Main
+  Menu. Dragon Walker, 1 of 7."; Down -> "Main Menu. Battle Selection, 2 of 7." (Where:
+  Battle Selection); Down -> "Main Menu. Free Battle, 3 of 7." (Where: Free Battle); Down
+  -> "Main Menu. Multiplayer, 4 of 7." (Where: Multiplayer).
+
+Host suite after the change: 651 checks, 0 failed (floor 649); `announce-test.sh`,
+`systems-test.sh`, and `audit-adapter-speech.py --check` clean.
+

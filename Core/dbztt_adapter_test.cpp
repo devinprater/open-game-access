@@ -3184,6 +3184,64 @@ int main(void) {
                   "nonprintable name entry text refuses");
         }
     }
+    // ---- 21. the pad echo and the frame watch announce one row, once ----
+    {
+        static char QSAID[16][128]; static int NQ = 0;
+        struct QCtx { int dummy; } qctx{};
+        auto qspeak = [](void*, const char* s, bool, uint32_t) {
+            if (NQ < 16) snprintf(QSAID[NQ++], 128, "%s", s);
+        };
+        oga::AnnounceSink sink{}; sink.speak = qspeak; sink.ctx = &qctx;
+        oga::AnnounceConfig cfg{}; cfg.host_reports_done = false;
+        cfg.est_base_ms = 1; cfg.est_ms_per_byte = 1;   // ~1 ms/byte, so tick() releases
+        oga::AnnounceQueue* q = oga::announce_create(sink, cfg);
+        CHECK(q != nullptr, "menu dedupe queue created");
+        if (q) {
+            const uint32_t TL = 0x08E33B40u;
+            auto setTitle = [&](uint32_t row) {
+                clearRam(); setFingerprints();
+                put32(0x08B63CD8u, TL);
+                put32(TL + 0x40u, 0x08A8E850u);
+                put32(TL + 0x48u, 5); put32(TL + 0x4Cu, 4); put32(TL + 0x50u, 5);
+                put32(TL + 0x94u, row);
+            };
+            oga::Host hq = h;
+            hq.announce_q = q;
+            auto tick = [&](int ms) {
+                for (int t = 0; t < ms; t++) { hq.now_ms += 1; oga::announce_tick(q, hq.now_ms); }
+            };
+            setTitle(0);
+            hq.now_ms = 5000;
+            CHECK(oga::AT(&hq), "attach for menu dedupe");
+            NQ = 0;
+            oga::FR();
+            tick(50);
+            CHECK(NQ == 1 && strcmp(QSAID[0], "Title menu. New Game, 1 of 3.") == 0,
+                  "title menu entry reaches the queue once");
+            // The host defers the D-pad echo past the frame that consumed the press,
+            // so the echo reads the row the cursor moved TO. The frame watch then sees
+            // the same settled state: same value-bearing key, so no second line.
+            NQ = 0;
+            put32(TL + 0x94u, 1);
+            oga::CM(oga::Command::MenuNext);
+            oga::FR();
+            tick(50);
+            CHECK(NQ == 1 && strcmp(QSAID[0], "Title menu. Load Game, 2 of 3.") == 0,
+                  "echo of the moved-to row speaks once; frame watch repeat is deduped");
+            // A row the echo did NOT speak is never swallowed: the key carries the row.
+            NQ = 0;
+            oga::CM(oga::Command::MenuNext);   // echo still reads Load Game
+            put32(TL + 0x94u, 2);
+            oga::FR();                         // frame watch sees Install Data
+            tick(50);
+            CHECK(NQ == 2 && strcmp(QSAID[0], "Title menu. Load Game, 2 of 3.") == 0 &&
+                  strcmp(QSAID[1], "Install Data.") == 0,
+                  "frame watch announces a different row even after an echo in the same group");
+            NQ = 0;
+            oga::DT();
+            oga::announce_destroy(q);
+        }
+    }
     printf("%d checks, %d failed\n", n, fails);
     return fails ? 1 : 0;
 }
