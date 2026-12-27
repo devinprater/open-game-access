@@ -21007,3 +21007,35 @@ addendum was written.
 
 Host checks for Chapter 3's first board: entry, four battle prompts, Stigma and chest.
 Suite 3124 passed, 0 failed; baseline 2425 -> 2443. kKnownBoards 45, kBoardPieces 190.
+
+
+## Addendum 152 (continued): Chapter 3's Frozen Continent (same session)
+
+I. FROZEN CONTINENT (kCh3Frozen13Def; field gate key 77). Its disc set and entry are
+Scenario 012's Chapter 7 Frozen Continent board exactly, but that board has no Stigma and
+this one has one on disc 3: the first live run was claimed by 012's kFrozenDef and every
+battle piece's prompt came back empty (auto_board logged "prompt at 12 ... text=[]"), so the
+013 def carries the Stigma, the piece table and a model signature (enemy02 on 2, enemy01 on
+12, enemy04 on 24), and sits before kFrozenDef in kKnownBoards. 19 discs, entry 21 at
+(-14,-4), Stigma on 3 at (-6,-12). Phantasmal Girl Lv 4 (Orphan's Cradle) on 2; Idle Sky
+Pirate Lv 4 (World of Darkness) on 12; Phantasmal Harlequin Lv 7 (World of Darkness) on 24;
+Delusory Dragoon Lv 7 (Orphan's Cradle) on 42; chests on 25 and 52 (500 gil each); Emblem on
+22 (Booster Accessory multiplier); the Onion Knight as the assist on 32 (the pak's name line
+4). KP chance Win within 90 seconds (the gate panel read "Frozen Continent. KP Chance: Win
+within 90 seconds. Rules: Enabled. Skills: Enabled."). The Stigma's scene is Kefka taunting
+Terra ("hate hate hate...", "Why does someone always, always, ALWAYS have to get in my
+way!?", "...Last time?"); "Level finished." -> field at (133,285) with Solitude and
+Treachery (94 on foot), Gateway of Melting Snows (156) and Ryukahn Gateway (188) open, and
+key 79 (292.50,312.00) and key 82 (280.68,327.56) also open on the gate list while the field
+speech lists the three nearest. Live check with the rebuilt binary: fc_prompt_12.state
+speaks "Idle Sky Pirate - Lv 4. Battle stage: World of Darkness. KP chance: Win within 90
+seconds. Engage / Cancel".
+
+Host checks for Frozen Continent: entry, four battle prompts, Stigma and chest (and the
+same board with the models cleared falls through to 012's Frozen Continent def, covered by
+the ordering rather than a check). Suite 3131 passed, 0 failed; baseline 2443 -> .
+kKnownBoards 46, kBoardPieces 194.
+
+J. Scoped negatives at the end of this session: Chapter 3 from Solitude and Treachery
+onward is not tabled; Chapters 4 and 5 are not started; Gateway to the Shrine (key 254)
+still has not been entered; and the 013 unlock notices remain unobserved.

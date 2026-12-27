@@ -2716,7 +2716,34 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 4. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 pirate prompt");
   ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 stigma prompt");
   ram[0x095cd410]=0x08b82a30u+8u*0u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 chest prompt");
+  // Chapter 3's Frozen Continent (19 discs, entry 21 at (-14,-4), Stigma 3 at (-6,-12));
+  // 012's Frozen Continent shares the disc set and entry but has no Stigma, so the models
+  // and the Stigma's presence pick the 013 def.
   ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,2,3,10,11,12,20,21,22,23,24,25,30,31,32,33,41,42,52}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // entry 21 at (-14,-4)
+  ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;     // Stigma 3 at (-6,-12)
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,2,"enemy02"); model(1,3,12,"enemy01"); model(2,3,24,"enemy04");
+    for (int i=3;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: disc 20, empty. Right: disc 22, empty. Up: disc 11, empty. Down: disc 31, empty.","s13 ch3 frozen entry");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen pirate prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 4. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 7. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 7. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen dragoon prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 frozen stigma prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 frozen chest prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame(); }
   }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be

@@ -1697,9 +1697,10 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C2Thief13Dreams, kPiece13C2Stalwart13Dreams, kPiece13C2Harlequin24Prima, kPiece13C2Girl18Crystal,
                         kPiece13C2Wraith18Crystal, kPiece13C2Youth13Crystal, kPiece13C2Youth13CrystalB, kPiece13C2Stalwart18Crystal,
                         kPiece13C2Girl18CrystalW,
-                        kPiece13C3Girl7Lunar, kPiece13C3Harlequin7SoS, kPiece13C3Youth4SoS, kPiece13C3Pirate4Lunar };
+                        kPiece13C3Girl7Lunar, kPiece13C3Harlequin7SoS, kPiece13C3Youth4SoS, kPiece13C3Pirate4Lunar,
+                        kPiece13C3Girl4Cradle, kPiece13C3Pirate4Wod, kPiece13C3Harlequin7Wod, kPiece13C3Dragoon7Cradle };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[190] = {
+static const BoardPieceInfo kBoardPieces[194] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2118,6 +2119,14 @@ static const BoardPieceInfo kBoardPieces[190] = {
       "Lv 4. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
     { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 4. Battle stage: Lunar Subterrane",
       "Lv 4. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 4. Battle stage: Orphan's Cradle",
+      "Lv 4. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 4. Battle stage: World of Darkness",
+      "Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 7. Battle stage: World of Darkness",
+      "Lv 7. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 7. Battle stage: Orphan's Cradle",
+      "Lv 7. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3331,7 +3340,43 @@ static const BoardDisc kCh3First13Discs[15] = {
     { 53, nullptr, -6, 8, kPieceNone },
 };
 static const BoardDef kCh3First13Def = { kCh3First13Discs, 15, 22, 42 };
-static const BoardDef* const kKnownBoards[45] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+// Chapter 3's Frozen Continent (live 2026-12-27; the field gate key 77, the nearest of the
+// three open gates). Its disc set and entry match Scenario 012's Chapter 7 Frozen Continent
+// exactly, but that board has no Stigma and this one has one on disc 3, so 012's def would
+// claim it and leave every battle piece silent (measured: prompt text [] on the live run);
+// the 013 def names the Stigma and the piece models are its signature (enemy02 on 2,
+// enemy01 on 12, enemy04 on 24). 18 discs, entry 21 at (-14,-4), Stigma on 3 at (-6,-12).
+// Phantasmal Girl Lv 4 (Orphan's Cradle) on 2; Idle Sky Pirate Lv 4 (World of Darkness) on
+// 12; Phantasmal Harlequin Lv 7 (World of Darkness) on 24; Delusory Dragoon Lv 7 (Orphan's
+// Cradle) on 42; chests on 25 and 52 (500 gil each); Emblem on 22 (Booster Accessory
+// multiplier); the Onion Knight as the assist on 32 (the pak names him on line 4). KP
+// chance Win within 90 seconds (the gate panel read "Frozen Continent. KP Chance: Win
+// within 90 seconds. Rules: Enabled. Skills: Enabled."). The Stigma's scene is Kefka
+// taunting Terra, then the Onion Knight and Terra run.
+static const BoardDisc kCh3FrozenDiscs[19] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPiece13C3Girl4Cradle },
+    { 3, nullptr, -6, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13C3Pirate4Wod },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C3Harlequin7Wod },
+    { 25, nullptr, 2, -4, kPieceChest },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C3Dragoon7Cradle },
+    { 52, nullptr, -10, 8, kPieceChest },
+};
+static const BoardPieceSig kCh3FrozenSig[3] = { { 2, "enemy02" }, { 12, "enemy01" }, { 24, "enemy04" } };
+static const BoardDef kCh3Frozen13Def = { kCh3FrozenDiscs, 19, 21, 3, kCh3FrozenSig, 3 };
+static const BoardDef* const kKnownBoards[46] = { &kCh2FirstDef, &kCh3Frozen13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -11959,10 +12004,12 @@ const Adapter kDissidia012 = {
     "optional blue gateways (Lost Innocence, Recurring Tragedy) are tabled. "
     "Scenario 013 (Light to All) reads its chapter cards with every lead "
     "character's name and level and its difficulty; its Prologue board, Chapter "
-    "1's five boards and all five of Chapter 2's boards (through the Seasonless "
-    "Gateway's Cloud of Darkness, the chapter's end) are tabled, with every "
+    "1's five boards, all five of Chapter 2's boards (through the Seasonless "
+    "Gateway's Cloud of Darkness, the chapter's end) and Chapter 3's first two "
+    "boards (its opening board and Frozen Continent) are tabled, with every "
     "battle prompt, chest and finish. Chapter 2's Gateway to the Shrine could not "
-    "be entered, and Chapters 3 to 5 are not tabled yet.",
+    "be entered, and Chapter 3 from Solitude and Treachery on and Chapters 4 and "
+    "5 are not tabled yet.",
 };
 
 } // namespace oga
