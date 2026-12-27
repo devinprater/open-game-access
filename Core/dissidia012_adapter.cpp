@@ -1696,9 +1696,10 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C2Champion18Lunar, kPiece13C2Gunner18Crystal, kPiece13C2Gunner13Lunar, kPiece13C2Soldier18Crystal,
                         kPiece13C2Thief13Dreams, kPiece13C2Stalwart13Dreams, kPiece13C2Harlequin24Prima, kPiece13C2Girl18Crystal,
                         kPiece13C2Wraith18Crystal, kPiece13C2Youth13Crystal, kPiece13C2Youth13CrystalB, kPiece13C2Stalwart18Crystal,
-                        kPiece13C2Girl18CrystalW };
+                        kPiece13C2Girl18CrystalW,
+                        kPiece13C3Girl7Lunar, kPiece13C3Harlequin7SoS, kPiece13C3Youth4SoS, kPiece13C3Pirate4Lunar };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[186] = {
+static const BoardPieceInfo kBoardPieces[190] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2109,6 +2110,14 @@ static const BoardPieceInfo kBoardPieces[186] = {
       "Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
     { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Crystal World",
       "Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 7. Battle stage: Lunar Subterrane",
+      "Lv 7. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 7. Battle stage: Order's Sanctuary",
+      "Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 4. Battle stage: Order's Sanctuary",
+      "Lv 4. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 4. Battle stage: Lunar Subterrane",
+      "Lv 4. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3292,8 +3301,38 @@ static const BoardDisc kCh2SlDiscs[19] = {
     { 60, nullptr, -18, 12, kPieceChest },
 };
 static const BoardDef kCh2SlDef = { kCh2SlDiscs, 19, 31, -1 };
-static const BoardDef* const kKnownBoards[44] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef };
+// Chapter 3's first board (live 2026-12-27; the chapter opens directly on it after the
+// card, the play box, the opening narration "Terra arrives at a land to the south together
+// with the Onion Knight." and the Onion Knight's scene). 15 discs, entry 22 at (-10,-4),
+// Stigma on 42 at (-10,4); the Onion Knight is the assist on 53. Phantasmal Girl Lv 7
+// (Lunar Subterrane) on 11; Phantasmal Harlequin Lv 7 (Order's Sanctuary) on 31; Counterfeit
+// Youth Lv 4 (Order's Sanctuary) on 33; Idle Sky Pirate Lv 4 (Lunar Subterrane) on 43;
+// chests on 0 and 3 (500 gil each); Emblem tile on 23 (Booster Accessory multiplier). KP
+// chance Win within 90 seconds (the prompt's panel read "KP Win within 90 seconds"). The
+// Stigma's scene is Terra thanking the Onion Knight; "Level finished." returns to the field
+// at (47,262) with Frozen Continent, Solitude and Treachery and Gateway of Melting Snows
+// open (the Chapter 7 map of Scenario 012; check for a fingerprint collision with 012's
+// Chapter 7 boards when tabling them).
+static const BoardDisc kCh3First13Discs[15] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceChest },
+    { 11, nullptr, -14, -8, kPiece13C3Girl7Lunar },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPiece13C3Harlequin7SoS },
+    { 33, nullptr, -6, 0, kPiece13C3Youth4SoS },
+    { 42, nullptr, -10, 4, kPieceStigma },
+    { 43, nullptr, -6, 4, kPiece13C3Pirate4Lunar },
+    { 53, nullptr, -6, 8, kPieceNone },
+};
+static const BoardDef kCh3First13Def = { kCh3First13Discs, 15, 22, 42 };
+static const BoardDef* const kKnownBoards[45] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };

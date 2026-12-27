@@ -2701,6 +2701,21 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless girl prompt");
   ram[0x095cd410]=0x08b82a30u+8u*55u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch2 seasonless ??? prompt");
   ram[0x095cd410]=0x08b82a30u+8u*60u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 seasonless chest prompt");
+  // Chapter 3's first board (15 discs, entry 22 at (-10,-4), Stigma 42 at (-10,4)).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,11,20,21,22,23,24,31,33,42,43,53}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry 22 at (-10,-4)
+  ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // Stigma 42 at (-10,4)
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 22, the entry disc. Left: disc 21, empty. Right: disc 23, empty. Up: nothing. Down: nothing.","s13 ch3 first board entry");
+  ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u;
+  ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 7. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 4. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 youth prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 4. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 pirate prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 stigma prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*0u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 chest prompt");
   ram[0x08b83714+0x68]=2; a->on_frame();
   }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance

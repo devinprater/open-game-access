@@ -20973,3 +20973,37 @@ names and prompt strings, plus the West Melmond fall-through). Suite: 3117 passe
 scripts/test-strength-baseline.txt bumped 2394 -> 2425. kKnownBoards is 44 entries
 (indices 0..43; the eleven 013 boards sit at the end, with kCh2FirstDef first in the list
 for its signature) and kBoardPieces 186.
+
+
+## Addendum 152 (continued): Chapter 3 started (same session, commit after 2989e39)
+
+H. CHAPTER 3 "THE CHOSEN PATH" (Terra Branford Lv 100). The chapter card reads "Chapter 3 -
+The Chosen Path. Terra Branford, Lv 100. [Bonus Line: Lv 2] Play this story? Yes", the
+opening narration "Terra arrives at a land to the south together with the Onion Knight." and
+"Questions over her own powers deepen like the snow on the field they face...", then the
+Onion Knight's scene ("Something bothering you?", "The winds have stopped.", "I'll always
+protect you, Terra. That's a promise." — the speaker of "I've just— always thought of you as
+something of a rascal." is the Onion Knight, read as the scene's line as in 012) and the
+chapter's board.
+
+Chapter 3 board 1 (kCh3First13Def; named with 13 because kCh3FirstDef is Scenario 012's
+Chapter 3 board). 15 discs {0,1,2,3,11,20,21,22,23,24,31,33,42,43,53}, entry 22 at (-10,-4),
+Stigma on 42 at (-10,4), the Onion Knight as the assist on 53. Phantasmal Girl Lv 7 (Lunar
+Subterrane) on 11; Phantasmal Harlequin Lv 7 (Order's Sanctuary) on 31; Counterfeit Youth Lv
+4 (Order's Sanctuary) on 33; Idle Sky Pirate Lv 4 (Lunar Subterrane) on 43; chests on 0 and
+3 (500 gil each); Emblem on 23 (Booster Accessory multiplier). KP chance Win within 90
+seconds (prompt screenshot: "KP Win within 90 seconds"). Stigma scene: Terra thanking the
+Onion Knight; "Level finished." then "We haven't been here before. Let's take the time to
+look around as we go." -> field at (47,262), a Chapter 7-shaped map of Scenario 012 with a
+talking Onion Knight ("Talk to Onion Knight: Cross.") and three open gates: Frozen
+Continent (key 77 at (133.47,286.67), 92 on foot), Solitude and Treachery (key 81 at
+(211.98,307.01)), Gateway of Melting Snows (key 78 at (259.01,345.15)); key 79 at
+(292.50,312.00) and key 82 at (280.68,327.56) are also open, and key 238 carries point
+(0,0) and is filtered. The gate panel at Frozen Continent read "Frozen Continent. KP Chance:
+Win within 90 seconds. Rules: Enabled. Skills: Enabled." and entering it showed the arrival
+on disc 21 ("On disc 21, the entry disc. Left: disc 20, empty. Right: Emblem on disc 22.
+Up: disc 11, empty. Down: disc 31, empty."); its board was still being read when this
+addendum was written.
+
+Host checks for Chapter 3's first board: entry, four battle prompts, Stigma and chest.
+Suite 3124 passed, 0 failed; baseline 2425 -> 2443. kKnownBoards 45, kBoardPieces 190.
