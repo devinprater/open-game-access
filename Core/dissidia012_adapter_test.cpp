@@ -1608,6 +1608,30 @@ int main(){
       W(way,"routes: the mesh again");
       ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0;
       a->command(oga::Command::WhereAmI); CHECK(said.back()==flat,"routes: mesh gone");
+      { // Ground height (addendum 150 A): a two-tier grid. Lower ground at y 0, an upper
+        // plateau at y 3 over x 40..150, z 40..75 between her (58, 20) and the gate (58, 80).
+        // The height-unaware grid walked straight across the plateau; the height-aware one
+        // must go round it through the lower west corridor (x < 40).
+        const uint32_t HD=0x09653000u, PS=0x09654000u, FC=0x09655000u;
+        auto P=[&](int i,float x,float y,float z){ ram[PS+16*i]=F(x); ram[PS+16*i+4]=F(y); ram[PS+16*i+8]=F(z); ram[PS+16*i+12]=F(1); };
+        auto Q=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+        P(0,0,0,0); P(1,150,0,0); P(2,150,0,40); P(3,0,0,40);
+        P(4,40,0,40); P(5,40,3,40); P(6,150,3,40); P(7,150,3,75); P(8,40,3,75);
+        P(9,40,0,75); P(10,150,0,75); P(11,40,0,100); P(12,0,0,100); P(13,150,0,100);
+        Q(0,0x2d00,2,{0,1,2,3}); Q(1,0x2d00,2,{3,4,11,12}); Q(2,0x2d00,2,{5,6,7,8}); Q(3,0x2d00,2,{9,10,13,11});
+        ram[HD+0x10]=F(0); ram[HD+0x18]=F(0); ram[HD+0x1c]=F(150); ram[HD+0x24]=F(100); ram[HD+0x34]=14; ram[HD+0x40]=4;
+        ram[WM+4]=HD; ram[WM+8]=PS; ram[WM+0x14]=FC;
+        ram[GM]=1; pt(1,58,80);
+        a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="On the field. Position 58, 20. Gateway: 81 units on foot: ahead left 28 units, then bear right.","height: the route goes round the cliff, not over it");
+        // A gate on the plateau above her: no step from y 0 to y 3 is allowed.
+        pt(1,58,60); a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="On the field. Position 58, 20. Gateway: 40 units ahead, no way on foot.","height: the tier above is no way on foot");
+        // A NaN height leaves its ground faces unreadable, so the lower corridor shuts.
+        P(4,40,NAN,40); ram[HD+0x40]=6; pt(1,58,80); a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead, no way on foot.","height: a NaN height leaves the ground shut");
+        ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0; ram[GM]=4;
+      }
     }
     pt(3,18,NAN); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN point skipped");
     pt(3,NAN,20); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN X skipped");

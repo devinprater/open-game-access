@@ -1034,18 +1034,26 @@ static const char* FieldSide(float rel)
 // ground faces leave, round to the west, walked her there.
 // The ground is drawn into a grid of one-unit cells; a search over the grid from her cell
 // finds the way to each gateway, and the way is pulled straight between its corners.
+// Each ground vertex's y (point +4) is kept too: each cell stores the heights of the ground
+// faces over it, and a step goes only between heights within GROUND_STEP (0.6 units).
+// Without that the grid routes over cliff tiers: on Chapter 7's snowfield the height-unaware
+// route walked into a cliff wall, while the height-aware search found the valley path round
+// it to Frozen Continent (addendum 150 A).
 static const uint32_t COL_HEAD = 4u, COL_POINTS = 8u, COL_FACES = 0x14u, COL_MIN = 0x10u, COL_MAX = 0x1Cu;
 static const uint32_t COL_NPOINTS = 0x34u, COL_NFACES = 0x40u, FACE_SIZE = 24u, COL_LIMIT = 20000u;
 static const int WALK_MAX = 512, GROUND_KIND = 0x2D, SNAP_CELLS = 4;
-static uint8_t g_walk[WALK_MAX * WALK_MAX];       // 1 ground, 0 not
-static uint8_t g_walkFrom[WALK_MAX * WALK_MAX];   // the search: 0 unreached, 9 the start, else the step in plus one
-static int32_t g_walkQ[WALK_MAX * WALK_MAX];
+static const int WALK_TIERS = 4;                  // distinct ground heights one cell can hold
+static const float GROUND_STEP = 0.6f;            // the tallest step between ground faces she walks
+static uint8_t g_walk[WALK_MAX * WALK_MAX];       // ground heights in the cell, 0 none
+static float g_walkY[WALK_MAX * WALK_MAX * WALK_TIERS];   // each height, at cell * WALK_TIERS + tier
+static uint8_t g_walkFrom[WALK_MAX * WALK_MAX * WALK_TIERS];   // the search: 0 unreached, 9 the start, else 1 + step + 16 * the parent's tier
+static int32_t g_walkQ[WALK_MAX * WALK_MAX * WALK_TIERS];
 static int g_walkW = 0, g_walkH = 0;
 static float g_walkX0 = 0.0f, g_walkZ0 = 0.0f;
 static uint32_t g_walkKey[5] = { 0, 0, 0, 0, 0 };
 static const int kStepX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, kStepZ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
 static bool WalkCell(int i, int k) { return i >= 0 && k >= 0 && i < g_walkW && k < g_walkH && g_walk[k * g_walkW + i]; }
-static void WalkTriangle(const float* x, const float* z)
+static void WalkTriangle(const float* x, const float* y, const float* z)
 {
     float lo = fminf(x[0], fminf(x[1], x[2])), hi = fmaxf(x[0], fmaxf(x[1], x[2]));
     float zlo = fminf(z[0], fminf(z[1], z[2])), zhi = fmaxf(z[0], fmaxf(z[1], z[2]));
@@ -1066,7 +1074,19 @@ static void WalkTriangle(const float* x, const float* z)
                 float c = (x[f] - x[e]) * (pz - z[e]) - (z[f] - z[e]) * (px - x[e]);
                 in = area > 0.0f ? c >= 0.0f : c <= 0.0f;
             }
-            if (in) g_walk[k * g_walkW + i] = 1;
+            if (in) {
+                float det = (z[1] - z[2]) * (x[0] - x[2]) + (x[2] - x[1]) * (z[0] - z[2]);
+                if (fabsf(det) < 1e-9f) continue;
+                float l1 = ((z[1] - z[2]) * (px - x[2]) + (x[2] - x[1]) * (pz - z[2])) / det;
+                float l2 = ((z[2] - z[0]) * (px - x[2]) + (x[0] - x[2]) * (pz - z[2])) / det;
+                float h = l1 * y[0] + l2 * y[1] + (1.0f - l1 - l2) * y[2];
+                int c = k * g_walkW + i;
+                uint8_t n = g_walk[c];
+                bool have = false;
+                for (uint8_t j = 0; j < n; j++)
+                    if (fabsf(g_walkY[c * WALK_TIERS + j] - h) <= 1e-4f) { have = true; break; }
+                if (!have && n < WALK_TIERS) { g_walkY[c * WALK_TIERS + n] = h; g_walk[c] = (uint8_t) (n + 1); }
+            }
         }
 }
 // Draws the ground of the world object wo into the grid (kept while the mesh is the same);
@@ -1088,16 +1108,19 @@ static bool WalkGrid(uint32_t wo)
         uint32_t a = faces + FACE_SIZE * f;
         if ((g_host->read16(g_host->ctx, a) >> 8) != GROUND_KIND) continue;
         uint32_t shape = g_host->read16(g_host->ctx, a + 4u), n = shape == 1u ? 3u : shape == 2u ? 4u : 0u;
-        float x[4], z[4];
+        float x[4], y[4], z[4];
         bool ok = n > 0;
         for (uint32_t v = 0; v < n && ok; v++) {
             uint32_t p = g_host->read16(g_host->ctx, a + 8u + 2u * v);
-            x[v] = f32at(pts + 16u * p); z[v] = f32at(pts + 16u * p + 8u);
-            ok = p < np && fabsf(x[v]) < 20000.0f && fabsf(z[v]) < 20000.0f;   // also false for NaN
+            x[v] = f32at(pts + 16u * p); y[v] = f32at(pts + 16u * p + 4u); z[v] = f32at(pts + 16u * p + 8u);
+            ok = p < np && fabsf(x[v]) < 20000.0f && fabsf(y[v]) < 20000.0f && fabsf(z[v]) < 20000.0f;   // also false for NaN
         }
         if (!ok) continue;
-        WalkTriangle(x, z);
-        if (n == 4) { float qx[3] = { x[0], x[2], x[3] }, qz[3] = { z[0], z[2], z[3] }; WalkTriangle(qx, qz); }
+        WalkTriangle(x, y, z);
+        if (n == 4) {
+            float qx[3] = { x[0], x[2], x[3] }, qy[3] = { y[0], y[2], y[3] }, qz[3] = { z[0], z[2], z[3] };
+            WalkTriangle(qx, qy, qz);
+        }
     }
     memcpy(g_walkKey, key, sizeof key);
     return true;
@@ -1114,35 +1137,55 @@ static bool WalkSnap(float x, float z, int* ci, int* ck)
         }
     return best >= 0;
 }
-// Searches the ground from her cell; false when she isn't on it.
+// Searches the ground from her cell; false when she isn't on it. The search walks states of
+// (cell, tier): a step reaches a neighbouring ground height only when it is within GROUND_STEP.
 static bool WalkSearch(float x, float z)
 {
     int si, sk;
     if (!WalkSnap(x, z, &si, &sk)) return false;
     memset(g_walkFrom, 0, sizeof g_walkFrom);
     int head = 0, tail = 0;
-    g_walkFrom[sk * g_walkW + si] = 9;
-    g_walkQ[tail++] = sk * g_walkW + si;
+    int sc = sk * g_walkW + si;
+    for (uint8_t h = 0; h < g_walk[sc]; h++) {
+        int st = sc * WALK_TIERS + h;
+        g_walkFrom[st] = 9;
+        g_walkQ[tail++] = st;
+    }
     while (head < tail) {
-        int c = g_walkQ[head++], i = c % g_walkW, k = c / g_walkW;
+        int st = g_walkQ[head++];
+        int c = st / WALK_TIERS, i = c % g_walkW, k = c / g_walkW, sh = st % WALK_TIERS;
+        float h = g_walkY[st];
         for (int d = 0; d < 8; d++) {
             int ni = i + kStepX[d], nk = k + kStepZ[d];
-            if (!WalkCell(ni, nk) || g_walkFrom[nk * g_walkW + ni]) continue;
+            if (!WalkCell(ni, nk)) continue;
             if (d >= 4 && (!WalkCell(ni, k) || !WalkCell(i, nk))) continue;   // no cutting a corner
-            g_walkFrom[nk * g_walkW + ni] = (uint8_t) (d + 1);
-            g_walkQ[tail++] = nk * g_walkW + ni;
+            int nc = nk * g_walkW + ni;
+            for (uint8_t h2 = 0; h2 < g_walk[nc]; h2++) {
+                int ns = nc * WALK_TIERS + h2;
+                if (g_walkFrom[ns] || fabsf(g_walkY[ns] - h) > GROUND_STEP) continue;
+                g_walkFrom[ns] = (uint8_t) (1 + d + 16 * sh);
+                g_walkQ[tail++] = ns;
+            }
         }
     }
     return true;
 }
-// Whether the straight line between two points stays on the ground.
-static bool WalkClear(float ax, float az, float bx, float bz)
+// Whether the straight line between two points stays on the ground at the height the line
+// takes between them (within GROUND_STEP of the ground under each sample).
+static bool WalkClear(float ax, float az, float ah, float bx, float bz, float bh)
 {
     float dx = bx - ax, dz = bz - az;
     int n = (int) (sqrtf(dx * dx + dz * dz) * 4.0f) + 1;
     for (int s = 0; s <= n; s++) {
         float t = (float) s / (float) n;
-        if (!WalkCell((int) floorf(ax + dx * t - g_walkX0), (int) floorf(az + dz * t - g_walkZ0))) return false;
+        int i = (int) floorf(ax + dx * t - g_walkX0), k = (int) floorf(az + dz * t - g_walkZ0);
+        if (!WalkCell(i, k)) return false;
+        int c = k * g_walkW + i;
+        float h = ah + (bh - ah) * t;
+        bool near = false;
+        for (uint8_t j = 0; j < g_walk[c] && !near; j++)
+            near = fabsf(g_walkY[c * WALK_TIERS + j] - h) <= GROUND_STEP;
+        if (!near) return false;
     }
     return true;
 }
@@ -1154,30 +1197,46 @@ static bool WalkRoute(float x, float z, float gx, float gz, FieldRoute* r)
 {
     int ti, tk;
     if (!WalkSnap(gx, gz, &ti, &tk)) return false;
-    // The cells from the gateway back to her, into the queue's room (its search is done).
-    int n = 0, c = tk * g_walkW + ti;
-    while (n < WALK_MAX * WALK_MAX) {
-        g_walkQ[n++] = c;
-        uint8_t from = g_walkFrom[c];
-        if (from == 9) break;
-        if (from < 1 || from > 8) return false;   // 0: the search never got there
-        c -= kStepZ[from - 1] * g_walkW + kStepX[from - 1];
+    int tc = tk * g_walkW + ti, tstate = -1;
+    for (uint8_t h = 0; h < g_walk[tc]; h++) {
+        int s = tc * WALK_TIERS + h;
+        if (g_walkFrom[s]) { tstate = s; break; }
     }
-    // Pull the way straight: from each corner, on to the farthest cell still in sight.
-    float cx = x, cz = z, len = 0.0f;
+    if (tstate < 0) return false;   // the search never got there
+    // The states from the gateway back to her, into the queue's room (its search is done).
+    int n = 0, st = tstate;
+    for (;;) {
+        if (n >= WALK_MAX * WALK_MAX * WALK_TIERS) return false;
+        g_walkQ[n++] = st;
+        uint8_t from = g_walkFrom[st];
+        if (from == 9) break;
+        if (from < 1) return false;
+        int v = from - 1, d = v & 15, ph = v >> 4;
+        if (d > 7 || ph >= WALK_TIERS) return false;
+        int c = st / WALK_TIERS;
+        c -= kStepZ[d] * g_walkW + kStepX[d];
+        st = c * WALK_TIERS + ph;
+    }
+    // Pull the way straight: from each corner, on to the farthest cell still in sight at the
+    // line's height.
+    float cx = x, cz = z, ch = g_walkY[g_walkQ[n - 1]], len = 0.0f;
+    float gh = g_walkY[tstate];
     int at = n - 1, legs = 0;
     r->bend = false;
     while (true) {
         int j = at;
-        float ex = gx, ez = gz;
-        if (!WalkClear(cx, cz, gx, gz)) {
+        float ex = gx, ez = gz, eh = gh;
+        if (!WalkClear(cx, cz, ch, gx, gz, gh)) {
             while (j > 0) {
-                int q = g_walkQ[j - 1];
-                if (!WalkClear(cx, cz, g_walkX0 + (float) (q % g_walkW) + 0.5f, g_walkZ0 + (float) (q / g_walkW) + 0.5f)) break;
+                int q = g_walkQ[j - 1], qc = q / WALK_TIERS;
+                float qx = g_walkX0 + (float) (qc % g_walkW) + 0.5f, qz = g_walkZ0 + (float) (qc / g_walkW) + 0.5f;
+                if (!WalkClear(cx, cz, ch, qx, qz, g_walkY[q])) break;
                 j--;
             }
             if (j == at && j > 0) j--;   // a cell next to the last always counts as in sight
-            ex = g_walkX0 + (float) (g_walkQ[j] % g_walkW) + 0.5f; ez = g_walkZ0 + (float) (g_walkQ[j] / g_walkW) + 0.5f;
+            int q = g_walkQ[j], qc = q / WALK_TIERS;
+            ex = g_walkX0 + (float) (qc % g_walkW) + 0.5f; ez = g_walkZ0 + (float) (qc / g_walkW) + 0.5f;
+            eh = g_walkY[q];
         } else j = 0;
         float dx = ex - cx, dz = ez - cz, d = sqrtf(dx * dx + dz * dz), ang = atan2f(dz, dx);
         if (d > 0.0f) {
@@ -1193,7 +1252,7 @@ static bool WalkRoute(float x, float z, float gx, float gz, FieldRoute* r)
             }
             legs++; len += d;
         }
-        cx = ex; cz = ez;
+        cx = ex; cz = ez; ch = eh;
         if (j == 0) break;
         at = j;
     }

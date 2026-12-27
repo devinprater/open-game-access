@@ -21039,3 +21039,30 @@ kKnownBoards 46, kBoardPieces 194.
 J. Scoped negatives at the end of this session: Chapter 3 from Solitude and Treachery
 onward is not tabled; Chapters 4 and 5 are not started; Gateway to the Shrine (key 254)
 still has not been entered; and the 013 unlock notices remain unobserved.
+
+
+## Addendum 153: the field route grid now keeps ground height (t_bc08d35b)
+
+A. ROOT CAUSE AND FIX. The ground grid in Core/dissidia012_adapter.cpp stored only whether
+a cell was walkable, so routes in every game field crossed cliff tiers; on Chapter 7's
+snowfield the spoken route from (260,345) walked into a wall ("behind 42 units"). The grid
+now reads each ground vertex's y at point +4 and stores the distinct ground heights in each
+one-unit cell (up to four tiers); the search walks (cell, tier) states and allows a step
+only when |dh| <= 0.6 (GROUND_STEP). The line-of-sight pull uses the same rule: samples
+along each straight leg must stay within 0.6 of the line's interpolated height. A NaN
+height makes that ground face unreadable, like a bad x or z.
+
+B. LIVE VERIFICATION. Rebuilt adapter-drv-flex and loaded fc_gate.state (a Chapter 7-shaped
+field with Frozen Continent open). On the saved position (162,316) the field speech reads
+"Frozen Continent, 44 units on foot: left 9 units, then bear left; ...". Moved the player
+in memory to the measured addendum 150 A start (260,345), hid the other open gates except
+Frozen Continent, and the spoken route is now "Frozen Continent, 157 units on foot: behind
+left 42 units, then bear right" - the height-aware valley path (the first stretch is the
+measured (260,345)->(232,316) leg), no longer the old "behind 42 units" into the cliff.
+
+C. HOST TESTS. Three new checks in Core/dissidia012_adapter_test.cpp use a synthetic
+two-tier grid (lower ground y 0 with a west corridor, a y 3 plateau over x 40..150,
+z 40..75 between her (58,20) and the gate (58,80)): the route goes round the cliff
+("81 units on foot: ahead left 28 units, then bear right"), a gate on the upper tier is
+"no way on foot", and a NaN height leaves the lower corridor shut. Suite: 3134 passed,
+0 failed; scripts/test-strength-baseline.txt bumped 2450 -> 2453.
