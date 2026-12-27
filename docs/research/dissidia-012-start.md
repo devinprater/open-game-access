@@ -21033,7 +21033,7 @@ seconds. Engage / Cancel".
 
 Host checks for Frozen Continent: entry, four battle prompts, Stigma and chest (and the
 same board with the models cleared falls through to 012's Frozen Continent def, covered by
-the ordering rather than a check). Suite 3131 passed, 0 failed; baseline 2443 -> .
+the ordering rather than a check). Suite 3131 passed, 0 failed; baseline 2443 -> 2450.
 kKnownBoards 46, kBoardPieces 194.
 
 J. Scoped negatives at the end of this session: Chapter 3 from Solitude and Treachery
