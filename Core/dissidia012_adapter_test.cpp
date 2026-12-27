@@ -2467,7 +2467,41 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win battle. Engage / Cancel","ryu7 dragoon prompt");
   ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 11. Battle stage: Pandaemonium. KP chance: Win battle. Engage / Cancel","ryu7 brawler prompt");
   ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","ryu7 stigma prompt");
-  ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame();
+  // 2026-12-26: the Epilogue's optional blue gateways. Recurring Tragedy (28 discs, entry 60,
+  // Stigma 40) and Gateway of Lost Innocence (18 discs, entry 11, Stigma 1).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,4,5,15,20,21,22,23,24,25,34,35,40,42,43,44,50,53,54,60,61,62,63,64,65}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*60]=0xC1900000u; ram[0x095cd570+0x40*60+8]=0x41400000u;   // entry disc 60 at (-18,12)
+  ram[0x095cd570+0x40*40]=0xC1900000u; ram[0x095cd570+0x40*40+8]=0x40800000u;   // Stigma disc 40 at (-18,4)
+  ram[0x08b82a24]=60; ram[0x095d123c]=0x08b82a30u+8u*60u; ram[0x095cd410]=0x08b82a30u+8u*60u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 60, the entry disc. Left: nothing. Right: disc 61, empty. Up: disc 50, empty. Down: nothing.","recurring tragedy entry");
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u;
+  a->on_frame(); CHECK(said.back()=="On disc 22. Left: Transient Gunner on disc 21. Right: disc 23, empty. Up: nothing. Down: nothing.","recurring tragedy disc 22");
+  ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Ephemeral Summoner \u2014 Lv 24. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy summoner prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*54u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 24. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy pirate prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*65u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 24. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 24. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*40u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","recurring tragedy stigma prompt");
+  // Gateway of Lost Innocence
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {1,2,3,4,11,13,14,16,20,21,22,24,25,26,32,33,34,36}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*11]=0xC1600000u; ram[0x095cd570+0x40*11+8]=0xC1000000u;   // entry disc 11 at (-14,-8)
+  ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;   // Stigma disc 1 at (-14,-12)
+  ram[0x08b82a24]=11; ram[0x095d123c]=0x08b82a30u+8u*11u; ram[0x095cd410]=0x08b82a30u+8u*11u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 11, the entry disc. Left: nothing. Right: nothing. Up: Stigma of Chaos on disc 1. Down: disc 21, empty.","lost innocence entry");
+  ram[0x08b82a24]=2; ram[0x095d123c]=0x08b82a30u+8u*2u; ram[0x095cd410]=0x08b82a30u+8u*2u;
+  a->on_frame(); CHECK(said.back()=="On disc 2. Phantasmal Harlequin here. Left: Stigma of Chaos on disc 1. Right: disc 3, empty. Up: nothing. Down: nothing.","lost innocence disc 2");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame();
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*4u;
+  a->on_frame(); CHECK(said.back()=="Transient Witch \u2014 Lv 24. Battle stage: Crystal World. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence witch prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 24. Battle stage: The Rift. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence stalwart prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 35. Battle stage: The Rift. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence champion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","lost innocence stigma prompt");
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*2u;
+  a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 19. Battle stage: Orphan's Cradle. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*2u;
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.

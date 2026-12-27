@@ -20747,3 +20747,62 @@ falling through when they are absent) and Ryukahn Chapter 7 (entry, disc 12
 neighbors, Kain, the three battle prompts and the Stigma). Suite: 3026 passed,
 0 failed; scripts/test-strength-baseline.txt bumped 2325 -> 2345.
 kKnownBoards is 31 entries and kBoardPieces 133.
+
+
+## Addendum 151: the Epilogue's optional blue gateways (2026-12-26, t_170ddeb6 continued)
+
+A. REACHED FROM THE SAVED EPILOGUE FIELD STATES. gate_for.state sits at
+(-292.7,-199.4) and its field speech already listed all three remaining gates:
+"Recurring Tragedy, 5 units ahead; Gateway of Lost Innocence, 36 units ahead
+left; To a Foreign World, 75 units ahead right". Gate table keys: 39 at
+(-293.29,-204.78) is Recurring Tragedy; 38 at (-268.07,-225.59) is Gateway of
+Lost Innocence; 37 at (-274.45,-125.97) is To a Foreign World. Entering a blue
+gateway needs a DASH into it: a plain Cross at point-blank dashes away (from
+(-293.18,-208.97) nudging +z was blocked and Cross threw Laguna 7 units back),
+while ab(Cross, stick toward the gate anchor) from ~2-3 units on the north side
+entered on the first try. Blue gateways are RE-ENTERABLE: after finishing Lost
+Innocence's Stigma before its other pieces, the field still listed the panel and
+re-entering reloaded the board with its Stigma restored and all pieces live.
+
+B. RECURRING TRAGEDY TABLED (kRecTragedyDef). 28 discs, entry 60 at (-18,12),
+Stigma on 40 at (-18,4). Field panel: "Recurring Tragedy. KP Chance: Win within
+90 seconds. Rules: Disabled. Skills: Enabled." Pieces, from live VS and
+Opponent Info screens: disc 1 Ephemeral Summoner Lv 24, Dream's End (HP 86);
+disc 21 Transient Gunner Lv 24, Ultimecia's Castle (HP 1); disc 34 Phantasmal
+Girl Lv 24, Kefka's Tower (HP 1); disc 54 Idle Sky Pirate Lv 24, Sky Fortress
+Bahamut (read at its VS screen; that battle was avoided on the clearing run,
+so its piece stays live); disc 65 Delusory Dragoon Lv 24, Lunar Subterrane
+(HP 1); chests on 0 (50 gil) and 20 (20 gil). The Lv 24 "HP 1" foes are
+Gambler's Spirit battles. Stigma (40) read "Level finished." and returned to
+the field at (-293,-204); the board was re-entered later to retest the gate,
+and the second clear again read "Level finished."
+
+C. GATEWAY OF LOST INNOCENCE TABLED (kLostInnocenceDef). 18 discs, entry 11 at
+(-14,-8), Stigma on 1 at (-14,-12). Field panel: "Gateway of Lost Innocence.
+KP Chance: BRV Break within 60 sec. Rules: Disabled. Skills: Enabled." Pieces:
+disc 2 Phantasmal Harlequin Lv 19, Orphan's Cradle (HP 2091, Snowscepter);
+disc 4 Transient Witch Lv 24, Crystal World (HP 2394, Power Staff); disc 20
+False Stalwart Lv 24, The Rift (HP 2126, Obelisk); disc 25 Imaginary Champion
+Lv 35, The Rift (HP 4228, Hardedge); chests on 16 and 36 (50 gil each). The
+Stigma on disc 1 ends the level back to the field. The party is Lightning's
+four-character Lv 100 party (Vaan, Laguna, Yuna: "Lightning, level 100, versus
+...").
+
+D. BATTLE BOT NOTE. Against the Lv 24 Gambler's Spirit manikins the dash-based
+chase policy (ab Circle/Square toward the foe) whiffed for 40+ rotations while
+the party was untouched: a stationary Square, Square, Circle, Triangle,
+L+Circle sequence won the same fight in two rotations. clear_board.py now uses
+that stationary sequence for board battles, answers the after-victory "Cancel
+chain? Yes" box (mode 0x1a: Circle on the prompt opens it, Left selects Yes,
+Cross confirms) and cancels a stale prompt only when the piece on the target
+disc is no longer live in the record table.
+
+E. Host tests: 12 more checks (Recurring Tragedy entry/neighbors/prompts/Stigma,
+Lost Innocence entry/own-piece line/prompts/Stigma). Suite: 3040 passed, 0
+failed; scripts/test-strength-baseline.txt 2345 -> 2359. kKnownBoards is 33
+entries and kBoardPieces 142. All four scoped negatives from addendum 149 that
+were reachable in this session (Chapter 7's boards, the Epilogue's optional
+blue gateways) are now tabled and live-verified; still open from that list are
+a freshly triggered Scenario 013 unlock notice (needs a save at Chapter 7
+lacking 013; the old save is at Chapter 6) and the firmware Save screen after
+the autosave dialog (no guest-RAM witness; see addendum 150 E).

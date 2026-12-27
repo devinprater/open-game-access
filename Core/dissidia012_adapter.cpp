@@ -1679,9 +1679,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceFrozenBrawler4Ocs, kPieceFrozenSummoner1Ocs, kPieceFrozenDragoon1Ult, kPieceFrozenFlash4Ocs,
                         kPieceFrozenTree16Ocs, kPieceFrozenBrawler4Rift,
                         kPieceSnow7Wraith7Kefka, kPieceSnow7Flash11Ocs, kPieceSnow7Summoner11Ocs, kPieceSnow7Despot11Rift, kPieceSnow7Gunner7Kefka,
-                        kPieceRyu7Flash16Ocs, kPieceRyu7Dragoon11Ocs, kPieceRyu7Brawler11Panda };
+                        kPieceRyu7Flash16Ocs, kPieceRyu7Dragoon11Ocs, kPieceRyu7Brawler11Panda,
+                        kPieceRtSummoner24Dreams, kPieceRtGunner24Ult, kPieceRtGirl24Kefka, kPieceRtPirate24Bahamut, kPieceRtDragoon24Lunar,
+                        kPieceLiHarlequin19Cradle, kPieceLiWitch24Crystal, kPieceLiStalwart24Rift, kPieceLiChampion35Rift };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[133] = {
+static const BoardPieceInfo kBoardPieces[142] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -1973,6 +1975,31 @@ static const BoardPieceInfo kBoardPieces[133] = {
       "Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
     { "Imaginary Brawler", "Imaginary Brawler", "Lv 11. Battle stage: Pandaemonium",
       "Lv 11. Battle stage: Pandaemonium. KP chance: Win battle", true },
+    // Epilogue's optional blue gateway Recurring Tragedy (live 2026-12-26; panel "KP Chance:
+    // Win within 90 seconds"). Every battle's VS and Opponent Info was read; the Lv 24
+    // Gambler's Spirit foes showed HP 1 at the Opponent Info screen (Idle Sky Pirate's battle
+    // on disc 54 was read to its VS screen, then avoided through disc 60-50 on the clear run).
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 24. Battle stage: Dream's End",
+      "Lv 24. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 24. Battle stage: Ultimecia's Castle",
+      "Lv 24. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 24. Battle stage: Kefka's Tower",
+      "Lv 24. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 24. Battle stage: Sky Fortress Bahamut",
+      "Lv 24. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 24. Battle stage: Lunar Subterrane",
+      "Lv 24. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    // Epilogue's optional blue gateway Gateway of Lost Innocence (live 2026-12-26; panel "KP
+    // Chance: BRV Break within 60 sec."). All four battle pieces and both chests were fought
+    // and opened; the Stigma on disc 1 ends the level back to the field.
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 19. Battle stage: Orphan's Cradle",
+      "Lv 19. Battle stage: Orphan's Cradle. KP chance: BRV Break within 60 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 24. Battle stage: Crystal World",
+      "Lv 24. Battle stage: Crystal World. KP chance: BRV Break within 60 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 24. Battle stage: The Rift",
+      "Lv 24. Battle stage: The Rift. KP chance: BRV Break within 60 seconds", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 35. Battle stage: The Rift",
+      "Lv 35. Battle stage: The Rift. KP chance: BRV Break within 60 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -2772,8 +2799,71 @@ static const BoardDisc kRyukahn7Discs[18] = {
     { 44, nullptr, -2, 4, kPieceNone },
 };
 static const BoardDef kRyukahn7Def = { kRyukahn7Discs, 18, 42, 2 };
-static const BoardDef* const kKnownBoards[31] = { &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def };
+// Epilogue's optional blue gateway Recurring Tragedy (live 2026-12-26; entered from the
+// field's key-39 gate). 28 discs, entry 60 at (-18,12), Stigma on 40 at (-18,4). Ephemeral
+// Summoner Lv 24 (Dream's End) on 1; Transient Gunner Lv 24 (Ultimecia's Castle) on 21;
+// Phantasmal Girl Lv 24 (Kefka's Tower) on 34; Idle Sky Pirate Lv 24 (Sky Fortress Bahamut)
+// on 54; Delusory Dragoon Lv 24 (Lunar Subterrane) on 65; chests on 0 (50 gil) and 20
+// (20 gil). KP chance Win within 90 seconds.
+static const BoardDisc kRecTragedyDiscs[28] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 1, nullptr, -14, -12, kPieceRtSummoner24Dreams },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceChest },
+    { 21, nullptr, -14, -4, kPieceRtGunner24Ult },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceRtGirl24Kefka },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceStigma },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceRtPirate24Bahamut },
+    { 60, nullptr, -18, 12, kPieceNone },
+    { 61, nullptr, -14, 12, kPieceNone },
+    { 62, nullptr, -10, 12, kPieceNone },
+    { 63, nullptr, -6, 12, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+    { 65, nullptr, 2, 12, kPieceRtDragoon24Lunar },
+};
+static const BoardDef kRecTragedyDef = { kRecTragedyDiscs, 28, 60, 40 };
+// Epilogue's optional blue gateway Gateway of Lost Innocence (live 2026-12-26; entered from
+// the field's key-38 gate). 18 discs, entry 11 at (-14,-8), Stigma on 1 at (-14,-12).
+// Phantasmal Harlequin Lv 19 (Orphan's Cradle) on 2; Transient Witch Lv 24 (Crystal World)
+// on 4; False Stalwart Lv 24 (The Rift) on 20; Imaginary Champion Lv 35 (The Rift) on 25;
+// chests on 16 and 36 (50 gil each). KP chance BRV Break within 60 sec.
+static const BoardDisc kLostInnocenceDiscs[18] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 2, nullptr, -10, -12, kPieceLiHarlequin19Cradle },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceLiWitch24Crystal },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceChest },
+    { 20, nullptr, -18, -4, kPieceLiStalwart24Rift },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceLiChampion35Rift },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceChest },
+};
+static const BoardDef kLostInnocenceDef = { kLostInnocenceDiscs, 18, 11, 1 };
+static const BoardDef* const kKnownBoards[33] = { &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
