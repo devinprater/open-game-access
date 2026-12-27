@@ -20621,5 +20621,9 @@ form. Engage / Cancel" and the five fixed battles:
   Continent, Snow of Sorrow, Ryukahn) were not reached in this session, and
   the firmware save dialog raised by the Stigma's autosave in that flow is
   not spoken. Scenario 013's unlock notice was not newly observed: the 100%
-  save already had it (the Story Mode shell read "The Twelfth Cycle, 1 of
-  4" after the ending), and the old save is at Chapter 6, not Chapter 7.
+  save already had it; after the ending the Story Mode shell read "The
+  Twelfth Cycle, 1 of 4" and its scenario select reads four scenarios —
+  The Twelfth Cycle (1 of 4), The Final Battle (2 of 4, Main Scenario 013)
+  and An Untold Tale (3 of 4, Scenario 000) among them. The old save is at
+  Chapter 6, not Chapter 7, so the unlock notice needs a save cleared
+  through Chapter 7 from scratch.
