@@ -1674,9 +1674,10 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceBrawler13, kPiecePartyFlashStalwart, kPiecePartyDragoonStalwart,
                         kPieceArtWitch18, kPieceArtParty3, kPieceArtFlash24,
                         kPieceFor1Harlequin19, kPieceFor1Girl18, kPieceFor2Pirate19, kPieceFor2Wraith19,
-                        kPieceInhBrawler13, kPieceInhHarlequin13, kPieceInhHarlequin19, kPieceInhParty3 };
+                        kPieceInhBrawler13, kPieceInhHarlequin13, kPieceInhHarlequin19, kPieceInhParty3,
+                        kPieceMeltingBrawler4, kPieceMeltingBrawler1, kPieceMeltingPirate1, kPieceMeltingSummoner4 };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[115] = {
+static const BoardPieceInfo kBoardPieces[119] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -1915,6 +1916,17 @@ static const BoardPieceInfo kBoardPieces[115] = {
     { "Idle Sky Pirate and Phantasmal Harlequin and Delusory Dragoon", "Idle Sky Pirate and Phantasmal Harlequin and Delusory Dragoon",
       "Lv 13 and Lv 19 and Lv 19. Battle stages: Pandaemonium, Dream's End and Dream's End",
       "Lv 13 and Lv 19 and Lv 19. Battle stages: Pandaemonium, Dream's End and Dream's End. KP chance: Win within 90 seconds", true },
+    // Chapter 7's Gateway of Melting Snows (live 2026-12-26 on the 100% save's replay; the
+    // piece on disc 23 ran two battles, the second Imaginary Brawler Lv 4 at Old Chaos
+    // Shrine, consumed after both; KP chance Win battle).
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 4. Battle stage: Old Chaos Shrine",
+      "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 1. Battle stage: Order's Sanctuary",
+      "Lv 1. Battle stage: Order's Sanctuary. KP chance: Win battle", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 1. Battle stage: Order's Sanctuary",
+      "Lv 1. Battle stage: Order's Sanctuary. KP chance: Win battle", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 4. Battle stage: Old Chaos Shrine",
+      "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -2594,8 +2606,38 @@ static const BoardDisc kInheritedDiscs[20] = {
     { 55, nullptr, 2, 8, kPieceNone },
 };
 static const BoardDef kInheritedDef = { kInheritedDiscs, 20, 43, 0 };
-static const BoardDef* const kKnownBoards[27] = { &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def };
+// Chapter 7's Gateway of Melting Snows (live 2026-12-26 from the 100% save's Chapter 7
+// replay, which opens directly on this board). 19 discs, entry 20 at (-18,-4), Stigma 35 at
+// (2,0). Imaginary Brawler Lv 4 (Old Chaos Shrine) on 12; Imaginary Brawler Lv 1 (Order's
+// Sanctuary) on 23 -- the piece ran two battles, the second Imaginary Brawler Lv 4 (Old
+// Chaos Shrine), consumed after both; Idle Sky Pirate Lv 1 (Order's Sanctuary) on 24;
+// Ephemeral Summoner Lv 4 (Old Chaos Shrine) on 42; the Summonstone (Magic Pot, AUTO) chest
+// on 2 and the chest on 22 are already opened on this save; the switch on 25 opens the KP
+// tutorial.
+static const BoardDisc kMeltingDiscs[19] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceSummonstone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceMeltingBrawler4 },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceChest },
+    { 23, nullptr, -6, -4, kPieceMeltingBrawler1 },
+    { 24, nullptr, -2, -4, kPieceMeltingPirate1 },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceStigma },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceMeltingSummoner4 },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardDef kMeltingDef = { kMeltingDiscs, 19, 20, 35 };
+static const BoardDef* const kKnownBoards[28] = { &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -11158,7 +11200,9 @@ const Adapter kDissidia012 = {
     "prompts, Scan and dialogue through the board's fixed object. Chapter 7's "
     "gateway boards after Solitude and Treachery (Melting Snows, Frozen "
     "Continent, Snow of Sorrow, Ryukahn) and the Epilogue's optional blue "
-    "gateways (Gateway of Lost Innocence, Recurring Tragedy) are not tabled yet.",
+    "gateways (Gateway of Lost Innocence, Recurring Tragedy) are not tabled yet. "
+    "Chapter 7's Gateway of Melting Snows is tabled; its later boards (Frozen "
+    "Continent, Snow of Sorrow, Ryukahn) are not.",
 };
 
 } // namespace oga

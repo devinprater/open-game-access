@@ -20525,7 +20525,8 @@ captions and the story scene. Player Select fields in the Story Mode block
 
 ### Epilogue boards tabled (live prompts, VS screens, Round-Robin Info toggle)
 
-All six are in `kKnownBoards` (now 27 entries; `kBoardPieces` 115).
+The six Epilogue boards are in `kKnownBoards` (now 28 entries with Chapter 7's
+Melting Snows; `kBoardPieces` 119).
 The round-robin prompts name the first foe; the VS screens name each foe
 with its stage, and the Round-Robin panel's Info toggle (R) swaps the
 enemy list for its stage list.
@@ -20563,6 +20564,25 @@ enemy list for its stage list.
   piece on 38 at 14,0 (type 13), which begins the five final battles; the
   switches on 31 and 34 open board tips.
 
+### Chapter 7's Gateway of Melting Snows tabled (19 discs; entry 20 at -18,-4; Stigma 35 at 2,0)
+
+Live on the 100% save's Chapter 7 replay, which opens directly on this board
+after the card's play box and two narration captions. The board's HUD title
+banner read "Gateway of Melting Snows" (the board-title banner itself is not
+a spoken surface; the black gateway title card is only shown when entering
+from a field). Pieces: Imaginary Brawler Lv 4, Old Chaos Shrine, KP Win
+battle, on 12; Imaginary Brawler Lv 1, Order's Sanctuary, on 23 (this piece
+ran two battles: after the Lv 1 victory the next VS was Imaginary Brawler
+Lv 4, Old Chaos Shrine; consumed after both); Idle Sky Pirate Lv 1, Order's
+Sanctuary, on 24; Ephemeral Summoner Lv 4, Old Chaos Shrine, on 42; the
+Summonstone (Magic Pot, AUTO) chest on 2 and the chest on 22 (Pearl
+Necklace) are consumed on this save; the switch on 25 opens the KP-chance
+tutorial; the Stigma's engagement starts the area autosave ("Unable to
+autosave. Proceed to save and deletion screens? Yes"), which this session
+navigated by screen because the firmware save dialog still has no reader
+from this flow. The four battle pieces and the Stigma were fought/walked;
+the board was left via that save flow.
+
 ### The Epilogue walked end to end
 
 Player Select -> play box -> opening captions ("Restore hope for the future
@@ -20596,7 +20616,10 @@ form. Engage / Cancel" and the five fixed battles:
   of the Creator unlocked, so the "new tale added"/PP Catalog unlock
   notices were not newly observed here; the shell's four-scenario count and
   the full clear path were observed. The optional blue gateways (Gateway
-  of Lost Innocence, Recurring Tragedy) and Chapter 7's later boards
-  (Melting Snows, Frozen Continent, Snow of Sorrow, Ryukahn) were not
-  walked or tabled in this session; the earlier session's unresolved field
-  route to Frozen Continent still blocks a live Chapter 7 clear.
+  of Lost Innocence, Recurring Tragedy) were not walked or tabled. Chapter
+  7's Gateway of Melting Snows is tabled above; its later boards (Frozen
+  Continent, Snow of Sorrow, Ryukahn) were not reached in this session, and
+  the firmware save dialog raised by the Stigma's autosave in that flow is
+  not spoken. Scenario 013's unlock notice was not newly observed: the 100%
+  save already had it (the Story Mode shell read "The Twelfth Cycle, 1 of
+  4" after the ending), and the old save is at Chapter 6, not Chapter 7.
