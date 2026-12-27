@@ -7287,16 +7287,68 @@ static bool SmProgress(const SmView& v, char* out, size_t cap)
     snprintf(out, cap, "%s, %s.", title, stage);
     return true;
 }
-// The chapter under the carousel: "Title, 1 of 2. Synopsis".
-static bool SmChapter(const SmView& v, bool strict, char* out, size_t cap)
+// The chapter under the carousel: "Title, 1 of 2. Lead, Lv N. Synopsis".
+static bool SmChapter(const SmView& v, bool strict, const char* lead, char* out, size_t cap)
 {
-    char title[128], more[192];
+    char title[128], more[192], head[256];
     uint32_t r = SmRowAddr(v.scen, v.id);
     if (!SmLine(v.text, SmH(r), v.blk, 10, title, sizeof title)) return false;
     if (!SmLine(v.text, SmH(r + 2u), v.blk, 11, more, sizeof more)) { if (strict) return false; more[0] = 0; }
     SmStars(more, sizeof more);
-    if (v.chapters > 1) snprintf(out, cap, "%s, %d of %d.%s%s", title, v.chapter + 1, v.chapters, more[0] ? " " : "", more);
-    else snprintf(out, cap, "%s.%s%s", title, more[0] ? " " : "", more);
+    if (v.chapters > 1) snprintf(head, sizeof head, "%s, %d of %d.", title, v.chapter + 1, v.chapters);
+    else snprintf(head, sizeof head, "%s.", title);
+    if (lead && lead[0]) snprintf(out, cap, "%s %s%s%s", head, lead, more[0] ? " " : "", more);
+    else snprintf(out, cap, "%s%s%s", head, more[0] ? " " : "", more);
+    return true;
+}
+// The chapter card's lead header (addendum 148). The game keeps a lead character id per
+// chapter in the Story Mode block at +0x92C, 0x14 bytes a record: scenario 0's nine from
+// record 0, the other scenarios' from record 9 (0x08A8EE9C). The character's level is in
+// its record table at *(0x089D712C) + 0xF58, 0x778 bytes a record: byte +0 the character
+// id, the current level at +0x773's page * 0xC6 + 0xD5 (0 falls back to the default level
+// at +1) (0x08A8D0D8, 0x088CBAD0). The names are the game's own, verified on the disc's
+// chapter cards; a character id whose name was not seen there is left unnamed rather than
+// guessed, and the lead sentence is omitted. Measured on the disc 2026-12-26.
+static const uint32_t SM_LEAD = 0x92Cu, SM_LEAD_STRIDE = 0x14u, SM_LEAD_SCEN1 = 9u, SM_LEAD_MAX = 20u;
+static const uint32_t CHR_BASE_PTR = 0x089D712Cu, CHR_BASE_OFF = 0xF58u, CHR_REC = 0x778u, CHR_PAGE = 0x773u;
+static const uint32_t CHR_CUR = 0xD5u, CHR_CUR_STEP = 0xC6u, CHR_COUNT = 32u;
+struct SmLead { const char* name; int id, level; };
+static bool SmLeadOf(const SmView& v, SmLead* out)
+{
+    out->name = nullptr; out->id = 0; out->level = 0;
+    if (v.scen != 0 && v.scen != 1) return false;
+    uint32_t idx = (v.scen == 0 ? 0u : SM_LEAD_SCEN1) + (uint32_t) v.id;
+    if (idx > SM_LEAD_MAX || v.blk + SM_LEAD + SM_LEAD_STRIDE * (idx + 1u) > 0x0A000000u) return false;
+    int id = (int) g_host->read8(g_host->ctx, v.blk + SM_LEAD + SM_LEAD_STRIDE * idx);
+    if (id < 1 || id > (int) CHR_COUNT) return false;
+    uint32_t p = u32(CHR_BASE_PTR);
+    if (!RamPtr(p)) return false;
+    uint32_t base = p + CHR_BASE_OFF;
+    if (!RamPtr(base) || base + CHR_REC * CHR_COUNT > 0x0A000000u) return false;
+    uint32_t rec = 0;
+    for (uint32_t i = 0; i < CHR_COUNT; i++) {
+        uint32_t r = base + CHR_REC * i;
+        if ((int) g_host->read8(g_host->ctx, r) == id) { rec = r; break; }
+    }
+    if (!rec) return false;
+    uint32_t page = g_host->read8(g_host->ctx, rec + CHR_PAGE);
+    int lvl = 0;
+    if (page <= 8u) lvl = (int) g_host->read8(g_host->ctx, rec + page * CHR_CUR_STEP + CHR_CUR);
+    if (lvl < 1) lvl = (int) g_host->read8(g_host->ctx, rec + 1u);
+    if (lvl < 1 || lvl > 100) return false;
+    out->id = id; out->level = lvl;
+    static const struct { int id; const char* name; } kNames[] = {
+        { 31, "Lightning" }, { 30, "Vaan" }, { 27, "Laguna Loire" }, { 28, "Yuna" }, { 24, "Kain Highwind" },
+    };
+    for (const auto& n : kNames) if (n.id == id) out->name = n.name;
+    return true;
+}
+static bool SmLeadLine(const SmView& v, char* out, size_t cap)
+{
+    out[0] = 0;
+    SmLead l;
+    if (!SmLeadOf(v, &l) || !l.name) return false;
+    snprintf(out, cap, "%s, Lv %d.", l.name, l.level);
     return true;
 }
 // The screen's line: whole (its question, then the row) or the row alone. A panel is drawn a
@@ -7317,9 +7369,11 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
         if (!SmLine(v.text, SM_LINE_HEAD, v.blk, 1, a, sizeof a)) return false;
         snprintf(line, sizeof line, "%s %s", a, b);
         break;
-    case SM_CHAPTERS:
-        if (!SmChapter(v, strict, line, sizeof line)) return false;
-        break;
+    case SM_CHAPTERS: {
+        char lead[96];
+        SmLeadLine(v, lead, sizeof lead);
+        if (!SmChapter(v, strict, lead, line, sizeof line)) return false;
+        break; }
     case SM_CONTINUE: case SM_ABANDON: case SM_DEPART: case SM_PLAY: {
         if (!whole) { snprintf(line, sizeof line, "%s", yn); break; }
         if (v.state == SM_PLAY) {
@@ -7328,7 +7382,10 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
             if (v.scen != 0) second = !second;
             if (!SmLine(v.text, SmH(r), v.blk, 10, b, sizeof b)) return false;
             if (!SmLine(v.text, SmH(r + (second ? 6u : 4u)), v.blk, 4, a, sizeof a)) return false;
-            snprintf(line, sizeof line, "%s. %s %s", b, a, yn);
+            char lead[96];
+            SmLeadLine(v, lead, sizeof lead);
+            if (lead[0]) snprintf(line, sizeof line, "%s. %s %s %s", b, lead, a, yn);
+            else snprintf(line, sizeof line, "%s. %s %s", b, a, yn);
             break;
         }
         int q = v.state == SM_CONTINUE ? SM_LINE_ASK_CONTINUE : v.state == SM_ABANDON ? SM_LINE_ABANDON : SM_LINE_DEPART;
@@ -10625,7 +10682,7 @@ const Adapter kDissidia012 = {
     dissidia012::Detach,
     dissidia012::CueSnapshotFill,
     "Menus, field position, gateway boards (discs, Engage prompts, Scan cursor, KP and Gil changes), "
-    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
+    "and battle (health beeps and milestones, BREAK, the on-screen battle messages, pop-up banners such as EX Revenge and Assist Lock, Lightning's Paradigm changes, HP and Bravery on Where Am I, the lock-on beacon and the foe query (how far, which way, above or below), Victory or Defeat and the winner's line, the results after a win (items created, AP, gil, PP, level ups), the voiced line before a fight, the Next prompt once a fight has loaded), Story Mode's scenario and chapter screens and the Report pages, story subtitles such as the opening movie's, story narration and the dialogue on the walking areas, the pause menus, the Customization menu's list and help lines and the first lists inside its Abilities, Equipment, Accessories and Summons with their Yes or No boxes, and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). The title, setup and main menus "
     "speak as you move, each setup screen reads its question, the nickname step "
     "reads its message, then each keyboard key as you move (Latin keyboard; the L "
@@ -10673,7 +10730,10 @@ const Adapter kDissidia012 = {
     "short lists too (Circle Bravery Attacks. Attacks that take opponents' bravery.), "
     "and Remove All, Default and Optimize read their question, then Yes or No as you "
     "move. Deeper screens, such as an ability's slots or the equipment lists, say "
-    "they aren't read yet.",
+    "they aren't read yet. Story Mode reads its scenario screen, the story-in-progress, "
+    "continue, abandon and play boxes, the chapter carousel with each chapter's title, "
+    "place and synopsis and, where the lead character's name is known, that lead's "
+    "name and level, and the Report pages with their aqua terms and story boxes.",
 };
 
 } // namespace oga

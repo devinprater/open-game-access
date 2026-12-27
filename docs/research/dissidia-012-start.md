@@ -20346,3 +20346,80 @@ New checks: the gameplay row wins over a frozen render copy and vice versa,
 the frozen-while-pushing report, standing still trusted, orbs in the readout,
 the Guide cycle and beacon bearing/distance/kind, no-target and untrusted
 refusals, and the start menu following a shifted arena base.
+
+
+## Addendum 148: the chapter card's lead character and level
+
+WHAT WAS MISSING: the chapter carousel read each chapter's title and
+synopsis (addendum 94), but the line under the title, the lead
+character's name and level ("Laguna Loire Lv 19"), was silent. Walking
+Chapters 3, 4 and 5 from the carousel, a blind player could not tell
+whose chapter a card was or what level that character stood at.
+
+THE GAME'S DATA. FUN_08a8d0d8 sets that header; it calls FUN_08a8ee9c
+for the lead's character id and FUN_088cb164(_DAT_089d712c + 0xf58, id)
+for the character's record. FUN_088cbad0 returns the current level from
+the record: the byte at +0x773 picks a page and the level is at
+page*0xC6 + 0xD5; when that is 0 it falls back to the default level at
++1. Measured live on the disc (2026-12-26, the save at Chapter 6 in
+progress with Chapters 0-6 unlocked, chapter carousel state 0xCD):
+
+- the lead character id is a byte in the Story Mode block at +0x92C,
+  0x14 bytes a record. Scenario 0's chapters are records 0 to 8; the
+  other scenario's start at record 9 (the game adds 9 when the scenario
+  is not 0). On the disc, scenario 0 read 31, 31, 30, 27, 28, 31, 24,
+  26, 31 for chapters 0 to 8.
+- the character record table is at *(0x089D712C) + 0xF58 (0x08baed38 +
+  0xf58 = 0x08bafc90 in both saves checked), 0x778 bytes a record, 32
+  records. Byte +0 is the character id and +1 the default level. The
+  current level is at rec + rec[0x773]*0xC6 + 0xD5, falling back to +1
+  when 0. Every record in these saves had page 0, so the level came
+  from +1: 31 Lightning 25, 30 Vaan 21, 27 Laguna 19, 28 Yuna 14, 24
+  Kain Highwind 1 (the same table read 13, 21, 6, 1, 1 on the earlier
+  Chapter 3 save where Customization's header showed Laguna Lv 6 and
+  Adjust Level's current level read 6).
+
+WHAT IT SAYS, on the disc from the save above: "Prologue - Path to
+Sanctuary, 1 of 7. Lightning, Lv 25. In the midst of battle, Cosmos
+recalls her warriors to Sanctuary."; "Chapter 1 - A New Threat, 2 of 7.
+Lightning, Lv 25. ..."; "Chapter 2 - Stern Eyes, 3 of 7. Vaan, Lv 21.
+..."; "Chapter 3 - Clues, 4 of 7. Laguna Loire, Lv 19. Laguna ends up
+within a gateway during his return to Sanctuary..."; "Chapter 4 - Where
+Memories Wait, 5 of 7. Yuna, Lv 14. Yuna heads eastward with Jecht.
+There she meets..."; "Chapter 5 - Decision, 6 of 7. Lightning, Lv 25.
+Lightning arrives at the Cornelia Plains, where Sanctuary is located.";
+"Chapter 6 - Indiscernible Truth, 7 of 7. Kain Highwind, Lv 1. Kain
+works behind the scenes to prevent the warriors' demise." Where Am I
+repeats the same line. The play box (state 0xD2) carries the lead line
+too. The abandon box (state 0xD7) shows the story IN PROGRESS instead
+(the current chapter's number and stage, with no lead line), so the
+reader adds no lead there.
+
+LIVE PROOF: an adapter driver built from this tree (drv-bp's PPSSPP
+object set, Host wired to the real PspCore) loaded the chapter-carousel
+save, pressed Cross, Down, Cross and Right seven times, and the shipped
+adapter spoke the lines above for chapters 0 to 6. Chapters 3, 4 and 5
+read Laguna Loire Lv 19, Yuna Lv 14 and Lightning Lv 25.
+
+NAMES. The names come from the game's own list, verified on the
+chapter cards above: 31 Lightning, 30 Vaan, 27 Laguna Loire, 28 Yuna, 24
+Kain Highwind. Chapter 7's lead byte is 26 (Tifa Lockhart's id in the
+game's character list), but chapter 7 was not unlocked in this save and
+was not seen on a chapter card, and the second scenario's lead ids were
+not seen on cards either: those ids are left unnamed and the lead
+sentence is omitted, never guessed.
+
+TESTS: 2988 passed, 0 failed (+17 checks; test-strength baseline 2290
+to 2307). The new checks cover the card and play-box lines, the level
+from a later page, the default-level fallback, the page guard, no lead
+id, an id out of range, no record, no level, a level over 100, a bad or
+out-of-RAM character table, an unverified name, the second scenario's
+separate lead records, and the cleared screen. Mutations that break the
+lead offset, the default-level fallback, or the name table each fail
+checks (6, 2 and 6 respectively). The adapter's coverage and notes
+strings now name the Story Mode screens and the chapter lead line.
+
+STILL UNKNOWN: opening captions for Chapters 3 to 5 were not re-walked
+here (addendum 146's reader is generic); the second scenario's lead
+names; the Tifa card's name; and whether the lead header appears on any
+other Story Mode box.

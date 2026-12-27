@@ -3731,6 +3731,71 @@ int main(){
       ram[g.at]=keep; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()==q3,g.name); }
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || (f>=SV && f<SV+0x100) || f==PH || (f>=P && f<P+0x4000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"story menu: cleared, silent"); }
+  // The chapter card's lead header (addendum 148): the lead character id in the Story Mode
+  // block at +0x92C (0x14 bytes a record; scenario 0's nine from 0, the second scenario's from
+  // 9), the name from the game's own verified names, and the level from the character record
+  // table at *(0x089D712C)+0xF58 (0x778 bytes a record: +0 the id, the current level at
+  // +0x773's page * 0xC6 + 0xD5, else the default at +1). A lead whose name was not seen on
+  // the disc's chapter cards is left unnamed, not guessed.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, PH=0x099fb5c0, P=0x096b5080,
+      TB=P+0x2000, TO=0x08bf0000, R0=0x08a93a32, R1=0x08a93a7a, CP=0x089d712c;
+    uint32_t off=0x80;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13; ram[P+0x10+16]=0x2000; ram[TB]=90;
+    const char* tt="Chapter 3 - Clues"; const char* sy="Laguna ends up within a gateway."; const char* pl="Play this story?";
+    const char* t1="Prologue - A Final Hope"; const char* s1="Difficulty: 1 of 5";
+    put(TB,off,4,txt({},tt)); put(TB,off,25,txt({},sy)); put(TB,off,55,txt({},pl));
+    put(TB,off,13,txt({},t1)); put(TB,off,34,txt({},s1));
+    ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
+    ram[R0+8*3]=4; ram[R0+8*3+2]=25; ram[R0+8*3+4]=55; ram[R0+8*3+6]=86;
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[BLK+0x2b8]=1; ram[BLK+0x2b4]=0; ram[BLK+0x308]=0;
+    ram[BLK+0x628]=3; ram[BLK+0x628+0x30]=1; ram[BLK+0x2bc]=0; ram[BLK+0x2c4]=0;
+    slot(10,(uint32_t)strlen(tt)); slot(11,(uint32_t)strlen(sy)); slot(4,(uint32_t)strlen(pl));
+    const uint32_t base=0x08baed38u+0xf58u, rec=base+25*0x778u;
+    ram[CP]=0x08baed38u; ram[rec]=27; ram[rec+1]=7; ram[rec+0x773]=0; ram[rec+0xd5]=19;
+    ram[BLK+0x92c+3*0x14]=27;
+    const std::string head="Chapter 3 - Clues.", lead19="Laguna Loire, Lv 19.", syn="Laguna ends up within a gateway.";
+    auto arrive=[&](uint32_t st){ uint32_t other=st==0xcd?0xd2:0xcd; ram[BLK+0x2ac]=other; a->on_frame(); ram[BLK+0x2ac]=st; a->on_frame(); };
+    arrive(0xcd); CHECK(said.back()==head+" "+lead19+" "+syn,"lead: chapter card reads its lead and level");
+    size_t k=said.size(); a->on_frame(); CHECK(said.size()==k,"lead: no repeat");
+    ram[BLK+0x2ac]=0xd2; a->on_frame(); CHECK(said.back()==head+" "+lead19+" Play this story? Yes","lead: play box reads the lead");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==head+" "+lead19+" Play this story? Yes","lead: query repeats it");
+    // The default level when the current-level cell is 0 (0x088CBAD0's fallback).
+    ram[rec+0xd5]=0; arrive(0xcd);
+    CHECK(said.back()==head+" Laguna Loire, Lv 7. "+syn,"lead: default level when the current cell is 0");
+    // A page inside the record picks that page's level.
+    ram[rec+0x773]=1; ram[rec+0xc6+0xd5]=23; arrive(0xd2);
+    CHECK(said.back()==head+" Laguna Loire, Lv 23. Play this story? Yes","lead: a later page's current level");
+    // Page too far for the record falls back to the default.
+    ram[rec+0x773]=9; ram[rec+1]=7; arrive(0xcd);
+    CHECK(said.back()==head+" Laguna Loire, Lv 7. "+syn,"lead: a page outside the record falls back to the default");
+    // Guards: no lead sentence, and the screen still reads.
+    ram[rec+0x773]=0; ram[rec+0xd5]=19;
+    ram[BLK+0x92c+3*0x14]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no lead id, no lead");
+    ram[BLK+0x92c+3*0x14]=99; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: lead id out of range, no lead");
+    ram[BLK+0x92c+3*0x14]=27; ram[rec]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no record for the id, no lead");
+    ram[rec]=27; ram[rec+0xd5]=0; ram[rec+1]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no level, no lead");
+    ram[rec+0xd5]=101; ram[rec+1]=101; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: level over 100, no lead");
+    ram[rec+0xd5]=19; ram[rec+1]=7; ram[CP]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no character table, no lead");
+    ram[CP]=0x0a000000u; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: character table outside RAM, no lead");
+    ram[CP]=0x08baed38u;
+    // A valid record whose character is not one of the verified names stays unnamed (id 26 Tifa,
+    // level 1 on the disc's chapter table; not seen on a chapter card here).
+    ram[rec]=26; ram[rec+0xd5]=1; ram[BLK+0x92c+3*0x14]=26; arrive(0xcd);
+    CHECK(said.back()==head+" "+syn,"lead: an unverified name speaks no name");
+    ram[rec]=27; ram[rec+0xd5]=19; ram[BLK+0x92c+3*0x14]=27;
+    // The second scenario's lead records start at +0x9: a valid id with no verified name stays silent.
+    ram[BLK+0x2b8]=2; ram[BLK+0x2b4]=1; ram[BLK+0x308+4]=1;
+    ram[BLK+0x628+0x2cc]=0; ram[BLK+0x628+0x2cc+0x30]=1; ram[BLK+0x2bc+4]=0;
+    slot(10,(uint32_t)strlen(t1)); slot(11,(uint32_t)strlen(s1));
+    ram[BLK+0x92c+9*0x14]=1; ram[rec]=1; ram[rec+0xd5]=5; arrive(0xcd);
+    CHECK(said.back()==std::string(t1)+". "+s1,"lead: second scenario's lead is unnamed, no lead sentence");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x4000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u)) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"lead: cleared, silent"); }
   // Story Mode's Report pages (addendum 140): the report showing and its page from the block, the
   // page's line through the object's +0x1C rows (table 4, slot 23), aqua terms (0x1F, a letter,
   // a colour up to 0x1B), the term pointed at, and the "Watch this story?" box from table 3.
