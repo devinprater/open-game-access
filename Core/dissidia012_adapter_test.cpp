@@ -2644,6 +2644,34 @@ int main(){
     ram[0x08b83714+0x68]=2; a->on_frame();
     ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*22u;
     ram[0x08b83714+0x68]=21; for(int q=0;q<41;q++) a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: disc 20, empty. Right: Imitation Despot on disc 22. Up: disc 11, empty. Down: disc 31, empty.","s13 ch2 falls through to West Melmond"); }
+  // Chapter 2's North Melmond Gateway (17 discs, entry 63 at (-6,12), Stigma 3 at (-6,-12))
+  // and Gateway to Decay (17 discs, entry 20 at (-18,-4), no Stigma; ??? finish on 46).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {3,13,22,23,30,31,33,34,35,41,43,45,51,52,53,54,63}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*63]=0xC0C00000u; ram[0x095cd570+0x40*63+8]=0x41400000u;   // entry 63 at (-6,12)
+  ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;     // Stigma 3 at (-6,-12)
+  ram[0x08b82a24]=63; ram[0x095d123c]=0x08b82a30u+8u*63u; ram[0x095cd410]=0x08b82a30u+8u*63u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 63, the entry disc. Left: nothing. Right: nothing. Up: disc 53, empty. Down: nothing.","s13 ch2 north melmond entry");
+  ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82a30u+8u*23u;
+  ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="False Hero \u2014 Lv 9. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm false hero prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*22u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 5. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 9. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm flash prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*52u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 9. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm thief prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*35u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 nm chest prompt");
+  // Gateway to Decay
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {11,14,20,21,22,23,24,25,26,33,34,41,42,44,45,46,51}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+  ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.","s13 ch2 gateway to decay entry");
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u;
+  ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 18. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay champion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay gunner 18 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 13. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay gunner 13 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*45u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay soldier prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*46u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch2 decay ??? prompt");
   ram[0x08b83714+0x68]=2; a->on_frame();
   }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance

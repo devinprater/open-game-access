@@ -1691,9 +1691,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13BtcDelusoryKnight9Ocs, kPiece13BtcEphemeralVision9Prima, kPiece13BtcImaginaryChampion15Prima, kPiece13BtcImaginarySoldier15Ocs,
                         kPiece13DrgDelusoryWarlock20Crystal, kPiece13DrgImaginarySoldier14Core, kPiece13DrgFallaciousWanderer14Crystal, kPiece13DrgPhantasmalHarlequin19Bahamut,
                         kPiece13GulgPirate14Ocs, kPiece13GulgReaper25Bahamut, kPiece13GulgGunner14Ocs, kPiece13GulgWraith19Bahamut, kPiece13GulgPotion,
-                        kPiece13C2Knight9Ocs, kPiece13C2Summoner5Wod, kPiece13C2Wraith5Wod, kPiece13C2Youth9Ocs };
+                        kPiece13C2Knight9Ocs, kPiece13C2Summoner5Wod, kPiece13C2Wraith5Wod, kPiece13C2Youth9Ocs,
+                        kPiece13C2FalseHero9Prima, kPiece13C2Harlequin5Prima, kPiece13C2Flash9Lunar, kPiece13C2Thief9Lunar,
+                        kPiece13C2Champion18Lunar, kPiece13C2Gunner18Crystal, kPiece13C2Gunner13Lunar, kPiece13C2Soldier18Crystal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[169] = {
+static const BoardPieceInfo kBoardPieces[177] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2070,6 +2072,22 @@ static const BoardPieceInfo kBoardPieces[169] = {
       "Lv 5. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
     { "Counterfeit Youth", "Counterfeit Youth", "Lv 9. Battle stage: Old Chaos Shrine",
       "Lv 9. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "False Hero", "False Hero", "Lv 9. Battle stage: M.S. Prima Vista",
+      "Lv 9. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 5. Battle stage: M.S. Prima Vista",
+      "Lv 5. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 9. Battle stage: Lunar Subterrane",
+      "Lv 9. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 9. Battle stage: Lunar Subterrane",
+      "Lv 9. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 18. Battle stage: Lunar Subterrane",
+      "Lv 18. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 18. Battle stage: Crystal Tower",
+      "Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 13. Battle stage: Lunar Subterrane",
+      "Lv 13. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 18. Battle stage: Crystal Tower",
+      "Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3134,8 +3152,63 @@ static const BoardDisc kCh2FirstDiscs[17] = {
 };
 static const BoardPieceSig kCh2FirstSig[3] = { { 1, "enemy03" }, { 22, "enemy00" }, { 24, "enemy01" } };
 static const BoardDef kCh2FirstDef = { kCh2FirstDiscs, 17, 20, 26, kCh2FirstSig, 3 };
-static const BoardDef* const kKnownBoards[40] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def };
+// Chapter 2's North Melmond Gateway (live 2026-12-27; the field gate key 58). 17 discs,
+// entry 63 at (-6,12), Stigma on 3 at (-6,-12). False Hero Lv 9 (M.S. Prima Vista; HP 1 and
+// Bravery 729 on its Opponent Info, a Gambler's Spirit battle) on 13; Phantasmal Harlequin
+// Lv 5 (M.S. Prima Vista) on 22; Fleeting Flash Lv 9 (Lunar Subterrane) on 34; Capricious
+// Thief Lv 9 (Lunar Subterrane) on 52; chest on 35 (500 gil); Emblem tiles on 33, 43 and 54
+// named from the game's own text; Terra assist on 45. KP chance Win within 90 seconds (the
+// prompt's panel read "KP Win within 90 seconds").
+static const BoardDisc kCh2NmDiscs[17] = {
+    { 3, nullptr, -6, -12, kPieceStigma },
+    { 13, nullptr, -6, -8, kPiece13C2FalseHero9Prima },
+    { 22, nullptr, -10, -4, kPiece13C2Harlequin5Prima },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C2Flash9Lunar },
+    { 35, nullptr, 2, 0, kPieceChest },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+    { 52, nullptr, -10, 8, kPiece13C2Thief9Lunar },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 63, nullptr, -6, 12, kPieceNone },
+};
+static const BoardDef kCh2NmDef = { kCh2NmDiscs, 17, 63, 3 };
+// Chapter 2's Gateway to Decay (live 2026-12-27; the field gate key 59; entering plays a
+// moogle dialogue before the board). 17 discs, entry 20 at (-18,-4), no Stigma: the finish
+// is the ??? piece (type 13) on 46 at (6,4), Terra Lv 14 at Old Chaos Shrine, and after her
+// victory "Exited the gateway." returns to the field. Imaginary Champion Lv 18 (Lunar
+// Subterrane) on 14; Transient Gunner Lv 18 (Crystal Tower) on 25; Transient Gunner Lv 13
+// (Lunar Subterrane) on 44; Imaginary Soldier Lv 18 (Crystal Tower) on 45; a Summonstone
+// chest on 26 (named from the game's own text; already used on this save); Emblem tiles on
+// 24 and 33; Terra assist on 11. KP chance Win within 90 seconds (prompt panel read).
+static const BoardDisc kCh2GdDiscs[17] = {
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C2Champion18Lunar },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPiece13C2Gunner18Crystal },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPiece13C2Gunner13Lunar },
+    { 45, nullptr, 2, 4, kPiece13C2Soldier18Crystal },
+    { 46, nullptr, 6, 4, kPieceUnknown },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardDef kCh2GdDef = { kCh2GdDiscs, 17, 20, -1 };
+static const BoardDef* const kKnownBoards[42] = { &kCh2FirstDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
