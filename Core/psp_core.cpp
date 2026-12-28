@@ -791,13 +791,24 @@ uint32_t psp_list_saves(PspCore *core, char *buf, uint32_t cap)
 bool psp_load_state(PspCore *core, const char *path)
 {
     if (!core || !core->booted || !path || !*path) return false;
+    // On a device the load runs in PPSSPP's state worker and its completion lands in a
+    // Process() call. The 600 tight Process() calls this used to make finish in under a
+    // millisecond, so the wait gave up long before a 12 MB state had been read and applied
+    // (the session then reported a failure even though the load queued and landed a frame
+    // later). Wait like psp_save_state: up to ~20 s, yielding between calls.
     bool done = false;
-    SaveState::Load(Path(path), -1, [&](SaveState::Status status, std::string_view, std::string_view) {
-        done = (status == SaveState::Status::SUCCESS);
+    bool ok = false;
+    bool queued = SaveState::Load(Path(path), -1, [&](SaveState::Status status, std::string_view, std::string_view) {
+        ok = (status == SaveState::Status::SUCCESS);
+        done = true;
     });
-    for (int i = 0; i < 600 && !done; i++) SaveState::Process();
+    if (!queued) { SetError(core, "The saved state could not be loaded."); return false; }
+    for (int i = 0; i < 20000 && !done; i++) {
+        SaveState::Process();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     if (!done) SetError(core, "The saved state could not be loaded.");
-    return done;
+    return done && ok;
 }
 
 bool psp_utility_dialog_active(PspCore *core)

@@ -429,9 +429,14 @@ enum AdapterCommand: Int32, CaseIterable {
         case "dissidia012":
             // Dissidia 012: title, setup and main menus speak automatically;
             // Where Am I is the on-demand read -- field position on the world
-            // map, current disc and its neighbours on a gateway board.
-            // menuState is host-programmatic, as with the original Dissidia.
-            return [.whereAmI, .menuState]
+            // map, current disc and its neighbours on a gateway board. Guide
+            // is the R3 selection: it steps the field beacon's focus through
+            // gateways, light orbs and a talk-prompt NPC. It is in this list
+            // WITHOUT menuState on purpose, as for Another Road: the pad
+            // layer falls R3 through from Menu state to Guide for adapters
+            // that have Guide but no Menu state, and the adapter answers
+            // Menu state exactly like Where Am I, so nothing is lost.
+            return [.whereAmI, .guide]
 
         case "dbztt":
             // Dragon Ball Z: Tenkaichi Tag Team. Where Am I and Status read the
