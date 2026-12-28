@@ -21495,3 +21495,11 @@ Laguna 22, Yuna 16, Tifa 28. All board/field states are in ~/d12s (acc_final.sta
 is the field state with optimized gear/accessories; last run states last_f1.log,
 last_idle.log, last_wraith.log; fc_prompt_38.state is the ??? prompt with the
 pre-booster party; the newest fc_prompt_38.state is overwritten by each run).
+
+LATE ATTEMPT: after equipping Vaan's three accessory boosters (Attacking HP,
+Attacking Bravery, After 30 Seconds) and Yuna's boosters, To a Foreign World
+was replayed from field state acc_final.state through floor 3; Vaan Lv 25 vs
+Kefka Lv 22 was still lost under rot4 at rot 13 and rot 34 (before the
+boosters it had also lost under rot4 rot 44, chase4 rot 51/72 and mix rot 86).
+The fixed-battle leg therefore remains open; no ending or Scenario 013 unlock
+notice was observed.
