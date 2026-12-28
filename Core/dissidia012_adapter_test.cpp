@@ -1842,6 +1842,146 @@ int main(){
     ram[SP]=F(1.0f); for(int i=0;i<95;i++) a->on_frame(); a->command(oga::Command::Guide);
     if(said.back()!="No position for the beacon.") printf("GUIDESTSAID=[%s]\n",said.back().c_str()); CHECK(said.back()=="No position for the beacon.","guide: refuses on an untrusted position");
     ram[SP]=0; ram[C2+0x68]=0; row(0x30,58,20); row(0x80,58,20); a->on_frame();
+    { // Guide routes on foot round the mesh's obstacles, and the ahead-obstacle warning.
+      const uint32_t GM2=0x09660000u, PT2=0x09661000u, CP2=0x09661800u;
+      const uint32_t HD=0x09662000u, PS=0x09663000u, FC=0x09664000u;
+      const uint32_t PV2=0x09665000u, LST2=0x09666000u, NPC=0x09667000u;
+      ram[C2+0x88]=GM2; ram[GM2]=1; ram[GM2+4]=0x09668000u; ram[GM2+8]=0x09668100u;
+      ram[0x09668000u+4]=0; ram[0x09668100u+2]=1;
+      ram[WM+0x210]=0xFFFFFFFFu; ram[WM+0x6c]=PT2; ram[WM+0x58]=CP2; ram[CP2]=4;
+      auto pt2=[&](int i,float x,float z){ ram[PT2+0x3c*i+0x24]=F(x); ram[PT2+0x3c*i+0x2c]=F(z); };
+      pt2(1,58,80);
+      auto P=[&](int i,float x,float z){ ram[PS+16*i]=F(x); ram[PS+16*i+4]=0; ram[PS+16*i+8]=F(z); ram[PS+16*i+12]=F(1); };
+      auto Q=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+      P(0,0,0); P(1,150,0); P(2,150,40); P(3,0,40); P(4,30,40); P(5,30,44); P(6,0,44); P(7,150,44); P(8,150,100); P(9,0,100);
+      Q(0,0x2d00,2,{0,1,2,3}); Q(1,0x2d05,2,{3,4,5,6}); Q(2,0x0c00,2,{4,2,7,5}); Q(3,0x2d00,1,{6,7,8}); Q(4,0x2d00,1,{6,9,8});
+      ram[HD+0x10]=F(0); ram[HD+0x18]=F(0); ram[HD+0x1c]=F(150); ram[HD+0x24]=F(100); ram[HD+0x34]=10; ram[HD+0x40]=5;
+      uint32_t nf=5; auto bump=[&](){ ram[HD+0x40]=++nf; };
+      ram[WM+4]=HD; ram[WM+8]=PS; ram[WM+0x14]=FC;
+      ram[0x089d83b0]=0; ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[SP]=0;
+      row(0x80,58,20); row(0x30,58,20); ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0;
+      auto reset=[&](){ ram[C2+0x6d0]=0; a->on_frame(); ram[C2+0x6d0]=PL; row(0x80,58.5f,20); row(0x30,58.5f,20); a->on_frame(); row(0x80,58,20); row(0x30,58,20); a->on_frame(); a->command(oga::Command::Guide); };
+      const std::string bend="Gateway, 86 units on foot: ahead left 35 units, then bear right.";
+      // The wall across the way, the gap at its west end: a bent route like Where Am I's.
+      reset();
+      if(said.back()!=bend) printf("GUIDE-BEND=[%s]\n",said.back().c_str());
+      CHECK(said.back()==bend,"guide route: round the wall's end, a bend");
+      { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs);
+        if(!(r && cs.field && cs.kind==2 && fabsf(cs.dist-86.0f)<1.0f && cs.bearing_deg<-22.0f && cs.bearing_deg>-68.0f))
+          printf("BEACON-BEND dist=%.2f bearing=%.2f kind=%d r=%d\n",cs.dist,cs.bearing_deg,cs.kind,(int)r);
+        CHECK(r && cs.field && cs.kind==2 && fabsf(cs.dist-86.0f)<1.0f && cs.bearing_deg<-22.0f && cs.bearing_deg>-68.0f,"beacon: bearing along the first stretch, distance the route");
+      }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()==bend,"guide route: cycling the sole target repeats it");
+      // A gap shut by a bad point number: unreachable, straight line plus the warning.
+      ram[FC+24+8]=10; bump();
+      reset();
+      if(said.back()!="Gateway, 60 units ahead, no way on foot.") printf("GUIDE-SHUT=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 60 units ahead, no way on foot.","guide route: gap shut, no way on foot");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs);
+        CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-60.0f)<1.0f && fabsf(cs.bearing_deg)<1.0f,"beacon: unreachable target falls back to the straight line"); }
+      ram[FC+24+8]=3; bump();
+      // Water and cliff face kinds are obstacles just as a mountain face is.
+      for (auto kv : std::vector<std::pair<uint32_t,const char*>>{{0x0100,"water"},{0x0d00,"cliff"}}) {
+        ram[FC+24*2]=kv.first; bump(); reset();
+        if(said.back()!=bend) printf("GUIDE-%s=[%s]\n",kv.second,said.back().c_str());
+        CHECK(said.back()==bend,kv.second);
+      }
+      ram[FC+24*2]=0x2d00; bump(); reset();
+      CHECK(said.back()=="Gateway, 60 units ahead.","guide route: wall made ground, compact straight line");
+      ram[FC+24*2]=0x0c00; bump(); reset();
+      CHECK(said.back()==bend,"guide route: wall again");
+      // A full-width wall: no way round, unreachable.
+      ram[FC+24*1]=0x0c00; bump(); reset();
+      if(said.back()!="Gateway, 60 units ahead, no way on foot.") printf("GUIDE-FULL=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 60 units ahead, no way on foot.","guide route: wall spanning the map, no way on foot");
+      ram[FC+24*1]=0x2d05; bump();
+      // A target inside the wall snaps to the nearest walkable cell before it.
+      pt2(1,60,40.5f); reset();
+      if(said.back()!="Gateway, 20 units ahead.") printf("GUIDE-INSIDE=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 20 units ahead.","guide route: a target inside the wall snaps to the ground before it");
+      // A target just off the mesh snaps too; one beyond the snap is unreachable.
+      pt2(1,152,20); reset();
+      if(said.back()!="Gateway, 92 units right.") printf("GUIDE-OFFSNAP=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 92 units right.","guide route: a target just off the mesh snaps to the nearest ground");
+      pt2(1,160,50); reset();
+      if(said.back()!="Gateway, 106 units right, no way on foot.") printf("GUIDE-OFF=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 106 units right, no way on foot.","guide route: a target far off the mesh is no way on foot");
+      // A bad header and a missing mesh fail closed to the straight line.
+      pt2(1,58,80); reset(); CHECK(said.back()==bend,"guide route: restored gate again");
+      ram[HD+0x40]=20001; reset();
+      CHECK(said.back()=="Gateway, 60 units ahead.","guide route: too many faces, straight line");
+      ram[HD+0x40]=nf;
+      { uint32_t keep=ram[WM+4]; ram[WM+4]=0; reset(); CHECK(said.back()=="Gateway, 60 units ahead.","guide route: no mesh, straight line"); ram[WM+4]=keep; }
+      reset(); CHECK(said.back()==bend,"guide route: mesh back, route again");
+      // The target moving invalidates the route cache even with the mesh unchanged.
+      pt2(1,58,30); reset();
+      if(said.back()!="Gateway, 10 units ahead.") printf("GUIDE-MOVE=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 10 units ahead.","guide route: a moved target re-routes");
+      // Orbs route the same way: behind the wall, and inside it (snapped).
+      pt2(1,58,80); ram[GM2]=0;
+      ram[0x089d83b0]=PV2; ram[PV2]=LST2; ram[LST2+4]=1;
+      { uint32_t r=LST2+8; ram[r]=9; ram[r+4]=1; ram[r+6]=2; ram[r+0x10]=F(58); ram[r+0x14]=F(80); }
+      reset();
+      if(said.back()!="Orb, 86 units on foot: ahead left 35 units, then bear right.") printf("GUIDE-ORB=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Orb, 86 units on foot: ahead left 35 units, then bear right.","guide route: orb target routes round the wall");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs);
+        CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-86.0f)<1.0f && cs.bearing_deg<-22.0f && cs.bearing_deg>-68.0f,"beacon: orb follows its route, kind 4"); }
+      ram[LST2+8+0x10]=F(60); ram[LST2+8+0x14]=F(40.5f); reset();
+      if(said.back()!="Orb, 20 units ahead.") printf("GUIDE-ORBINSIDE=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Orb, 20 units ahead.","guide route: an orb inside the wall snaps to the ground before it");
+      ram[0x089d83b0]=0;
+      // A field NPC exposed by the talk prompt is a target too, routed like the rest.
+      ram[GM2]=0;
+      ram[0x08b833a0]=0x09700000u; ram[0x08b833a4]=NPC;
+      ram[NPC+0x80]=F(58); ram[NPC+0x84]=F(0); ram[NPC+0x88]=F(80); ram[NPC+0x8c]=F(1);
+      reset();
+      if(said.back()!="Someone, 86 units on foot: ahead left 35 units, then bear right.") printf("GUIDE-NPC=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Someone, 86 units on foot: ahead left 35 units, then bear right.","guide route: talk-prompt NPC target routes round the wall");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs);
+        CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-86.0f)<1.0f,"beacon: NPC target is an interactable along its route"); }
+      ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[NPC+0x80]=0; ram[NPC+0x88]=0; ram[NPC+0x8c]=0;
+      // Ahead-obstacle warning: walking at the wall says "Wall ahead." before the bump cue.
+      ram[GM2]=0; ram[C2+0x68]=2; ram[SP]=F(1.0f); row(0x80,60,36); row(0x30,60,36); a->on_frame();
+      { int gotwall=0; float pz=36.0f; int ph=0;
+        for(int i=0;i<20;i++){ if((ph++&1)){ pz+=0.28f; row(0x80,60,pz); row(0x30,60,pz); } a->on_frame(); oga::CueSnapshot cs; if(a->cue_snapshot(&cs) && cs.wall_bump) gotwall++; }
+        if(said.back()!="Wall ahead.") printf("GUIDE-WALL=[%s]\n",said.back().c_str());
+        CHECK(said.back()=="Wall ahead.","ahead obstacle: walking at the wall warns before the wall bump");
+        CHECK(gotwall==0,"ahead obstacle: the wall warning is not the bump cue");
+      }
+      for(int i=0;i<6;i++) a->on_frame();   // stop: the warning re-arms
+      row(0x80,60,36); row(0x30,60,36); a->on_frame();
+      { float pz=36.0f; int ph=0;
+        for(int i=0;i<10;i++){ if((ph++&1)){ pz+=0.28f; row(0x80,60,pz); row(0x30,60,pz); } a->on_frame(); }
+        CHECK(said.back()=="Wall ahead.","ahead obstacle: after stopping, the warning says again");
+      }
+      for(int i=0;i<6;i++) a->on_frame();
+      // A cliff: a two-tier mesh with a ground tier 3 units up ahead of her.
+      { const uint32_t HD3=0x09669000u, PS3=0x0966a000u, FC3=0x0966b000u;
+        auto P3=[&](int i,float x,float y,float z){ ram[PS3+16*i]=F(x); ram[PS3+16*i+4]=F(y); ram[PS3+16*i+8]=F(z); ram[PS3+16*i+12]=F(1); };
+        auto Q3=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC3+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+        P3(0,0,0,0); P3(1,100,0,0); P3(2,100,0,40); P3(3,0,0,40); P3(4,0,3,40); P3(5,100,3,40); P3(6,100,3,100); P3(7,0,3,100);
+        Q3(0,0x2d00,2,{0,1,2,3}); Q3(1,0x2d00,2,{4,5,6,7});
+        ram[HD3+0x10]=F(0); ram[HD3+0x18]=F(0); ram[HD3+0x1c]=F(100); ram[HD3+0x24]=F(100); ram[HD3+0x34]=8; ram[HD3+0x40]=2;
+        ram[WM+4]=HD3; ram[WM+8]=PS3; ram[WM+0x14]=FC3;
+        row(0x80,50,36); row(0x30,50,36); a->on_frame();
+        float pz=36.0f; int ph=0;
+        for(int i=0;i<12;i++){ if((ph++&1)){ pz+=0.28f; row(0x80,50,pz); row(0x30,50,pz); } a->on_frame(); }
+        if(said.back()!="Cliff ahead.") printf("GUIDE-CLIFF=[%s]\n",said.back().c_str());
+        CHECK(said.back()=="Cliff ahead.","ahead obstacle: a height step ahead is a cliff");
+        for(int i=0;i<6;i++) a->on_frame();
+        // The map's edge: walking off the mesh's bounds.
+        row(0x80,50,2.5f); row(0x30,50,2.5f); a->on_frame();
+        pz=2.5f; ph=0;
+        for(int i=0;i<12;i++){ if((ph++&1)){ pz-=0.28f; row(0x80,50,pz); row(0x30,50,pz); } a->on_frame(); }
+        if(said.back()!="Map edge ahead.") printf("GUIDE-EDGE=[%s]\n",said.back().c_str());
+        CHECK(said.back()=="Map edge ahead.","ahead obstacle: leaving the mesh's bounds is the map edge");
+        for(int i=0;i<6;i++) a->on_frame();
+      }
+      ram[SP]=0; ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0; ram[GM2]=0; ram[0x089d83b0]=0;
+      ram[0x08b833a0]=0; ram[0x08b833a4]=0;
+      ram[C2+0x6d0]=PL; row(0x80,58,20); row(0x30,58,20); ram[C2+0x68]=0; a->on_frame();
+    }
   }
   ram[0x08b83714+0x6d0]=0; CHECK(!oga::dissidia012::FieldLiveForTest(),"player gone -> not live");
   // Gateway board (ctrl state 20; cells per session 10). Controller chain as the field.

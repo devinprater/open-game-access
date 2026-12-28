@@ -21503,3 +21503,119 @@ Kefka Lv 22 was still lost under rot4 at rot 13 and rot 34 (before the
 boosters it had also lost under rot4 rot 44, chase4 rot 51/72 and mix rot 86).
 The fixed-battle leg therefore remains open; no ending or Scenario 013 unlock
 notice was observed.
+
+## Addendum 156: R3 Guide routes round walls and scenery; ahead-obstacle warnings (t_4c3a261b)
+
+A. R3 GUIDE NOW USES THE FIELD COLLISION MESH, NOT A STRAIGHT BEARING
+(Core/dissidia012_adapter.cpp). The Guide (R3) target still steps gateways, orbs and now
+field NPCs (the talk prompt's target object, position read from its own transform row at
++0x80/+0x30/+0x100; unnamed prompt targets speak "Someone"). Each press routes the
+selected target on the same WalkGrid/WalkSearch/WalkRoute path Where Am I uses: a bending
+way says the route length on foot, the first stretch's side and length and the next turn
+("Gateway of Good and Evil, 106 units on foot: behind 33 units, then bear right."), a
+straight way keeps the compact form ("Orb, 27 units behind."), and a mesh the search
+cannot reach adds ", no way on foot" to the straight line. With no readable mesh (or a
+bad header, count, shape or pointer) the line is the straight compass reading as before.
+The field beacon (CueSnapshotFill) now takes its bearing from the route's first stretch
+and its distance from the route length, falling back to the straight line when the mesh
+is unreadable or the target unreachable; kind 2 is a gateway, kind 4 an orb or NPC.
+The search is cached by the existing mesh key (head/points/faces/counts) plus her start
+cell, and the guide route result is cached by that key, the cell and the target's kind,
+key and coordinates; the grid still rebuilds only when the mesh's pointers or counts
+change. FieldNpcTarget reuses the talk-prompt target (TALK_TARGET) and adds one target
+when the game exposes it.
+
+B. SCENERY AND OBSTACLES. Walkable ground is the 0x2D face class only (FaceIsGround);
+every other kind (0x0C mountains, 0x0D cliffs, 0x01 water, anything else) and every gap
+no face covers are obstacles for the grid, and the existing height-tier step
+(GROUND_STEP 0.6) already closes cliff tiers. Targets off the mesh are snapped to the
+nearest walkable cell (WalkSnap, four cells), as Where Am I does; beyond that they are
+"no way on foot". A new ObstacleAheadFrame (separate from the WallBumpFrame thud, whose
+wall_bump cue is unchanged) watches her own recent motion on the field, samples the grid
+up to 4 units along that walking line and speaks once per approach: "Wall ahead." for a
+non-ground cell or water gap, "Cliff ahead." for a ground tier more than GROUND_STEP
+away in height, and "Map edge ahead." when the line leaves the mesh bounds. It is silent
+with no readable mesh or an untrusted position and re-arms after she stops or turns away.
+
+C. LIVE VERIFICATION (adapter-drv-flex rebuilt from this tree). after-lake.state named
+in the card is not present in ~/d12s or the Dropbox/public state folders, so the Sage's
+Path map was loaded from states whose mesh matches addendum 128 exactly (points 4708,
+faces 5647, bounds -0.5..377.75 by -0.5..336): ch6_field2.state at (273.0, 254.1) and
+ch6_aftertalk.state at (244.6, 197.7). The prologue field was ch1_field2.state at
+(114.6, -24.2), faces 7177, bounds -24..352.5 by -42..147.
+
+- Sage's Path map, ch6_field2.state. Where Am I: "On the field. Position 272, 254.
+  Gateways: Hidden Darkness Gateway, 77 units on foot: ahead 50 units, then bear right;
+  Gateway of True Intent, 100 units on foot: ahead 12 units, then left. Orbs: 6 units
+  ahead left, 12 units left, 24 units ahead." Guide cycle began "Orb, 6 units ahead
+  left." (beacon dist 6.47, bearing -49.8), then "Orb, 12 units left." (dist 12.08,
+  bearing -83.7), then "Orb, 25 units on foot: ahead 20 units, then bear right." (dist
+  25.07, bearing 1.1), then more orbs, and after the orbs in the nearest-first list
+  "Hidden Darkness Gateway, 77 units on foot: ahead 50 units, then bear right." (dist
+  76.55, bearing 1.10). WALKED THE GATEWAY: following the
+  beacon with the stick, the route shortened 77 -> 56 -> 44 -> 30 -> 15 -> 2.68 while the
+  spoken first stretch turned from ahead to behind at the bend; she arrived at
+  (253.6, 184.3), the gateway panel spoke "Hidden Darkness Gateway. KP Chance: Win within
+  90 seconds. Rules: Disabled. Skills: Enabled.", and "Wall ahead." / "Cliff ahead."
+  fired live on the way (the wall-bump cue fired once at a cliff edge too). WALKED THE
+  NEAREST ORB (straight compact form): "Orb, 6 units ahead left.", beacon 6.47 -> 4.37
+  -> 2.47 -> 0.94, arrived (277.1, 249.8).
+- Sage's Path map, ch6_aftertalk.state (same mesh, at the Firion talk prompt). Guide
+  said "Orb, 4 units behind right." (dist 3.71, bearing 132.8) and the orb was walked to
+  arrival at (243.3, 200.3), dist 0.79. Where Am I gave the gateways "Hidden Darkness
+  Gateway, 25 units on foot: behind left 8 units, then bear right." and "Gateway of True
+  Intent, 139 units on foot: behind left 28 units, then bear left.", and Guide said
+  "Orb, 13 units on foot: behind left 8 units, then bear right." (beacon bearing
+  -113.6); all matched the route the mesh produces. SCOPED NEGATIVE: from this pocket the scripted walk to Hidden Darkness
+  Gateway could not leave the area round (244,198): pushing the first stretch reached
+  "Wall ahead." within a unit and every trial direction stayed 25-26 units from the gate
+  (Firion's prompt was up at about 2 units, and the collision grid does not model
+  actors). Recorded as an unwalked route there, not as a verified arrival.
+- Prologue field, ch1_field2.state. Guide cycle started "Orb, 27 units behind." (dist
+  26.78, bearing 169.9), then "Orb, 43 units on foot: behind 33 units, then right.",
+  "Orb, 47 units on foot: behind right 7 units, then bear right.", "Orb, 58 units on
+  foot: behind 33 units, then bear right.", "Orb, 61 units on foot: behind 33 units,
+  then bear right.", "Gateway of Good and Evil, 106 units on foot: behind 33 units, then
+  bear right." (kind 2), "Beyond the Continent, 172 units on foot: ...", "Pravoka
+  Gateway, 238 units on foot: ...". WALKED THE GATEWAY: beacon distance 105.6 -> 82.2
+  following the spoken first stretches (the side word and beacon bearing turned with
+  the way); arrived at (146.0, 46.0) where the panel spoke "Gateway of Good and Evil.
+  KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; "Wall ahead."
+  and "Cliff ahead." were said live when she strayed to the mesh's edges. WALKED THE
+  NEAREST ORB: "Orb, 27 units behind." (straight compact), beacon 26.78 -> 1.66, arrived
+  at (100.5, -4.3).
+- Extra map, Chapter 7 field fc_gate.state at (162.9, 316.2): "Frozen Continent, 44 units
+  on foot: left 9 units, then bear left." walked to arrival (134.2, 288.6), beacon
+  44.06 -> 2.05, panel "Frozen Continent. KP Chance: Win within 90 seconds. Rules:
+  Disabled. Skills: Enabled.", with live "Cliff ahead." and "Wall ahead." warnings.
+
+D. HOST TESTS. 28 new checks in Core/dissidia012_adapter_test.cpp around the existing
+field fixture (mesh 150 x 100 with a wall at z 40..44, gap at its west end, player (58,
+20), gate (58, 80)): bending guide route and beacon bearing along the first stretch
+(dist 86 on foot, not straight 60); gap closed by a bad point number -> "no way on foot"
+and straight beacon; water (0x0100) and cliff (0x0D00) face kinds block the same as
+mountain (0x0C00); wall made ground -> compact straight line; full-width wall ->
+unreachable; target inside wall snaps to ground before it ("Gateway, 20 units ahead.");
+target 2 units off the mesh snaps ("92 units right"); target 10 units off the mesh is
+no way on foot; bad face count (20001) and no mesh fail closed to the straight line;
+moving the target re-routes without a mesh change; orb behind wall routes and beacon is
+kind 4, orb inside wall snaps; talk-prompt NPC target routes behind the wall and beacons
+as kind 4; ahead-obstacle warnings for wall ("Wall ahead."), cliff tier ("Cliff ahead.")
+and map edge ("Map edge ahead."), re-armed after stopping, with wall_bump still false at
+warning time. Suite: 3251 passed, 0 failed (3223 before); scripts/test-strength-baseline.txt
+2537 -> 2564; scripts/test-strength-check.py reports 2564 sites (floor 2564).
+
+E. SCOPED NEGATIVES. Field chests, assist characters and Stigma pieces are board pieces,
+not world-map objects: the field exposes no list for them (the old research notes field
+chests in a separate unlocated object list; only gateways, orbs and the current talk
+prompt's NPC object are read), so no such field target is invented. NPC targets exist
+only while the talk prompt is over someone (about 2.8 units). The after-lake.state from
+the card is missing on this machine; the Sage's Path map was verified from other states
+with its exact mesh. Walking to a gateway from ch6_aftertalk's Firion pocket stalled (see
+C). Grid rebuild on changed mesh pointers/counts, fail-closed headers and the route
+cache invalidation are verified on synthetic RAM only; the live runs used one static
+mesh per map. Water and cliff faces are treated as obstacles (and tested by kind), but
+the ahead warning names them only as "Wall ahead." (a ground gap or non-ground cell)
+unless the ground tier is the blocker ("Cliff ahead."); it does not name water
+separately. The guide selection is still an index into the nearest-first list (the
+next card, t_5cc5a062, pins identity and fixes the cycle order).

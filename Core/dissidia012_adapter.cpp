@@ -1051,8 +1051,14 @@ static int32_t g_walkQ[WALK_MAX * WALK_MAX * WALK_TIERS];
 static int g_walkW = 0, g_walkH = 0;
 static float g_walkX0 = 0.0f, g_walkZ0 = 0.0f;
 static uint32_t g_walkKey[5] = { 0, 0, 0, 0, 0 };
+static int g_searchCell = -1;                     // the cell the cached search started from
+static uint32_t g_searchKey[5] = { 0, 0, 0, 0, 0 };
 static const int kStepX[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, kStepZ[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
 static bool WalkCell(int i, int k) { return i >= 0 && k >= 0 && i < g_walkW && k < g_walkH && g_walk[k * g_walkW + i]; }
+// Walkable ground is the 0x2D face class only. Every other kind (0x0C mountains, 0x0D
+// cliffs, 0x01 water, and every other) is an obstacle, and so is every cell no face
+// covers: the search never leaves the ground the grid holds, map edges included.
+static bool FaceIsGround(uint16_t flags) { return (flags >> 8) == GROUND_KIND; }
 static void WalkTriangle(const float* x, const float* y, const float* z)
 {
     float lo = fminf(x[0], fminf(x[1], x[2])), hi = fmaxf(x[0], fmaxf(x[1], x[2]));
@@ -1106,7 +1112,7 @@ static bool WalkGrid(uint32_t wo)
     memset(g_walk, 0, sizeof g_walk);
     for (uint32_t f = 0; f < nf; f++) {
         uint32_t a = faces + FACE_SIZE * f;
-        if ((g_host->read16(g_host->ctx, a) >> 8) != GROUND_KIND) continue;
+        if (!FaceIsGround(g_host->read16(g_host->ctx, a))) continue;
         uint32_t shape = g_host->read16(g_host->ctx, a + 4u), n = shape == 1u ? 3u : shape == 2u ? 4u : 0u;
         float x[4], y[4], z[4];
         bool ok = n > 0;
@@ -1123,6 +1129,7 @@ static bool WalkGrid(uint32_t wo)
         }
     }
     memcpy(g_walkKey, key, sizeof key);
+    g_searchCell = -1;
     return true;
 }
 // The ground cell nearest (x, z), at most SNAP_CELLS away; false when none.
@@ -1168,6 +1175,19 @@ static bool WalkSearch(float x, float z)
             }
         }
     }
+    return true;
+}
+// The search from her cell, kept while the mesh key and the start cell are unchanged: a
+// route to several targets and the beacon every frame reuse the one BFS.
+static bool WalkSearchCached(float x, float z)
+{
+    int si, sk;
+    if (!WalkSnap(x, z, &si, &sk)) return false;
+    int cell = sk * g_walkW + si;
+    if (g_walkW && g_searchCell == cell && !memcmp(g_walkKey, g_searchKey, sizeof g_searchKey)) return true;
+    if (!WalkSearch(x, z)) return false;
+    g_searchCell = cell;
+    memcpy(g_searchKey, g_walkKey, sizeof g_searchKey);
     return true;
 }
 // Whether the straight line between two points stays on the ground at the height the line
@@ -1309,26 +1329,96 @@ static int FieldOrbs(float px, float pz, FieldOrb* out, int cap)
     }
     return got;
 }
-// The beacon's stepped targets: the nearest gateways and orbs, nearest first.
-struct GuideTarget { float dist, ang; bool orb; int key; };
+// The beacon's stepped targets: the nearest gateways, orbs and field NPCs, nearest first.
+// A field NPC is exposed only through the game's own talk prompt (the Cross icon's target
+// object, TALK_TARGET); its position is read from the object's own transform row. There is
+// no readable field chest, assist or Stigma list on the world map: those are board pieces
+// and are not invented here.
+static uint32_t TalkTarget(void);
+static bool TalkName(uint32_t obj, char* out, size_t cap);
+enum GuideKind { kGuideGateway = 0, kGuideOrb = 1, kGuideNpc = 2 };
+struct GuideTarget { float dist, ang; bool orb; int key; int kind; uint32_t obj; float x, z; };
 static const int GUIDE_TARGETS = 16;
+static bool FieldNpcTarget(uint32_t* objOut, float* xOut, float* zOut)
+{
+    uint32_t t = TalkTarget();
+    if (!t) return false;
+    float x = 0, y = 0, z = 0;
+    bool ok = false;
+    for (int i = 0; i < 3 && !ok; i++) ok = FieldRow(t, PL_ROWS[i], &x, &y, &z, true);
+    if (!ok) ok = FieldRow(t, PL_ROWS[1], &x, &y, &z, false);
+    if (!ok) return false;
+    *objOut = t; *xOut = x; *zOut = z;
+    return true;
+}
 static int FieldTargets(float px, float pz, GuideTarget* out, int cap)
 {
     FieldGate g[GATE_MAX];
     int n = FieldGates(px, pz, g, 3);
     int got = 0;
-    for (int i = 0; i < n && got < cap; i++) out[got++] = GuideTarget{ g[i].dist, g[i].ang, false, g[i].key };
+    for (int i = 0; i < n && got < cap; i++)
+        out[got++] = GuideTarget{ g[i].dist, g[i].ang, false, g[i].key, kGuideGateway, 0, g[i].x, g[i].z };
     FieldOrb o[ORB_CAP];
     int m = FieldOrbs(px, pz, o, ORB_CAP);
-    for (int i = 0; i < m && got < cap; i++) out[got++] = GuideTarget{ o[i].dist, o[i].ang, true, o[i].id };
+    for (int i = 0; i < m && got < cap; i++)
+        out[got++] = GuideTarget{ o[i].dist, o[i].ang, true, o[i].id, kGuideOrb, 0, o[i].x, o[i].z };
+    uint32_t obj = 0; float nx = 0, nz = 0;
+    if (FieldNpcTarget(&obj, &nx, &nz)) {
+        bool dup = false;
+        for (int i = 0; i < got && !dup; i++) dup = fabsf(out[i].x - nx) < 0.5f && fabsf(out[i].z - nz) < 0.5f;
+        if (!dup && got < cap) {
+            float d = sqrtf((nx - px) * (nx - px) + (nz - pz) * (nz - pz));
+            out[got++] = GuideTarget{ d, atan2f(nz - pz, nx - px), false, 0, kGuideNpc, obj, nx, nz };
+        }
+    }
     for (int i = 1; i < got; i++)
         for (int j = i; j > 0 && out[j].dist < out[j - 1].dist; j--) { GuideTarget t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }
     return got;
 }
 static bool GateName(int key, char* out, size_t cap);
+static void GuideTargetName(const GuideTarget& t, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (t.kind == kGuideGateway) {
+        if (!GateName(t.key, out, cap) || !out[0]) snprintf(out, cap, "Gateway");
+    } else if (t.kind == kGuideOrb) {
+        snprintf(out, cap, "Orb");
+    } else {
+        char n[64];
+        if (TalkName(t.obj, n, sizeof n) && n[0]) snprintf(out, cap, "%s", n);
+        else snprintf(out, cap, "Someone");
+    }
+}
+// The route to a guide target, kept while the mesh, her cell and the target are unchanged;
+// the beacon asks every frame and only searches again when one of those moves. False when
+// the mesh can't be read or the target can't be reached (the caller tells them apart).
+struct GuideRouteCache { bool valid; uint32_t key[5]; int cell, kind, keyId; float tx, tz; FieldRoute rt; };
+static GuideRouteCache g_guideRoute = {};
+static bool FieldGuideRoute(uint32_t wo, float x, float z, const GuideTarget& t, FieldRoute* out)
+{
+    if (!wo || !WalkGrid(wo) || !WalkSearchCached(x, z)) { g_guideRoute.valid = false; return false; }
+    int cell = g_searchCell;
+    if (g_guideRoute.valid && g_guideRoute.cell == cell && g_guideRoute.kind == t.kind &&
+        g_guideRoute.keyId == t.key && g_guideRoute.tx == t.x && g_guideRoute.tz == t.z &&
+        !memcmp(g_guideRoute.key, g_walkKey, sizeof g_walkKey)) { *out = g_guideRoute.rt; return true; }
+    FieldRoute r;
+    bool ok = WalkRoute(x, z, t.x, t.z, &r);
+    if (ok) {
+        g_guideRoute.valid = true;
+        memcpy(g_guideRoute.key, g_walkKey, sizeof g_walkKey);
+        g_guideRoute.cell = cell; g_guideRoute.kind = t.kind; g_guideRoute.keyId = t.key;
+        g_guideRoute.tx = t.x; g_guideRoute.tz = t.z; g_guideRoute.rt = r;
+        *out = r;
+    } else g_guideRoute.valid = false;
+    return ok;
+}
 static int g_guideIdx = -1;
 // Guide (R3): step through the nearby interactables, the Another Road convention. The field
-// beacon follows the selected one, pan by bearing and pulse by distance.
+// beacon follows the selected one, pan by bearing and pulse by distance. The way on foot
+// comes from the field's own collision mesh, the same route Where Am I speaks: its length,
+// the first stretch's side and length and the turn after it; a straight way stays compact.
+// A target the mesh can't reach keeps its straight line and adds "no way on foot". With no
+// readable mesh the line is the straight compass reading as before.
 static void GuideOnField(void)
 {
     float x, y, z; int cx, cy;
@@ -1337,12 +1427,26 @@ static void GuideOnField(void)
     int n = FieldTargets(x, z, t, GUIDE_TARGETS);
     if (!n) { g_guideIdx = -1; SayLine("No interactables nearby.", oga::Priority::High); return; }
     g_guideIdx = (g_guideIdx + 1) % n;
-    char name[96] = "", line[256];
-    if (!t[g_guideIdx].orb) GateName(t[g_guideIdx].key, name, sizeof name);
+    const GuideTarget& tg = t[g_guideIdx];
+    char name[96], line[320];
+    GuideTargetName(tg, name, sizeof name);
     float cam = 0.0f;
     bool dir = FieldHeading(&cam);
-    snprintf(line, sizeof line, "%s, %d units%s%s.", t[g_guideIdx].orb ? "Orb" : name[0] ? name : "Gateway",
-             (int) (t[g_guideIdx].dist + 0.5f), dir ? " " : "", dir ? FieldSide(t[g_guideIdx].ang - cam) : "");
+    uint32_t wo = FieldWorld();
+    bool mesh = wo && WalkGrid(wo) && WalkSearchCached(x, z);
+    FieldRoute rt;
+    bool routed = mesh && FieldGuideRoute(wo, x, z, tg, &rt);
+    if (routed && rt.bend) {
+        snprintf(line, sizeof line, "%s, %d units on foot: %s%s%d units, then %s.", name,
+                 (int) (rt.len + 0.5f), dir ? FieldSide(rt.ang - cam) : "", dir ? " " : "",
+                 (int) (rt.leg + 0.5f), FieldTurn(rt.turn));
+    } else if (routed) {
+        snprintf(line, sizeof line, "%s, %d units%s%s.", name, (int) (rt.len + 0.5f),
+                 dir ? " " : "", dir ? FieldSide(rt.ang - cam) : "");
+    } else {
+        snprintf(line, sizeof line, "%s, %d units%s%s%s.", name, (int) (tg.dist + 0.5f),
+                 dir ? " " : "", dir ? FieldSide(tg.ang - cam) : "", mesh ? ", no way on foot" : "");
+    }
     SayLine(line, oga::Priority::High);
 }
 static void FillFieldBeacon(oga::CueSnapshot* out)
@@ -1353,15 +1457,21 @@ static void FillFieldBeacon(oga::CueSnapshot* out)
     GuideTarget t[GUIDE_TARGETS];
     int n = FieldTargets(x, z, t, GUIDE_TARGETS);
     if (n <= 0 || g_guideIdx < 0 || g_guideIdx >= n) return;
+    const GuideTarget& tg = t[g_guideIdx];
     float cam = 0.0f;
     bool dir = FieldHeading(&cam);
-    float rel = t[g_guideIdx].ang - cam;
+    uint32_t wo = FieldWorld();
+    FieldRoute rt;
+    bool routed = wo && WalkGrid(wo) && WalkSearchCached(x, z) && FieldGuideRoute(wo, x, z, tg, &rt);
+    float ang = routed ? rt.ang : tg.ang;
+    float dist = routed ? rt.len : tg.dist;
+    float rel = ang - cam;
     float deg = -rel * 180.0f / 3.14159265f;   // clockwise positive: 90 is to the right
     while (deg > 180.0f) deg -= 360.0f;
     while (deg < -180.0f) deg += 360.0f;
     out->field = true;
-    out->kind = t[g_guideIdx].orb ? 4 : 2;    // 4 an interactable (orb), 2 a destination (gateway)
-    out->dist = t[g_guideIdx].dist;
+    out->kind = tg.kind == kGuideGateway ? 2 : 4;    // 2 a destination (gateway), 4 an interactable
+    out->dist = dist;
     out->bearing_deg = deg;
     out->heading_live = dir;
     out->elevation = 0;
@@ -1604,6 +1714,48 @@ static void WallBumpFrame(void)
     if (++g_bumpStuck >= BUMP_REPEAT) g_bumpStuck = 0;
 }
 
+// Obstacles ahead on the walking line: a non-ground face (wall, mountain, cliff face or
+// water) or a gap in the mesh within a few steps of where she is walking, said once per
+// approach, separately from the wall-bump thud (which only sounds once she is already
+// stuck). The walking direction is her own recent motion, so camera turns don't confuse it;
+// a ground cell more than GROUND_STEP away in height is a cliff, and leaving the mesh's
+// bounds is the map edge. Silent with no readable mesh.
+static const float AHEAD_RANGE = 4.0f, AHEAD_STEP = 0.5f;
+static float g_aheadX[BUMP_WINDOW], g_aheadZ[BUMP_WINDOW];
+static int g_aheadPush = 0, g_aheadKind = 0;
+static bool g_aheadSaid = false;
+static void ObstacleAheadFrame(void)
+{
+    uint32_t pl = FieldPlayer();
+    if (!pl || BoardCtrlState() != CTRL_WALK || TalkLive() || !g_pose.trusted) { g_aheadSaid = false; g_aheadKind = 0; return; }
+    float x, y, z; int cx, cy;
+    if (!FieldPose(&x, &y, &z, &cx, &cy) || !g_pose.trusted) { g_aheadSaid = false; g_aheadKind = 0; return; }
+    int slot = g_aheadPush % BUMP_WINDOW;
+    bool full = g_aheadPush >= BUMP_WINDOW;
+    float dx = x - g_aheadX[slot], dz = z - g_aheadZ[slot];
+    g_aheadX[slot] = x; g_aheadZ[slot] = z;
+    if (g_aheadPush < 1000000) g_aheadPush++;
+    if (!full) return;
+    if (sqrtf(dx * dx + dz * dz) < 0.4f) { g_aheadSaid = false; g_aheadKind = 0; return; }
+    float ang = atan2f(dz, dx);
+    uint32_t wo = FieldWorld();
+    if (!wo || !WalkGrid(wo)) { g_aheadSaid = false; g_aheadKind = 0; return; }
+    int hitKind = 0;
+    for (float d = 0.5f; d <= AHEAD_RANGE && !hitKind; d += AHEAD_STEP) {
+        int i = (int) floorf(x + cosf(ang) * d - g_walkX0), k = (int) floorf(z + sinf(ang) * d - g_walkZ0);
+        if (i < 0 || k < 0 || i >= g_walkW || k >= g_walkH) { hitKind = 3; break; }
+        int c = k * g_walkW + i;
+        if (!g_walk[c]) { hitKind = 1; break; }
+        bool near = false;
+        for (uint8_t j = 0; j < g_walk[c] && !near; j++) near = fabsf(g_walkY[c * WALK_TIERS + j] - y) <= GROUND_STEP;
+        if (!near) hitKind = 2;
+    }
+    if (!hitKind) { g_aheadSaid = false; g_aheadKind = 0; return; }
+    if (g_aheadSaid && g_aheadKind == hitKind) return;
+    g_aheadSaid = true; g_aheadKind = hitKind;
+    SayLine(hitKind == 1 ? "Wall ahead." : hitKind == 2 ? "Cliff ahead." : "Map edge ahead.", oga::Priority::Normal);
+}
+
 static void SayField(bool high)
 {
     float x, y, z; int cx, cy;
@@ -1625,7 +1777,7 @@ static void SayField(bool high)
     FieldRoute rt[GATE_MAX];
     bool reach[GATE_MAX];
     uint32_t wo = FieldWorld();
-    bool routes = n > 0 && wo && WalkGrid(wo) && WalkSearch(x, z);
+    bool routes = n > 0 && wo && WalkGrid(wo) && WalkSearchCached(x, z);
     for (int i = 0; i < n; i++) reach[i] = routes && WalkRoute(x, z, g[i].x, g[i].z, &rt[i]);
     if (routes)
         for (int i = 1; i < n; i++)
@@ -12119,7 +12271,7 @@ static void OnFrame(void)
     WallBumpFrame();
     if (BoardFrame()) return;         // gateway board mode owns its frames
     if (BattleFrame()) return;        // a live fight owns its frames
-    if (FieldPlayer()) { MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
+    if (FieldPlayer()) { ObstacleAheadFrame(); MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
     g_gwSaid = -1;
     g_guideIdx = -1;
     StoryFrame();
