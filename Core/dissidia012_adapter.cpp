@@ -1757,9 +1757,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C2Wraith18Crystal, kPiece13C2Youth13Crystal, kPiece13C2Youth13CrystalB, kPiece13C2Stalwart18Crystal,
                         kPiece13C2Girl18CrystalW,
                         kPiece13C3Girl7Lunar, kPiece13C3Harlequin7SoS, kPiece13C3Youth4SoS, kPiece13C3Pirate4Lunar,
-                        kPiece13C3Girl4Cradle, kPiece13C3Pirate4Wod, kPiece13C3Harlequin7Wod, kPiece13C3Dragoon7Cradle };
+                        kPiece13C3Girl4Cradle, kPiece13C3Pirate4Wod, kPiece13C3Harlequin7Wod, kPiece13C3Dragoon7Cradle,
+                        kPiece13C3SolLiegeman7Crystal, kPiece13C3SolKnight7Ocs, kPiece13C3SolChampion7Ocs,
+                        kPiece13C3SolStalwart7Crystal, kPiece13C3SolWanderer7Crystal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[194] = {
+static const BoardPieceInfo kBoardPieces[199] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2186,6 +2188,22 @@ static const BoardPieceInfo kBoardPieces[194] = {
       "Lv 7. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
     { "Delusory Dragoon", "Delusory Dragoon", "Lv 7. Battle stage: Orphan's Cradle",
       "Lv 7. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    // Chapter 3's Solitude and Treachery (live 2026-12-27; the field gate key 81). Its disc
+    // set, entry disc 21 and Stigma 20 match Scenario 012's Chapter 7 Solitude and Treachery
+    // exactly, and that board's piece texts were spoken over it until the 013 def was
+    // added, so the piece models are the signature and the 013 def sits before kSolitudeDef.
+    // Every prompt line takes the board's own KP chance (BRV Break within 60 sec, read on
+    // the prompt's top-left panel).
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 7. Battle stage: Crystal Tower",
+      "Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 7. Battle stage: Old Chaos Shrine",
+      "Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 7. Battle stage: Old Chaos Shrine",
+      "Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "False Stalwart", "False Stalwart", "Lv 7. Battle stage: Crystal Tower",
+      "Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 7. Battle stage: Crystal Tower",
+      "Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3435,7 +3453,44 @@ static const BoardDisc kCh3FrozenDiscs[19] = {
 };
 static const BoardPieceSig kCh3FrozenSig[3] = { { 2, "enemy02" }, { 12, "enemy01" }, { 24, "enemy04" } };
 static const BoardDef kCh3Frozen13Def = { kCh3FrozenDiscs, 19, 21, 3, kCh3FrozenSig, 3 };
-static const BoardDef* const kKnownBoards[46] = { &kCh2FirstDef, &kCh3Frozen13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
+// Chapter 3's Solitude and Treachery (live 2026-12-27; the field gate key 81, the gate
+// reached after Frozen Continent). Its disc set, entry 21 and Stigma 20 are Scenario 012's
+// Chapter 7 Solitude and Treachery exactly; the 013 board's own battles differ (measured:
+// the VS and Opponent Info screens named Imitation Liegeman Lv 7 at Crystal Tower, not the
+// prompt text of 012's board), and its KP chance is BRV Break within 60 sec where 012's is
+// Win within 90 seconds. 19 discs, entry 21 at (-14,-4), Stigma on 20 at (-18,-4).
+// Imitation Liegeman Lv 7 (Crystal Tower) on 3 -- the piece ran two battles, the second
+// Delusory Knight Lv 7 (Old Chaos Shrine), consumed after both; Imaginary Champion Lv 7
+// (Old Chaos Shrine) on 5; Delusory Knight Lv 7 (Old Chaos Shrine) on 12; False Stalwart
+// Lv 7 (Crystal Tower) on 32; Fallacious Wanderer Lv 7 (Crystal Tower) on 43; chest on 6
+// (50 gil); Emblem on 13 (Initial BRV 0 for both fighters) and on 33 (magic critical rate
+// up), both named from the board pak's own text. The Stigma's scene ends with "Level
+// finished." and returns to the field at (210,308) with Gateway of Melting Snows and
+// Ryukahn Gateway open.
+static const BoardDisc kCh3SolitudeDiscs[19] = {
+    { 3, nullptr, -6, -12, kPiece13C3SolLiegeman7Crystal },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPiece13C3SolChampion7Ocs },
+    { 6, nullptr, 6, -12, kPieceChest },
+    { 12, nullptr, -10, -8, kPiece13C3SolKnight7Ocs },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceStigma },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C3SolStalwart7Crystal },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPiece13C3SolWanderer7Crystal },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 46, nullptr, 6, 4, kPieceNone },
+};
+static const BoardPieceSig kCh3SolitudeSig[3] = { { 3, "enemy01" }, { 12, "enemy02" }, { 43, "enemy04" } };
+static const BoardDef kCh3Solitude13Def = { kCh3SolitudeDiscs, 19, 21, 20, kCh3SolitudeSig, 3 };
+static const BoardDef* const kKnownBoards[47] = { &kCh2FirstDef, &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -12074,11 +12129,11 @@ const Adapter kDissidia012 = {
     "Scenario 013 (Light to All) reads its chapter cards with every lead "
     "character's name and level and its difficulty; its Prologue board, Chapter "
     "1's five boards, all five of Chapter 2's boards (through the Seasonless "
-    "Gateway's Cloud of Darkness, the chapter's end) and Chapter 3's first two "
-    "boards (its opening board and Frozen Continent) are tabled, with every "
-    "battle prompt, chest and finish. Chapter 2's Gateway to the Shrine could not "
-    "be entered, and Chapter 3 from Solitude and Treachery on and Chapters 4 and "
-    "5 are not tabled yet.",
+    "Gateway's Cloud of Darkness, the chapter's end) and Chapter 3's first three "
+    "boards (its opening board, Frozen Continent and Solitude and Treachery) are "
+    "tabled, with every battle prompt, chest and finish. Chapter 2's Gateway to "
+    "the Shrine could not be entered, and Chapter 3 from Gateway of Melting Snows "
+    "on and Chapters 4 and 5 are not tabled yet.",
 };
 
 } // namespace oga

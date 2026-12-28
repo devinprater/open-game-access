@@ -21113,3 +21113,37 @@ line; each request field missing (size, game code, result, name, mode 4, mode 7 
 and a null host verb staying silent; and the Options witness still working with no host
 verb. Suite: 3166 passed, 0 failed; scripts/test-strength-baseline.txt bumped 2453 ->
 2480 (count 2480). audit-adapter-speech.py --check: 0 violations.
+
+
+## Addendum 152 (continued): Chapter 3's Solitude and Treachery (t_a7e93303)
+
+K. SOLITUDE AND TREACHERY (kCh3Solitude13Def; field gate key 81 at (211.98,307.01), the
+second Chapter 3 gate, opened after Frozen Continent). The field gate panel read "Solitude
+and Treachery. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled." Its
+disc set, entry disc 21 at (-14,-4) and Stigma on disc 20 at (-18,-4) are Scenario 012's
+Chapter 7 Solitude and Treachery exactly, and because the 013 def did not exist the first
+live walk was read with 012's table over it: the reader spoke 012's prompts ("Ephemeral
+Vision - Lv 4 ... KP chance: Win within 90 seconds") while the game's own prompt panel and
+VS screen named different enemies, and the prompt's top-left panel read "KP BRV Break within
+60 sec" (prompt screenshot of disc 12; the prompt box itself read "Delusory Knight, Lv 7,
+BATTLE STAGE Old Chaos Shrine"). The 013 def is therefore identified by piece models
+(enemy01 on 3, enemy02 on 12, enemy04 on 43), listed before kSolitudeDef, and carries its
+own prompt lines. 19 discs, entry 21, Stigma 20. Imitation Liegeman Lv 7 (Crystal Tower) on
+3 -- the piece ran two battles, the second Delusory Knight Lv 7 (Old Chaos Shrine, "Foe
+Dark Knight form"), consumed after both; Imaginary Champion Lv 7 (Old Chaos Shrine) on 5;
+Delusory Knight Lv 7 (Old Chaos Shrine) on 12; False Stalwart Lv 7 (Crystal Tower) on 32;
+Fallacious Wanderer Lv 7 (Crystal Tower) on 43; chest on 6 (50 gil); Emblem on 13 ("Initial
+bravery for both fighters set to 0 at start of battle" in the board pak) and on 33 (magic
+critical rate up). KP chance BRV Break within 60 sec on every prompt. The Stigma's scene
+read "Level finished." and returned to the field at (210,308) with Gateway of Melting Snows
+(60 on foot), Solitude and Treachery (still open) and Ryukahn Gateway (97 on foot) listed.
+Every VS and Opponent Info read live: Imitation Liegeman Lv 7 (HP 1364, CP 337, Bravery 200,
+Attack 18, Defense 21, Luck 13, Knight Helm); Delusory Knight Lv 7 (HP 1364, CP 337, Bravery
+200, Attack 16, Defense 19, Luck 13, Knight Helm); Imaginary Champion Lv 7 (HP 1364, CP 337,
+Bravery 200, Attack 18, Defense 20, Luck 13, Barbut); False Stalwart Lv 7 (HP 1364, CP 337,
+Bravery 200, Attack 18, Defense 21, Luck 13, Barbut); Fallacious Wanderer Lv 7 (HP 1364, CP
+356, Bravery 200, Attack 17, Defense 20, Luck 13, Barbut).
+
+Host checks: entry line, five battle prompts, Stigma, chest, and the models-cleared
+fall-through to 012's Solitude table. Suite 3175 passed, 0 failed. kKnownBoards 47,
+kBoardPieces 199.

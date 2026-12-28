@@ -2770,6 +2770,43 @@ int main(){
     for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
     ram[0x08b83714+0x68]=2; a->on_frame(); }
   }
+  // Chapter 3's Solitude and Treachery (19 discs, entry 21 at (-14,-4), Stigma 20 at
+  // (-18,-4)); 012's Chapter 7 board shares the disc set and Stigma, so the models pick
+  // the 013 def and the 013 prompt lines.
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {3,4,5,6,12,13,15,20,21,22,23,25,32,33,35,43,44,45,46}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // entry 21 at (-14,-4)
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // Stigma 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,3,"enemy01"); model(1,3,5,"enemy00"); model(2,3,12,"enemy02"); model(3,3,32,"enemy05"); model(4,3,43,"enemy04");
+    model(5,6,6,"tbox01"); model(6,7,20,"step");
+    for (int i=7;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: Stigma of Chaos on disc 20. Right: disc 22, empty. Up: nothing. Down: nothing.","s13 ch3 solitude entry");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Imitation Liegeman \u2014 Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude liegeman prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*5u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude champion prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*32u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude stalwart prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Fallacious Wanderer \u2014 Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude wanderer prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 solitude stigma prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*6u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 solitude chest prompt");
+    // models cleared: the same board falls through to 012's Solitude and Treachery table.
+    for (int i=0;i<7;i++) { uint32_t d=DF+0xf0*i; for (int b=0;b<4;b++) ram.erase(d+b); }
+    ram[0x08b83714+0x68]=2; a->on_frame();   // leave, so the next entry re-identifies
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
+    ram[0x08b83714+0x68]=20; a->on_frame();
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Ephemeral Vision \u2014 Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 solitude falls to 012 table");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.
