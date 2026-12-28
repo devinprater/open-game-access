@@ -2928,6 +2928,58 @@ int main(){
     for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
     ram[0x08b83714+0x68]=2; a->on_frame();
   }
+  // Chapter 4's first board (the chapter opens on it; entry 4 at (-2,-12), Stigma 1).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,4,10,11,13,14,15,16,20,24,30,31,32,33,34,42,44,45}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*4]=0xC0000000u; ram[0x095cd570+0x40*4+8]=0xC1400000u;     // entry 4 at (-2,-12)
+    ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;     // Stigma 1 at (-14,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,1,"step"); model(1,3,11,"enemy03"); model(2,3,15,"enemy00"); model(3,3,34,"enemy06"); model(4,3,44,"enemy04");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=4; ram[0x095d123c]=0x08b82a30u+8u*4u; ram[0x095cd410]=0x08b82a30u+8u*4u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 4, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 14, empty.","s13 ch4 first board entry");
+    ram[0x095cd410]=0x08b82a30u+8u*15u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 3. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first thief prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 3. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first gunner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first flash prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch4 first stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 4's Gateway to the Shore (entry 22 at (-10,-4), Stigma 1 at (-14,-12)).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,10,11,14,20,22,23,30,31,32,33,34,36,41,42,43,51}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry 22 at (-10,-4)
+    ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;     // Stigma 1 at (-14,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,1,"step"); model(1,3,11,"enemy03"); model(2,3,20,"enemy01"); model(3,3,34,"enemy02"); model(4,3,41,"enemy00");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 22, the entry disc. Left: nothing. Right: disc 23, empty. Up: nothing. Down: disc 32, empty.","s13 ch4 shore entry");
+    ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore soldier prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore youth prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch4 shore stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.

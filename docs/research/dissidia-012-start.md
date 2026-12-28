@@ -21224,6 +21224,23 @@ and equipment line quoted in the code comments was read off those screens.
    gil); Cloud assist on 36; Emblems 22 Initial BRV 0 (both), 34 Initial BRV Boost, 35
    KP +1. See section M for its live walk.
 
+M1. CRESCENT LAKE'S FINISH: the ??? piece on 55 plays a Kefka dialogue first ("Hello, my
+pretty!", "Oh! Another treat for me? You shouldn't have!", "Kefka! What have you done to
+the boy?", "Who cares about that whelp?", "So how about it? Are you ready to come with me
+and destroy the world?", "I am not like you.", "Oh, but you are!", "No use acting
+holier-than-thou.", "You know you'll hurt more people when you lose control again!", "I've
+found a future that I want to protect.", "No matter how strong my powers become..."), then
+the VS and Opponent Info for KEFKA, level 20 (HP 3282, CP 369, Bravery 363, Attack 35,
+Defense 36, Luck 20, Rod 1 of 4; the VS stage line was not captured), his battle (won),
+and the chapter's closing scenes ("You were such an excellent puppet.", "I won't let you
+destroy anymore!", "This is not for you to decide.", "What they must know is true
+darkness...", "Your wish shall be granted...", "I will extinguish all light!", "Cosmos!",
+"The world is unchanging.", "Powerless beings... Fall into the shadows of despair...",
+"and begone."), then the chapter select card "Chapter 3 - The Chosen Path, 4 of 12. Terra
+Branford, Lv 100. Difficulty: 2 of 5" and its play box, and pressing Cross there restarts
+Chapter 3. So CHAPTER 3 IS COMPLETE: every board from its opening board through Crescent
+Lake Gateway's Kefka, the chapter's ending and the return to the chapter select.
+
 M. LIVE FIXES FOUND WHILE WALKING THESE BOARDS.
 
 - A board returned to after a fight announced its disc only when the identified board
@@ -21254,4 +21271,102 @@ offer left open on a DIFFERENT neighbouring disc is engaged (or cancelled) befor
 and the VS loop presses Cross past the last Opponent Info page ("Cross to start") instead
 of waiting for a "Your HP" line some stages never speak - the old loop idled inside a live
 battle while the foe attacked, losing two fights this session.
+
+
+## Addendum 152 (continued): Chapter 4 through Gateway to the Shore, and the scoped negatives
+
+O. CHAPTER 4 - GUIDANCE OF THE MOON (Cecil Harvey). Started from the 100% save's chapter
+select (scen4.state, Right x4), card row "Chapter 4 - Guidance of the Moon, 5 of 12. Cecil
+Harvey, Lv 100. Difficulty: 2 of 5", play box "Chapter 4 - Guidance of the Moon. Cecil
+Harvey, Lv 100. [Bonus Line: Lv 2] Play this story? Yes". Opening captions and narration
+("Cecil, Tidus, and Firion continue on their journey after Cloud's departure.", "Together
+they go, yet each holds his own; even their hearts are in different places..."), the
+Golbez scene ("You seem to be in a pensive mood, Cecil." / "Brother!" / "Lose yourself in
+the fog of doubt and reverie, and you will never reach the crystal." ... "If you want to
+know the secret of the crystal, follow my shadow."; Tidus and Firion: "Cecil, this is hard
+for me to say... but lower your guard and the darkness may lead you to a trap.", "Let's
+go. Tidus is getting impatient."), the narration card ("The power of darkness and the power
+of light. Within the knight Cecil dwells two opposite powers." ... "As the seeds of
+misgiving take root in his heart, a shadow approaches.") and the tutorial tips ("Cecil is a
+slow-growing character, but can freely change jobs during battle.", "Aerial HP attacks
+change him to a paladin, while ground attacks make him a dark knight.", "The character in
+your control has changed. Check equipment in the customization menu."). The chapter then
+opens DIRECTLY on its first board (ctrl state 21, entry disc 4):
+
+1. Chapter 4's first board (kCh4First13Def; no field gate). 18 discs [1,4,10,11,13,14,15,
+   16,20,24,30,31,32,33,34,42,44,45], entry 4 at (-2,-12), Stigma on 1 at (-14,-12).
+   Delusory Knight Lv 3 (Empyreal Paradox) on 15 (VS: HP 1121, CP 332, Bravery 107, Attack
+   12, Defense 13, Luck 11, Accessories Cursed Ring 1 of 1, Effect Defense -50%);
+   Capricious Thief Lv 8 (Old Chaos Shrine) on 34 (HP 1424, CP 338, Bravery 244, Attack 16,
+   Defense 10, Luck 14, Cracked Shield 1 of 2; win read "KP awarded!"); Transient Gunner
+   Lv 3 (Planet's Core) on 11 (HP 1121, CP 332, Bravery 107, Attack 14, Defense 13, Luck 11,
+   Cursed Ring; "KP awarded!"); Fleeting Flash Lv 8 (Old Chaos Shrine) on 44 (HP 1424, CP
+   338, Bravery 244, Attack 17, Defense 11, Luck 14, Cracked Shield 1 of 2); the Firion
+   assist on 42 (spoken "Firion - Assist Character"); Emblem on 14 (Initial BRV Boost);
+   chest on 45 (500 gil). KP chance Win within 90 seconds (prompt panel). Beating a piece
+   read "I am pained as well..." as the victory line. The Stigma on 1 played the Golbez
+   scene ("You are quite the thespian, Golbez. So, do you think we can lure him in?" / "Not
+   to worry. I know my brother. His faith is easily won." / "Good. I am counting on you."),
+   "Level finished.", then the field at (317.4,93.4) with Tidus, Firion and Cecil ("We head
+   for the southern isle, then the land of discord...in hopes of gaining our crystals." /
+   "Yeah! Stay on the offensive! My favorite way of playing!" / "Ardor is good, but we must
+   be vigilant. You never know what might come at you." / "(My brother headed for the
+   ancient volcano... Are we getting any closer to our crystals?)").
+
+2. Gateway to the Shore (kCh4Shore13Def; field gate key 64 at (331.46,125.99); gate panel
+   "Gateway to the Shore. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills:
+   Enabled."). 17 discs [1,10,11,14,20,22,23,30,31,32,33,34,36,41,42,43,51], entry 22 at
+   (-10,-4), Stigma on 1 at (-14,-12). Delusory Knight Lv 8 (Old Chaos Shrine) on 20 (HP
+   1424, CP 338, Bravery 222, Attack 17, Defense 12, Luck 14, Cracked Shield 1 of 2; win
+   read "Sneak Attack initialized!"); Counterfeit Youth Lv 8 (Empyreal Paradox) on 11 (HP
+   1424, CP 357, Bravery 244, Attack 15, Defense 11, Luck 14, Cracked Shield 1 of 2); Imaginary
+   Soldier Lv 8 (Old Chaos Shrine) on 34 (HP 1, CP 338, Bravery 264, Attack 18, Defense 12,
+   Luck 14, Cracked Shield 1 of 3; win read "A rank accessory created!"); Phantasmal Girl Lv
+   8 (Empyreal Paradox) on 41 (HP 1424, CP 338, Bravery 244, Attack 19, Defense 10, Luck 14,
+   Cracked Shield 1 of 2); the Tidus assist on 42 (spoken "Tidus - Assist Character");
+   Emblem on 30 (Physical Critical Rate Up, from the board pak's live text) and 32; Stigma
+   on 1. Entry scene: "Let's blow through this gateway... Um, Cecil?" / "-My apologies. I
+   was thinking to myself. Let us proceed with haste." KP chance BRV Break within 60 sec
+   (gate panel and prompt panels).
+
+P. SCOPED NEGATIVES (the method for each is stated so the next session can judge it):
+
+- Chapter 4 from Gateway to the Shore's disc 41 fight onward is NOT finished. On 2026-12-28
+  the board was walked as far as disc 41: discs 20 (Delusory Knight), 11 (Counterfeit
+  Youth) and 34 (Imaginary Soldier) were beaten, the board state was saved at grid 31 in
+  the live battle with Phantasmal Girl Lv 8 (Empyreal Paradox) at HP 7053 of 11299 for
+  Cecil, and that fight did not complete: the neutral-attack mash and foe_bot both failed
+  to land hits on that foe (it kept 12-20 units away; foe_bot read distance 12.7-19.6 over
+  rotations and the fight timed out without a Victory or Defeat line). The fight is a
+  harness/gameplay limit for a ranged manikin on Empyreal Paradox, not a reader defect: the
+  VS, Opponent Info and battle HUD lines for it all spoke. What remains in Chapter 4: that
+  fight, the Stigma on 1 and its scene, the rest of the field (gates beyond key 64), any
+  further boards, the chapter's story battles, the chapter clear/unlock card, and Chapter
+  4's quicksave path. Board tables exist for the two boards tabled; no other Chapter 4
+  board was entered.
+- Chapter 5 - ENTRUSTED POWER (Tidus, card row "Chapter 5 - Entrusted Power, 6 of 12. Tidus,
+  Lv 100. Difficulty: 3 of 5") was NOT started: its card was only read from the chapter
+  select list (rights x5 from scen4.state). No Chapter 5 board, field, gate, battle or
+  scene was entered or tabled.
+- Chapter 2's Gateway to the Shrine (key 254) stays as the earlier scoped negative
+  (addendum 152J): its panel reads "Gateway to the Shrine. KP Chance: BRV Break within 90
+  seconds." but no entry route was found from the Chapter 2 field, and Chapter 2 ended at
+  Seasonless Gateway's Cloud of Darkness without it.
+- Unreachable pieces recorded as such: Gateway of Melting Snows discs 40 and 44, Ryukahn
+  Gateway disc 10 (kPieceNone, identity unmeasured). These are unreachable through the
+  board's own layout; their discs have no neighbour in the live set even after the late
+  discs turned on.
+
+Q. CORE FIX (Core/psp_core.cpp). psp_save_state() treated PPSSPP's save-state callback as
+complete the moment the status line arrived, and a tight Process() loop (600 iterations, no
+wait) could return before PPSSPP's save-state worker finished writing, leaving a
+half-written state. It now waits for the callback (up to ~20 s, 1 ms per Process() tick) and
+returns success only when the callback reported SUCCESS. This is what the harness's state
+saves rely on.
+
+R. HOST TESTS. New checks this session: Chapter 3's Melting Snows/Ryukahn/True Intent/
+Crescent Lake boards (entry, prompts, late discs, finishes), Chapter 4's first board and
+Gateway to the Shore (entry, every prompt including Counterfeit Youth on 11, Stigmas), and
+the talk-prompt flicker. Suite 3215 passed, 0 failed; scripts/test-strength-check.py PASS
+(baseline 2529); kKnownBoards 53, kBoardPieces 222.
 

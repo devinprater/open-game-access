@@ -22,7 +22,9 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Common/Common.h"
@@ -751,12 +753,20 @@ bool psp_save_state(PspCore *core, const char *path)
 {
     if (!core || !core->booted || !path || !*path) return false;
     bool done = false;
+    bool ok = false;
     SaveState::Save(Path(path), -1, [&](SaveState::Status status, std::string_view, std::string_view) {
-        done = (status == SaveState::Status::SUCCESS);
+        ok = (status == SaveState::Status::SUCCESS);
+        done = true;
     });
-    for (int i = 0; i < 600 && !done; i++) SaveState::Process();
+    // The file write runs on PPSSPP's save-state worker, and its completion only lands
+    // after a Process() call; a tight loop can finish before the worker does, leaving the
+    // state half-written. Wait up to ~20 s for the callback before giving up.
+    for (int i = 0; i < 20000 && !done; i++) {
+        SaveState::Process();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     if (!done) SetError(core, "Could not save the game state.");
-    return done;
+    return done && ok;
 }
 
 uint32_t psp_list_saves(PspCore *core, char *buf, uint32_t cap)

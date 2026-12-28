@@ -1783,9 +1783,13 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C3TiGunner18Phantom, kPiece13C3TiHarlequin13Pand, kPiece13C3TiYouth18Phantom,
                         kPiece13C3TiReaper13Ocs,
                         kPiece13C3ClWitch18Ocs, kPiece13C3ClHarlequin13Phantom, kPiece13C3ClDragoon13Cradle,
-                        kPiece13C3ClGirl18Phantom };
+                        kPiece13C3ClGirl18Phantom,
+                        kPiece13C4FirstKnight3Empyreal, kPiece13C4FirstThief8Ocs,
+                        kPiece13C4G1Knight8Ocs, kPiece13C4G1Soldier8Ocs, kPiece13C4G1Girl8Empyreal,
+                        kPiece13C4FirstGunner3Core, kPiece13C4FirstFlash8Ocs,
+                        kPiece13C4G1Youth8Empyreal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[214] = {
+static const BoardPieceInfo kBoardPieces[222] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2284,6 +2288,39 @@ static const BoardPieceInfo kBoardPieces[214] = {
       "Lv 13. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
     { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Phantom Train",
       "Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 4's first board (live 2026-12-28; the chapter opens
+    // directly on it at ctrl state 21 after the card, the play box, the opening narration
+    // "Cecil, Tidus, and Firion continue on their journey after Cloud's departure." and the
+    // Golbez scene). Delusory Knight Lv 3 (Empyreal Paradox) on 15; Capricious Thief Lv 8
+    // (Old Chaos Shrine) on 34; KP chance Win within 90 seconds (prompt panel).
+    { "Delusory Knight", "Delusory Knight", "Lv 3. Battle stage: Empyreal Paradox",
+      "Lv 3. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 8. Battle stage: Old Chaos Shrine",
+      "Lv 8. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    // Order below MUST follow the piece enum: FirstKnight, FirstThief, G1Knight,
+    // G1Soldier, G1Girl, FirstGunner, FirstFlash.
+    // Chapter 4's Gateway to the Shore (live 2026-12-28; field gate key 64 at
+    // (331.46,125.99); the gate panel read "Gateway to the Shore. KP Chance: BRV Break within
+    // 60 sec. Rules: Enabled. Skills: Enabled."). Delusory Knight Lv 8 (Old Chaos Shrine) on
+    // 20; Imaginary Soldier Lv 8 (Old Chaos Shrine) on 34; Phantasmal Girl Lv 8 (Empyreal
+    // Paradox) on 41; the enemy03 on 11 is tabled kPieceNone until fought.
+    { "Delusory Knight", "Delusory Knight", "Lv 8. Battle stage: Old Chaos Shrine",
+      "Lv 8. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 8. Battle stage: Old Chaos Shrine",
+      "Lv 8. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 8. Battle stage: Empyreal Paradox",
+      "Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec", true },
+    // Main Scenario 013 Chapter 4's first board (continued): the two pieces reached after
+    // disc 34 opened the way.
+    { "Transient Gunner", "Transient Gunner", "Lv 3. Battle stage: Planet's Core",
+      "Lv 3. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 8. Battle stage: Old Chaos Shrine",
+      "Lv 8. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    // Chapter 4's Gateway to the Shore: Counterfeit Youth Lv 8 (Empyreal Paradox) on disc
+    // 11, reached once disc 20 was beaten (VS 2026-12-28: HP 1424, CP 357, Bravery 244,
+    // Attack 15, Defense 11, Luck 14, Cracked Shield 1 of 2).
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 8. Battle stage: Empyreal Paradox",
+      "Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3697,7 +3734,58 @@ static const BoardDisc kCh3Crescent13Discs[17] = {
     { 55, nullptr, 2, 8, kPieceUnknown },
 };
 static const BoardDef kCh3Crescent13Def = { kCh3Crescent13Discs, 17, 20, -1 };
-static const BoardDef* const kKnownBoards[51] = { &kCh2FirstDef, &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
+// Main Scenario 013 Chapter 4's first board (live 2026-12-28; no field gate, the chapter
+// opens on it). 18 discs, entry 4 at (-2,-12), Stigma on 1 at (-14,-12). Delusory Knight
+// Lv 3 (Empyreal Paradox) on 15; Capricious Thief Lv 8 (Old Chaos Shrine) on 34; the
+// Firion assist on 42; Emblem on 14 (Initial BRV Boost); chest on 45. The pieces on 11
+// (enemy03) and 44 (enemy04) sit behind disc 34 and are tabled kPieceNone until fought.
+static const BoardDisc kCh4First13Discs[18] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPiece13C4FirstGunner3Core },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13C4FirstKnight3Empyreal },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C4FirstThief8Ocs },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPiece13C4FirstFlash8Ocs },
+    { 45, nullptr, 2, 4, kPieceNone },
+};
+static const BoardDef kCh4First13Def = { kCh4First13Discs, 18, 4, 1 };
+// Chapter 4's Gateway to the Shore (live 2026-12-28; field gate key 64 at (331.46,125.99)).
+// 17 discs, entry 22 at (-10,-4), Stigma on 1 at (-14,-12). Delusory Knight Lv 8 (Old Chaos
+// Shrine) on 20; Imaginary Soldier Lv 8 (Old Chaos Shrine) on 34; Phantasmal Girl Lv 8
+// (Empyreal Paradox) on 41; the Tidus assist on 42, the Emblems on 30 (Physical Critical
+// Rate Up) and 32 and the enemy03 on 11 are named from the board pak once 11 is reached.
+static const BoardDisc kCh4Shore13Discs[17] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPiece13C4G1Youth8Empyreal },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13C4G1Knight8Ocs },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C4G1Soldier8Ocs },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiece13C4G1Girl8Empyreal },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardDef kCh4Shore13Def = { kCh4Shore13Discs, 17, 22, 1 };
+static const BoardDef* const kKnownBoards[53] = { &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def, &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -12339,13 +12427,7 @@ const Adapter kDissidia012 = {
     "optional blue gateways (Lost Innocence, Recurring Tragedy) are tabled. "
     "Scenario 013 (Light to All) reads its chapter cards with every lead "
     "character's name and level and its difficulty; its Prologue board, Chapter "
-    "1's five boards, all five of Chapter 2's boards (through the Seasonless "
-    "Gateway's Cloud of Darkness, the chapter's end) and Chapter 3's boards "
-    "through Crescent Lake Gateway (its opening board, Frozen Continent, Solitude "
-    "and Treachery, Gateway of Melting Snows, Ryukahn Gateway, Gateway of True "
-    "Intent and Crescent Lake Gateway) are tabled, with every battle prompt, "
-    "chest and finish. Chapter 2's Gateway to the Shrine could not be entered, "
-    "and Chapters 4 and 5 are not tabled yet.",
+    "1's five boards, all five of Chapter 2's boards (through the Seasonless Gateway's Cloud of Darkness, the chapter's end) and ALL of Chapter 3's boards (its opening board, Frozen Continent, Solitude and Treachery, Gateway of Melting Snows, Ryukahn Gateway, Gateway of True Intent and Crescent Lake Gateway, through the Kefka finish, the chapter ending and the chapter select) are tabled, with every battle prompt, chest and finish. Chapter 4 is tabled through its first board and Gateway to the Shore's pieces (the board walk stops at its disc 41 fight); Chapter 4's remainder and Chapter 5 are not tabled yet, and Chapter 2's Gateway to the Shrine could not be entered.",
 };
 
 } // namespace oga
