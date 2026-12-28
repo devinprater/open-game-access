@@ -8599,6 +8599,15 @@ static const uint32_t SM_LIST = 0x628u, SM_LIST_SIZE = 0x2CCu, SM_LIST_COUNT = 0
 static const uint32_t SM_ROWS0 = 0x08A93A32u, SM_ROWS1 = 0x08A93A7Au, SM_ORDER1 = 0x08A93ADAu;
 static const uint32_t SM_SCENARIO = 0x69u, SM_PROGRESS = 0x6Eu, SM_CONTINUE = 0x73u, SM_CHAPTERS = 0xCDu;
 static const uint32_t SM_PLAY = 0xD2u, SM_ABANDON = 0xD7u, SM_DEPART = 0x19Au;
+// The blue notice banner over the chapter-card screen (addendum 155): the game's text table
+// holds "A new tale has been added to Story Mode!" (UTF-16LE, RAM 0x096b87a2 / 0x096b87f6).
+// It is drawn while the Story Mode block's +0x2A8 flags have BOTH bits 0x100 and 0x200 set:
+// measured on the old save's Epilogue-card arrival with the banner up (flags 0x30A) and on
+// the same card after it faded (0x01A); the 0x30A -> 0x31A -> 0x01A fade leaves the banner
+// visible until the 0x100/0x200 pair clears. The bits are cleared by the game itself, so the
+// reader only observes them (writing them by hand is overwritten every frame).
+static const uint32_t SM_BANNER_BITS = 0x300u;
+static const char kSmTaleBanner[] = "A new tale has been added to Story Mode!";
 // The Epilogue's two screens (measured on the disc 2026-12-26, the 100% save loaded): the
 // Player Select party-order screen is state 0x131 and the "Play this story?" box that follows
 // it is state 0x136 (a Bonus Line box). Rows 0-7 of the game's chapter table put the Bonus
@@ -8961,9 +8970,12 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
         snprintf(line, sizeof line, "%s %s", a, b);
         break;
     case SM_CHAPTERS: {
-        char lead[96];
+        char lead[96], card[1200];
         SmLeadLine(v, lead, sizeof lead);
-        if (!SmChapter(v, strict, lead, line, sizeof line)) return false;
+        if (!SmChapter(v, strict, lead, card, sizeof card)) return false;
+        if ((u32(v.blk + SM_FLAGS) & SM_BANNER_BITS) == SM_BANNER_BITS)
+            snprintf(line, sizeof line, "%s %s", kSmTaleBanner, card);
+        else snprintf(line, sizeof line, "%s", card);
         break; }
     case SM_PLAYER: {
         char order[512], help[256];
@@ -9049,6 +9061,7 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
 }
 static const int SM_WAIT = 20;   // frames a new screen or chapter waits for its panel
 static int g_smWait = 0;
+static bool g_smBan = false;   // the chapter-card banner has been spoken on this visit
 // Player Select (state 0x131) has its own change tracking: the cursor, the pick flag, the picked
 // slot and the order can each change without the state changing.
 static bool g_pmOn = false;
@@ -9095,7 +9108,7 @@ static void PartyFrame(const SmView& v)
 static void StoryFrame(void)
 {
     SmView v;
-    if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; PartyReset(); return; }
+    if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; g_smBan = false; PartyReset(); return; }
     if (v.state == SM_PLAYER) { PartyFrame(v); return; }
     PartyReset();
     bool report = v.state == SM_REPORT || v.state == SM_REPORT_TERM || v.state == SM_REPORT_WATCH;
@@ -9104,7 +9117,13 @@ static void StoryFrame(void)
     int at = v.state == SM_REPORT || v.state == SM_REPORT_TERM ? v.page : v.row;
     bool arrive = key != g_smKey;
     bool moved = !arrive && (v.state == SM_CHAPTERS ? v.chapter != g_smChapter : v.state != SM_SCENARIO && at != g_smRow);
-    if (!arrive && !moved) { g_smWait = 0; return; }
+    // The notice banner can come up after the card has arrived (it is the game's own transient
+    // flag): speak the card again with the banner when it first appears, once per visit.
+    bool banUp = v.state == SM_CHAPTERS && (u32(v.blk + SM_FLAGS) & SM_BANNER_BITS) == SM_BANNER_BITS;
+    bool banNew = banUp && !g_smBan;
+    g_smBan = banUp;
+    if (!arrive && !moved && !banNew) { g_smWait = 0; return; }
+    if (!arrive && !moved) { arrive = true; }   // force the whole card line with the banner
     // Back on a report's page from its term or box: the page again, without the report's number.
     bool back = v.state == SM_REPORT && arrive && ((g_smKey & 0xFFFFu) == SM_REPORT_TERM || (g_smKey & 0xFFFFu) == SM_REPORT_WATCH) && (g_smKey >> 16) == (uint32_t) v.report;
     bool whole = (arrive && !back) || v.state == SM_CHAPTERS || v.state == SM_REPORT_TERM;
@@ -9119,7 +9138,7 @@ static bool SayStory(oga::Priority pri)
     SmView v;
     return SmNow(&v) && SmSay(v, true, false, pri);
 }
-static void StoryReset(void) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; }
+static void StoryReset(void) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; g_smBan = false; }
 
 // ---- Customization menu (addendum 75) ----
 // Triangle on the field opens Customization: Abilities, Equipment, Accessories, Summons,

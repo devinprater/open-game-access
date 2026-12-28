@@ -21370,3 +21370,128 @@ Gateway to the Shore (entry, every prompt including Counterfeit Youth on 11, Sti
 the talk-prompt flicker. Suite 3215 passed, 0 failed; scripts/test-strength-check.py PASS
 (baseline 2529); kKnownBoards 53, kBoardPieces 222.
 
+
+
+## Addendum 155: the chapter-card notice banner reader, and the Epilogue run on the old save (t_d54e3afd)
+
+A. THE BLUE NOTICE BANNER IS NOW SPOKEN (Core/dissidia012_adapter.cpp). On
+the Story Mode chapter-card screen (block state 0xCD) the blue banner
+"A new tale has been added to Story Mode!" is drawn while the Story Mode
+block's +0x2A8 flags carry BOTH bits 0x100 and 0x200. Measured on the old
+save (~/fp-save) at the Epilogue card after Chapter 7:
+- banner up: flags 0x30A, screenshot C:/Users/Public/d12probe/ban_0.png reads
+  "A new tale has been added to Story Mode!" (also cap_15.png Chapter 7 card);
+  state ~/d12s/ban_state.state (RAM ~/d12s/ban.ram, flags 0x30A).
+- banner gone on the same card after leaving and returning: flags 0x01A,
+  state ~/d12s/ban_state4.state (RAM ~/d12s/ban3.ram).
+- a reloaded banner state fades 0x30A -> 0x31A -> 0x01A (frames 0-16, 17-18,
+  19+), and the banner is still on screen through 0x30A/0x31A and gone after
+  0x01A. Writing the bits is overwritten by the game each frame; the reader
+  only observes them.
+- Strings in the game's RAM text table (UTF-16LE, 2-byte tag before each):
+  0x096b87a2 and 0x096b87f6 "A new tale has been added to Story Mode!";
+  0x096b884a "A new report has been added!"; 0x096b8886 "A new tale has been
+  added to the Reports!".
+The reader: SmSay(SM_CHAPTERS) prepends "A new tale has been added to Story
+Mode! " while (u32(blk+0x2A8) & 0x300) == 0x300; StoryFrame tracks g_smBan so
+a banner that comes up after the card has arrived speaks the card again once
+per visit, and WhereAmI includes the banner while it is up. Live proof with
+the rebuilt flexible driver (~/d12s/adapter-drv-flex): loading ban_state.state
+spoke "A new tale has been added to Story Mode! Epilogue - An Undocumented
+Battle, 9 of 9. Lightning, Lv 25. Following the manikins' \"aura\", our heroes
+reach the land of discord."; ban_state4.state (banner gone) spoke only the
+card line. Host tests: 8 new checks in Core/dissidia012_adapter_test.cpp
+(banner arrival, no repeat, WhereAmI, fade step, gone, gone query, late
+banner, play-box ignores the bits). Suite 3223 passed, 0 failed;
+scripts/test-strength-baseline.txt 2529 -> 2537; scripts/test-strength-check.py
+PASS.
+
+B. EPILOGUE LIVE RUN ON THE OLD SAVE (incomplete at the first fixed battle;
+the Scenario 013 ending/unlock notice was NOT reached in this session). The
+old save (~/fp-save, backed up at ~/fp-save.at-card-2) at the card from
+ban_state.state: Cross on the card opened Player Select (state 0x131; party
+1st Lightning Lv 25, 2nd Vaan Lv 21, 3rd Laguna Loire Lv 19, 4th Yuna Lv 14,
+5th Tifa Lockhart Lv 26), Down x5 to OK, Cross -> Bonus Line play box (state
+0x136): "Epilogue - An Undocumented Battle. Lightning, Lv 25. Play this
+story? Triangle: Open the Customization menu. Yes"; Cross started it. Opening
+captions ("Restore hope for the future by crushing the gate to the Rift whence
+the manikins come―"; "Each with reflections of their own, the four head for
+the gate in the land of discord."), the long party scene (Kain, Tifa; the
+round-robin/tournament tutorial tips), then the first board.
+
+Boards cleared live (board2.py, D12_POLICY=rot4 except where noted; all
+against the old save's party):
+- Conflicting Virtues: disc 10 Imaginary Brawler Lv 13 (Lightning Lv 25, rot
+  18); disc 14 Fleeting Flash Lv 13 (Lightning Lv 26, rot 32) then Vaan Lv 21
+  vs False Stalwart Lv 19 (lost once, won retry rot 61, Vaan Lv 22); disc 41
+  Delusory Dragoon Lv 13 (Lightning Lv 26, rot 24) then Vaan Lv 22 vs False
+  Stalwart Lv 19 (lost once, won retry rot 48); chest disc 42 500 gil; Stigma
+  disc 5 scene ("Lightning." / "What?" ... "Level finished." ... "Let's go and
+  fulfill our mission!" / "You will travel as a party in this chapter. Press
+  Triangle to open the party menu.") -> field at (-190,-269).
+- Field: walk4.py followed the adapter's route ("Inherited Memories, 142 units
+  on foot: behind 75 units, then bear left") to (-300.9,-320.6); Cross at the
+  gate -> "Inherited Memories." and the crystal dialogue; board entry disc 43;
+  cleared disc 22 Phantasmal Harlequin Lv 19 (rot4, Lightning Lv 26), disc 12
+  Imaginary Brawler Lv 13 (rot 5), disc 13 Phantasmal Harlequin Lv 13 (rot
+  22), disc 35 round-robin (Idle Sky Pirate Lv 13 then Vaan Lv 23 vs
+  Phantasmal Harlequin Lv 19; "Victory set! Remainder of battles canceled.");
+  chest disc 25 "Recovered from KO!"; Stigma disc 0 scene -> field (-301,-321).
+- Field: walk4.py to "Gateway of Artificial Life" (99 units; arrived
+  (-314.4,-259.0)); Cross -> "Gateway of Artificial Life. KP Chance: BRV
+  Break within 60 sec."; board entry disc 30; cleared disc 12 Transient Witch
+  Lv 18 (rot 14, Lightning 27->28, Vaan 23->24), disc 35 round-robin
+  (Counterfeit Wraith Lv 18 then Vaan Lv 24 vs False Stalwart Lv 18, rot 34),
+  disc 43 Fleeting Flash Lv 24 (Lightning 28 vs 24, rot 60), chest disc 53
+  2000 gil; Stigma disc 36 long scene including "A new report has been
+  unlocked!" / "Level finished." -> field (-313,-259).
+- Field: walk4.py to "To a Foreign World" (151 units; arrived (-274.5,-128.2));
+  Cross -> "To a Foreign World. KP Chance: Win battle." Floors 1-3 are
+  sequential via their Stigmas; each Stigma transition lands on the next
+  floor's entry disc (floor1 entry 30, floor2 entry 37, floor3 entry 30) and
+  board2.py's stigma loop misreads the new floor's arrival as "still on the
+  board"; the saved fc_after_<stigma disc>.state is the clean next-floor state.
+  Floor 1: disc 34 Phantasmal Harlequin Lv 19 (rot 14/20), disc 37 Phantasmal
+  Girl Lv 18 (rot 22/27), chest disc 32 1000 gil; Stigma 38 -> floor 2.
+  Floor 2: disc 34 Idle Sky Pirate Lv 19 (chase4 rot 36; it cost Lightning
+  ~3000 HP under rot4 and left her at 1721 HP for the next piece, which then
+  lost), disc 22 Counterfeit Wraith Lv 19 (rot4 won at rot 44/64 once Lightning
+  had enough HP); Stigma 10 -> floor 3. Floor 3 entry says "HP recovered 100%
+  for all characters!" (the game heals the party on reaching floor 3). Switches
+  31/34 play story tips ("You alright, Laguna? Here, grab my hand." ...);
+  the ??? piece on disc 38 prompts "??? — Engage this piece to find its true
+  form. Engage / Cancel".
+
+Fixed battles started: "Vaan, level 25, versus Kefka, level 22. Stage:
+Empyreal Paradox. Cross for next." The old save's party was under-geared
+(Lightning Broadsword/Kunai/Bronze Helm/Leather Armor; Vaan Boomerang etc.),
+so before this run all five were optimized at field Customization (Triangle):
+Lightning Lv 29 HP 3405 ATK 47 (Iron Sword, Power Armlet, Hairband, Leather
+Armor; Saber 9300 gil bought at the field shop), Vaan Lv 25 HP 3162 ATK 56
+(Boomerang, Power Armlet, Hairband, Leather Armor) plus accessory boosters
+Attacking HP x1, Attacking Bravery x1, After 30 Seconds x1 (accessories
+equipped through Accessories -> Equip -> Slot 1-3; note no Optimize exists
+for accessories, and the list showed x0 counts after equipping). Yuna was
+given Level 10-19, Far from Opponent and Soul of Destruction (ATK 34 -> 55);
+Laguna got Saber/Iron Helm optimized. Adjust Level is a lowering control
+only (Tifa's screen read "of 1 to 27, current level 27, default level 27";
+Laguna's read 1 to 21), so it cannot raise a character. Exiting the gateway
+heals HP 100% and saves EXP, but re-entry restarts To a Foreign World at
+floor 1. Lightning's HP at the floor-2 Idle prompt was 3238/3405; under rot4
+the Idle Sky Pirate took ~3000 HP (leaving 282 at the Wraith prompt), while
+chase4 won it at rot 36 and left 2387 HP.
+
+SCOPED NEGATIVE: the fresh Scenario 013 unlock notice is NOT captured live
+yet. The Epilogue ending was not reached: Vaan Lv 25 vs Kefka Lv 22 was lost
+under rot4 (rot 44 attempts), chase4 (rot 51/72) and mix (rot 86) before the
+accessory boosters; the boosted run was still in progress at the session
+limit. Still to do on the old save: clear the five fixed battles (Vaan vs
+Kefka Lv 22; Tifa vs Ultimecia Lv 24; Yuna vs Emperor Lv 24; Laguna vs Cloud
+of Darkness Lv 22; Lightning vs Garland Lv 39, all Empyreal Paradox), then
+record the ending's speech, the scenario screen ("The Twelfth Cycle, 1 of 2"
+before the Epilogue) and the fresh Scenario 013 notice wording. The old save's
+party levels at that point: Lightning 31, Vaan 25 (23 on the farm replay),
+Laguna 22, Yuna 16, Tifa 28. All board/field states are in ~/d12s (acc_final.state
+is the field state with optimized gear/accessories; last run states last_f1.log,
+last_idle.log, last_wraith.log; fc_prompt_38.state is the ??? prompt with the
+pre-booster party; the newest fc_prompt_38.state is overwritten by each run).

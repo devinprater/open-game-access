@@ -4296,6 +4296,23 @@ int main(){
     slot(10,24); slot(11,65); a->on_frame(); CHECK(said.back()==std::string("Chapter 1 - A New Threat, 2 of 2. ")+syn1,"story menu: carousel move");
     ram[BLK+0x2bc]=0; slot(10,28); a->on_frame(); CHECK(said.back()==pro,"story menu: carousel back");
     a->command(oga::Command::WhereAmI); CHECK(said.back()==pro,"story menu: query reads the chapter");
+    // The blue notice banner over the card screen: block +0x2A8 bits 0x100 and 0x200 together
+    // hold "A new tale has been added to Story Mode!" while it is drawn (old save's Epilogue
+    // card: flags 0x30A with the banner, 0x01A once it fades, 0x31A on its fade step). The
+    // line comes with the card on arrival and once per visit; the play box ignores the bits.
+    ram[BLK+0x2a8]=0x30a; ram[BLK+0x2ac]=0xd2; a->on_frame();
+    ram[BLK+0x2ac]=0xcd; k=said.size(); a->on_frame();
+    const std::string ban=std::string("A new tale has been added to Story Mode! ")+pro;
+    CHECK(said.size()==k+1 && said.back()==ban,"story menu: card banner reads the new tale notice");
+    a->on_frame(); CHECK(said.size()==k+1,"story menu: banner no repeat");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==ban,"story menu: query reads the banner with the card");
+    k=said.size();
+    ram[BLK+0x2a8]=0x31a; a->on_frame(); CHECK(said.size()==k,"story menu: banner fade step no repeat");
+    ram[BLK+0x2a8]=0x1a; a->on_frame(); CHECK(said.size()==k,"story menu: banner gone silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==pro,"story menu: banner gone, card only");
+    ram[BLK+0x2a8]=0x30a; a->on_frame(); CHECK(said.back()==ban,"story menu: banner coming up speaks the card again");
+    ram[BLK+0x2a8]=0; ram[BLK+0x2ac]=0xd2; a->on_frame();
+    CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. Yes","story menu: play box ignores the banner bits");
     ram[BLK+0x2ac]=0xd2; a->on_frame(); CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. Yes","story menu: play box, its icon counted in the drawn length");
     ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","story menu: play box No");
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. No","story menu: query reads the box");
