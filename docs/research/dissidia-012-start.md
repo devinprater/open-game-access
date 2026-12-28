@@ -21619,3 +21619,117 @@ the ahead warning names them only as "Wall ahead." (a ground gap or non-ground c
 unless the ground tier is the blocker ("Cliff ahead."); it does not name water
 separately. The guide selection is still an index into the nearest-first list (the
 next card, t_5cc5a062, pins identity and fixes the cycle order).
+
+## Addendum 157: R3 Guide cycle — gateway first, then orbs, then a talk-prompt NPC, pinned by identity (t_5cc5a062)
+
+A. R3 CYCLE AND ORDER (Core/dissidia012_adapter.cpp). R3 (Guide) now walks a fixed cycle:
+gateways first (the nearest three as Where Am I lists them), then light-orb spawn points,
+then a field NPC exposed by the talk prompt; it wraps to the first gateway after the last
+target. Each kind is ordered nearest first by the distance the line speaks — route length
+on foot when the field's collision mesh reads, else the straight line (ties keep the
+straight order). The first press selects the nearest gateway; each further press moves to
+the next target and wraps. The spoken line names the kind, the target and its place within
+its kind when there is more than one ("Gateway 1 of 2, Hidden Darkness Gateway, 77 units on
+foot: ahead 50 units, then bear right.", "Orb 1 of 16, 6 units ahead left.", "Gateway 1 of
+2, 6 units ahead." when the gateway has no name); a lone target speaks no place ("Gateway,
+5 units ahead.", "Orb, 8 units behind.", "Firion, 2 units behind."). The ordering metric was
+changed after the first live run: straight-line order had spoken "Gateway 1 of 2, ... 100
+units on foot" before "Gateway 2 of 2, ... 77 units on foot" (Where Am I route-sorts its
+gateways), so all kinds are now ordered by the route distance the line reports. Route
+lengths are computed when a press lands or a target vanishes; the per-frame beacon routes
+only its one selected target through the existing cache.
+
+B. IDENTITY PIN, VANISH, RESET. The selection is pinned by identity — kind plus the game's
+own target key (gateway entry key, orb record id, talk-prompt object pointer) — never by
+list index; the beacon re-finds it each frame, so a re-sorting list cannot change what it
+points at. When the selected target vanishes, the beacon advances silently to the first
+farther remaining member of its kind (its order successor), else the nearest of the next
+non-empty kind (kinds wrap), else clears; a press lands on that advanced target and the
+next press steps on from it. The selection is cleared when the field is left (gateway
+board, battle, player object gone), when the controller leaves walking state 2 (map
+screen, talk box, other menus), when the PSP pause menu is up (new g_pauseUp mirror set
+by PauseFrame), and when the map's own identity changes (gate manager pointer and count,
+world object, mesh pointers and counts — the key Where Am I's grid caches by). The beacon
+is silent when the position is untrusted, when not walking or paused, or when nothing is
+selected. Guide keeps its "No position for the beacon." refusal and "No interactables
+nearby." when the field has no targets; Next Ally/Next Enemy and Where Am I are untouched.
+Beacon pan/pulse is unchanged: bearing clockwise from walking heading along the route's
+first stretch, distance the route length (straight line fallback), kind 2 for a gateway
+and 4 for an orb or NPC.
+
+C. LIVE VERIFICATION (adapter-drv-flex rebuilt from this tree; scripts in ~/d12s:
+live_guide_cycle.py, live_vanish.py, live_menu.py, live_newmap.py, live_orb_take.py,
+live_gate_beacon.py; logs live_cycle_ch6field2.txt, live_cycle_ch1field2.txt,
+live_vanish.txt, live_menu.txt, live_newmap.txt, live_orb_take.txt, live_gate_beacon.txt).
+- Sage's Path map, ch6_field2.state at (273.0, 254.1) (the card's after-lake.state is still
+  absent on this machine; this state carries the same map mesh as addendum 156). Where Am I
+  listed Hidden Darkness Gateway 77 units on foot, Gateway of True Intent 100, orbs 6/12/24.
+  Full cycle, press by press (beacon kind, dist, bearing after each): 1 "Gateway 1 of 2,
+  Hidden Darkness Gateway, 77 units on foot: ahead 50 units, then bear right." (kind 2,
+  76.55, 1.10); 2 "Gateway 2 of 2, Gateway of True Intent, 100 units on foot: ahead 12
+  units, then left." (2, 100.09, 1.04); 3 "Orb 1 of 16, 6 units ahead left." (4, 6.47,
+  -49.83); 4 "Orb 2 of 16, 12 units left." (4, 12.08, -83.72); 5 to 18 "Orb 3..16 of 16"
+  with on-foot distances 25, 26, 29, 36, 37, 38, 39, 43, 48, 57, 59, 60, 74, 93 (monotone);
+  19 wraps to "Gateway 1 of 2, Hidden Darkness Gateway, 77 units on foot: ..." (2, 76.55,
+  1.10); 20 Gateway 2 of 2. Beacon followed the chosen gateway on foot: 76.55 -> 73.99 ->
+  72.68 -> 71.17 -> 70.24 -> 69.29 -> 68.33 -> 67.43 while the bearing turned 1 -> 36 ->
+  120 degrees and Where Am I's first stretch changed from "ahead 50" to "behind right 41".
+  Walked the selected Orb 1 to arrival: beacon 6.47 -> 5.64 -> 4.81 -> 3.96 -> 3.07 ->
+  2.15 -> 1.21 -> 1.00 at (277.5, 250.9), "Cliff ahead." firing on the way.
+- Prologue field, ch1_field2.state at (114.6, -24.2): 1 "Gateway 1 of 3, Gateway of Good
+  and Evil, 106 units on foot: behind 33 units, then bear right." (2, 105.56, 175.35); 2
+  Beyond the Continent 172 on foot; 3 Pravoka Gateway 238; 4 "Orb 1 of 5, 27 units behind."
+  (4, 26.78, 169.87); Orbs 2 to 5 at 43, 47, 58, 61 on foot; 9 wraps to Gateway 1 of 3;
+  10-14 repeat Gateway 2, Gateway 3, Orb 1, Orb 2, Orb 3.
+- Target vanishing, ch6_aftertalk.state at (244.6, 197.7), talk prompt over Firion. Cycle:
+  Gateways 1-3 (Hidden Darkness Gateway 25 on foot, Legendary Lake Gateway 34, Gateway of
+  True Intent 139), Orbs 1-16 (4 behind right through 44 on foot), then "Firion, 2 units
+  behind." (kind 4, 2.07, -160.60). Walked 3 units away until the prompt ended (Where Am I
+  at (245, 200) no longer named Firion); the beacon at once read kind 2 dist 24.95 (Hidden
+  Darkness Gateway, head of the next kind), and the next R3 press spoke "Gateway 2 of 3,
+  Legendary Lake Gateway, 33 units on foot..." — the press landed on the advanced selection
+  and then stepped from it.
+- Pause menu reset, ch6_field2.state: selected Orb 1 of 16 (kind 4, 6.47); pressed Start
+  ("Paused. Return to Game. Close the pause menu.") — the beacon went silent (cue r=0
+  field=0) while control state stayed 2; pressed Circle to close and Where Am I was back on
+  the field; the next R3 press spoke "Gateway 1 of 2, Hidden Darkness Gateway..." again.
+- Map-identity reset probe, ch6_field2.state: selected Orb 1 of 16; copied the field's
+  22-entry gate manager (ctrl+0x88 = 0x095D7110) to 0x09A08000 and pointed ctrl+0x88 at
+  the copy with the harness's wr probe (same gate list; the game kept running and Where Am
+  I was unchanged). The next frames' cue read r=0 field=0 (selection cleared by the map
+  identity check) and the next R3 press spoke Gateway 1 of 2. This is a pointer probe, not
+  a real map transition (see E).
+
+D. HOST TESTS. Suite: 3297 passed, 0 failed (3251 before this card);
+scripts/test-strength-baseline.txt 2564 -> 2610 and scripts/test-strength-check.py reports
+2610 sites (floor 2610). New checks: first press gateway; full cycle gateway 1, gateway 2,
+orb 1, orb 2, talk-prompt NPC, wrap; gateway identity pin across a distance re-sort (beacon
+stays on the chosen gateway and the next press steps from its new place); orb identity pin
+across a re-sort; vanish: last gateway -> next kind head, last orb -> wrap to the gateway,
+nearest orb -> next farther orb, empty kind -> next non-empty kind, NPC ending -> wrap to
+gateway head; wrap and lone-target lines; reset on a non-walking controller state (state
+14), off the field, a new map identity (gate count changed), untrusted position (beacon
+silent, selection resumes when trusted), and the PSP pause menu (still speaks, silences
+the beacon, clears the selection, next press gateway); route-metric ordering with the mesh
+fixture: a gateway 60 straight / 86 on foot versus one 42 away on open ground puts the 42
+one first ("Gateway 1 of 2, 42 units right.", beacon kind 2, dist 42, bearing 90) and the
+86-on-foot bend second; beacon kind 2 / 4 and bearings for gateway, orb and NPC; the
+existing position refusal and Where Am I checks unchanged. The guide routing fixture's
+controller state changed from 0 to 2 so the beacon's walking gate is satisfied.
+
+E. SCOPED NEGATIVES. Taking a light orb does not remove its spawn point from the world
+map's pint table: after walking over Orb 1 on ch6_field2.state the selected Orb 1 was still
+in the list (the next press spoke "Orb 2 of 16, 8 units behind right." and the count stayed
+16; Where Am I still listed the orb 1 unit behind her). An orb's vanish is therefore not
+observable from the pint list; the live vanish proof uses the talk-prompt NPC ending, and
+naming a consumed orb as live stays out of scope as in addendum 156. A real new-map
+transition was not driven end to end in this session: the scripted gateway walker stalled
+on cliffs around 57 units from Hidden Darkness Gateway on ch6_field2, and ch6_field2 and
+ch1_field2 were loaded as separate states (the driver's load detaches and reattaches the
+adapter, which clears every adapter static and would not prove the map check); the
+map-change reset is host-tested on the map signature and live-probed with the gate manager
+pointer copy above. Field chests, assist characters and Stigma pieces remain board pieces
+with no world-map target list (unchanged from addendum 156). after-lake.state is still
+absent. Ordering routes every target of each kind on a press (up to 20 targets on Sage's
+Path) and only the selected target per frame; press-time cost was not separately timed
+(commands answered within the driver's 2-frame poll plus the 0.2 s harness sleep).

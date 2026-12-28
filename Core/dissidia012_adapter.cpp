@@ -1329,7 +1329,11 @@ static int FieldOrbs(float px, float pz, FieldOrb* out, int cap)
     }
     return got;
 }
-// The beacon's stepped targets: the nearest gateways, orbs and field NPCs, nearest first.
+// The beacon's stepped targets, in the R3 GUIDE CYCLE ORDER: gateways first (the
+// exit/objective kind, nearest first, the nearest three as Where Am I lists them), then
+// orbs nearest first, then field NPCs. Each kind is grouped and nearest-first; the first R3
+// press selects the nearest gateway and each further press steps through the cycle and
+// wraps (the Budokai 3 Access convention, Core/dbzar_adapter.cpp).
 // A field NPC is exposed only through the game's own talk prompt (the Cross icon's target
 // object, TALK_TARGET); its position is read from the object's own transform row. There is
 // no readable field chest, assist or Stigma list on the world map: those are board pieces
@@ -1337,8 +1341,9 @@ static int FieldOrbs(float px, float pz, FieldOrb* out, int cap)
 static uint32_t TalkTarget(void);
 static bool TalkName(uint32_t obj, char* out, size_t cap);
 enum GuideKind { kGuideGateway = 0, kGuideOrb = 1, kGuideNpc = 2 };
+static const int GUIDE_KINDS = 3;
 struct GuideTarget { float dist, ang; bool orb; int key; int kind; uint32_t obj; float x, z; };
-static const int GUIDE_TARGETS = 16;
+static const int GUIDE_TARGETS = 24;   // 3 gateways + ORB_CAP orbs + 1 talk-prompt NPC
 static bool FieldNpcTarget(uint32_t* objOut, float* xOut, float* zOut)
 {
     uint32_t t = TalkTarget();
@@ -1351,17 +1356,23 @@ static bool FieldNpcTarget(uint32_t* objOut, float* xOut, float* zOut)
     *objOut = t; *xOut = x; *zOut = z;
     return true;
 }
-static int FieldTargets(float px, float pz, GuideTarget* out, int cap)
+// The cycle's targets, grouped by kind in kind order (gateways, orbs, NPC) and each kind
+// nearest-first; kindCount gets each kind's count (0 when a kind has no members).
+static int FieldTargets(float px, float pz, GuideTarget* out, int cap, int* kindCount)
 {
+    for (int k = 0; k < GUIDE_KINDS; k++) kindCount[k] = 0;
     FieldGate g[GATE_MAX];
     int n = FieldGates(px, pz, g, 3);
     int got = 0;
     for (int i = 0; i < n && got < cap; i++)
         out[got++] = GuideTarget{ g[i].dist, g[i].ang, false, g[i].key, kGuideGateway, 0, g[i].x, g[i].z };
+    kindCount[kGuideGateway] = got;
     FieldOrb o[ORB_CAP];
     int m = FieldOrbs(px, pz, o, ORB_CAP);
+    int orbStart = got;
     for (int i = 0; i < m && got < cap; i++)
         out[got++] = GuideTarget{ o[i].dist, o[i].ang, true, o[i].id, kGuideOrb, 0, o[i].x, o[i].z };
+    kindCount[kGuideOrb] = got - orbStart;
     uint32_t obj = 0; float nx = 0, nz = 0;
     if (FieldNpcTarget(&obj, &nx, &nz)) {
         bool dup = false;
@@ -1369,11 +1380,14 @@ static int FieldTargets(float px, float pz, GuideTarget* out, int cap)
         if (!dup && got < cap) {
             float d = sqrtf((nx - px) * (nx - px) + (nz - pz) * (nz - pz));
             out[got++] = GuideTarget{ d, atan2f(nz - pz, nx - px), false, 0, kGuideNpc, obj, nx, nz };
+            kindCount[kGuideNpc] = 1;
         }
     }
-    for (int i = 1; i < got; i++)
-        for (int j = i; j > 0 && out[j].dist < out[j - 1].dist; j--) { GuideTarget t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; }
     return got;
+}
+static const char* GuideKindWord(int kind)
+{
+    return kind == kGuideGateway ? "Gateway" : kind == kGuideOrb ? "Orb" : "Person";
 }
 static bool GateName(int key, char* out, size_t cap);
 static void GuideTargetName(const GuideTarget& t, char* out, size_t cap)
@@ -1412,59 +1426,212 @@ static bool FieldGuideRoute(uint32_t wo, float x, float z, const GuideTarget& t,
     } else g_guideRoute.valid = false;
     return ok;
 }
-static int g_guideIdx = -1;
-// Guide (R3): step through the nearby interactables, the Another Road convention. The field
-// beacon follows the selected one, pan by bearing and pulse by distance. The way on foot
-// comes from the field's own collision mesh, the same route Where Am I speaks: its length,
-// the first stretch's side and length and the turn after it; a straight way stays compact.
-// A target the mesh can't reach keeps its straight line and adds "no way on foot". With no
-// readable mesh the line is the straight compass reading as before.
+// Where the last R3 press selected, pinned by IDENTITY (kind plus the game's own target
+// key: a gateway's entry key, an orb's record id, the talk-prompt NPC's object pointer),
+// never by its index in the nearest-first list: the order re-sorts as she walks, and a
+// target the player chose must not drift to a nearer one. dist is the distance last
+// spoken for it (route length on foot when reachable, else straight line), so a vanished
+// target can hand the selection to the next farther member of its kind, or to the head of
+// the next non-empty kind. The selection dies when the field is left (fight, board, menu,
+// map screen, talk box) or the map changes, so returning to walking starts on the gateway.
+struct GuideCycle { GuideTarget t[GUIDE_TARGETS]; int n; int start[GUIDE_KINDS]; int count[GUIDE_KINDS]; };
+struct GuideSelection { bool active; int kind, key; uint32_t obj; float x, z, dist; };
+static GuideSelection g_guideSel = { false, 0, 0, 0, 0, 0, 0 };
+static void GuideReset(void) { g_guideSel = GuideSelection{ false, 0, 0, 0, 0, 0, 0 }; }
+static int BuildGuideCycle(float px, float pz, GuideCycle* c)
+{
+    c->n = FieldTargets(px, pz, c->t, GUIDE_TARGETS, c->count);
+    int off = 0;
+    for (int k = 0; k < GUIDE_KINDS; k++) { c->start[k] = off; off += c->count[k]; }
+    return c->n;
+}
+// Whether the field's collision mesh reads at (px, pz); when it does, a target's distance
+// on foot is the metric the kinds are ordered by (the route Where Am I speaks), else the
+// straight line. Route lengths are computed on demand (a press, or a vanish) and cached
+// for the beacon's single per-frame target, never for every target every frame.
+static bool GuideMesh(float px, float pz, uint32_t* woOut)
+{
+    uint32_t wo = FieldWorld();
+    if (woOut) *woOut = wo;
+    return wo && WalkGrid(wo) && WalkSearchCached(px, pz);
+}
+static float GuideMetric(float px, float pz, uint32_t wo, bool mesh, const GuideTarget& t, FieldRoute* rtOut, bool* routedOut)
+{
+    FieldRoute rt;
+    bool routed = mesh && FieldGuideRoute(wo, px, pz, t, &rt);
+    if (rtOut) *rtOut = rt;
+    if (routedOut) *routedOut = routed;
+    return routed ? rt.len : t.dist;
+}
+// A kind's slice sorted by its metric (route length when reachable, else straight line),
+// nearest first; ties keep the straight-line order.
+static void GuideSortKind(float px, float pz, uint32_t wo, bool mesh, GuideCycle* c, int kind)
+{
+    int n = c->count[kind], s = c->start[kind];
+    if (n <= 1) return;
+    GuideTarget tmp[GUIDE_TARGETS];
+    float met[GUIDE_TARGETS];
+    for (int i = 0; i < n; i++) { tmp[i] = c->t[s + i]; met[i] = GuideMetric(px, pz, wo, mesh, tmp[i], nullptr, nullptr); }
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && met[j] < met[j - 1] - 0.001f; j--) {
+            GuideTarget tt = tmp[j]; tmp[j] = tmp[j - 1]; tmp[j - 1] = tt;
+            float tm = met[j]; met[j] = met[j - 1]; met[j - 1] = tm;
+        }
+    for (int i = 0; i < n; i++) c->t[s + i] = tmp[i];
+}
+// The selected target fresh from RAM, within its own kind; -1 when it is gone. Two targets
+// with the same key (two orb records sharing an id, say) are told apart by the remembered
+// position, nearest first.
+static int GuideFind(const GuideCycle& c, int kind, int key, uint32_t obj, float x, float z)
+{
+    int best = -1;
+    float bd = 0.0f;
+    for (int i = c.start[kind]; i < c.start[kind] + c.count[kind]; i++) {
+        const GuideTarget& t = c.t[i];
+        if (t.kind != kind || t.key != key || t.obj != obj) continue;
+        float dx = t.x - x, dz = t.z - z, d = dx * dx + dz * dz;
+        if (best < 0 || d < bd) { best = i; bd = d; }
+    }
+    return best;
+}
+// The next target after the one at flat in a metric-ordered cycle: the next of its kind,
+// else the head of the next non-empty kind, else wrap to the head of the cycle (a sole
+// target repeats).
+static int GuideNextFrom(const GuideCycle& c, int flat)
+{
+    const GuideTarget& cur = c.t[flat];
+    int j = flat - c.start[cur.kind];
+    if (j + 1 < c.count[cur.kind]) return flat + 1;
+    for (int d = 1; d <= GUIDE_KINDS; d++) {
+        int k = (cur.kind + d) % GUIDE_KINDS;
+        if (c.count[k] > 0) return c.start[k];
+    }
+    return flat;
+}
+// The successor of a vanished target: the first farther member of its kind (the entry
+// now sitting in its place in the kind's order), else the nearest of the next non-empty
+// kind, else -1 when nothing is left. The kind slices are re-ordered by the metric here,
+// on the rare frame a target goes; no kind is routed every frame.
+static int GuideSuccessor(float px, float pz, uint32_t wo, bool mesh, GuideCycle* c, int kind, float lastDist)
+{
+    if (c->count[kind] > 0) {
+        GuideSortKind(px, pz, wo, mesh, c, kind);
+        int s = c->start[kind], n = c->count[kind];
+        for (int i = 0; i < n; i++) {
+            float d = GuideMetric(px, pz, wo, mesh, c->t[s + i], nullptr, nullptr);
+            if (d > lastDist + 0.01f) return s + i;
+        }
+    }
+    for (int d = 1; d <= GUIDE_KINDS; d++) {
+        int k = (kind + d) % GUIDE_KINDS;
+        if (c->count[k] > 0) { GuideSortKind(px, pz, wo, mesh, c, k); return c->start[k]; }
+    }
+    return -1;
+}
+static void GuideSelectFlat(GuideCycle& c, int flat, float dist)
+{
+    const GuideTarget& t = c.t[flat];
+    g_guideSel.active = true;
+    g_guideSel.kind = t.kind; g_guideSel.key = t.key; g_guideSel.obj = t.obj;
+    g_guideSel.x = t.x; g_guideSel.z = t.z; g_guideSel.dist = dist;
+}
+// A new map or a non-walking state ends the selection. The map's own identity is the same
+// one Where Am I's cached grid uses: the gate manager, the world object, the mesh pointers
+// and counts; the walking state is the controller's own (state 2 on the field).
+static uint32_t g_guideMap[8] = { 0 };
+static bool g_pauseUp = false;   // set by PauseFrame each frame: the PSP pause menu is up
+static void GuideMapWatch(void)
+{
+    uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+    if (g_pauseUp || ctrl < 0x08800000u || ctrl >= 0x0A000000u || u32(ctrl + 0x68u) != POSE_WALK_STATE) { GuideReset(); return; }
+    uint32_t gm = u32(ctrl + CTRL_GATES), wo = FieldWorld();
+    uint32_t head = wo ? u32(wo + COL_HEAD) : 0;
+    uint32_t sig[8] = { gm, wo, FieldPtr(gm) ? u32(gm) : 0, head,
+                        wo ? u32(wo + COL_POINTS) : 0, wo ? u32(wo + COL_FACES) : 0,
+                        FieldPtr(head) ? u32(head + COL_NPOINTS) : 0, FieldPtr(head) ? u32(head + COL_NFACES) : 0 };
+    if (memcmp(sig, g_guideMap, sizeof sig)) { memcpy(g_guideMap, sig, sizeof sig); GuideReset(); }
+}
+// Guide (R3): step through the nearby interactables in the fixed cycle, the Budokai 3
+// Access convention. The first press selects the nearest gateway, each further press moves
+// to the next target (gateways nearest first, then orbs nearest first, then a talk-prompt
+// NPC) and wraps; nearest is by distance on foot when the field's collision mesh reads
+// (the same route Where Am I speaks), else by straight line. The selection is held by
+// identity across frames. The field beacon follows the selected one, pan by bearing and
+// pulse by distance. A target the mesh can't reach keeps its straight line and adds "no
+// way on foot". With no readable mesh the line is the straight compass reading as before.
 static void GuideOnField(void)
 {
     float x, y, z; int cx, cy;
     if (!FieldPose(&x, &y, &z, &cx, &cy) || !g_pose.trusted) { SayLine("No position for the beacon.", oga::Priority::High); return; }
-    GuideTarget t[GUIDE_TARGETS];
-    int n = FieldTargets(x, z, t, GUIDE_TARGETS);
-    if (!n) { g_guideIdx = -1; SayLine("No interactables nearby.", oga::Priority::High); return; }
-    g_guideIdx = (g_guideIdx + 1) % n;
-    const GuideTarget& tg = t[g_guideIdx];
-    char name[96], line[320];
+    GuideCycle c;
+    if (!BuildGuideCycle(x, z, &c) || c.n <= 0) { GuideReset(); SayLine("No interactables nearby.", oga::Priority::High); return; }
+    uint32_t wo = 0;
+    bool mesh = GuideMesh(x, z, &wo);
+    for (int k = 0; k < GUIDE_KINDS; k++) GuideSortKind(x, z, wo, mesh, &c, k);
+    int flat = 0;
+    if (g_guideSel.active) {
+        int cur = GuideFind(c, g_guideSel.kind, g_guideSel.key, g_guideSel.obj, g_guideSel.x, g_guideSel.z);
+        flat = cur >= 0 ? GuideNextFrom(c, cur) : GuideSuccessor(x, z, wo, mesh, &c, g_guideSel.kind, g_guideSel.dist);
+        if (flat < 0) flat = 0;
+    }
+    const GuideTarget& tg = c.t[flat];
+    FieldRoute rt;
+    bool routed = false;
+    float selDist = GuideMetric(x, z, wo, mesh, tg, &rt, &routed);
+    GuideSelectFlat(c, flat, selDist);
+    char name[96], lead[160], line[400];
     GuideTargetName(tg, name, sizeof name);
+    int j = flat - c.start[tg.kind], cnt = c.count[tg.kind];
+    if (cnt > 1) {
+        if (strcmp(name, GuideKindWord(tg.kind)))
+            snprintf(lead, sizeof lead, "%s %d of %d, %s", GuideKindWord(tg.kind), j + 1, cnt, name);
+        else
+            snprintf(lead, sizeof lead, "%s %d of %d", GuideKindWord(tg.kind), j + 1, cnt);
+    } else snprintf(lead, sizeof lead, "%s", name);
     float cam = 0.0f;
     bool dir = FieldHeading(&cam);
-    uint32_t wo = FieldWorld();
-    bool mesh = wo && WalkGrid(wo) && WalkSearchCached(x, z);
-    FieldRoute rt;
-    bool routed = mesh && FieldGuideRoute(wo, x, z, tg, &rt);
     if (routed && rt.bend) {
-        snprintf(line, sizeof line, "%s, %d units on foot: %s%s%d units, then %s.", name,
+        snprintf(line, sizeof line, "%s, %d units on foot: %s%s%d units, then %s.", lead,
                  (int) (rt.len + 0.5f), dir ? FieldSide(rt.ang - cam) : "", dir ? " " : "",
                  (int) (rt.leg + 0.5f), FieldTurn(rt.turn));
     } else if (routed) {
-        snprintf(line, sizeof line, "%s, %d units%s%s.", name, (int) (rt.len + 0.5f),
+        snprintf(line, sizeof line, "%s, %d units%s%s.", lead, (int) (rt.len + 0.5f),
                  dir ? " " : "", dir ? FieldSide(rt.ang - cam) : "");
     } else {
-        snprintf(line, sizeof line, "%s, %d units%s%s%s.", name, (int) (tg.dist + 0.5f),
+        snprintf(line, sizeof line, "%s, %d units%s%s%s.", lead, (int) (tg.dist + 0.5f),
                  dir ? " " : "", dir ? FieldSide(tg.ang - cam) : "", mesh ? ", no way on foot" : "");
     }
     SayLine(line, oga::Priority::High);
 }
 static void FillFieldBeacon(oga::CueSnapshot* out)
 {
-    if (!g_host || !FieldPlayer()) return;
+    if (!g_host || !FieldPlayer() || g_pauseUp) return;
+    uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+    if (ctrl < 0x08800000u || ctrl >= 0x0A000000u || u32(ctrl + 0x68u) != POSE_WALK_STATE) return;
     float x, y, z; int cx, cy;
     if (!FieldPose(&x, &y, &z, &cx, &cy) || !g_pose.trusted) return;
-    GuideTarget t[GUIDE_TARGETS];
-    int n = FieldTargets(x, z, t, GUIDE_TARGETS);
-    if (n <= 0 || g_guideIdx < 0 || g_guideIdx >= n) return;
-    const GuideTarget& tg = t[g_guideIdx];
+    GuideCycle c;
+    if (!g_guideSel.active || BuildGuideCycle(x, z, &c) <= 0) return;
+    uint32_t wo = 0;
+    bool mesh = GuideMesh(x, z, &wo);
+    int flat = GuideFind(c, g_guideSel.kind, g_guideSel.key, g_guideSel.obj, g_guideSel.x, g_guideSel.z);
+    bool advanced = false;
+    if (flat < 0) {
+        // The selected target vanished: the beacon advances silently to its successor
+        // rather than dropping or pointing at a stale value.
+        flat = GuideSuccessor(x, z, wo, mesh, &c, g_guideSel.kind, g_guideSel.dist);
+        if (flat < 0) { GuideReset(); return; }
+        advanced = true;
+    }
+    const GuideTarget& tg = c.t[flat];
     float cam = 0.0f;
     bool dir = FieldHeading(&cam);
-    uint32_t wo = FieldWorld();
     FieldRoute rt;
-    bool routed = wo && WalkGrid(wo) && WalkSearchCached(x, z) && FieldGuideRoute(wo, x, z, tg, &rt);
+    bool routed = mesh && FieldGuideRoute(wo, x, z, tg, &rt);
     float ang = routed ? rt.ang : tg.ang;
     float dist = routed ? rt.len : tg.dist;
+    if (advanced) GuideSelectFlat(c, flat, dist);
+    else { g_guideSel.x = tg.x; g_guideSel.z = tg.z; g_guideSel.dist = dist; }   // keep the vanish metric fresh
     float rel = ang - cam;
     float deg = -rel * 180.0f / 3.14159265f;   // clockwise positive: 90 is to the right
     while (deg > 180.0f) deg -= 360.0f;
@@ -6782,6 +6949,7 @@ static void PauseFrame(void)
 {
     char row[512];
     int w = -1, r = PauseRow(&w, row, sizeof row);
+    g_pauseUp = r >= 0;
     int key = r < 0 ? -1 : w;
     if (key != g_pauseSaid) { g_pauseSaid = key; g_pauseRow = r; if (r >= 0) SayPause(true, oga::Priority::Normal); return; }
     if (r != g_pauseRow) { g_pauseRow = r; if (r >= 0) SayPause(false, oga::Priority::Normal); }
@@ -12269,11 +12437,11 @@ static void OnFrame(void)
     TitleCardFrame();
     TalkPromptFrame();
     WallBumpFrame();
-    if (BoardFrame()) return;         // gateway board mode owns its frames
-    if (BattleFrame()) return;        // a live fight owns its frames
-    if (FieldPlayer()) { ObstacleAheadFrame(); MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
+    if (BoardFrame()) { GuideReset(); return; }         // gateway board mode owns its frames
+    if (BattleFrame()) { GuideReset(); return; }        // a live fight owns its frames
+    if (FieldPlayer()) { GuideMapWatch(); ObstacleAheadFrame(); MapFrame(); GatePanelFrame(); return; }   // on the field no menu watch applies
     g_gwSaid = -1;
-    g_guideIdx = -1;
+    GuideReset();
     StoryFrame();
     bool qb = QbFrame();             // Quick Battle's screens write over the start menu's arena
     qb = QsFrame() || qb;

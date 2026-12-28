@@ -1827,13 +1827,13 @@ int main(){
     if(said.back()!="On the field. Position 58, 20. Gateway: 5 units ahead. Orbs: 10 units ahead, 26 units ahead right.") printf("ORBSAID=[%s]\n",said.back().c_str());
     CHECK(said.back()=="On the field. Position 58, 20. Gateway: 5 units ahead. Orbs: 10 units ahead, 26 units ahead right.","field: orbs covered with gateways");
     a->command(oga::Command::Guide);
-    CHECK(said.back()=="Gateway, 5 units ahead.","guide: nearest target first");
+    CHECK(said.back()=="Gateway, 5 units ahead.","guide: first press selects the gateway");
     a->command(oga::Command::Guide);
-    CHECK(said.back()=="Orb, 10 units ahead.","guide: steps to the nearest orb");
+    CHECK(said.back()=="Orb 1 of 2, 10 units ahead.","guide: steps to the nearest orb");
     { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs);
       CHECK(r && cs.field && cs.kind==4 && fabsf(cs.dist-10.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f && cs.heading_live,"beacon: orb bearing, distance and kind"); }
     a->command(oga::Command::Guide);
-    CHECK(said.back()=="Orb, 26 units ahead right.","guide: next orb");
+    CHECK(said.back()=="Orb 2 of 2, 26 units ahead right.","guide: next orb");
     { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.bearing_deg-32.5f)<1.0f,"beacon: right is positive bearing"); }
     a->command(oga::Command::Guide); CHECK(said.back()=="Gateway, 5 units ahead.","guide: cycles");
     ram[PV]=0; { oga::CueSnapshot cs; a->command(oga::Command::Guide); CHECK(said.back()=="Gateway, 5 units ahead.","guide: list without orbs still steps"); }
@@ -1841,7 +1841,7 @@ int main(){
     { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"beacon: silent with no selection"); }
     ram[SP]=F(1.0f); for(int i=0;i<95;i++) a->on_frame(); a->command(oga::Command::Guide);
     if(said.back()!="No position for the beacon.") printf("GUIDESTSAID=[%s]\n",said.back().c_str()); CHECK(said.back()=="No position for the beacon.","guide: refuses on an untrusted position");
-    ram[SP]=0; ram[C2+0x68]=0; row(0x30,58,20); row(0x80,58,20); a->on_frame();
+    ram[SP]=0; ram[C2+0x68]=2; row(0x30,58,20); row(0x80,58,20); a->on_frame();
     { // Guide routes on foot round the mesh's obstacles, and the ahead-obstacle warning.
       const uint32_t GM2=0x09660000u, PT2=0x09661000u, CP2=0x09661800u;
       const uint32_t HD=0x09662000u, PS=0x09663000u, FC=0x09664000u;
@@ -1941,6 +1941,17 @@ int main(){
       { oga::CueSnapshot cs; a->cue_snapshot(&cs);
         CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-86.0f)<1.0f,"beacon: NPC target is an interactable along its route"); }
       ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[NPC+0x80]=0; ram[NPC+0x88]=0; ram[NPC+0x8c]=0;
+      // Route-metric order (t_5cc5a062): the gateway nearest by straight line (60) is farther
+      // on foot (86) than one 42 away on open ground, so the cycle puts the 42 gateway first.
+      pt2(2,100,20); ram[GM2]=2;
+      ram[0x09668200u+4]=0; ram[0x09668300u+2]=2; ram[GM2+0x14+4]=0x09668200u; ram[GM2+0x14+8]=0x09668300u;
+      reset();
+      if(said.back()!="Gateway 1 of 2, 42 units right.") printf("GUIDE-ORDER=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway 1 of 2, 42 units right.","guide order: nearest on foot comes first, not nearest straight line");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-42.0f)<1.0f && fabsf(cs.bearing_deg-90.0f)<1.0f,"guide order: beacon on the nearest-on-foot gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 86 units on foot: ahead left 35 units, then bear right.","guide order: the farther-on-foot gateway follows");
+      ram[GM2]=0; ram[GM2+0x14+4]=0; ram[GM2+0x14+8]=0; ram[0x09668200u+4]=0; ram[0x09668300u+2]=0;
       // Ahead-obstacle warning: walking at the wall says "Wall ahead." before the bump cue.
       ram[GM2]=0; ram[C2+0x68]=2; ram[SP]=F(1.0f); row(0x80,60,36); row(0x30,60,36); a->on_frame();
       { int gotwall=0; float pz=36.0f; int ph=0;
@@ -1981,6 +1992,146 @@ int main(){
       ram[SP]=0; ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0; ram[GM2]=0; ram[0x089d83b0]=0;
       ram[0x08b833a0]=0; ram[0x08b833a4]=0;
       ram[C2+0x6d0]=PL; row(0x80,58,20); row(0x30,58,20); ram[C2+0x68]=0; a->on_frame();
+    }
+    // R3 Guide cycle (t_5cc5a062): the nearest gateway first, then the other gateways, then
+    // orbs nearest first, then the talk-prompt NPC; the selection is pinned by identity
+    // across a re-sort, advances to its successor when the target vanishes, wraps, and dies
+    // when the field is left, a non-walking state is entered or the map changes.
+    { const uint32_t G3=0x09670000u, PT3=0x09672000u, CP3=0x09672800u, PV3=0x09673000u, LST3=0x09673100u;
+      const uint32_t A0=0x09673a00u, B0=0x09673b00u, A1=0x09673a10u, B1=0x09673b10u, NPC3=0x09673c00u;
+      ram[0x08b834f4]=0;   // no pak: the targets are unnamed
+      ram[0x089d83b0]=PV3; ram[PV3]=LST3; ram[LST3+4]=2;
+      auto pr3=[&](int i,int id,int kind,float x,float z){ uint32_t r=LST3+8+0x2c*i; ram[r]=(uint16_t)id; ram[r+4]=1; ram[r+6]=(uint16_t)kind; ram[r+0x10]=F(x); ram[r+0x14]=F(z); };
+      pr3(0,9,2,58,12); pr3(1,10,2,58,16);      // orbs: id 9 is 8 behind, id 10 is 4 behind
+      ram[C2+0x88]=G3; ram[G3]=2;
+      ram[G3+4]=A0; ram[G3+8]=B0; ram[G3+0x14+4]=A1; ram[G3+0x14+8]=B1;
+      ram[A0+4]=7; ram[B0+2]=0; ram[A1+4]=3; ram[B1+2]=1;
+      ram[WM+0x210]=0xFFFFFFFFu; ram[WM+0x6c]=PT3; ram[WM+0x58]=CP3; ram[CP3]=2;
+      ram[PT3+0x24]=F(58); ram[PT3+0x2c]=F(30);             // key 3: 10 ahead
+      ram[PT3+0x3c+0x24]=F(58); ram[PT3+0x3c+0x2c]=F(26);   // key 7: 6 ahead
+      ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0;             // no mesh: straight lines
+      ram[0x08b833a0]=0x09700000u; ram[0x08b833a4]=NPC3;    // talk prompt over an NPC
+      ram[NPC3+0x80]=F(58); ram[NPC3+0x84]=F(0); ram[NPC3+0x88]=F(22); ram[NPC3+0x8c]=F(1);
+      for(uint32_t i=0;i<12;i++) ram[NPC3+0x4cc+i]=0;
+      ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0; ram[SP]=0; ram[C2+0x68]=2;
+      row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide cycle: first press is the nearest gateway");
+      { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs); CHECK(r && cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f,"guide cycle: gateway beacon is kind 2 with its bearing"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide cycle: then the next gateway");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-10.0f)<0.1f,"guide cycle: beacon follows the second gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide cycle: then orbs nearest first");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-4.0f)<0.1f && fabsf(fabsf(cs.bearing_deg)-180.0f)<1.0f,"guide cycle: orb beacon is kind 4, behind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 2 of 2, 8 units behind.","guide cycle: next orb");
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Someone, 2 units ahead.","guide cycle: then the talk-prompt NPC");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-2.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f,"guide cycle: NPC is kind 4 with its bearing"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide cycle: wraps to the first gateway");
+      // Identity pin: move so the gateways re-sort; the beacon keeps the chosen one and the
+      // next press steps on from ITS new place, not from the old index.
+      row(0x80,58,34); row(0x30,58,34); a->on_frame();
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-8.0f)<0.1f && fabsf(fabsf(cs.bearing_deg)-180.0f)<1.0f,"guide pin: beacon stays on the chosen gateway after a re-sort"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 18 units behind.","guide pin: the next press steps from the chosen gateway's new place");
+      // The same for an orb: move so the two orbs swap order; the chosen orb stays selected.
+      row(0x80,58,10); row(0x30,58,10); a->on_frame();
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-6.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f,"guide pin: beacon stays on the chosen orb after a re-sort"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Someone, 12 units ahead.","guide pin: the next press steps from the chosen orb's new place");
+      row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      // The selected target vanishes: the beacon advances silently to its same-kind
+      // successor (or the next kind), and the next press steps on from there.
+      ram[0x08b833a0]=0;   // the NPC prompt ends
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f,"guide vanish: no NPC kind left, the beacon wraps to the first gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide vanish: the press steps from the advanced selection");
+      ram[A0+4]=0xFFFF;   // the selected gateway (the farther of the two) gone: next kind
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-4.0f)<0.1f,"guide vanish: last of the gateway kind hands over to the next kind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 2 of 2, 8 units behind.","guide vanish: the press steps on from the handed-over orb");
+      ram[A0+4]=7;
+      ram[LST3+8+6]=5;   // orb id 9 (the selected one) gone: it was the farthest orb
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f,"guide vanish: last of the orb kind wraps to the first gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide vanish: the press lands on the gateway after the wrap");
+      ram[LST3+8+6]=2;
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide vanish: the cycle continues to the orbs again");
+      // A nearer target of a kind vanishes: the next farther member of the same kind takes over.
+      ram[LST3+8+0x2c+6]=5;   // orb id 10 (nearest, selected) gone: id 9 at 8 units remains
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-8.0f)<0.1f,"guide vanish: orb advances to the next farther orb of its kind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide vanish: the last remaining orb hands over to the gateway");
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide cycle: the next gateway after the handover");
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb, 8 units behind.","guide cycle: a lone orb needs no position");
+      ram[LST3+8+6]=5;   // last orb gone: the orb kind is empty
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f,"guide vanish: empty kind hands over to the next non-empty kind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide vanish: the press lands on the handed-over kind");
+      ram[LST3+8+6]=2; ram[LST3+8+0x2c+6]=2; ram[0x08b833a0]=0x09700000u; a->on_frame();
+      // Leaving walking (a menu, map screen, talk box, board or fight): the selection ends
+      // and the beacon is silent until the next press, which starts on the gateway again.
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide reset: selected an orb before leaving walking");
+      ram[C2+0x68]=14; a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: not walking silences the beacon"); }
+      ram[C2+0x68]=2; a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: returning to walking starts with no selection"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: the first press is the gateway again");
+      // Off the field altogether (the player object gone).
+      a->command(oga::Command::Guide);
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide reset: an orb selected before leaving the field");
+      ram[C2+0x6d0]=0; a->on_frame();
+      ram[C2+0x6d0]=PL; row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: off the field and back, the beacon is silent"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: off the field and back, the cycle starts at the gateway");
+      // A new map (the map's own gate and mesh identity changes).
+      a->command(oga::Command::Guide);
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide reset: an orb selected before the map changes");
+      ram[G3]=1; a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: a new map silences the beacon"); }
+      ram[G3]=2; a->on_frame();
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: a new map's first press is the gateway");
+      // An untrusted position silences the beacon; the selection survives a stalled read
+      // and resumes when she moves again.
+      ram[SP]=F(1.0f); for(int i=0;i<95;i++) a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide beacon: silent while the position is untrusted"); }
+      ram[SP]=0; row(0x80,58,21); row(0x30,58,21); a->on_frame();
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-5.0f)<0.1f,"guide beacon: the selection resumes when the position is trusted again"); }
+      row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      // The PSP pause menu is up: the selection dies and the beacon is silent; closing the
+      // menu returns to walking with no selection, so the next press is the gateway again.
+      { const uint32_t PH=0x089d69f0u, P=0x09a04000u, PT=0x09a04100u, FC=0x08b837d8u, FH=0x08b83b00u, FT=0x09a04200u;
+        auto putline=[&](uint32_t tb,uint32_t& o,int m,const char* t){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; size_t n=strlen(t); ram[ad]=2*(uint32_t)(n+1);
+          for(size_t i=0;i<n;i++) ram[ad+2+2*(uint32_t)i]=(uint8_t)t[i]; ram[ad+2+2*(uint32_t)n]=0; o+=(uint32_t)n+2; };
+        ram[PH]=P; ram[P+0x10]=66; ram[P+0x14]=PT; ram[PT]=66;
+        uint32_t poff=0x80, hoff=0x100;
+        putline(PT,poff,0x2d,"Return to Game");
+        ram[FH]=0x60; ram[FH+4]=FT; ram[FT]=0x60; putline(FT,hoff,0x4b,"Close the pause menu.");
+        uint32_t r=FC+0x3c; ram[r+0xc]=0x09a04300u; ram[0x09a04300u+4]=14; ram[r+0x18]=0x2d; ram[r+0x1c]=0x4b;
+        ram[r+0x30]=FC; ram[r+0x38]=0; ram[FC+0x1c]=3; ram[FC+0x14]=0; ram[FC+0xc]=1;
+        a->on_frame();
+        CHECK(said.back()=="Paused. Return to Game. Close the pause menu.","guide reset: the pause menu still speaks");
+        { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: the pause menu silences the beacon"); }
+        ram[FC+0xc]=0; a->on_frame();
+        { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: after the pause menu no selection remains"); }
+        a->command(oga::Command::Guide);
+        CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: after the pause the cycle starts at the gateway");
+        ram[FC+0xc]=0; ram[FC+0x14]=0; ram[FC+0x1c]=0;
+        ram[FC+0x3c+0xc]=0; ram[FC+0x3c+0x18]=0; ram[FC+0x3c+0x1c]=0; ram[FC+0x3c+0x30]=0; ram[FC+0x3c+0x38]=0;
+        ram[PH]=0; ram[P+0x10]=0; ram[P+0x14]=0; ram[PT]=0; ram[FH]=0; ram[FH+4]=0; ram[FT]=0; }
+      ram[0x089d83b0]=0; ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[C2+0x88]=0; ram[WM+4]=0;
     }
   }
   ram[0x08b83714+0x6d0]=0; CHECK(!oga::dissidia012::FieldLiveForTest(),"player gone -> not live");
