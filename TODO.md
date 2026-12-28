@@ -323,6 +323,31 @@
   New Game; host suite 646 checks (floor 646). Still to retest on the Android emulator with
   a fresh memstick (title menu, first-run name entry, confirms).
 
+- [x] **Dissidia 012 Final Fantasy (PSP, ULUS10566) reader, app wiring, gap map and release (2026-12-28; shipped in v0.6.12).**
+  The Core adapter `Core/dissidia012_adapter.cpp` (registry id `dissidia012`) reads Main Scenario 012
+  end to end (Prologue, Chapters 1-7, the Epilogue with its optional blue gateways and the ending),
+  Main Scenario 013 through Chapter 3 complete plus Chapter 4's first board and Gateway to the Shore,
+  the system menus (title, setup, nickname keyboard, start menu and submenus, Load screen and
+  firmware boxes, Options and Battle Tutorial pages, Data Management Save/Delete, Data Config with
+  Party Settings, Friend Card Settings, Original Rules and the rule editor, Help Manual and
+  notices), Customization (Abilities, Equipment and Accessories' slots, lists and sorts, Assist,
+  Adjust Level, Summons' first list, the Shop), the PP Catalog, Reports, the gateway boards (53
+  tabled), the field (position, gateways with on-foot routes, orbs, talk prompts, the R3 Guide cycle
+  and beacon, wall/cliff warnings), battles (health beeps and milestones, BREAK, message line,
+  banners, Paradigm, Cecil's form, Vaan's weapons, EX and Assist gauges, assist name, Assist Lock
+  timer, lock-on beacon, the foe query, VS/Opponent Info with stats, gear, effects and Battlegen
+  items, results and level ups), and Quick Battle (1-on-1 and Party). The host suite
+  `scripts/dissidia012-adapter-test.sh` (3,297 checks) covers it. App wiring:
+  `AdapterCommand.supported("dissidia012")` and the generated Android `AdapterLibraryData.kt`
+  expose Where Am I, Guide (R3) and the Next Ally / Next Enemy foe query; the R3 Guide and
+  save-state load fixes came from the Android emulator pass (addendum 158). Gap map:
+  `docs/research/dissidia012-adapter-gaps.md`; research log: `docs/research/dissidia-012-start.md`.
+  Still open: Main Scenario 013 from Gateway to the Shore's disc 41 fight onward (Chapters 5-10,
+  013's Epilogue, Gateway to the Shrine's entry), Scenario 000 (An Untold Tale), Arcade, Labyrinth,
+  Communications Mode, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog
+  Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, the fresh
+  unlock notices; and a physical phone, iOS, a device screen reader and the audible beacon tones.
+  Shipped in v0.6.12 with the CI-built IPA and APK attached from its tag.
 - [x] **Dissidia first-battle vertical slice:** host-verified with synthetic RAM built from the validated layout (same rule as the other adapter tests: no PSP boot on this host). `dissidia-adapter-test.sh` now covers the YES/NO dialog confirm branch (YES speaks) and cancel branch (NO speaks) on both dialog systems, dialog nav re-reading RAM, the title -> Play Plan -> Bonus Day path, and the first accessible battle screen (self + foe speech). 56 checks pass locally; live-RAM re-proof is now unblocked (real PSP core landed — see below) but not yet run.
 - [x] **Reconcile pending Windows-only work:** 0 untracked scripts and 0 untracked docs (2026-09-27). Update 2026-10-03: the Windows tree and the WSL mirror are retired — `~/oga-work` is the only tree (see `docs/where-things-run.md`); the sync/stage scripts were removed and `scripts/git-hooks/pre-commit` is the ROM guard. The 85 Windows-only files were all obsolete one-shot commit/sync helpers whose payloads the repo had superseded (verified by content diff); deleted. The adapter-contribution guide and announcement-queue proposals are tracked under `docs/proposals/` (the latter sketches the C queue API behind the policy in `docs/design/announcement-queue.md`). The Chrono Trigger DS notes were removed (SNES version instead; git history keeps them). The Dissidia battle-audio spec is tracked at `docs/proposals/dissidia-battle-audio.md` (in-battle cues, speech for menus/queries only). The `reverse-engineering/ctds/` dir holds SNES ChronoAccess research (live WRAM verification) and is tracked. (Chrono Trigger DS research dropped — SNES version instead.)
 - [x] **The readers' positional sound cues reach the host (2026-10-07).** All 42

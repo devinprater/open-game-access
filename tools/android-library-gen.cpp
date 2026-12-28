@@ -139,7 +139,7 @@ static const int kSupportedMkt[] = {CMD(WhereAmI), CMD(MenuState),
 static const int kSupportedCc[] = {CMD(WhereAmI), CMD(MenuState), CMD(Status),
     CMD(NextAlly), CMD(PrevAlly), CMD(NextEnemy), CMD(PrevEnemy),
     CMD(Enemies), CMD(Guide), CMD(Objective), CMD(DumpState)};
-static const int kSupportedDissidia012[] = {CMD(WhereAmI), CMD(Guide)};
+static const int kSupportedDissidia012[] = {CMD(WhereAmI), CMD(Guide), CMD(NextAlly), CMD(NextEnemy)};
 static const int kSupportedDbzar[] = {CMD(WhereAmI), CMD(MenuNext),
     CMD(MenuPrev), CMD(MenuLeft), CMD(MenuRight), CMD(Status), CMD(Guide),
     CMD(NextEnemy), CMD(PrevEnemy), CMD(NextUnactedAlly), CMD(DumpState)};
@@ -164,7 +164,7 @@ static const SupportedRow kSupported[] = {
     {"mku", kSupportedMku, 4},
     {"mkt", kSupportedMkt, 4},
     {"cc", kSupportedCc, 11},
-    {"dissidia012", kSupportedDissidia012, 2},
+    {"dissidia012", kSupportedDissidia012, 4},
     {"dbzar", kSupportedDbzar, 11},
     {"pokestadium", kSupportedPokestadium, 7},
     {"dbztt", kSupportedDbztt, 9},
