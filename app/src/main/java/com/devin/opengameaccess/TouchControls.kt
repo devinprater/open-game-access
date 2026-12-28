@@ -27,6 +27,7 @@ import me.magnum.melonds.accessibility.SystemRegistry
  * is not. The defaults are:
  *
  *   Dissidia (PSP adapter "dissidia")   analog — its D-pad is camera
+ *   Dissidia 012 (adapter "dissidia012") analog — same engine, same D-pad
  *   Nintendo 64 (any game)              analog — N64 games move by stick
  *   everything else                     D-pad
  *
@@ -60,6 +61,7 @@ object TouchControls {
      */
     private val defaultMovementByGame: Map<String, MovementInput> = mapOf(
         "dissidia" to MovementInput.ANALOG,
+        "dissidia012" to MovementInput.ANALOG,
     )
 
     // ---- the on/off switch -------------------------------------------------

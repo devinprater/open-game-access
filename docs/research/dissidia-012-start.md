@@ -20348,6 +20348,10 @@ the Guide cycle and beacon bearing/distance/kind, no-target and untrusted
 refusals, and the start menu following a shifted arena base.
 
 
+STATUS 2026-12-28: the open items above (orb pint live read, menu arena base, Options rows,
+audio after switching apps) were taken to an Android device and the failures found were
+fixed — see Addendum 158.
+
 ## Addendum 148: the chapter card's lead character and level
 
 WHAT WAS MISSING: the chapter carousel read each chapter's title and
@@ -21733,3 +21737,124 @@ with no world-map target list (unchanged from addendum 156). after-lake.state is
 absent. Ordering routes every target of each kind on a press (up to 20 targets on Sage's
 Path) and only the selected target per frame; press-time cost was not separately timed
 (commands answered within the driver's 2-frame poll plus the 0.2 s harness sleep).
+
+## Addendum 158: on-device (Android emulator) verification — load state, R3 Guide reachability, touch movement, audio keep-alive, menu arena, field readout, story (t_ab55271c)
+
+DEVICE USED. The Galaxy S25+ was not reachable (adb devices listed only emulator-5554), so this
+pass ran on the Android emulator: sdk_gphone64_x86_64, Android 14 (API 34), 1080x2340, headless
+(-no-window -no-audio, swiftshader). APK: me.magnum.melonds.dev, version 2.0.1 GH, built locally
+with scripts/android-build-local.sh from a merge of origin/main (23878be) into
+touch-controls-sandfly (440864c). The phone's own build carries the same Kotlin/native code
+paths; every claim below is emulator evidence unless marked otherwise. Logs and captures:
+C:/Users/Devin Prater/oga-logs/logcat-dissidia-2026-12-28-emulator.txt (first session),
+logcat-dissidia-2026-12-28-emulator-fixes.txt (after the fixes), logcat-dissidia-2026-12-28-audio-switch.txt,
+emulator-d012-reader-guide.png, emulator-d012-field.png, replies-shift.txt / shift-cmd.txt (arena probe).
+
+A. LOAD STATE FAILED ON DEVICE WHILE THE LOAD STILL LANDED (Core/psp_core.cpp). On the emulator
+the app's Load state button (launcher and Settings > Game state) reported "There is no saved state
+for this game yet." on a valid 12 MB state — and the state applied a frame later anyway (Where Am I
+then read the state's screen). Cause: psp_load_state waited with 600 tight SaveState::Process()
+calls and no sleep; PPSSPP's state worker needs real time to read and decompress, so the wait
+returned false before completion even though SaveState::Load had queued the load. psp_save_state
+already waited up to ~20 s with a 1 ms sleep; psp_load_state now does the same and returns the
+callback's status. Verified on device: before the fix, "There is no saved state..." twice with the
+state visibly loading afterwards; after the fix, Load state from Settings (where the frame clock is
+paused, so the wait loop is the only Process() thread) spoke "State loaded." and the field state
+was live when Settings closed. Shared PSP plumbing: Another Road's host suite 440 passed / 0 failed
+after the change.
+
+B. R3 GUIDE WAS UNREACHABLE IN THE APP FOR DISSIDIA 012 (Sources/OpenGameAccess/AdapterCommand.swift,
+tools/android-library-gen.cpp, AdapterLibraryData.kt). The adapter implements Command::Guide (41):
+R3 selects gateways, light orbs and a talk-prompt NPC for the field beacon. But dissidia012's
+supported command list was [whereAmI, menuState]; the pad layer resolves R3 through
+Slot.MENU_STATUS -> menuState first, and the adapter answers Menu state exactly like Where Am I, so
+R3 could never send Guide and the app showed no Guide button. Fixed the supported list to
+[.whereAmI, .guide] (Another Road's precedent: Guide without menuState so R3 falls through to
+Guide), regenerated AdapterLibraryData.kt (commands = listOf(0, 41)), and gen-android-library.sh
+--check passes. Device evidence after the fix: the PSP reader group shows Where am I and Guide;
+three Guide presses spoke "Gateway 1 of 2, Hidden Darkness Gateway, 73 units on foot: behind right 7
+units, then bear left.", "Gateway 2 of 2, Gateway of True Intent, 96 units on foot: behind right 7
+units, then bear left.", "Orb 1 of 16, 2 units left."; a key injected through the emulator's real AT
+keyboard as TAB (the keyboard's Menu-status key, which resolves through the same Slot.MENU_STATUS
+mapping R3 uses) spoke "Orb 2 of 16, 9 units ahead left.". No physical controller existed on the
+emulator to press R3 itself. SCOPED NEGATIVE: the beacon TONE could not be auditioned on the
+emulator (booted -no-audio; PspCueSynth does not log), so this card verifies Guide selection
+speech and the host cue-snapshot tests (3297 checks) cover the kind-4 orb cue; the audible beacon
+on the phone stays for a real-device listen.
+
+C. TOUCH MOVEMENT PAD WAS MAPPED TO D-PAD, WHICH DOES NOT WALK DISSIDIA 012 (TouchControls.kt).
+Game options (touch separator) said "The left touch pad drives movement. Now: D-pad. Using the game
+default: D-pad."; a held D-pad Up (debug pad 120 frames and the on-screen Up button) left the
+player at (272,254) — the game moves by analog stick (Character Control: Analog Stick). The
+touch-controls default map had only "dissidia" to ANALOG. Added "dissidia012" to ANALOG. Device
+after the fix: separator status "Touch controls separator. Movement: analog. Double tap for
+options.", Game options "Now: analog stick. Using the game default: analog stick."; a swipe on the
+left touch pad moved the player from (272.97, 254.07) to (277.65, 248.45) (player floats at
+0x09758200 / 0x09758250, read by the debug channel) and "Wall ahead." was spoken live. NOTE: this
+fix lives on touch-controls-sandfly (TouchControls.kt is not on main); the other changes are on
+main.
+
+D. START MENU AND OPTIONS ROWS (fp_main.state, no fixes needed). Start menu, every row spoke as
+the cursor moved by debug pads: Story Mode, Battle Mode, Communications Mode, PP Catalog ("You
+cannot select this yet."), Collection, Data Config, Options. Cross on Options announced "Options.
+Battle Style: Action-style..." and Where Am I on each of the 26 rows read every row with its place
+(1 of 26 to 26 of 26: Battle Style, Battle Information, Story Mode CPU Strength, Movie at Battle
+Start, Lock-on at Battle Start, Quickmove Indicator, Lock-on Cursor Display, Target Indicator, BGM,
+SFX, Voice, Character Control, Camera: Vertical Control, Camera: Horizontal Control, Camera
+Auto-Follow, Camera Sensitivity, Camera Angle Lock, Skip All Cutscenes, Play Plan Notification,
+Battle Voice Subtitles, Subtitles, Subtitle Language, Save Battle Replays, Data Management, Data
+Install (unavailable), Battle Tutorials). Auto-announcements on rapid stepping skipped rows whose
+predecessor's long help line was still being spoken (pending line replaced) — with 6.5 s or a
+Where Am I on the row, every row read. No Options row lacked a reader. The defaults box and the
+tutorial picture pages were not re-walked here (host tests and addenda 107/108).
+
+E. MENU ARENA BASE ON A SHIFTED HEAP (no fix needed; device probe). The emulator boot's arena word
+*(0x08B84B28) is 0, so MenuA uses the fixed base. To exercise the shifted branch on the device, the
+start-menu block 0x096AEA70..0x096AECF4 (162 words, peeked through the debug channel) was copied to
+0x09A40000 (scratch S = 0x09A1DFD0, so S + (0x096AEA70 - 0x0968CA40) = 0x09A40000), the shifted
+cursor/mirror words were set to 1 (Battle Mode), and 0x08B84B28 was poked to S. Where Am I then
+read "Battle Mode" while the real cursor word still held 0 (Story Mode); restoring 0x08B84B28 to 0
+made it read "Story Mode. Unlock gateways..." again. (The shifted line was name-only because the
+game had not drawn row 1's slot object, so its +4 length word was 0; not the arena arithmetic.)
+Options at a shifted base was not separately poked — Options uses the same MenuA and was verified
+at the fixed base; the host suite's shifted-arena check covers the start menu.
+
+F. STORY SELECT, CAPTIONS AND A LATER CHAPTER'S STORY SCENE. fp_scen.state: Where Am I "The
+Twelfth Cycle". scen4.state: "Prologue - A Final Hope, 1 of 12. Warrior of Light, Lv 100.
+Difficulty: 1 of 5". Epilogue story scene epi_old_scene_9.state: auto "Ahh. So you've caught wind of
+my plan.", Where Am I "Story scene. Ahh. So you've caught wind of my plan."; Cross advances spoke
+"So you're going to stop the manikins?" and "Yes. We have to do something." — captions/subtitles
+follow the scene on device as on the host driver.
+
+G. FIELD POSITION READOUT AND ORBS WHILE WALKING (ch6_field2.state). Before walking: Where Am I
+"On the field. Position 272, 254. Gateways: Hidden Darkness Gateway, 77 units on foot... Gateway of
+True Intent, 100 units on foot... Orbs: 6 units ahead left, 12 units left, 24 units ahead." After
+the touch-pad walk (C): Where Am I "On the field. Position 277, 248. Gateways: Hidden Darkness
+Gateway, 73 units on foot: behind right 7 units, then bear left; Gateway of True Intent, 96 units
+on foot... Orbs: 2 units left, 9 units ahead left, 19 units right." The player floats at +0x30 and
++0x80 both moved (272.97, 254.07 -> 277.65, 248.45), and the readout matched the live rows on
+every read — no frozen number on the emulator. SCOPED NEGATIVE: the phone's frozen render copy is
+not reproducible on the emulator (all three player rows update there); the choice of the most
+recently changed row and the 90-frame frozen report stay host-tested (addendum 147 checks).
+
+H. PSP AUDIO AFTER SWITCHING AWAY. HOME for 40 s with the game running: PspSession lead 1638
+before, 1638 at the last pre-switch heartbeat, 1686 after returning; frames resumed at 60 fps
+(6600 -> 7200 in 10 s); audioFrames advanced ~32.8k/s during the home stay (the keep-alive silence
+draining) and AudioTrack logged no underrun, no "disabled due to previous underrun" and no
+"PSP audio: head frozen" warnings (logcat-dissidia-2026-12-28-audio-switch.txt). Settings open 40 s
+from the touch separator's App settings (the phone-session scenario): no AudioTrack warnings or
+head-frozen lines; audio stopped only when Back at the launcher ended the session by design.
+Steady lead measured 1638-2506 samples at 32768 Hz (~50-76 ms), against 3200 (~98 ms) in the
+2026-12-25 phone log, and the lead bound is AUDIO_RATE/20 = 1638.
+
+I. OTHER OBSERVATIONS (not fixed, recorded): the Settings screen opened mid-game and returned to
+the launcher shows "No game loaded" in the status header (the picked file name is not kept across
+the Settings round trip) while the session keeps running and the touch overlay still shows; Back
+from the launcher with a game running ends the session (by design). The app's game picture is not
+displayed in this build's portrait launcher view, so screenshots show the control surface, not the
+game frame.
+
+J. TESTS RUN. dissidia012 adapter host suite: 3297 passed, 0 failed. Another Road (dbzar) host
+suite: 440 passed, 0 failed. scripts/adapter-tests.sh: 53 checks, 0 failures, PASS.
+scripts/gen-android-library.sh --check: matches the Core registry. Android APK built locally
+(scripts/android-build-local.sh, rc=0) and installed on the emulator.
