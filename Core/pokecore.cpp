@@ -57,6 +57,7 @@ void gba_set_platform(int platform);
 #include <ctime>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -217,6 +218,23 @@ struct PokeCore {
     // The backend's own ids for the currently latched taps, so a release reaches the same
     // translation the press did (the Game Boy drops X/Y, PSP remaps Cross, ...).
     std::vector<int> tapBackendIds;
+
+    // Pad-echo commands (D-pad/OSK echoes the host sends alongside pad taps)
+    // wait here until the game has consumed the button and written the result
+    // to RAM, then run before the adapter on_frame hook. Reading game RAM
+    // inside the press handler sees the frame BEFORE the move, which made
+    // every adapter echo speak the previous menu row; PPSSPP latches and polls
+    // the pad a frame or two later again (measured on-device 2026-12-26), and
+    // a held D-pad can move the cursor more than once. So an echo waits until
+    // the player has RELEASED every pad button (playerHeld == 0) and at least
+    // kPadEchoFrames frames have passed since the release: then it reads where
+    // the cursor actually settled. Small fixed ring: last 16 presses win.
+    static constexpr int kPadEchoMax = 16;
+    static constexpr int kPadEchoFrames = 2;
+    int padEchoQueue[kPadEchoMax] = {0};
+    int padEchoFrames[kPadEchoMax] = {0};
+    int padEchoCount = 0;
+    std::mutex padEchoMutex;
     // The player's own pad, for the auto-walk feed (Host::player_pad):
     // playerHeld = POKE_BTN_* bits down right now, playerPressed =
     // down-edges latched since the last feed read (reading clears it).
@@ -1052,6 +1070,15 @@ static uint32_t HostListSaves(void* ctx, char* buf, uint32_t cap)
     return core->backend.ops->list_saves(core->backend.state, buf, cap);
 }
 
+/* The adapter's firmware-dialog verb (Host::utility_dialog): the backend's own
+ * active-dialog flag. NULL on backends with no such notion. */
+static bool HostUtilityDialog(void* ctx)
+{
+    PokeCore* core = (PokeCore*) ctx;
+    if (!core || !core->backend.ops || !core->backend.ops->utility_dialog) return false;
+    return core->backend.ops->utility_dialog(core->backend.state);
+}
+
 /* The adapter's sound-chip verbs (Host::spu_read / spu_write / spu_key_ons):
  * the PlayStation backend's SPU voice registers. Other consoles leave them
  * null, and a reader that needs them sees the refusal. */
@@ -1106,6 +1133,7 @@ static void BuildHost(PokeCore* core)
     core->host.spu_write      = HostSpuWrite;
     core->host.spu_key_ons    = HostSpuKeyOns;
     core->host.write32        = HostWrite32;
+    core->host.utility_dialog = HostUtilityDialog;
     core->host.ctx        = core;
 }
 
@@ -1589,6 +1617,71 @@ void poke_set_stadium_brief_speech(PokeCore *core, bool brief)
     oga::PokemonStadiumBriefSpeech(brief);
 }
 
+/// Commands the host sends as a pad echo (adapter.h: "Sent by the host alongside
+/// D-pad taps"). Deferred past the frame that consumes the button: see poke_frame.
+static bool IsPadEchoCommand(int cmd)
+{
+    switch ((oga::Command) cmd)
+    {
+        case oga::Command::MenuNext:
+        case oga::Command::MenuPrev:
+        case oga::Command::MenuLeft:
+        case oga::Command::MenuRight:
+        case oga::Command::OskType:
+        case oga::Command::OskDelete:
+        case oga::Command::OskSpace:
+        case oga::Command::OskShift:
+        case oga::Command::OskFinish:
+        case oga::Command::OskPrevLang:
+        case oga::Command::OskNextLang:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/// Run the pad echoes queued by poke_command once the game has consumed the
+/// button and written the resulting state to RAM. Called from EndFrame AFTER
+/// the backend frame and BEFORE on_frame, so the echo reads the row the cursor
+/// moved TO and the adapter's own frame watch sees a reader cursor already in
+/// step (same value-bearing key, so its repeat is deduped).
+static void FlushPadEcho(PokeCore* core)
+{
+    int cmds[PokeCore::kPadEchoMax];
+    int n = 0;
+    {
+        std::lock_guard<std::mutex> lk(core->padEchoMutex);
+        int keep = 0;
+        bool held = core->playerHeld != 0;
+        for (int i = 0; i < core->padEchoCount; i++)
+        {
+            bool framesLeft = core->padEchoFrames[i] > 1;
+            if (framesLeft || held)
+            {
+                core->padEchoQueue[keep] = core->padEchoQueue[i];
+                // While the finger is down, keep resetting the 2-frame settle so
+                // the release itself also gets two frames the game can consume.
+                core->padEchoFrames[keep] = held ? PokeCore::kPadEchoFrames
+                                                 : (framesLeft ? core->padEchoFrames[i] - 1 : 1);
+                keep++;
+            }
+            else
+            {
+                cmds[n++] = core->padEchoQueue[i];
+            }
+        }
+        core->padEchoCount = keep;
+    }
+    for (int i = 0; i < n; i++)
+    {
+        if (!core->adapter || !core->adapter->command) continue;
+        if (!core->adapterAttached) continue;
+        if (core->adapter->ready && !core->adapter->ready()) continue;
+        core->host.now_ms = CoreNowMs();
+        core->adapter->command((oga::Command) cmds[i]);
+    }
+}
+
 bool poke_command(PokeCore *core, int cmd)
 {
     if (!core || !core->adapter) return false;
@@ -1643,6 +1736,26 @@ bool poke_command(PokeCore *core, int cmd)
     // on a map yet" is the adapter's own job; reporting from uninitialised memory
     // is nobody's.
     if (core->adapter->ready && !core->adapter->ready()) return false;
+
+    if (IsPadEchoCommand(cmd))
+    {
+        // Not now: the game has not run the frame that consumes this button yet.
+        // Queue it for EndFrame, after the frame and before the adapter on_frame.
+        std::lock_guard<std::mutex> lk(core->padEchoMutex);
+        if (core->padEchoCount >= PokeCore::kPadEchoMax)
+        {
+            for (int i = 1; i < core->padEchoCount; i++)
+            {
+                core->padEchoQueue[i - 1] = core->padEchoQueue[i];
+                core->padEchoFrames[i - 1] = core->padEchoFrames[i];
+            }
+            core->padEchoCount--;
+        }
+        core->padEchoQueue[core->padEchoCount] = cmd;
+        core->padEchoFrames[core->padEchoCount] = PokeCore::kPadEchoFrames;
+        core->padEchoCount++;
+        return true;
+    }
 
     core->host.now_ms = CoreNowMs();
     core->adapter->command((oga::Command) cmd);
@@ -2555,6 +2668,7 @@ static void ApplyInput(PokeCore* core)
 static void EndFrame(PokeCore* core)
 {
     core->host.now_ms = CoreNowMs();
+    FlushPadEcho(core);
     // ⛔ The adapter hook, NOT EndFrame: a replace-all once turned this line
     // into a self-call, which overflowed the stack on the first frame of
     // every game (v0.4.0). -Werror=infinite-recursion now guards it.
@@ -3122,6 +3236,7 @@ static const OgaCoreOps* NdsOpsTable(void)
         NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
         NULL,                       /* read_save_card: no save medium on this console */
         NULL,                       /* list_saves: no save folders on this console */
+        NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
     return &kTable;
 }

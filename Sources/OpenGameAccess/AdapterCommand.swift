@@ -442,10 +442,12 @@ enum AdapterCommand: Int32, CaseIterable {
             // lines (Left/Right do the same preview in a cutscene); Previous and
             // Next value re-read a tracked menu row; Next Waiting Ally is the
             // re-read key (current line, page, or screen); Copy state writes the
-            // debug log. No Menu status: the reader has no menuState command and
-            // tracks menus from RAM directly.
+            // debug log. Name entry (game toggle 3) re-reads the player-name keyboard
+            // screen and its current key without moving the echoed cursor. No Menu
+            // status: the reader has no menuState command and tracks menus from RAM
+            // directly.
             return [.whereAmI, .menuNext, .menuPrev, .menuLeft, .menuRight,
-                    .status, .nextUnactedAlly, .dumpState]
+                    .status, .nextUnactedAlly, .oskToggle, .dumpState]
 
         case "dq9":
             // Dragon Quest IX: Sentinels of the Starry Skies. The adapter

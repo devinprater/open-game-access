@@ -141,8 +141,9 @@ twice" note could not be reproduced; treat the block's meaning as unresolved.
   negative.** Reached: Dragon Walker chapter select (Age 761, "Unknown Warrior from
   Another Planet"), story prologue, and the overworld field with the pause menu
   showing Mission `Find Gohan!!`. A story FIELD reads no battle context (ctx pointer
-  0) and the field position triple is plausible (adapter says Field; dump
-  `ram-1798157002496.bin`: X 1575, Y -7, Z 1141). A story BATTLE was not reached:
+  0) and the old field position triple was plausible (adapter said Field; dump
+  `ram-1798157002496.bin`: X 1575, Y -7, Z 1141; the field position line now reads
+  the world-manager player entity instead). A story BATTLE was not reached:
   the overworld requires flying to the mission encounter, and the session stopped at
   the field. The earlier research log's story-battle read (slots 2/3 active, 0/1
   empty) is consistent with the player being pair 2/3 in story, which the
@@ -339,7 +340,7 @@ Scoped negatives for identity:
 | `R_OUTCOME` / `R_OUTCOME_DUP` | `+0x168` / `+0x1A4` (`0x11` LOSE, `0x12` WIN) |
 | `R_HEALTH` / `R_MAX_HIT` / `R_MAX_DMG` / `R_TOTAL_SCORE` / `R_ACQUIRED` / `R_TOTAL_PTS` | `+0x0C` / `+0x84` / `+0xFC` / `+0x1EC` / `+0x174` / `+0x1B0` |
 | `BATTLE_STATS` | `0x08B49000` (logged only) |
-| `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` |
+| `FIELD_POS` / `FIELD_POS_ALT` | `0x08B6A08C` / `0x08B69E0C` (legacy diagnostic triples, logged only — NOT the player position) |
 | `FIELD_LAYER_PTR` / `FIELD_VTABLE` | `0x08B63CD8` (static -> layer) / `0x08AEC540` (`layer+0x40`) |
 | `FIELD_HEADING_MIN_MOVE` / `FIELD_HEADING_STALE_MS` | `15.0` units / `1500` ms |
 | `FP_UI_NAME` / `FP_ROSTER` | `0x08A73AD0` / `0x08C85C82` |
@@ -422,20 +423,28 @@ and the stats block's meaning remain open (scoped negatives above).
 
 Research record with measurements and scoped negatives: `docs/research/dbztt-field.md`.
 
-- **Field predicate** = the active UI layer is the field screen AND the position triple is
-  plausible. `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (field screen
-  vtable, build-constant; live on field, pause and map; Main Menu is `0x08A84748`).
-  `WorldTriple(0x08B6A08C)`: finite, |x|,|z| <= 20000, |y| <= 1000, both horizontal axes
-  >= 1, and not the Q7 camera-basis constant (-512, -32, -128).
-- **Position `0x08B6A08C`** (player world position; rest-to-rest cross-validated; live:
-  1568, -6, 1148; 1435, -16, 1341). ⛔ **Intermittent while flying**: streaming into
-  another region reads (0, 1592, 50944), (0, 0, 0) or exponent garbage while the field
-  screen and chevron remain live, then recovers. The adapter refuses position when
-  unreadable ("Dragon Walker. Position unreadable.") and does not claim the game paused.
-- **Heading** — measured from recent positions; the game stores no facing. Map axes x east,
-  z south; north = -z. Commits at 15 units of displacement from an anchor; stale after
-  1.5 s; a direction change is announced only when >= 60 degrees off the last spoken
-  direction and >= 1.5 s since it; stopping speaks "Stopped."
+- **Field predicate** = the active UI layer is the field screen AND the validated player
+  entity position is plausible. `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540`
+  (field screen vtable, build-constant; live on field, pause and map; Main Menu is
+  `0x08A84748`). Player entity: `wm = R32(0x08AEF73C)`; `pe = R32(wm+0x78)`;
+  `R32(pe+0x08) == 0x08AEA6C0`; position floats at `pe+0x14/+0x18/+0x1C` checked by
+  `WorldTriple`: finite, |x|,|z| <= 20000, |y| <= 1000, both horizontal axes >= 1, and not
+  the Q7 camera-basis constant (-512, -32, -128). Every link fails closed.
+- **Position** — the world-manager player entity (the map's own coordinate source; live:
+  930,0,950 at start; after 2.2 s stick right 1231.5,0,950). The adapter speaks this as the
+  field position ("Dragon Walker. Position X 930, Y 0, Z 950."). The old `0x08B6A08C` /
+  `0x08B69E0C` triples are logged only as diagnostics: they are intermittent while flying
+  (live `live_c2`/`live_c3`: garbage while the entity moved), read garbage on pause/map
+  (live `d5_pause`/`d6_map`), and at rest sit near 1560,-6,1155 — they are NOT the player
+  position. On pause/map the entity stays valid, so the adapter reports the true player
+  position there (not a false refusal); the honest "Dragon Walker. Position unreadable."
+  refusal fires only when the entity chain fails (transition / missing pointer / bad
+  vtable / out-of-bounds position).
+- **Heading** — measured from recent player entity positions; the game stores no facing.
+  Map axes x east, z south; north = -z. Commits at 15 units of displacement from an anchor;
+  stale after 1.5 s; a direction change is announced only when >= 60 degrees off the last
+  spoken direction and >= 1.5 s since it; stopping speaks "Stopped." The spoken heading and
+  the cue snapshot's relative bearing use the same entity tracker.
 - **Field HUD values** — READ LIVE (field-gaps card, 2026-12-25; see the new section
   at the end of this file). The field HUD outer layer is `R32(0x08AEF748)` (vtable
   0x08AED3E8), manager at +0x104 (vtable 0x08AED7F8); HP current/max = 1P child
@@ -449,12 +458,18 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   `mgr = R32(0x08A7F708)`; `pack = R32(mgr + 0x4230)`; four bytes, each 0 = empty or
   message id `0x41 + byte` (count fixed at 4 by accessor `0x08A82534`; getter `0x08A824C8`).
   The story script adds/removes entries through `0x08A8253C` / `0x08A825F4` (decompiled
-  callers `FUN_08849e4c` add / `FUN_08849cb8` remove), and the field pause banner renders
-  the same list (`0x08AD92D4` loop). Live: pack `0x00000001` -> id 66 "Find Gohan!!"
-  throughout the field, tutorial popup and field pause; cleared to 0 during the story
-  cutscenes. The adapter announces "Mission: <title>" when the list appears/changes on the
-  field, and WhereAmI/Status include "Mission: ..." (refusing "Mission text not readable."
-  for an id that does not resolve).
+  callers `FUN_08849e4c` add / `FUN_08849cb8` remove): the add fills the FIRST EMPTY
+  byte (`0x08A825f4`) and the remove COMPACTS later bytes down (`0x08A8253c`), so a live
+  list is packed from byte 0 and a non-zero byte after an empty one is mid-update/stale
+  (the adapter refuses that as "Mission text not readable."). The field pause banner
+  renders the same list (`0x08AD92D4` loop). Live: pack `0x00000001` -> id 66 "Find
+  Gohan!!" throughout the field, tutorial popup and field pause; cleared to 0 during the
+  story cutscenes. Chapter 1's script adds and removes 66/67/68/69 one at a time (never
+  two live at once), so the " then " join is host-tested only; later chapters are not
+  selectable on the measured save. The adapter announces "Mission: <title>" when the
+  list appears/changes on the field, and WhereAmI/Status include "Mission: ..."
+  (refusing "Mission text not readable." for an id that does not resolve or a gapped
+  list).
 - **Story lines / cutscene reader** — READ LIVE. Constants are build-constant; the object
   addresses are heap and re-derived every call from a static pointer.
   - Layer: `layer = R32(0x08B63CD8)`; `R32(layer+0x40) == 0x08AEC540` (same field screen
@@ -465,25 +480,34 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
     on a re-entry session's identical line. The line id itself is the liveness signal
     (cleared to 0 when the box closes or narration shows).
   - Narration box: `link = R32(node+0x0C)`; `narr = R32(link)`; `R32(narr+0x40) ==
-    0x08AEE2F8` and `R32(narr+0x44) == 0x08AEF150`. Active segment count `narr+0x98`
-    (0..3); the page's ids at `+0x74`, `+0x78`, `+0x7C` — only the first `count` are
-    active; the trailing slots keep stale ids, so read the count, not the slots. Live:
-    prologue page count 3 -> 10907/10908/10909; chapter page count 1 -> 10916 then
-    10917; Raditz dialogue name 1131 ("Raditz") line 10913.
+    0x08AEE2F8` and `R32(narr+0x44) == 0x08AEF150`. Active segment count `narr+0x98`;
+    the class ctor sets `+0x94 = 8` (capacity) and the renderer `FUN_08ae5e00` loops
+    `k = 0..count-1` reading `+0x74 + k*4`, so the page holds up to 8 ids at
+    `+0x74..+0x90` (the adapter reads up to 8, refusing a larger count). Only the
+    first `count` are active; the trailing slots keep stale ids, so read the count,
+    not the slots. Live: prologue page count 3 -> 10907/10908/10909; chapter page
+    count 1 -> 10916 then 10917; Raditz dialogue name 1131 ("Raditz") line 10913.
+    Narration pages carry NO speaker id: the class has no name field and the renderer
+    reads only the ids (dialogue node `+0x90` is the name id; `FUN_08acdb94` draws it,
+    narration `FUN_08ae5e00` does not). Negative recorded in docs/research/dbztt-story.md.
   - Text: the story table is `MSG_TABLES[1]` (ids 10000..11208; header checked exactly
     like `MsgTableValid`: byte0 100, u16 min/max, language base, offsets from +0x48,
     offsets must be >= header size). Decoder: UTF-16LE, newlines/whitespace fold to one
     space, control units and U+2026/U+00AE drop to space, other non-ASCII encoded UTF-8
     (curly apostrophe U+2019 survives), a line with no letter/digit is skipped. Speaker
     names resolve through any loaded table, strict ASCII.
-  - Line position "line N of M": the chapter's story ids sit in a contiguous run in the
-    loaded script (measured live run 10907..11062, 156 ids; a second copy at
-    0x08F9ECFC holds the same run). The adapter scans main RAM for aligned u32 words in
-    the story table's range, splits them into ascending-consecutive runs (non-id words
-    between records are ignored), requires a run of at least 2 (the dialogue node's own
-    +0x94 word would otherwise read as a one-line run), and reports the longest run
-    containing the current id. Cached until the id leaves the run or the attach/scene
-    changes. With no run found it says "Story scene." without a number.
+  - Line position "line N of M": the chapter's story ids sit in runs of VM
+    push-message records in the loaded script (measured live run 10907..11062, 156
+    ids; the whole chapter is normally resident twice, e.g. 0x08FFA03C and
+    0x08F9ECFC). The adapter scans main RAM for aligned u32 words in the story
+    table's range that are preceded by the push-message record header
+    `00 0C 01 00` (op 0, flags 0x0C, argc 1), splits them into ascending-consecutive
+    runs (non-record words between are ignored), requires M >= 2 (a single validated
+    push is not a sequence), and requires EVERY run containing the current id to agree
+    on (N, M) — two copies of the same chapter agree, conflicting blocks or more than
+    16 runs refuse the number. The cache stores the hit/first/last record anchors and
+    re-validates them on every use, so a reloaded chapter or moved copy rescans. With
+    no run, or disagreement, it says "Story scene." without a number.
   - Speech: "Story scene." on entry, then each line as it changes (speaker prefix
     "Speaker: line" when the node's name id resolves). WhereAmI/Status: "Story scene,
     line N of M." then the line. NextUnactedAlly re-reads the line. MenuNext/MenuPrev
@@ -500,14 +524,27 @@ Research record with measurements and scoped negatives: `docs/research/dbztt-fie
   <body>" once per page change over the field map, suppresses field chatter while the
   popup is up, and repeats/refuses on WhereAmI/Status/NextUnactedAlly ("Tutorial text not
   readable.").
+- **Page-list popup ("About Trial Adventure" and other `About ...` pages)** — READ LIVE.
+  A second popup class, vtable `0x08A75AD8`, is reached through `DIALOG_PTR = 0x08B63D14`
+  (and held at `layer+0x10` on the Dragon Walker chapter select layer 0x08AEE090; on the
+  boot autosave notice the same class is the active layer). EBOOT ctor `FUN_08a2ebfc`,
+  page-list fill `FUN_08a2f7cc`, inline body copy `FUN_08a2f264`, draw `FUN_08a2fc3c`:
+  page index `obj+0x89C`, page count `obj+0x8AC` (1..8), 8 page records at `obj+0x8B0`
+  stride `0x1C`; record `+0x00` = title message id (resolved into the title line by the
+  draw), `+0x04` = body message id (resolved and copied to the inline UTF-16 buffer at
+  `+0x9C`); terminator `-1`/`-1`. Live (dump `tutmenu_full.bin`, screenshot
+  `ch_details.png`): count 3, page 0, title 142 "About Trial Adventure", bodies
+  143/144/145. The adapter resolves title/body through the UI table and speaks
+  `Tutorial: <title>. <body> Page N of M.`; it only claims the class at `DIALOG_PTR` with
+  1..8 valid pages, so the boot notice and non-page uses are untouched.
 - **Objective position / bearing** — READ LIVE (field-gaps card, 2026-12-25; see the
   new section at the end). Marker at `R32(0x08A7F708)+0xA8E0` (4 floats; active byte
   `+0xA8F0` = 1), player entity at `R32(R32(0x08AEF73C)+0x78)` (vtable 0x08AEA6C0,
   position `+0x14/+0x18/+0x1C`). Live: marker (1610,0,1175), player (930,0,950) =
   716 units east-southeast; after a 2.2 s stick-right leg the player entity reached
   x 1231.5 and the answer became 440 units east-southeast. The old fixed-triple
-  negative is superseded for the objective (the old 0x08B6A08C position line is
-  unchanged).
+  negative is superseded for the objective, and the field position line now reads the
+  same player entity (the 0x08B6A08C triple is logged only).
 - **Objective chevron bearing** — the old PCA estimator read a live right-pointing frame as
   -168.8 deg. `scripts/psp-tt-bearing.py` (template rotation, 61x61 up template) validated
   9/9 on known rotations and reads live frames +0.0 (up) and +90.0 (right); used by
@@ -684,30 +721,35 @@ re-read every tick with a validation gate; no heap address is pinned.
   values stay in bounds: HP max 1..1000000, ki max 1..100000, senzu max 1..99, union
   max 1..10000000, current <= max) and `ObjSnap` (state 0 no marker, 1 active but
   unreadable, 2 live bearing). WhereAmI and Status append ` Health N of M. Ki N of M.
-  Senzu N. Union stock N.` and ` Objective N units <16-point compass>.`; when the field
-  layer is active but the old position triple is unreadable (live pause/map), the
-  proven HUD/objective values are appended after `Dragon Walker. Position unreadable.`.
+  Senzu N. Union stock N.` and ` Objective N units <16-point compass>.`; when the player
+  entity chain fails, the proven HUD/objective values are appended after the honest
+  `Dragon Walker. Position unreadable.` refusal (the field position source is the entity
+  since the field-position follow-up; the old triple's garbage on pause/map is logged
+  only, and the true position is spoken there).
   Status refuses ` Field HUD not readable.` and ` Objective unreadable.`; WhereAmI
   omits unproven extras. An inactive marker (byte not 1) speaks no objective line.
 - **Live proof (`dbztt-live-proof`)**:
-  - dump `d4_field` (field): `Dragon Walker. Position X 1664, Y minus 23, Z 1180. Not
-    moving. Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716
-    units east-southeast.`
-  - dumps `d5_pause`/`d6_map` (pause/map): `Dragon Walker. Position unreadable. Health
-    30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
-    east-southeast.` (Status; WhereAmI takes the existing menu precedence and says
-    `Menu.`).
-  - dump `d8_fly` (after 2.2 s stick right): `... Objective 440 units east-southeast.`
+  - dump `d4_field` (field): `Dragon Walker. Position X 930, Y 0, Z 950. Not moving.
+    Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+    east-southeast.` (the player entity; the old triple in that dump read 1664,-23,1180).
+  - dumps `d5_pause`/`d6_map` (pause/map): the same line with the same true position,
+    HUD and objective (the player entity stays valid there; the old triple was garbage
+    `0, 0, -2.3e18`). WhereAmI takes the existing menu precedence and says `Menu.`.
+  - dump `d8_fly` (after 2.2 s stick right): `Position X 1232, Y 0, Z 950. ... Objective
+    440 units east-southeast.` (entity 1231.5; old triple 1550,-5,1190).
   - LOG line: `DBZTT fieldhud valid=1 hp=30000/30000 ki=200/200 senzu=2 union=0
-    active=10 objState=2 dist=440 dir=east-southeast bearing=120.7`.
-- **Host suite**: `scripts/dbztt-adapter-test.sh` 421 checks, 0 failed;
-  `scripts/test-strength-check.py` PASS (dbztt floor 419);
+    active=10 objState=2 dist=440 dir=east-southeast bearing=120.7`; field LOG line now
+    reads `DBZTT field player=1231.50 0.00 950.00 entityOk=1 legacy 0x08B6A08C=... alt ...`.
+- **Host suite**: `scripts/dbztt-adapter-test.sh` 487 checks, 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 485);
   `scripts/audit-adapter-speech.py --check` 16 files, 0 violations.
-- **Remaining limits**: the position line still uses the 0x08B6A08C triple (the
-  validated entity position is the honest replacement, recorded as a follow-up); the
-  objective bearing is horizontal 2D and is announced on WhereAmI/Status, not
-  automatically as it changes; there is one marker position (multiple objective list
-  entries share it); no host audio cue yet.
+- **Remaining limits**: the field position line now uses the validated player entity
+  (follow-up card, 2026-12-25); the objective bearing is horizontal 2D and is announced
+  on WhereAmI/Status, not automatically as it changes; there is one marker position
+  (multiple objective list entries share it); the field pause / See-a-Map overlays are
+  not separately identified in RAM, so the reader reports the true (frozen) position and
+  the heading ages out to stale instead of refusing; no host audio cue yet (fixed by the
+  cue-snapshot card, below).
 
 ## Host cue snapshot (cue-snapshot card, live-verified 2026-12-25)
 
@@ -783,6 +825,230 @@ Live evidence (PPSSPP 1.20.4, ULUS10537):
   1560 Hz earcon centre, pause rms 0; field 781 Hz hard left, 858 Hz ahead 8.94 Hz,
   716 Hz behind-left 3.15 Hz, stale 858 Hz centred).
 
-Host suite: `scripts/dbztt-adapter-test.sh` 476 checks, 0 failed; test-strength floor
-474; speech audit 16 files, 0 violations; `gen-android-library.sh --check` ok.
+Host suite after the cue-snapshot card: `scripts/dbztt-adapter-test.sh` 476 checks,
+0 failed; test-strength floor 474; speech audit 16 files, 0 violations;
+`gen-android-library.sh --check` ok.
 
+## Field position from the player entity (follow-up card, live-verified over the dumps)
+
+The field position/heading source in `Core/dbztt_adapter.cpp` is now the validated
+world-manager player entity (the same chain the objective bearing and cue heading
+already used); the old `0x08B6A08C` triple is kept only as a DumpState diagnostic:
+
+- **Predicate**: field screen layer vtable (`0x08B63CD8` -> `+0x40 == 0x08AEC540`) AND
+  `ReadPlayerPos` (world manager `R32(0x08AEF73C)` -> `+0x78` player entity -> vtable
+  `0x08AEA6C0` -> position `+0x14/+0x18/+0x1C` bounded by `WorldTriple`). Any broken
+  link (missing pointer, wrong vtable, NaN/inf, out-of-bounds, camera constant) fails
+  closed to `Dragon Walker. Position unreadable.` (WhereAmI/Status still append proven
+  HUD numbers).
+- **Heading**: one anchor/stale tracker on the entity position feeds both the spoken
+  heading (`Moving east.` / `Stopped.` / stale) and the cue snapshot's relative
+  bearing; the duplicate old-triple tracker was removed.
+- **Pause / See-a-Map honest behavior**: the player entity stays valid on both overlays
+  (the old triple goes garbage there, which was never a pause signal because it also
+  fails while flying). The adapter now speaks the true player position and the frozen
+  heading goes stale; it no longer invents a `Position unreadable.` refusal when the
+  position is in fact readable.
+- **DumpState**: the field LOG line is now
+  `DBZTT field player=X Y Z entityOk=N legacy 0x08B6A08C=... alt 0x08B69E0C=...`.
+- **Live proof over the archived PPSSPP dumps** (`dbztt-live-proof` / `dbztt-live-seq`,
+  real adapter, 2026-12-25):
+  - `d4_field`: player entity 930,0,950, entityOk=1, legacy triple 1664,-23,1180;
+    WhereAmI/Status speak `Dragon Walker. Position X 930, Y 0, Z 950. Not moving. Health
+    30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+    east-southeast.`
+  - `d5_pause` / `d6_map`: entity 930,0,950 entityOk=1, legacy triple garbage
+    (`0, 0, -2.3e18` / alt `0, 1592, 50944`); the same true position + HUD + objective
+    line is spoken.
+  - `d7_fly` -> `d8_fly` (sequence): entity 930,0,950 -> 1231.5,0,950; the sequence
+    speaks `Moving east.` and `d8_fly` proves `Position X 1232, Y 0, Z 950. ... Objective
+    440 units east-southeast.` while the legacy triple read 1550,-5,1190.
+  - running-session dumps `live_c1` -> `live_c2` -> `live_c3`: entity 1231.5,0,950 ->
+    1474.5,0,950 -> 1474.5,0,1166 while the legacy triple was garbage at c2/c3; the
+    sequence speaks `Moving east.` on c2 and the cue snapshot reads `dist=263.0
+    bearing=58.9` (c2) and `dist=136.0 bearing=273.8` (c3), unchanged from the cue card.
+- **Host suite**: `scripts/dbztt-adapter-test.sh` 487 checks, 0 failed; test-strength
+  floor 485 (485 assertion sites); speech audit 16 files, 0 violations. New tests cover
+  each entity chain link failing closed, old-triple garbage with a valid entity, old
+  triple plausible with no entity, pause/map speaking the true position, and the
+  updated dump line.
+
+
+
+## Remaining menus and input (card t_5b432bfc, 2026-12-25)
+
+All addresses below are ELF vaddrs (RAM = vaddr), live-verified in PPSSPP 1.20.4
+ULUS10537; the evidence dumps are in `C:/Users/Public/dbztt-work` and the full live
+narrative is at the end of `docs/research/dbztt-menus.md`.
+
+- **MAP SELECT settings values** (Free Battle layer `0x08A83C50`, `fc = R32(layer+0x70)`):
+  `fc+0xAC` Time Limit 0..4 -> 60/120/180/240/no limit (msg 512,514,515,513,516);
+  `fc+0xB0` Music 0..8 -> track title msg `540+idx` (`<idx+1>. <title>`);
+  `fc+0xB4` Senzu Team A 0..4; `fc+0xB8` Senzu Team B 0..4; mode word `fc+0x78` = 8 TL,
+  10 Senzu A, 11 Senzu B, 9 Music, 7 stage carousel. Dumps `tl120`, `tl_next`, `m4`.
+- **Dragon Walker chapter select** (layer vtable `0x08AEE090`, `ctx = R32(layer+0x14)`
+  vtable `0x08AEDEA8`): `ctx+0xC0` chapter 1..31, `ctx+0xCC` title message id
+  (22000..22030), `ctx+0xD0` 0xFFFFFFFF. Dumps `dw_prompt`, `probe_chapter`,
+  `tutmenu_full`.
+- **LOBBY summary per-slot values** (Free Battle layer `0x08A83C50`): slot i at
+  `layer+0xBC+i*0x6C` — `+0x00` raw UTF-16 player name (no LUI id word), `+0x40` team
+  0=A/1=B, `+0x4C` is-CPU, `+0x50` CPU level 0..4 -> msg 506..510, `+0x54` human flag;
+  variant i at `layer+0x26C+i*0x18` field `+4` -> `VAR_MSG[0x08A72100][variant]` ->
+  message id (70 = random -> "Random"). Dumps `lobby_now`, `probe_lobby*`.
+- **Battle tutorial pages**: same page-object vtable `0x08A762A8` as the field tutorial
+  (title `+0x38C`, body `+0x388`), reached via `DIALOG_PTR 0x08B63D14` while `TUT_PTR
+  0x08AEF84C` is 0; page index `+0x390`, page count `+0x384`, page list `+0x84`
+  (0x18 stride). Live: title 21 "About Battle", bodies 51..58, 8 pages (`battle_tut`).
+- **Pause row count**: `ui+0x7C8` (cursor `ui+0x7C0`): 4 Free Battle, 3 story battle,
+  6 Training; mapped through `kPauseRows` (legacy six-row list for 0/unknown).
+- **Player name entry** (Option flow layer `0x08A90EF8`, `R32(layer+0x10)` ctx vtable
+  `0x08A911A0`): text widget `ctx+0x120` — capacity `+0x128` (32), buffer pointer
+  `+0x12C` (UTF-16, NUL-terminated), field max length `+0x134` (10), committed-name
+  pointer `+4`. The buffer updates live on every OSK key; `+0x134` is the max length,
+  NOT the text length (retraction in the menus doc). The grid cursor and the OSK
+  dialog live in PPSSPP's HLE of `sceUtilityOsk` (host C++), so the adapter echoes the
+  4x12 grid from the pad (Menu keys + OskShift/OskFinish/OskType/OskDelete/OskSpace)
+  with its own 4-row table. Dumps `name0`, `ne_a`, `ne_b`, `ne_short`. OskToggle (game
+  toggle 3, the Name entry button; in both allowlists) is a RE-READ key: it speaks the
+  current key and typed name and does NOT reset the echoed cursor (MenuWatch resets on
+  entry; resetting on toggle named the top-left key while the game's cursor sat
+  elsewhere).
+- **System message dialog** (`DIALOG_PTR`, vtable `0x08A75898`): title message id
+  `+0x80`, body message id `+0x84` (live WLAN-off error: 434 "Communication error
+  occurred." / 431 "The WLAN switch is turned off. ..."); body also copied inline at
+  `+0x9C`. Dump/screenshot `mp_enter`.
+- **Multiplayer (WLAN enabled)**: layer vtable `0x08ABC760`, `ctx = R32(layer+0x14)`;
+  Select Room -> Create New Room -> Room waiting screen; confirm "Closing Room. Are you
+  sure?" is id 421 on the existing confirm vtable `0x08A763E8`. Dumps `mp_wlan_on`,
+  `mp_selroom`, `mp_room`. Not mapped (scoped negative); PPSSPP `[Network] EnableWlan`
+  in `ppsspp.ini` was toggled for the run and restored to False; DATA.BIN restored from
+  `DATA.BIN.bak`.
+- **Locked roster cells**: no lock flag found (grid ctx `0x097CFA80` vtable `0x08A73E18`
+  has no availability field; `VAR_MSG`/`CHID_VARIANT` are names only; sequence search in
+  `tr_roster_live` empty). "Locked" = no name plate.
+- **Option menu rows**: unmapped (layer `0x08A90EF8`, ctx vtable `0x08A74858` /
+  `0x08A90D60`); only the name-entry screen is read.
+- **Host suite / gates**: 544 checks, 0 failed; test-strength floor 542 (542 sites);
+  speech audit 16 files 0 violations; Android library regenerated from the updated
+  registry description. Live proof (real adapter over dumps): `tl120` Time Limit 120,
+  `tl_next` 240, `m4` Music 4. Enigmatic Soul, `probe_chapter` Chapter 1. Unknown
+  Warrior from Another Planet, `probe_lobby` Goku/team A/player 1111111111,
+  `probe_lobby2` Raditz/CPU Normal, `probe_lobby3` Random/team B/CPU Normal, `battle_tut`
+  About Battle Page 1 of 8, `name0` Name 1111111111, `ne_short` Name 11111111,
+  `mp_enter` the WLAN-off message.
+
+
+## On-device confirmation (Android emulator, 2026-12-26)
+
+Current main (`4dcb477`) built locally and run on the Android 14 x86_64 emulator (API 34)
+with the measured save `ULUS10537DAT0` (DATA.BIN sha1 `909e599f`). Same values as the
+PPSSPP dumps, now read by the phone build:
+
+- Field Where Am I: `Mission: Find Gohan!!` and `Dragon Walker. Position X 930, Y 0,
+  Z 950. Direction stale. Move to refresh. Health 30000 of 30000. Ki 200 of 200. Senzu 2.
+  Union stock 0. Objective 716 units east-southeast.`
+- Mission / tutorials on field entry: `Mission: Find Gohan!!`; `Tutorial: About Mission.
+  ... Page 1 of 10.`; `Tutorial: About Movement. ... Page 6 of 10.` (page 9 of 10 also).
+- Story: `Story scene, line 6 of 156.` and `line 12 of 156.`; narration line ids resolve
+  (`Eventually, after a fierce battle at the 23rd World Tournament, ... However...`); named
+  dialogue from the game's nameplate (`Raditz: Just as I thought, ...`, `Goku: Hey,
+  Gohan!! Where are you!? Where'd you go!? Uh-oh, this is not good...`); `Moving
+  south-east.` announced once at the story-to-field transition.
+- Main Menu: 7 rows mapped as before; live cursor index (`Main Menu. Option, 7 of 7.`,
+  `... Battle Selection, 2 of 7.`, etc.); `Confirm. Yes or No. No/Yes is selected.`
+- Dragon Walker chapter select: `Dragon Walker chapter select. Chapter 1. Unknown Warrior
+  from Another Planet.` (the screen itself answered `This menu is not tracked yet.` on
+  entry).
+- Battle (title attract demo): names (`Goku and Teen Gohan` / `Cell and Cell Jr.`), lock-on
+  changes, timer callouts, `below half` / `critical` / `knocked out`, `Ki low/full/empty`,
+  `Ready.`, `Fight!`, `Post-battle menu. Rematch, 1 of 4.`
+- Not tracked on device: the Dragon Walker field pause menu (Return to Game, See a Map,
+  Customize, Return to Main Menu) — `Menu rows are not tracked yet.`
+- Environment notes (not adapter): current build memstick is nested
+  (`files/ppsspp-memstick/ppsspp-memstick/PSP/SAVEDATA`); saves pushed as root need
+  `chcon -R u:object_r:app_data_file:s0:c193,c256,c512,c768` (the app's categories) or
+  PPSSPP lists them as Corrupted Data. Emulator ran on the x86_64 IR interpreter at 25-80
+  fps. Evidence: `C:/Users/Public/dbztt-work/evidence/android/` (local).
+
+
+
+## App wiring and final gates (2026-12-26)
+
+- `AdapterCommand.supported("dbztt")` (Swift) and `kSupportedDbztt` in
+  `tools/android-library-gen.cpp` (which generates `AdapterLibraryData.kt`) now carry the
+  same nine commands in the same order: WhereAmI, MenuNext, MenuPrev, MenuLeft, MenuRight,
+  Status, NextUnactedAlly, OskToggle, DumpState. OskToggle was implemented in the adapter
+  but missing from both allowlists, so game toggle 3 and the Name entry button did not
+  exist; it is now reachable and is a re-read key (name-entry entry above). The generated
+  Kotlin matches (`scripts/gen-android-library.sh --check` ok).
+- `cue_snapshot` is used on BOTH platforms: iOS `CueSynth` / `refreshCue` calls
+  `poke_cue_snapshot` and `poke_cue_snapshot_field` (`Sources/OpenGameAccess/GameSession.swift`);
+  Android `PspGameSession.pollCues` -> `PspAccessibilityScript.cuePoll` ->
+  `app/native-overlay/app/src/main/cpp/PspSessionJNI.cpp` `nativePspCuePoll` -> the same two
+  pokecore entries. Neither platform's tones have been heard on hardware.
+- Host suite `scripts/dbztt-adapter-test.sh`: 570 checks, 0 failed (test-strength floor
+  raised 565 -> 570; the two added checks prove OskToggle re-reads the tracked key and
+  leaves the cursor where the pad put it).
+
+
+## Multiplayer room screens and Option menu rows (live-verified 2026-12-26)
+
+All addresses are validated before use; a mismatch refuses the screen (fail closed).
+
+### Multiplayer (layer vtable `0x08ABC760`)
+
+| Fact | Address | Verified value / rule |
+|---|---|---|
+| Layer pointer | `R32(0x08B63CD8)` | `R32(layer+0x40) == 0x08ABC760` |
+| Screen state | `R32(layer+0x48)`, `R32(layer+0x50)` | 1 Select Room, 3 Create New Room, 5 Room; both words equal. `+0x4C` is not a state constant (ignored). |
+| Nodes | node2 `layer+0x70` vt at `+0xB0`; node3 `layer+0x254` vt at `+0x294`; node4 `layer+0x304` vt at `+0x344` | `0x08ABCA20`, `0x08ABCBC8`, `0x08ABC828` |
+| Select Room row | `node2+0xC0` u16 | 1 Create New Room (desc 406); 0 room-list entry, inline UTF-16 name at `node2+0xC2` (desc 407) |
+| Create New Room cursor | `node3+0xA0` | 0 Mode, 1 Use Custom Character (desc 415/416) |
+| Create New Room values | `node3+0xA4` | byte0 mode 0 Free Battle (msg 410) / 1 Battle Selection (411); byte1 custom 0 No (414) / 1 Yes (413); byte2 == 1; byte3 == 0 |
+| Room network state | `R32(0x08A78A28) + 0x1FF8` | derived from EBOOT `FUN_088113b0` -> `FUN_08819bbc` (+0x1D4C) and `FUN_088118ac` (+0x2AC) |
+| Room slot names | `state + i*0x74` (i=0..3), UTF-16 | host = slot 0 |
+| Room count/mode/custom | `state+0x1D1`, `+0x1D2`, `+0x1D3` | count 1..4; mode <4 Battle Selection (411) else Free Battle (410); custom != 0 Yes (413) else No (414) |
+| Room status | message 433 / 418 | count 1 -> 433 "Waiting for players to join."; count >1 -> 418 (decompiled, unverified without a peer) |
+| Closing-room confirm | `R32(0x08B63D14)` vt `0x08ABC618`; `+0x88` state, `+0x8C` which, `+0x90` cursor | state 0 / which 0 -> message 421 "Closing Room. Are you sure?"; cursor 0 Yes, 1 No |
+
+Decompilation: runtime module `live_mp.bin` functions `FUN_08aabb70` (Room screen
+update/build: reads the network state via `func_088118ac(func_08811a58())` and draws
+the slots/host/mode/custom/status), `FUN_08ab1b4c` (create/wait flow copy),
+`FUN_08aa5bd4` (closing-room confirm message 421), `FUN_08aa4aec` (module dialog
+constructor). Retraction: the Module dialog class `0x08ABC618` is separate from the
+EBOOT confirm class `0x08A763E8`; Circle on Select Room raises the latter (message
+524 "End connection and return to Main Menu?"), covered by the old confirm reader.
+
+### Title screen and first-run path (layer vtable `0x08A8E850`, live 2026-12-26)
+
+| Fact | Address | Verified value / rule |
+|---|---|---|
+| Title layer | `R32(0x08B63CD8)` -> +0x40 | vtable `0x08A8E850` on the Press-START splash and the title menu; `0x08A710F8` is the attract demo layer |
+| Splash vs menu state | layer+0x48, +0x4C, +0x50 | splash `(0,0xFFFFFFFF,0)` -> `(2,1,2)` -> `(3,2,3)`; opening `(4,2,4)` (~0.5 s); settled menu `(5,4,5)` steady |
+| Title menu cursor | layer+0x94 | 0..2: 0 New Game, 1 Load Game (default when save data exists), 2 Install Data |
+| Layer-hosted message popup | `R32(0x08B63CD8)` +0x40 | vtable `0x08A75AD8` (same class as the page-list popup): boot autosave notice (body id 878), first-run "Enter Player Name." notice (body id 1044); page +0x89C, count +0x8AC, record +0x8B0 (+0 title id, +4 body id) |
+| First-run name confirm | layer+0x40 | vtable `0x08A8ECE0` ("Is this Player Name ok?"); cursor +0x7C 0 Yes, 1 No (default No); `DIALOG_PTR` 0 |
+| Save confirm | layer+0x40 | vtable `0x08A763E8` (VT_CONFIRM); cursor +0x7C 0 Yes (default), 1 No; `DIALOG_PTR` 0 |
+| First-run name entry | static `0x08A8F424` | `LAYER_PTR` 0 while the PSP OSK is up; ctx+0x04 class marker `0x08A8ED68`; ctx+0xB0 UTF-16 buffer pointer, +0xB4 mode 2, +0xB8 max length 10; buffer live-updates per key (`11aadd`) |
+| Main Menu after New Game | static `0x08B63CD8` -> +0x40 | vtable `0x08A84748`, ctx row 0, window `[0,1,2,3,4]` |
+
+The title menu labels have no UI message ids found; they are transcribed from screenshots.
+The PPSSPP savedata dialog (NEW DATA / Load completed) is emulator UI, not game RAM.
+
+### Option menu (layer vtable `0x08A90EF8`)
+
+| Fact | Address | Verified value / rule |
+|---|---|---|
+| List ctx | `R32(layer+0x14)` | vtable `0x08A91058` |
+| Cursor / window | ctx+0x70, ctx+0x74..+0x84 | cursor 0..3 inside 4 visible rows; window[0..4] consecutive mod 7; absolute row = `(window[0]+cursor)%7` |
+| Description id | `layer+0xA4` | 21000..21004, 21039, 21043 (table 1 ranges 21000..21043); `0xFFFFFFFF` in a submenu |
+| Settings block | `R32(0x08A7F708) + 0x52C0` | magic `R32 == 0x09090000`, bytes +4..+6 == `09 00 03`; byte +7 Install Data, byte +8 Auto Save (1 ON msg 21035, 0 OFF msg 21036) |
+| Name entry | `R32(layer+0x10)` ctx vtable `0x08A911A0` | checked before the Option list; unchanged |
+
+Decompilation: runtime module `live_optmod.bin` functions `FUN_08a87bdc` /
+`FUN_08a87df4` (layer update: writes `layer+0xA4` description id and resolves it through
+`func_0883ee74`), `FUN_08a89e74` (Option ctx constructor), `FUN_08a81f7c` (ON/OFF
+submenu), `FUN_08a83f2c` (Install Data submenu). The module was re-imported from the
+live dump at `0x08A81000..0x08AA0000` because the Option code sits in mod1.
+Scoped negatives: Option submenus (Volume Settings, Controller, Camera, ON/OFF popup),
+peer room joins, join-request dialogs, room-list player counts.

@@ -272,7 +272,7 @@
   intros/guard-breaks/counters/ring-out/in-fight distance; the on-device speech/cue check
   (iOS and Android, no phone has run the reader yet).
 
-- [x] **DBZ: Tenkaichi Tag Team (PSP, ULUS10537) reader and app wiring (shipped in v0.6.10; on-device check open).**
+- [x] **DBZ: Tenkaichi Tag Team (PSP, ULUS10537) reader and app wiring (shipped in v0.6.10; gap-closure release v0.6.11 on 2026-12-26; reader speech heard on an Android emulator, physical phone/TalkBack/iOS and cue tones open).**
   The Core adapter `Core/dbztt_adapter.cpp` (registry id `dbztt`) speaks the battle (four
   heap-located fighter slots with health and ki, lock-on target, timer, combat bands, named
   fighters and result stats), the live-mapped menus (Main Menu, 1P pause, post-battle,
@@ -281,19 +281,47 @@
   (position, measured heading, screen predicate), story cutscene dialogue and narration with
   the game's speaker names, the field "About Mission" tutorial pages, and the live mission
   title/objective list. Everything was read live in PPSSPP with RAM dumps and screenshots,
-  and the host suite `scripts/dbztt-adapter-test.sh` covers it. iOS's
-  `AdapterCommand.supported("dbztt")` and the generated Android `AdapterLibraryData.kt`
-  expose Where Am I, Status, Next/Previous item, Previous/Next value, Next waiting ally
-  (the re-read key) and Copy state to log; the pad echoes and stick clicks reach the same
-  commands. The allowlist sweep also found DQ9's adapter had no case in the Swift switch
-  (its whole command set is now exposed on both platforms). Gap map:
-  `docs/research/dbztt-adapter-gaps.md`; research log:
-  `docs/reverse-engineering/dbz-tenkaichi-tag-team.md`. Still open: story-battle team
-  membership (only Free Battle and Training observed), field HUD numbers, an objective
-  direction/distance (no RAM source; chevron beacon stays host-side), Map Select setting
-  values, Select Form/Color, Multiplayer, Dragon Walker chapter select, Customize gauges,
-  LOBBY per-slot names, tutorial pages inside battle, no host-side cue snapshot, and the
-  on-device (iPhone/Android) speech check. Shipped in the v0.6.10 release (CI-built iOS IPA and Android APK attached to the tag).
+  and the host suite `scripts/dbztt-adapter-test.sh` (570 checks) covers it. Since v0.6.10
+  the gap-closure cards added: battle intro calls and lock-target distance; live-verified
+  story-battle team membership; field HUD numbers (health, ki, senzu, union stock) and the
+  objective distance and compass bearing; a cue snapshot (battle lock beacon, health-pitched
+  hit beeps, ki-full earcon, field objective beacon) polled on both platforms; the remaining
+  menus (Map Select settings values, Dragon Walker chapter select, LOBBY per-slot values,
+  in-battle tutorial pages, pause row counts, system message dialog, Customize stat gauges,
+  Select Form/Color, player name entry); and the story remainders (line counts from validated
+  script runs, About Trial Adventure pages, mission-gap refusal, narration has no speaker).
+  iOS's `AdapterCommand.supported("dbztt")` and the generated Android
+  `AdapterLibraryData.kt` expose the same nine commands in the same order: Where Am I,
+  Next/Previous item, Previous/Next value, Status, Next waiting ally (the re-read key), Name
+  entry (game toggle 3, added in v0.6.11 as a re-read key) and Copy state to log.
+  Gap map: `docs/research/dbztt-adapter-gaps.md`; research log:
+  `docs/reverse-engineering/dbz-tenkaichi-tag-team.md`. Still open: the Dragon Walker field
+  pause menu is not tracked, entering the chapter select screen itself answers "This menu is
+  not tracked yet.", Multiplayer room screens and the Option menu rows are unmapped,
+  guard-breaks/counters/ring-out bounds are scoped negatives, the roster-cell lock flag is a
+  negative, Select Form/Color refuse outside Free Battle/Training, the Trial Adventure
+  reward list and story-battle result narrative are dropped, the attract-demo battle
+  re-speaks the lineup as its timer falls, and a physical phone, TalkBack's screen-reader
+  path, iOS VoiceOver and the cue tones are not proven on hardware. Shipped in v0.6.10 and
+  again in the v0.6.11 gap-closure release (CI-built iOS IPA and Android APK attached to
+  the tag).
+  On-device speech check (2026-12-26): OBSERVED on an Android 14 x86_64 emulator with the
+  current main build (`4dcb477`) — real reader speech for battle (lineup, Ready/Fight,
+  lock-on, health/ki bands, countdown, result menu), Main Menu rows with position,
+  Yes/No confirm, Dragon Walker chapter select, story narration and named dialogue,
+  mission/tutorial pages, and field Where Am I (position X 930 Y 0 Z 950, health/ki/senzu,
+  objective bearing). Details in `docs/research/dbztt-adapter-gaps.md`.
+  Fresh-boot title-screen fix (2026-12-26): on a fresh install the Main Menu was
+  unreachable because the Title menu (START: New Game / Load Game / Install Data, layer
+  vtable 0x08A8E850, cursor +0x94, settled state +0x48/+0x4C/+0x50 = 5/4/5) was untracked
+  and ReadMenu returned kMenuNone. The adapter now reads the Title menu, says "Title
+  screen. Press Start to open the menu." on the Press-START splash, reads the boot
+  autosave and first-run notices (message popup class 0x08A75AD8 at the active layer), the
+  first-run player-name entry (context static 0x08A8F424, text field +0xB0/+0xB8) and both
+  first-run confirms (name confirm 0x08A8ECE0, save confirm VT_CONFIRM, cursor +0x7C).
+  Live-proofed on PPSSPP RAM dumps of the whole fresh-boot path up to the Main Menu after
+  New Game; host suite 646 checks (floor 646). Still to retest on the Android emulator with
+  a fresh memstick (title menu, first-run name entry, confirms).
 
 - [x] **Dissidia first-battle vertical slice:** host-verified with synthetic RAM built from the validated layout (same rule as the other adapter tests: no PSP boot on this host). `dissidia-adapter-test.sh` now covers the YES/NO dialog confirm branch (YES speaks) and cancel branch (NO speaks) on both dialog systems, dialog nav re-reading RAM, the title -> Play Plan -> Bonus Day path, and the first accessible battle screen (self + foe speech). 56 checks pass locally; live-RAM re-proof is now unblocked (real PSP core landed — see below) but not yet run.
 - [x] **Reconcile pending Windows-only work:** 0 untracked scripts and 0 untracked docs (2026-09-27). Update 2026-10-03: the Windows tree and the WSL mirror are retired — `~/oga-work` is the only tree (see `docs/where-things-run.md`); the sync/stage scripts were removed and `scripts/git-hooks/pre-commit` is the ROM guard. The 85 Windows-only files were all obsolete one-shot commit/sync helpers whose payloads the repo had superseded (verified by content diff); deleted. The adapter-contribution guide and announcement-queue proposals are tracked under `docs/proposals/` (the latter sketches the C queue API behind the policy in `docs/design/announcement-queue.md`). The Chrono Trigger DS notes were removed (SNES version instead; git history keeps them). The Dissidia battle-audio spec is tracked at `docs/proposals/dissidia-battle-audio.md` (in-battle cues, speech for menus/queries only). The `reverse-engineering/ctds/` dir holds SNES ChronoAccess research (live WRAM verification) and is tracked. (Chrono Trigger DS research dropped — SNES version instead.)

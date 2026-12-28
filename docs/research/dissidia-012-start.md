@@ -20346,3 +20346,1390 @@ New checks: the gameplay row wins over a frozen render copy and vice versa,
 the frozen-while-pushing report, standing still trusted, orbs in the readout,
 the Guide cycle and beacon bearing/distance/kind, no-target and untrusted
 refusals, and the start menu following a shifted arena base.
+
+
+## Addendum 148: the chapter card's lead character and level
+
+WHAT WAS MISSING: the chapter carousel read each chapter's title and
+synopsis (addendum 94), but the line under the title, the lead
+character's name and level ("Laguna Loire Lv 19"), was silent. Walking
+Chapters 3, 4 and 5 from the carousel, a blind player could not tell
+whose chapter a card was or what level that character stood at.
+
+THE GAME'S DATA. FUN_08a8d0d8 sets that header; it calls FUN_08a8ee9c
+for the lead's character id and FUN_088cb164(_DAT_089d712c + 0xf58, id)
+for the character's record. FUN_088cbad0 returns the current level from
+the record: the byte at +0x773 picks a page and the level is at
+page*0xC6 + 0xD5; when that is 0 it falls back to the default level at
++1. Measured live on the disc (2026-12-26, the save at Chapter 6 in
+progress with Chapters 0-6 unlocked, chapter carousel state 0xCD):
+
+- the lead character id is a byte in the Story Mode block at +0x92C,
+  0x14 bytes a record. Scenario 0's chapters are records 0 to 8; the
+  other scenario's start at record 9 (the game adds 9 when the scenario
+  is not 0). On the disc, scenario 0 read 31, 31, 30, 27, 28, 31, 24,
+  26, 31 for chapters 0 to 8.
+- the character record table is at *(0x089D712C) + 0xF58 (0x08baed38 +
+  0xf58 = 0x08bafc90 in both saves checked), 0x778 bytes a record, 32
+  records. Byte +0 is the character id and +1 the default level. The
+  current level is at rec + rec[0x773]*0xC6 + 0xD5, falling back to +1
+  when 0. Every record in these saves had page 0, so the level came
+  from +1: 31 Lightning 25, 30 Vaan 21, 27 Laguna 19, 28 Yuna 14, 24
+  Kain Highwind 1 (the same table read 13, 21, 6, 1, 1 on the earlier
+  Chapter 3 save where Customization's header showed Laguna Lv 6 and
+  Adjust Level's current level read 6).
+
+WHAT IT SAYS, on the disc from the save above: "Prologue - Path to
+Sanctuary, 1 of 7. Lightning, Lv 25. In the midst of battle, Cosmos
+recalls her warriors to Sanctuary."; "Chapter 1 - A New Threat, 2 of 7.
+Lightning, Lv 25. ..."; "Chapter 2 - Stern Eyes, 3 of 7. Vaan, Lv 21.
+..."; "Chapter 3 - Clues, 4 of 7. Laguna Loire, Lv 19. Laguna ends up
+within a gateway during his return to Sanctuary..."; "Chapter 4 - Where
+Memories Wait, 5 of 7. Yuna, Lv 14. Yuna heads eastward with Jecht.
+There she meets..."; "Chapter 5 - Decision, 6 of 7. Lightning, Lv 25.
+Lightning arrives at the Cornelia Plains, where Sanctuary is located.";
+"Chapter 6 - Indiscernible Truth, 7 of 7. Kain Highwind, Lv 1. Kain
+works behind the scenes to prevent the warriors' demise." Where Am I
+repeats the same line. The play box (state 0xD2) carries the lead line
+too. The abandon box (state 0xD7) shows the story IN PROGRESS instead
+(the current chapter's number and stage, with no lead line), so the
+reader adds no lead there.
+
+LIVE PROOF: an adapter driver built from this tree (drv-bp's PPSSPP
+object set, Host wired to the real PspCore) loaded the chapter-carousel
+save, pressed Cross, Down, Cross and Right seven times, and the shipped
+adapter spoke the lines above for chapters 0 to 6. Chapters 3, 4 and 5
+read Laguna Loire Lv 19, Yuna Lv 14 and Lightning Lv 25.
+
+NAMES. The names come from the game's own list, verified on the
+chapter cards above: 31 Lightning, 30 Vaan, 27 Laguna Loire, 28 Yuna, 24
+Kain Highwind. Chapter 7's lead byte is 26 (Tifa Lockhart's id in the
+game's character list), but chapter 7 was not unlocked in this save and
+was not seen on a chapter card, and the second scenario's lead ids were
+not seen on cards either: those ids are left unnamed and the lead
+sentence is omitted, never guessed.
+
+TESTS: 2988 passed, 0 failed (+17 checks; test-strength baseline 2290
+to 2307). The new checks cover the card and play-box lines, the level
+from a later page, the default-level fallback, the page guard, no lead
+id, an id out of range, no record, no level, a level over 100, a bad or
+out-of-RAM character table, an unverified name, the second scenario's
+separate lead records, and the cleared screen. Mutations that break the
+lead offset, the default-level fallback, or the name table each fail
+checks (6, 2 and 6 respectively). The adapter's coverage and notes
+strings now name the Story Mode screens and the chapter lead line.
+
+STILL UNKNOWN: opening captions for Chapters 3 to 5 were not re-walked
+here (addendum 146's reader is generic); the second scenario's lead
+names; the Tifa card's name; and whether the lead header appears on any
+other Story Mode box.
+
+## Addendum 149: the loaded-save menus, Chapter 7's card, and the Epilogue from Player Select to the ending
+
+Session of 2026-12-26 on the 100% save (`DISSIDIA.BIN` md5
+0613ba8dd8ceb55f3311f9bb5358b5a3 at the start; PLAYER Cerulean, 304:51:41;
+copied as `~/d12s/save100`). Live driver `~/d12s/adapter-drv-flex` built
+from this tree against `/home/devin/oga-ppsspp-enemy/obj/*.o`. Every test
+address below was read live; the host suite is 3006 checks, 0 failed; the
+test-strength gate is 2325 sites; `scripts/adapter-tests.sh` PASS.
+
+### The loaded save's start menu and Load dialog
+
+* On a save loaded from the title (the 100% save), the main menu read
+  "Not on the field." before this session. Two addresses were wrong for
+  that boot: `MENU_ARENA_WORD` (`0x08B84B28`) held `0x095CD080` — the board
+  object, not a menu arena — while the start menu sat at the fixed
+  `0x0968CA40`-relative words; and the Load dialog's lingering title struct
+  at `0x096AEBE0` had word `+8 = 0x1E` (not `0xFFFFFFFF`), so the old
+  title gate matched the dialog. `MenuA` now uses the arena word's base only
+  when the start-menu pak handle at base+0x22034 is a real `mess pak`, else
+  the fixed base if that holds, else the shifted one (the shifted-arena test
+  still passes). `TitleStructUp()` checks the fixed pointer fields
+  (`+0xC 0x096EDCC0`, `+0x10 0xBE43`, `+0x14 0x096F9B80`, `+0x18 0x5482`)
+  and the cursor word pair, so the Load dialog no longer speaks the title
+  behind it. The load-screen text ("Load. Cross to load your save, Circle
+  to go back.", the save dialog's Date, PLAYER, Time) and the main menu
+  ("PLAY TIME 304:52:01", PLAYER Cerulean, top-right Customization / Mognet
+  / SPECIAL) were checked on `afterload.state`.
+* The field pause's Save and Quit box was checked live on the Prologue field
+  after the ending: "Paused. Save and Quit. Save current progress and return
+  to the Start Menu." then Cross -> "Save and return to the Start Menu?
+  No."; Left -> "Yes", Right -> "No", Circle -> back to the row. The story
+  pause's wording ("Save and return to the title screen?") and the Story
+  Mode Quicksave-detected box remain covered by the existing host checks
+  and addendum 97; they were not re-walked live here.
+
+### Chapter 7's card
+
+* Tifa Lockhart (character id 26) was added to the verified lead names.
+  Live on the 100% save's Chapter 7 card: "Chapter 7 - Ally, 8 of 9. Tifa
+  Lockhart, Lv 100. ...". The lead test that used id 26 as its unverified
+  example now uses id 29, and a new check asserts the Tifa card line.
+
+### Boards entered from the chapter shell (controller state 21)
+
+* On the Epilogue board `ctrl+0x84` read 0 while the board object sat at
+  the fixed `0x095CD080` (the board reader's cells). `BoardMode()` read -1,
+  so prompts, Scan and Customization could not open, and `TalkLive()` lost
+  the board's dialogue (the board's dialogue box at e32 was silent: "True.
+  We don't get to choose who or where we fight..."). `BoardObj()` now falls
+  back to `0x095CD080` when the controller state is 21, and `TalkLive()`
+  tries that object's runner (`0x095CD080+0x70`). Live after the fix: the
+  e32 dialogue speaks, and the Epilogue board's "Treasure Chest — Contains
+  helpful items. Engage / Cancel", "Kain — Assist Character. Engage /
+  Cancel" and "Stigma of Chaos — Engaging this piece finishes the level.
+  Engage / Cancel" all read. A host check builds a state-21 board with
+  `ctrl+0x84 = 0` and requires the chest prompt to open.
+
+### The Epilogue's Player Select (state 0x131) and Bonus Line play box (0x136)
+
+Live from the 100% save's Epilogue card: Cross opens Player Select, then
+OK opens the "Play this story?" box at state 0x136, then the opening
+captions and the story scene. Player Select fields in the Story Mode block
+(`0x096C8800` in this boot):
+
+* `+0x3A4C`: five `{u32 id, u32 job}` pairs (ids 31, 30, 27, 28, 26 =
+  Lightning, Vaan, Laguna Loire, Yuna, Tifa Lockhart; job 0).
+* `+0x3A78`: cursor, 0 to 4 the slots, 5 OK; Up and Down wrap over the six
+  rows. While a member is picked up the cursor cycles only the five slots
+  (no OK).
+* `+0x3A80`: mode, 5 normal, 4 picking; its mirror is at `+0x3A98` (not
+  +0x3A90: that word is zero). `+0x3AA0`: the picked slot (after a pick;
+  before any pick it holds `0x48210000`, so it is read only while picking).
+* Cross on a member picks it up; Cross on another swaps the two and
+  returns the mode to 5; Circle cancels the pick; Circle in normal mode
+  leaves for the carousel. The picked member's slot is marked on screen
+  while picking; the swap leaves the cursor on the target slot.
+* Names: the select table at `0x08A864D0` (12 bytes an entry, number `d` at
+  +6, id at +8) maps an id to a `d`; the story pak's table 10 lists the
+  original cast at `6+d` (d 1..22), Chaos at 65, the 012 cast at `33+d`
+  (d 24..29), Gilgamesh (d 30) at 64, Prishe (d 31) at 63, Feral Chaos
+  (d 32) at 121. The help line is table 10 line 103, "Cannot change party
+  roster. *Party can be repositioned at any time."; the bullet asterisk is
+  dropped for speech. Levels come from `*(0x089D712C)+0xF58` (0x778-byte
+  records; +0 the id, +0x773 page, current level at +page*0xC6+0xD5, else
+  +1).
+* Speech live: "Player Select. Cannot change party roster. Party can be
+  repositioned at any time. 1st Lightning, Lv 100. 2nd Vaan, Lv 100. 3rd
+  Laguna Loire, Lv 100. 4th Yuna, Lv 100. 5th Tifa Lockhart, Lv 100. OK.";
+  cursor rows "5th Tifa Lockhart, Lv 100"; pick "3rd Laguna Loire picked
+  up. Move to a slot and press Cross to swap, Circle to cancel."; pick
+  move "2nd Vaan, Lv 100. Cross to swap."; swap "Swapped. [the new five
+  in order]"; OK "OK."; WhereAmI repeats the whole screen with the focus.
+  The party screen's own prompt says "Player Select" and "Cannot change
+  party roster"; no assist choice is offered here — Kain is an assist piece
+  on each board, as the guide's party setup describes.
+* The Bonus Line box at 0x136 reads like SM_PLAY: "Epilogue - An
+  Undocumented Battle. Lightning, Lv 100. [Bonus Line: Lv 14] Play this
+  story? Yes" (state 0x136, row from the block's +0x2C4).
+
+### Epilogue boards tabled (live prompts, VS screens, Round-Robin Info toggle)
+
+The six Epilogue boards are in `kKnownBoards` (now 28 entries with Chapter 7's
+Melting Snows; `kBoardPieces` 119).
+The round-robin prompts name the first foe; the VS screens name each foe
+with its stage, and the Round-Robin panel's Info toggle (R) swaps the
+enemy list for its stage list.
+
+* Conflicting Virtues (17 discs; entry 1 at -14,-12; Stigma 5 at 2,-12):
+  Imaginary Brawler Lv 13, Orphan's Cradle, KP Win battle, on 10; a
+  round-robin pair Fleeting Flash Lv 13 (Orphan's Cradle) and False
+  Stalwart Lv 19 (Crystal World) on 14; a round-robin pair Delusory
+  Dragoon Lv 13 (Orphan's Cradle) and False Stalwart Lv 19 (Lunar
+  Subterrane) on 41; Kain on 25; chest (50 gil) on 42. Disc 21 is a hidden
+  switch piece (type 12) that opens the party-battle tutorial.
+* Inherited Memories (20 discs; entry 43 at -6,4; Stigma 0 at -18,-12):
+  Phantasmal Harlequin Lv 13, Pandaemonium, on 13 (it ran two battles:
+  the second VS was Phantasmal Harlequin Lv 19, Dream's End — the piece is
+  consumed after both); Imaginary Brawler Lv 13, Pandaemonium, on 12;
+  Phantasmal Harlequin Lv 19, Dream's End, on 22; a round-robin party of
+  Idle Sky Pirate Lv 13 (Pandaemonium), Phantasmal Harlequin Lv 19
+  (Dream's End) and Delusory Dragoon Lv 19 (Dream's End) on 35 (stages
+  from R); chest (Phoenix Down; already opened on the 100% save, record
+  consumed) on 25; Kain on 44. KP chance Win within 90 seconds.
+* Gateway of Artificial Life (20 discs; entry 30 at -18,0; Stigma 36 at
+  6,0): Transient Witch Lv 18, Kefka's Tower, on 12; Fleeting Flash Lv 24,
+  Sky Fortress Bahamut, on 43; a round-robin party of Counterfeit Wraith
+  Lv 18 and False Stalwart Lv 18 (Kefka's Tower) and Imitation Despot Lv 24
+  (Sky Fortress Bahamut) on 35; Kain on 44; chest on 53; switch on 31 opens
+  the KP-chance tutorial. KP chance BRV Break within 60 seconds.
+* To a Foreign World floor 1 (11 discs; entry 30 at -18,0; Stigma 38 at
+  14,0): Phantasmal Harlequin Lv 19, Sky Fortress Bahamut, on 34;
+  Phantasmal Girl Lv 18, Crystal World, on 37; chest on 32 (1000 gil;
+  consumed on this save). KP chance Win battle.
+* Floor 2 (18 discs; entry 37 at 10,0; Stigma 10 at -18,-8): Idle Sky
+  Pirate Lv 19, Dream's End, on 34; Counterfeit Wraith Lv 19, Sky Fortress
+  Bahamut, on 22. KP chance Win battle.
+* Floor 3 (16 discs; entry 30 at -18,0; Stigma -1): the exit is the ???
+  piece on 38 at 14,0 (type 13), which begins the five final battles; the
+  switches on 31 and 34 open board tips.
+
+### Chapter 7's Gateway of Melting Snows tabled (19 discs; entry 20 at -18,-4; Stigma 35 at 2,0)
+
+Live on the 100% save's Chapter 7 replay, which opens directly on this board
+after the card's play box and two narration captions. The board's HUD title
+banner read "Gateway of Melting Snows" (the board-title banner itself is not
+a spoken surface; the black gateway title card is only shown when entering
+from a field). Pieces: Imaginary Brawler Lv 4, Old Chaos Shrine, KP Win
+battle, on 12; Imaginary Brawler Lv 1, Order's Sanctuary, on 23 (this piece
+ran two battles: after the Lv 1 victory the next VS was Imaginary Brawler
+Lv 4, Old Chaos Shrine; consumed after both); Idle Sky Pirate Lv 1, Order's
+Sanctuary, on 24; Ephemeral Summoner Lv 4, Old Chaos Shrine, on 42; the
+Summonstone (Magic Pot, AUTO) chest on 2 and the chest on 22 (Pearl
+Necklace) are consumed on this save; the switch on 25 opens the KP-chance
+tutorial; the Stigma's engagement starts the area autosave ("Unable to
+autosave. Proceed to save and deletion screens? Yes"), which this session
+navigated by screen because the firmware save dialog still has no reader
+from this flow. The four battle pieces and the Stigma were fought/walked;
+the board was left via that save flow.
+
+### The Epilogue walked end to end
+
+Player Select -> play box -> opening captions ("Restore hope for the future
+by crushing the gate to the Rift whence the manikins come―") -> story
+scene subtitles -> Conflicting Virtues (Imaginary Brawler beaten in one
+rotation with the Lv 100 party; round-robin pairs beat two battles each;
+"Victory set! Remainder of battles canceled."; Kain talk; chest "Obtained
+50 gil from chest!"; Stigma scene -> field). Field routes spoken by the
+adapter were followed by an auto-walker ("behind 26 units, then bear
+left") to Inherited Memories (title card; long scene; board; fights;
+Stigma scene; back to field), Gateway of Artificial Life (title card;
+board; party; Stigma scene; "Level finished."; field talk to Laguna), To a
+Foreign World floors 1-3 (each Stigma transitions the floor; scenes between
+floors), then the ??? prompt "??? — Engage this piece to find its true
+form. Engage / Cancel" and the five fixed battles:
+
+* Vaan Lv 100 vs Kefka Lv 22, Empyreal Paradox. (The VS reader's line was
+  seen for the later four; the first battle's VS was skipped by the script's
+  five-press advance, which is a harness skip, not a reader gap: the four
+  VS lines read: "Tifa, level 100, versus Ultimecia, level 24. Stage:
+  Empyreal Paradox.", "Yuna, level 100, versus The Emperor, level 24.
+  Stage: Empyreal Paradox.", "Laguna, level 100, versus Cloud of Darkness,
+  level 22. Stage: Empyreal Paradox.", "Lightning, level 100, versus
+  Garland, level 39. Stage: Empyreal Paradox.")
+* All five results screens read (AP, gil, PP, items, materials); the long
+  ending played: subtitles and narration read through Cosmos's fall and
+  the dragon's ritual, then the Story Mode shell read "The Twelfth Cycle,
+  1 of 4" and the Prologue card. (Blind Cross presses then started a fresh
+  Prologue; that is the game's shell accepting New Game, not a reader bug.)
+* Scoped negative: this 100% save already had Scenario 013 and Confessions
+  of the Creator unlocked, so the "new tale added"/PP Catalog unlock
+  notices were not newly observed here; the shell's four-scenario count and
+  the full clear path were observed. The optional blue gateways (Gateway
+  of Lost Innocence, Recurring Tragedy) were not walked or tabled. Chapter
+  7's Gateway of Melting Snows is tabled above; its later boards (Frozen
+  Continent, Snow of Sorrow, Ryukahn) were not reached in this session, and
+  the firmware save dialog raised by the Stigma's autosave in that flow is
+  not spoken. Scenario 013's unlock notice was not newly observed: the 100%
+  save already had it; after the ending the Story Mode shell read "The
+  Twelfth Cycle, 1 of 4" and its scenario select reads four scenarios —
+  The Twelfth Cycle (1 of 4), The Final Battle (2 of 4, Main Scenario 013)
+  and An Untold Tale (3 of 4, Scenario 000) among them. The old save is at
+  Chapter 6, not Chapter 7, so the unlock notice needs a save cleared
+  through Chapter 7 from scratch.
+
+### Accepted scoped negatives (decision of 2026-12-26)
+
+The scoped negatives listed above are ACCEPTED for Main Scenario 012
+completion on this board and are owned by follow-up card `t_170ddeb6`
+(configured and queued to run next). This card is closed with them open:
+
+* Chapter 7's Frozen Continent and Ryukahn boards (and Snow of Sorrow) -
+  not reached; only Gateway of Melting Snows is tabled.
+* A freshly triggered Chapter 7 completion / Scenario 013 unlock notice -
+  the 100% save already had Scenario 013 and 000 unlocked; the old save is
+  at Chapter 6, so the notice needs a save cleared through Chapter 7 from
+  scratch.
+* The Epilogue's optional blue gateways (Gateway of Lost Innocence,
+  Recurring Tragedy) - not walked or tabled.
+* A reader for the firmware save dialog raised by a Stigma autosave
+  ("Unable to autosave. Proceed to save and deletion screens?").
+
+Everything else in Main Scenario 012 (Prologue, Chapters 1-7, the Epilogue
+through the ending) is tabled and live-verified as recorded above and in
+addenda 94, 141, 146 and 148. No code changes were made for this decision.
+
+
+## Addendum 150: Chapter 7's later boards and Ryukahn (2026-12-26, follow-up t_170ddeb6)
+
+A. FIELD ROUTE TO FROZEN CONTINENT FOUND. On the 100% save's Chapter 7 replay,
+clearing Melting Snows again (four battle pieces, one of them two battles, then
+the Stigma's "Unable to autosave" box chain and the firmware save) landed on the
+Chapter 7 field at (260,345) as Tifa Lv 100 (HP 9049), with Solitude and
+Treachery, Frozen Continent, Snow of Sorrow and Ryukahn all open. The adapter's
+spoken route was tried first and failed at (247,338): its ground grid ignores
+height, so it routes across cliff tiers (its "behind 42 units" first leg walks
+into a wall). A height-aware BFS over the same ground faces (read the point y at
++4 of each face vertex; allow a step only when |dh| <= 0.6) found the valley
+path (260,345) -> (232,316) -> west along z~319 -> (160,320) -> (154,314) ->
+(149,308) -> (146,302) -> gate (133.47,286.67). Walked live; the gate is
+gate03_04 and its title card read "Frozen Continent. KP Chance: Win within 90
+seconds. Rules: Disabled. Skills: Enabled." The adapter's height-unaware route
+is a real defect for a blind player here and is filed as a follow-up (F).
+
+B. FROZEN CONTINENT TABLED (kFrozenDef). 18 discs, entry 21 at (-14,-4); no
+Stigma: the finish is the ??? piece on disc 3 (model step, type 4), which is
+Ultimecia Lv 12 at Ultimecia's Castle, and after her victory the closing Kain
+and Zidane scene plays and the field is re-entered ("Exited the gateway.").
+Pieces, every battle read from its VS and Opponent Info screens: disc 2
+Imaginary Brawler Lv 4, Old Chaos Shrine (HP 1023); disc 10 Ephemeral Summoner
+Lv 1, Old Chaos Shrine (HP 1000); disc 12 Delusory Dragoon Lv 1, Ultimecia's
+Castle (HP 1000); disc 20 Fleeting Flash Lv 4, Old Chaos Shrine (HP 1340);
+disc 24 Fallacious Tree Lv 16, Old Chaos Shrine (HP 2859); disc 42 Imaginary
+Brawler Lv 4, The Rift (HP 1023); chest on 25 ("Obtained 20 gil from chest!");
+Potion pickup on 52 ("HP recovered 100%!"). Panel KP chance: Win within 90
+seconds.
+
+C. SNOW OF SORROW (CHAPTER 7) TABLED (kSnow7Def). Same 16-disc fingerprint,
+entry 22 and Stigma 42 as Chapter 2's Snow of Sorrow but a different piece
+population, so IdentifyBoard now takes a piece-model signature as a tie-break:
+this board holds enemy01 on disc 24 and enemy02 on disc 33 where Chapter 2's
+holds none. Live pieces: disc 2 Counterfeit Wraith Lv 7, Kefka's Tower (HP
+1364; the prompt before it was misnamed "Phantasmal Harlequin Lv 7, Lunar
+Subterrane" by the old Chapter 2 table, which is exactly the defect the new
+table and signature fix); disc 11 Fleeting Flash Lv 11, Old Chaos Shrine (HP
+1606) then, as a second battle on the same piece, Ephemeral Summoner Lv 11,
+Old Chaos Shrine (HP 1800); disc 24 Imitation Despot Lv 11, The Rift (HP 1800);
+disc 33 Transient Gunner Lv 7, Kefka's Tower (HP 1364); chests on 0 (20 gil) and
+3 (50 gil). The enemy06 piece record on disc 20 never raised a prompt when
+crossed from disc 21, so it is tabled as a generic manikin (identity not
+measured). Panel KP chance: Win within 90 seconds. Stigma (42) read "Level
+finished." and returned to the field.
+
+D. RYUKAHN GATEWAY (CHAPTER 7) TABLED (kRyukahn7Def; NOT Chapter 6's Ryukahn,
+which has a different disc set). 18 discs, entry 42 at (-10,4), Stigma on disc
+2. Field panel: "Ryukahn Gateway. KP Chance: Win battle. Rules: Disabled.
+Skills: Enabled." Live pieces: disc 13 Imaginary Brawler Lv 11, Pandaemonium
+(HP 1606); disc 23 Delusory Dragoon Lv 11, Old Chaos Shrine (HP 1606); disc 30
+Fleeting Flash Lv 16, Old Chaos Shrine (HP 1909; the guide said Lv 10); disc 40
+chest ("Obtained 20 gil from chest!"); disc 11 Kain, Assist Character (a talk
+piece: its prompt repeated and the talk's two lines, "There is nothing to
+discuss..." and "Well aren't you stubborn? But I'm pretty stubborn myself, you
+know.", repeated identically on every later engage; the piece never cleared and
+blocked disc 11, so disc 10's enemy04 behind it was never reached and is tabled
+as a generic manikin). The Stigma on disc 2 is not a battle here: its engagement
+played the chapter's long Kain scene, then "Level finished." and the chapter
+card "Chapter 7 - Ally, 8 of 9. Tifa Lockhart, Lv 100. Fighting the manikins
+alone, Tifa decides to rush back to Sanctuary.", then "Chapter 7 - Ally. Tifa
+Lockhart, Lv 100. [Bonus Line: Lv 2] Play this story? Yes" (a further Cross
+accepted the default Yes and restarted Chapter 7 on Melting Snows's board).
+Chapter 7 completion is therefore live-verified on the 100% save, but NO new
+scenario unlock notice appeared: that save already had Scenario 013 and
+Confessions of the Creator, and the old save is still at Chapter 6, so the
+fresh-unlock notice on a save lacking 013 remains unverified.
+
+E. THE AUTOSAVE DIALOG IS ALREADY READ, AND THE SAVE SCREEN AFTER IT IS NOT.
+The Stigma's "Unable to autosave" prompt is the game's own message box at
+0x08B84B54 and the existing reader speaks it live: "Unable to autosave.
+Proceed to the save and deletion screens? Yes"; Cross -> "Abort saving? No";
+Cross -> "Proceed to save? (Selecting "No" will take you to the deletion
+screen) Yes"; Cross -> the emulator's Save list. (Right did not move the box's
+cursor in the headless driver, which sends raw pad presses without the app's
+MenuLeft/Right echoes, so answering No there was not exercised headless.) The
+firmware Save screen that follows is silent: the adapter speaks the stale board
+line over it. Its request at 0x08BAEF18 was read before and after the screen
+closed: size 0x600, code ULUS10566, mode 5, name "GameData00", result 0, focus
+0x5C8 = 0 in both, so no guest-RAM field distinguishes "screen up" from
+"closed"; the Data Management save reader's witness (Options object +0x484 =
+0x210) is absent in this flow. The clean fix is a host verb that reports the
+emulator's own savedata screen is displayed; a guess from this request would
+talk over the game after the screen closes.
+
+F. Follow-up work filed: the field route grid ignores ground height (it routes
+over cliff tiers on Chapter 7's snowfield); see section A for the measured
+height-aware method. Also remaining: the Epilogue's optional blue gateways
+(Gateway of Lost Innocence, Recurring Tragedy) were not reached this session.
+
+G. Host tests: 20 new checks in Core/dissidia012_adapter_test.cpp cover
+Frozen Continent (entry neighbors, prompts, boss prompt, Potion), the Snow of
+Sorrow signature (Chapter 7 names with enemy01/enemy02 models live, Chapter 2
+falling through when they are absent) and Ryukahn Chapter 7 (entry, disc 12
+neighbors, Kain, the three battle prompts and the Stigma). Suite: 3026 passed,
+0 failed; scripts/test-strength-baseline.txt bumped 2325 -> 2345.
+kKnownBoards is 31 entries and kBoardPieces 133.
+
+
+## Addendum 151: the Epilogue's optional blue gateways (2026-12-26, t_170ddeb6 continued)
+
+A. REACHED FROM THE SAVED EPILOGUE FIELD STATES. gate_for.state sits at
+(-292.7,-199.4) and its field speech already listed all three remaining gates:
+"Recurring Tragedy, 5 units ahead; Gateway of Lost Innocence, 36 units ahead
+left; To a Foreign World, 75 units ahead right". Gate table keys: 39 at
+(-293.29,-204.78) is Recurring Tragedy; 38 at (-268.07,-225.59) is Gateway of
+Lost Innocence; 37 at (-274.45,-125.97) is To a Foreign World. Entering a blue
+gateway needs a DASH into it: a plain Cross at point-blank dashes away (from
+(-293.18,-208.97) nudging +z was blocked and Cross threw Laguna 7 units back),
+while ab(Cross, stick toward the gate anchor) from ~2-3 units on the north side
+entered on the first try. Blue gateways are RE-ENTERABLE: after finishing Lost
+Innocence's Stigma before its other pieces, the field still listed the panel and
+re-entering reloaded the board with its Stigma restored and all pieces live.
+
+B. RECURRING TRAGEDY TABLED (kRecTragedyDef). 28 discs, entry 60 at (-18,12),
+Stigma on 40 at (-18,4). Field panel: "Recurring Tragedy. KP Chance: Win within
+90 seconds. Rules: Disabled. Skills: Enabled." Pieces, from live VS and
+Opponent Info screens: disc 1 Ephemeral Summoner Lv 24, Dream's End (HP 86);
+disc 21 Transient Gunner Lv 24, Ultimecia's Castle (HP 1); disc 34 Phantasmal
+Girl Lv 24, Kefka's Tower (HP 1); disc 54 Idle Sky Pirate Lv 24, Sky Fortress
+Bahamut (read at its VS screen; that battle was avoided on the clearing run,
+so its piece stays live); disc 65 Delusory Dragoon Lv 24, Lunar Subterrane
+(HP 1); chests on 0 (50 gil) and 20 (20 gil). The Lv 24 "HP 1" foes are
+Gambler's Spirit battles. Stigma (40) read "Level finished." and returned to
+the field at (-293,-204); the board was re-entered later to retest the gate,
+and the second clear again read "Level finished."
+
+C. GATEWAY OF LOST INNOCENCE TABLED (kLostInnocenceDef). 18 discs, entry 11 at
+(-14,-8), Stigma on 1 at (-14,-12). Field panel: "Gateway of Lost Innocence.
+KP Chance: BRV Break within 60 sec. Rules: Disabled. Skills: Enabled." Pieces:
+disc 2 Phantasmal Harlequin Lv 19, Orphan's Cradle (HP 2091, Snowscepter);
+disc 4 Transient Witch Lv 24, Crystal World (HP 2394, Power Staff); disc 20
+False Stalwart Lv 24, The Rift (HP 2126, Obelisk); disc 25 Imaginary Champion
+Lv 35, The Rift (HP 4228, Hardedge); chests on 16 and 36 (50 gil each). The
+Stigma on disc 1 ends the level back to the field. The party is Lightning's
+four-character Lv 100 party (Vaan, Laguna, Yuna: "Lightning, level 100, versus
+...").
+
+D. BATTLE BOT NOTE. Against the Lv 24 Gambler's Spirit manikins the dash-based
+chase policy (ab Circle/Square toward the foe) whiffed for 40+ rotations while
+the party was untouched: a stationary Square, Square, Circle, Triangle,
+L+Circle sequence won the same fight in two rotations. clear_board.py now uses
+that stationary sequence for board battles, answers the after-victory "Cancel
+chain? Yes" box (mode 0x1a: Circle on the prompt opens it, Left selects Yes,
+Cross confirms) and cancels a stale prompt only when the piece on the target
+disc is no longer live in the record table.
+
+E. Host tests: 12 more checks (Recurring Tragedy entry/neighbors/prompts/Stigma,
+Lost Innocence entry/own-piece line/prompts/Stigma). Suite: 3040 passed, 0
+failed; scripts/test-strength-baseline.txt 2345 -> 2359. kKnownBoards is 33
+entries and kBoardPieces 142. All four scoped negatives from addendum 149 that
+were reachable in this session (Chapter 7's boards, the Epilogue's optional
+blue gateways) are now tabled and live-verified; still open from that list are
+a freshly triggered Scenario 013 unlock notice (needs a save at Chapter 7
+lacking 013; the old save is at Chapter 6) and the firmware Save screen after
+the autosave dialog (no guest-RAM witness; see addendum 150 E).
+
+
+## Addendum 152: Main Scenario 013's Prologue, Chapter 1 and Chapter 2 (2026-12-27, t_4a3fa8d6; Chapter 2 completed in the same session)
+
+A. REACHED THROUGH STORY MODE ON THE 100% SAVE. The shell's scenario select (state 0x69,
+picks 4) reads The Twelfth Cycle (1 of 4), The Final Battle (2 of 4, Main Scenario 013),
+An Untold Tale (3 of 4) and Reports (4 of 4), Left/Right wrapping; pick 1 opens Main
+Scenario 013's chapter select (state 0xCD): twelve rows from SM_ROWS1 at 0x08A93A7A (the
+Prologue, Chapters 1 to 10, the Epilogue, ids 0..11 in order), every chapter card read
+live: "Prologue - A Final Hope, 1 of 12. Warrior of Light, Lv 100. Difficulty: 1 of 5",
+"Chapter 1 - Beyond Doubt, 2 of 12. Cloud Strife, Lv 100. Difficulty: 1 of 5", ..., "Chapter
+10 - Champions of Her Will, 11 of 12. Warrior of Light, Lv 100. Difficulty: 5 of 5",
+"Epilogue - Conclusion of the Cycle, 12 of 12. Warrior of Light, Lv 100. Difficulty: 6 of 6"
+(the game's own epilogue line has six stars, "Difficulty: \u2605\u2605\u2605\u2605\u2605\u2605",
+read "6 of 6"). The play box reads "Chapter 1 - Beyond Doubt. Cloud Strife, Lv 100. [Bonus
+Line: Lv 2] Play this story? Yes". The scenario-1 lead records sit at block+0x92C from
+record 9 (ids 1, 13, 5, 11, 7, 19, 3, 15, 17, 9, 1, 1); the prologue's, Chapter 1's and
+Chapter 5's leads (Warrior of Light, Cloud Strife, Tidus) were confirmed on upscaled card
+screenshots. Lead names now come from the game's own select table (0x08A864D0, d at +6,
+id at +8 -> the story pak's table 10) instead of the six hardcoded 012 names, so every one
+of the 32 ids is named; an id with no table entry still speaks no name (host test).
+
+B. THE PROLOGUE FIELD HELD 33 GATES AND GATE_MAX WAS 32. On Chapter 1's first field the
+gate manager held 33 entries; FieldGates returned 0 at n > 32, so Guide (R3) listed only
+orbs and the gateway panel never spoke. GATE_MAX is 64 now (host check: 33 allowed, 65
+rejected). With the fix the Prologue field at (27,27) read "Gateways: Forsaken Kingdom, 107
+units behind; Gateway to Departure, 161 units on foot: ..." and Guide stepped through the
+orbs and the named gateways; the gate panel at 2 units read "Forsaken Kingdom. KP Chance:
+Win within 90 seconds. Rules: Enabled. Skills: Enabled." (the game's own record has bits 0,
+so Rules and Skills both read Enabled; 013's gateways differ from 012's "Rules: Disabled").
+
+C. A 013 CHAPTER OPENS ON A BOARD BEFORE ITS PIECES ARE LIVE. Chapters open directly on a
+board (no field) after the card, the play box, the opening caption and scene. During that
+opening the board is already in ctrl state 21 with its disc records loaded, but the board
+object's mode word is garbage (0x96CD100 on Chapter 2's entry, measured for the whole
+scene) and every piece record reads +2 == 1, +4 == 1 (not live). The reader announced the
+arrival at once and called the Emblem on disc 21 "empty". Now the fresh arrival waits for a
+real mode word (mode <= 0x100) and for every piece on an existing disc to leave the 1/1
+state (BOARD_PIECE_WAIT 900 frames, so a board that never settles still speaks). Live after
+the fix: Chapter 2's entry speaks "On disc 20. Left: nothing. Right: Emblem on disc 21. Up:
+nothing. Down: nothing." when the board activates. Host checks: garbage mode word holds the
+arrival; a 1/1 piece holds it and it speaks once the piece goes live.
+
+D. BOARDS TABLED (eleven, kKnownBoards[34..44] as kForsaken13Def, kCh1FirstDef, kGgeDef,
+kBtcDef, kDrgDef, kGulg13Def, kCh2FirstDef, kCh2NmDef, kCh2GdDef, kCh2OmenDef, kCh2SlDef). Every
+level, stage, HP where read, chest amount and prompt string below was read live; the KP
+chance in each promptDesc is the board's own top-left panel line, checked on a prompt
+screenshot for every board except Chapter 1's first board (its prompt read "KP Win within
+90 seconds" on the screenshot of fc_prompt_12) and Gulg (the gateway panel's line).
+Unless noted, a chest gave 500 gil and an Emblem tile is named from the board pak's own
+text by LivePiece (type 11; "Emblem" in Scan with the effect in its description line:
+Physical Critical Rate Up, Booster Accessory multiplier, Initial Bravery, Stage Bravery,
+Magic Critical Rate Up, Bravery at start of battle), and assist pieces (type 9, Terra,
+Cecil, Firion, Tidus) are talk pieces that stay live and block their disc.
+
+1. Prologue: Forsaken Kingdom (field gate key 41). 18 discs, entry 20 at (-18,-4), Stigma
+   25 at (2,-4). False Hero Lv 8 OCS on 23; Fleeting Flash Lv 8 OCS on 24; chest 52. Finish:
+   Stigma scene (Cosmos) -> "Level finished." -> chapter select. A hidden type-12 switch on
+   21 showed no line.
+2. Chapter 1 board 1 (no title card). 21 discs, entry 52 at (-10,8), Stigma 2 at (-10,-12).
+   Fleeting Flash Lv 8 Pandaemonium - Top Floor on 10; False Hero Lv 5 OCS on 12; Capricious
+   Thief Lv 8 Pandaemonium - Top Floor on 14; Capricious Thief Lv 5 OCS on 22; chests 0, 4,
+   21; Tidus assist 34. Its entry has no dialogue; Stigma -> crystal scene -> "Level
+   finished." -> field (114,-24): Gateway of Good and Evil, Beyond the Continent, Pravoka
+   Gateway.
+3. Gateway of Good and Evil (key 84; KP BRV Break within 60 sec). 19 discs, entry 32 at
+   (-10,0), no Stigma: the finish is the ??? piece (type 13) on 15, Firion Lv 14 The Rift,
+   whose victory plays the Firion/Garland scene and "Exited the gateway." Delusory Dragoon
+   Lv 5 Pandaemonium on 52; Imaginary Brawler Lv 8 Pandaemonium - Top Floor on 44;
+   Ephemeral Vision Lv 8 The Rift on 12; Imaginary Champion Lv 5 Pandaemonium on 23; Firion
+   assist 24 ("The enemies here aren't that strong, but we should still prepare."; stays
+   live, so disc 24 is a dead end and the path to the finish goes 13 -> 14 -> 15); chest 45.
+   Its first move off the entry disc plays a multi-page line ("There are manikins of
+   unfamiliar faces, aren't there?"). Field after: (145,54).
+4. Beyond the Continent (key 85; BRV Break within 60 sec). 18 discs, entry 30 at (-18,0),
+   Stigma 50 at (-18,8). Delusory Knight Lv 9 OCS on 22 and 51; Ephemeral Vision Lv 9 M.S.
+   Prima Vista on 52; Imaginary Champion Lv 15 M.S. Prima Vista on 34; Imaginary Soldier Lv
+   15 OCS on 54; chests 23 and 35; Cecil assist 33; entry scene "So, everyone believes they
+   can obtain their crystal, huh?"; Stigma -> scene -> "Level finished." -> field (205,37).
+5. Dried River Gateway (key 86 at (220.44,110.99); KP Win within 90 seconds; the other open
+   gate there is key 88 Pravoka Gateway at (249.11,79.25), not visited). 15 discs, entry 3 at
+   (-6,-12), Stigma 40 at (-18,4). Delusory Warlock Lv 20 Crystal World on 10; Imaginary
+   Soldier Lv 14 Planet's Core on 24; Fallacious Wanderer Lv 14 Crystal World on 43;
+   Phantasmal Harlequin Lv 19 Sky Fortress Bahamut on 41; chest 0 already used. Stigma ->
+   wild rose/Sephiroth scene -> "Level finished." -> field (220,109): Gulg Gateway.
+6. Gulg Gateway (key 87; Win within 90 seconds). 20 discs, entry 11 at (-14,-8), no Stigma:
+   ??? on 25, Sephiroth Lv 20 Planet's Core; its victory plays the chapter's long ending
+   (Cosmos, Chaos) and "Exited the gateway." to the Chapter 1 card. Idle Sky Pirate Lv 14
+   OCS on 3; Capricious Reaper Lv 25 Sky Fortress Bahamut on 31; Transient Gunner Lv 14 OCS
+   on 32; Counterfeit Wraith Lv 19 Sky Fortress Bahamut on 34; Potion 41 ("Potion - Restores
+   HP and EX Gauge to 100%. Engage / Cancel" -> "HP recovered 100%!"); chest 51. The enemy03
+   piece on disc 0 has no neighbour in the set and was never reachable (kPieceNone).
+7. Chapter 2 board 1 (no title card). 17 discs, entry 20 at (-18,-4), Stigma 26 at (6,-4).
+   Its disc set, entry and Stigma match Scenario 012's West Melmond Gateway exactly, so the
+   board is identified by piece models (enemy03 on 1, enemy00 on 22, enemy01 on 24) and
+   listed before kWestMelmondDef; with the models gone the same board falls through to West
+   Melmond's table (host test). Delusory Knight Lv 9 OCS on 1; Ephemeral Summoner Lv 5 World
+   of Darkness on 22; Counterfeit Wraith Lv 5 World of Darkness on 24; Counterfeit Youth Lv 9
+   OCS on 41; chests 2 and 51; Terra assist 12; Emblem 21. KP Win within 90 seconds (prompt
+   screenshot: "KP Win within 90 seconds", "Booster Accessory x5"). Stigma -> Terra/Onion
+   Knight scene -> "Level finished." -> field (-243,136): North Melmond Gateway 143 on foot,
+   Gateway to Decay, Gateway to the Shrine.
+8. North Melmond Gateway (key 58; Win within 90 seconds). 17 discs, entry 63 at (-6,12),
+   Stigma 3 at (-6,-12). False Hero Lv 9 M.S. Prima Vista on 13 (HP 1, Bravery 729: a
+   Gambler's Spirit fight); Phantasmal Harlequin Lv 5 M.S. Prima Vista on 22; Fleeting Flash
+   Lv 9 Lunar Subterrane on 34; Capricious Thief Lv 9 Lunar Subterrane on 52; chest 35; Terra
+   assist 45. Stigma -> scene -> "Level finished." -> field (-125,65): Gateway to Decay,
+   Gateway to the Shrine, Omen of Destruction.
+9. Gateway to Decay (key 59; Win within 90 seconds). Entering plays a moogle dialogue before
+   the board. 17 discs, entry 20 at (-18,-4), no Stigma: ??? on 46, Terra Lv 14 Old Chaos
+   Shrine; victory -> "Exited the gateway." to field (-85,87). Imaginary Champion Lv 18
+   Lunar Subterrane on 14; Transient Gunner Lv 18 Crystal Tower on 25; Transient Gunner Lv
+   13 Lunar Subterrane on 44; Imaginary Soldier Lv 18 Crystal Tower on 45; Summonstone chest
+   26 already used; Terra assist 11.
+10. Omen of Destruction (key 60; KP BRV Break within 60 sec, prompt screenshot). 18 discs,
+    entry 30 at (-18,0), Stigma 44 at (-2,4). Capricious Thief Lv 13 Dream's End on 33 (HP
+    1727); False Stalwart Lv 13 Dream's End on 23 (HP 1727); Phantasmal Harlequin Lv 24 M.S.
+    Prima Vista on 14 (HP 3538); Phantasmal Girl Lv 18 Crystal World on 43 (HP 2030); chest 4.
+    Stigma's scene is Cosmos and the Onion Knight about Terra and the Cloud of Darkness ->
+    "Level finished." -> field (-87,241): Seasonless Gateway, Gateway to the Shrine.
+
+11. Seasonless Gateway (field gate key 61 at (-34,295.01); the field panel read "Seasonless
+    Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled.", so the piece
+    prompts are Win within 90 seconds and the Phantasmal Girl on 50 has her own table entry
+    because the Omen board's KP chance differs). 19 discs, entry 31 at (-14,0), no Stigma: the
+    finish is the ??? piece (type 13) on 55 at (2,8), the CLOUD OF DARKNESS Lv 20 at World of
+    Darkness (HP 3304). Its victory ("Heh, that was to be expected.", Wraith's Desire x1,
+    Sealed Darkness x1, 1 AP, 500 gil, 10 PP) plays Chapter 2's ending scenes (the Onion
+    Knight and Terra, the crystal, the Emperor) and returns to the story select; pressing
+    Cross there restarts Chapter 2, whose board 1 map and opening narration replay ("the boy
+    traveled with Terra, a girl with magical powers, in search of their crystals"). So this
+    board IS Chapter 2's final one and CHAPTER 2 IS COMPLETE. Counterfeit Wraith Lv 18
+    (Crystal Tower) on 10; Counterfeit Youth Lv 13 (Crystal World) on 33 and 43; False
+    Stalwart Lv 18 (Crystal Tower) on 23; Phantasmal Girl Lv 18 (Crystal World) on 50;
+    chest on 60 (500 gil); Emblem tiles on 30 (magic critical rate up) and 32 (Booster
+    Accessory multiplier).
+
+E. FIELD ROAMERS. A walker on Chapter 2's field hit a roaming manikin (ctrl state 5 "ROAMER
+CONTACT"): Counterfeit Wraith Lv 13, Crystal World (HP 1727), a normal field battle whose
+VS, Opponent Info and results (Star's Core, Wraith's Desire) all read; won, back on the
+field.
+
+F. SCOPED NEGATIVES FOR THIS CARD.
+- Gateway to the Shrine (key 254 at (-24.44,9.07), the third Chapter 2 field gate) is named
+  and panelled correctly ("Gateway to the Shrine. KP Chance: Win within 90 seconds. Rules:
+  Enabled. Skills: Enabled.") but ENTRY WAS NOT ACHIEVED during Chapter 2: the portal stands
+  in an arch whose base blocks the player 0.62 units from the anchor (screenshot), plain
+  Cross, a dash toward the anchor from 1.2-1.9 and 3-5 units on eight bearings, and walking
+  in all left state 2 while the state was 20 on Seasonless Gateway from the same spot. It is
+  most likely a later chapter's gate present in the same Chapter 2 field map (Seasonless
+  Gateway turned out to be Chapter 2's last board, so nothing of Chapter 2 is behind the
+  Shrine); it has not been entered or tabled.
+- The Chapter 2 clear card itself was passed by scripted Cross presses (the story returned
+  to the select and restarted Chapter 2), so its wording was not recorded; the chapter's
+  ending scenes and the return to the select are verified.
+- Chapters 3, 4 and 5 were not started: their cards read live (Terra Branford Lv 100, Cecil
+  Harvey Lv 100, Tidus Lv 100; difficulties 2, 2 and 3 of 5) but none of their fields or
+  boards is tabled.
+- Scenario 013's fresh-unlock notice and chapter-clear unlock screens are again not observed
+  (the 100% save already has everything unlocked).
+
+G. Host tests: 33 new checks (GATE_MAX 33/65, the 1/1-piece and garbage-mode arrival holds,
+the game-table lead names for both scenarios, and every tabled 013 board's entry, neighbour
+names and prompt strings, plus the West Melmond fall-through). Suite: 3117 passed, 0 failed;
+scripts/test-strength-baseline.txt bumped 2394 -> 2425. kKnownBoards is 44 entries
+(indices 0..43; the eleven 013 boards sit at the end, with kCh2FirstDef first in the list
+for its signature) and kBoardPieces 186.
+
+
+## Addendum 152 (continued): Chapter 3 started (same session, commit after 2989e39)
+
+H. CHAPTER 3 "THE CHOSEN PATH" (Terra Branford Lv 100). The chapter card reads "Chapter 3 -
+The Chosen Path. Terra Branford, Lv 100. [Bonus Line: Lv 2] Play this story? Yes", the
+opening narration "Terra arrives at a land to the south together with the Onion Knight." and
+"Questions over her own powers deepen like the snow on the field they face...", then the
+Onion Knight's scene ("Something bothering you?", "The winds have stopped.", "I'll always
+protect you, Terra. That's a promise." — the speaker of "I've just— always thought of you as
+something of a rascal." is the Onion Knight, read as the scene's line as in 012) and the
+chapter's board.
+
+Chapter 3 board 1 (kCh3First13Def; named with 13 because kCh3FirstDef is Scenario 012's
+Chapter 3 board). 15 discs {0,1,2,3,11,20,21,22,23,24,31,33,42,43,53}, entry 22 at (-10,-4),
+Stigma on 42 at (-10,4), the Onion Knight as the assist on 53. Phantasmal Girl Lv 7 (Lunar
+Subterrane) on 11; Phantasmal Harlequin Lv 7 (Order's Sanctuary) on 31; Counterfeit Youth Lv
+4 (Order's Sanctuary) on 33; Idle Sky Pirate Lv 4 (Lunar Subterrane) on 43; chests on 0 and
+3 (500 gil each); Emblem on 23 (Booster Accessory multiplier). KP chance Win within 90
+seconds (prompt screenshot: "KP Win within 90 seconds"). Stigma scene: Terra thanking the
+Onion Knight; "Level finished." then "We haven't been here before. Let's take the time to
+look around as we go." -> field at (47,262), a Chapter 7-shaped map of Scenario 012 with a
+talking Onion Knight ("Talk to Onion Knight: Cross.") and three open gates: Frozen
+Continent (key 77 at (133.47,286.67), 92 on foot), Solitude and Treachery (key 81 at
+(211.98,307.01)), Gateway of Melting Snows (key 78 at (259.01,345.15)); key 79 at
+(292.50,312.00) and key 82 at (280.68,327.56) are also open, and key 238 carries point
+(0,0) and is filtered. The gate panel at Frozen Continent read "Frozen Continent. KP Chance:
+Win within 90 seconds. Rules: Enabled. Skills: Enabled." and entering it showed the arrival
+on disc 21 ("On disc 21, the entry disc. Left: disc 20, empty. Right: Emblem on disc 22.
+Up: disc 11, empty. Down: disc 31, empty."); its board was still being read when this
+addendum was written.
+
+Host checks for Chapter 3's first board: entry, four battle prompts, Stigma and chest.
+Suite 3124 passed, 0 failed; baseline 2425 -> 2443. kKnownBoards 45, kBoardPieces 190.
+
+
+## Addendum 152 (continued): Chapter 3's Frozen Continent (same session)
+
+I. FROZEN CONTINENT (kCh3Frozen13Def; field gate key 77). Its disc set and entry are
+Scenario 012's Chapter 7 Frozen Continent board exactly, but that board has no Stigma and
+this one has one on disc 3: the first live run was claimed by 012's kFrozenDef and every
+battle piece's prompt came back empty (auto_board logged "prompt at 12 ... text=[]"), so the
+013 def carries the Stigma, the piece table and a model signature (enemy02 on 2, enemy01 on
+12, enemy04 on 24), and sits before kFrozenDef in kKnownBoards. 19 discs, entry 21 at
+(-14,-4), Stigma on 3 at (-6,-12). Phantasmal Girl Lv 4 (Orphan's Cradle) on 2; Idle Sky
+Pirate Lv 4 (World of Darkness) on 12; Phantasmal Harlequin Lv 7 (World of Darkness) on 24;
+Delusory Dragoon Lv 7 (Orphan's Cradle) on 42; chests on 25 and 52 (500 gil each); Emblem on
+22 (Booster Accessory multiplier); the Onion Knight as the assist on 32 (the pak's name line
+4). KP chance Win within 90 seconds (the gate panel read "Frozen Continent. KP Chance: Win
+within 90 seconds. Rules: Enabled. Skills: Enabled."). The Stigma's scene is Kefka taunting
+Terra ("hate hate hate...", "Why does someone always, always, ALWAYS have to get in my
+way!?", "...Last time?"); "Level finished." -> field at (133,285) with Solitude and
+Treachery (94 on foot), Gateway of Melting Snows (156) and Ryukahn Gateway (188) open, and
+key 79 (292.50,312.00) and key 82 (280.68,327.56) also open on the gate list while the field
+speech lists the three nearest. Live check with the rebuilt binary: fc_prompt_12.state
+speaks "Idle Sky Pirate - Lv 4. Battle stage: World of Darkness. KP chance: Win within 90
+seconds. Engage / Cancel".
+
+Host checks for Frozen Continent: entry, four battle prompts, Stigma and chest (and the
+same board with the models cleared falls through to 012's Frozen Continent def, covered by
+the ordering rather than a check). Suite 3131 passed, 0 failed; baseline 2443 -> 2450.
+kKnownBoards 46, kBoardPieces 194.
+
+J. Scoped negatives at the end of this session: Chapter 3 from Solitude and Treachery
+onward is not tabled; Chapters 4 and 5 are not started; Gateway to the Shrine (key 254)
+still has not been entered; and the 013 unlock notices remain unobserved.
+
+
+## Addendum 153: the field route grid now keeps ground height (t_bc08d35b)
+
+A. ROOT CAUSE AND FIX. The ground grid in Core/dissidia012_adapter.cpp stored only whether
+a cell was walkable, so routes in every game field crossed cliff tiers; on Chapter 7's
+snowfield the spoken route from (260,345) walked into a wall ("behind 42 units"). The grid
+now reads each ground vertex's y at point +4 and stores the distinct ground heights in each
+one-unit cell (up to four tiers); the search walks (cell, tier) states and allows a step
+only when |dh| <= 0.6 (GROUND_STEP). The line-of-sight pull uses the same rule: samples
+along each straight leg must stay within 0.6 of the line's interpolated height. A NaN
+height makes that ground face unreadable, like a bad x or z.
+
+B. LIVE VERIFICATION. Rebuilt adapter-drv-flex and loaded fc_gate.state (a Chapter 7-shaped
+field with Frozen Continent open). On the saved position (162,316) the field speech reads
+"Frozen Continent, 44 units on foot: left 9 units, then bear left; ...". Moved the player
+in memory to the measured addendum 150 A start (260,345), hid the other open gates except
+Frozen Continent, and the spoken route is now "Frozen Continent, 157 units on foot: behind
+left 42 units, then bear right" - the height-aware valley path (the first stretch is the
+measured (260,345)->(232,316) leg), no longer the old "behind 42 units" into the cliff.
+
+C. HOST TESTS. Three new checks in Core/dissidia012_adapter_test.cpp use a synthetic
+two-tier grid (lower ground y 0 with a west corridor, a y 3 plateau over x 40..150,
+z 40..75 between her (58,20) and the gate (58,80)): the route goes round the cliff
+("81 units on foot: ahead left 28 units, then bear right"), a gate on the upper tier is
+"no way on foot", and a NaN height leaves the lower corridor shut. Suite: 3134 passed,
+0 failed; scripts/test-strength-baseline.txt bumped 2450 -> 2453.
+
+
+## Addendum 154: the firmware Save screen raised by an autosave and Save and Quit is spoken (t_722e546e)
+
+A. ROOT CAUSE AND FIX. The savedata Save list itself was already read in Data Management
+(addendum 109), but that reader's witness is the Options widget (O + 0x484 = 0x210). The
+Save screen raised by the Stigma autosave chain has no Options witness (O + 0x484 reads
+0x10), and its request block at 0x08BAEF18 reads the same before and after the screen
+closes (size 0x600, code ULUS10566, mode 5, name GameData00, result 0, focus 0), so no
+guest word tells when it is up. PPSSPP's utility layer already keeps the answer host-side:
+sceUtility.cpp's exported `currentDialogActive` is true while any firmware utility dialog
+is displayed and false once the game asks for its shutdown. psp_core now exposes
+`psp_utility_dialog_active` (the flag, false before boot); OgaCoreOps gained a trailing
+`utility_dialog` verb; Host gained a trailing `utility_dialog` callback wired through
+pokecore's BuildHost. PPSSPP v2.0 exports only the one active flag (the dialog type beside
+it is file-static), so the Dissidia 012 adapter uses it as the witness for the Save list
+only when the request is the savedata Save request (size 0x600, code ULUS10566, result 0,
+mode 5, name GameData00), the message-box reader is not up, and no keyboard is up. The
+Delete and Load lists still require their own guest witnesses. The Save reader's existing
+slot list (the request's +0x60 names matched against the memory stick's folders), start
+rule (focus 0 to the named slot), fade (39 frames), and pad-echo tracking for the slot
+cursor, overwrite question and Save/Cancel are reused unchanged.
+
+B. LIVE VERIFICATION. Rebuilt the host driver (psp_core glue, adapter, announce, osk_echo
+and the flexible main against the v2.0 PPSSPP object set; psp_core.cpp compiles with the
+current v2.0 headers). On sd_probe.state (Save screen up) the arrival line is "Save. Slot 1
+of 20, your save. Up and Down choose a slot, Cross saves there, Circle goes back."; WhereAmI
+repeats it; Down echoes "Slot 2 of 20, empty."; Up "Slot 1 of 20, your save."; Cross on slot
+1 "Do you want to overwrite the data? No"; Left "Yes"; Circle "Slot 1 of 20, your save.".
+A raw Circle closed the screen and the next firmware box read "Game was not saved. Proceed
+to the save and deletion screens? Yes". From autosave_dlg.state the box chain reads "Unable
+to autosave. Proceed to the save and deletion screens? Yes" then "Proceed to save?
+(Selecting "No" will take you to the deletion screen) Yes", and the Save line follows the
+board line on arrival; it is not spoken over either box. sd_life1.state and sd_life2.state
+(the request still stale at mode 5, "GameData00", result 0) read their in-game dialogue
+("I'm—exhausted.", "I still haven't seen Light or the others— Is everyone alright?")
+with no Save line at arrival or on WhereAmI.
+
+C. HOST TESTS. 32 new checks in Core/dissidia012_adapter_test.cpp cover: the request
+without a host dialog flag staying silent; arrival, WhereAmI, fade edge, cursor up and
+down, overwrite question, Left to Yes, Circle back to the list, an empty-slot save and
+"Saved."; the stale request after the flag drops staying silent; the message box on top
+winning and the Save line returning once it closes; a keyboard on top suppressing the Save
+line; each request field missing (size, game code, result, name, mode 4, mode 7 delete)
+and a null host verb staying silent; and the Options witness still working with no host
+verb. Suite: 3166 passed, 0 failed; scripts/test-strength-baseline.txt bumped 2453 ->
+2480 (count 2480). audit-adapter-speech.py --check: 0 violations.
+
+
+## Addendum 152 (continued): Chapter 3's Solitude and Treachery (t_a7e93303)
+
+K. SOLITUDE AND TREACHERY (kCh3Solitude13Def; field gate key 81 at (211.98,307.01), the
+second Chapter 3 gate, opened after Frozen Continent). The field gate panel read "Solitude
+and Treachery. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled." Its
+disc set, entry disc 21 at (-14,-4) and Stigma on disc 20 at (-18,-4) are Scenario 012's
+Chapter 7 Solitude and Treachery exactly, and because the 013 def did not exist the first
+live walk was read with 012's table over it: the reader spoke 012's prompts ("Ephemeral
+Vision - Lv 4 ... KP chance: Win within 90 seconds") while the game's own prompt panel and
+VS screen named different enemies, and the prompt's top-left panel read "KP BRV Break within
+60 sec" (prompt screenshot of disc 12; the prompt box itself read "Delusory Knight, Lv 7,
+BATTLE STAGE Old Chaos Shrine"). The 013 def is therefore identified by piece models
+(enemy01 on 3, enemy02 on 12, enemy04 on 43), listed before kSolitudeDef, and carries its
+own prompt lines. 19 discs, entry 21, Stigma 20. Imitation Liegeman Lv 7 (Crystal Tower) on
+3; its win chained into the adjacent Delusory Knight Lv 7 (Old Chaos Shrine) on disc 12 (the
+game's chain draws in a beaten piece's neighbours, which is why disc 12 was consumed during
+that sequence); Imaginary Champion Lv 7 (Old Chaos Shrine) on 5;
+Delusory Knight Lv 7 (Old Chaos Shrine) on 12; False Stalwart Lv 7 (Crystal Tower) on 32;
+Fallacious Wanderer Lv 7 (Crystal Tower) on 43; chest on 6 (50 gil); Emblem on 13 ("Initial
+bravery for both fighters set to 0 at start of battle" in the board pak) and on 33 (magic
+critical rate up). KP chance BRV Break within 60 sec on every prompt. The Stigma's scene
+read "Level finished." and returned to the field at (210,308) with Gateway of Melting Snows
+(60 on foot), Solitude and Treachery (still open) and Ryukahn Gateway (97 on foot) listed.
+Every VS and Opponent Info read live: Imitation Liegeman Lv 7 (HP 1364, CP 337, Bravery 200,
+Attack 18, Defense 21, Luck 13, Knight Helm); Delusory Knight Lv 7 (HP 1364, CP 337, Bravery
+200, Attack 16, Defense 19, Luck 13, Knight Helm); Imaginary Champion Lv 7 (HP 1364, CP 337,
+Bravery 200, Attack 18, Defense 20, Luck 13, Barbut); False Stalwart Lv 7 (HP 1364, CP 337,
+Bravery 200, Attack 18, Defense 21, Luck 13, Barbut); Fallacious Wanderer Lv 7 (HP 1364, CP
+356, Bravery 200, Attack 17, Defense 20, Luck 13, Barbut).
+
+Host checks: entry line, five battle prompts, Stigma, chest, and the models-cleared
+fall-through to 012's Solitude table. Suite 3175 passed, 0 failed. kKnownBoards 47,
+kBoardPieces 199.
+
+
+## Addendum 152 (continued): Chapter 3 completed, and two live fixes (t_a7e93303)
+
+L. CHAPTER 3'S REMAINING BOARDS, walked and tabled in this session. Every board below was
+entered from its field gate, its pieces captured from their own prompt boxes (vision read of
+the prompt card: name, Lv, BATTLE STAGE, plus the top-left KP banner) and confirmed against
+the live VS and Opponent Info screens; every level, HP, CP, Bravery, Attack, Defense, Luck
+and equipment line quoted in the code comments was read off those screens.
+
+1. Gateway of Melting Snows (kCh3Melting13Def; field gate key 78 at (259.01,345.15); gate
+   panel "Gateway of Melting Snows. KP Chance: BRV Break within 60 sec."). 20 discs listed,
+   with discs 24 and 25 LATE: disc 24 turned on after the win on disc 11 and disc 25 after
+   the chained win on disc 13 (the game's chain drew the adjacent Phantasmal Harlequin on
+   13 into the fight). Entry 20 at (-18,-4), no Stigma: the finish is the ??? piece (type
+   13) on 35 at (2,0), engaged from 25. Delusory Warlock Lv 9 (Old Chaos Shrine) on 11
+   (VS HP 1485, CP 339, Bravery 141, Attack 19, Defense 21, Luck 14, Cursed Ring); Phantasmal
+   Harlequin Lv 9 (Old Chaos Shrine) on 13 (HP 1485, CP 358, Bravery 141, Attack 20,
+   Defense 19, Luck 14, Cursed Ring); Phantasmal Girl Lv 14 (Empyreal Paradox) on 12
+   (HP 1788, CP 345, Bravery 278, Attack 25, Defense 24, Luck 17, Toque Blanche); chest on
+   2 (500 gil); Emblem 22 = Booster Accessory x5, Emblem 32 = Initial BRV Boost. The ???
+   on 35 is a two-part battle: first Phantasmal Harlequin Lv 14 at Planet's Core (HP 1788,
+   CP 363, Bravery 278, Attack 25, Defense 24, Luck 17, Wizard's Hat), then after a scene
+   in which Terra loses control of her powers, Cloud Lv 8 at Planet's Core (HP 2034, CP
+   338, Bravery 190, Attack 29, Defense 20, Luck 14, Greatsword 1 of 3). Winning the Cloud
+   fight reads a long Terra/Cloud scene ending "There's a gateway up north ... Let's go,
+   Cloud." and returns to the field at (299,340) with Cloud following (a "Talk to Cloud:
+   Cross." prompt on the field) and a new field segment's gates. Discs 40 and 44 hold enemy
+   pieces that never became reachable (no neighbour disc in the set) and the ??? finish is
+   tabled with its prompt; the two unreachable pieces are not identified.
+
+2. Ryukahn Gateway (kCh3Ryukahn13Def; field gate key 82 at (280.68,327.56); gate panel
+   "Ryukahn Gateway. KP Chance: Win within 90 seconds."). 20 discs present, discs 11 and 20
+   tabled late (disc 10's only neighbours in the set are 11 and 20; the enemy04 on 10 stayed
+   unreachable through the whole board and its identity is unmeasured, tabled kPieceNone).
+   Entry 42 at (-10,4), Stigma on 2 at (-10,-12). Imaginary Brawler Lv 14 (Pandaemonium) on
+   14 (HP 1, CP 345, Bravery 170, Attack 22, Defense 25, Luck 17, The Rotten, Initial HP is
+   1); Transient Gunner Lv 14 (Empyreal Paradox) on 21 (HP 1, CP 345, Bravery 170, Attack
+   25, Defense 24, Luck 17, The Rotten); Counterfeit Wraith Lv 22 (The Rift) on 30 (HP 2991,
+   CP 371, Bravery 407, Attack 47, Defense 41, Luck 21, Elder Staff 1 of 4); Idle Sky Pirate
+   Lv 14 (Empyreal Paradox) on 34 (HP 1, CP 345, Bravery 170, Attack 23, Defense 26, Luck
+   17, The Rotten); Potion pick-up on 16 ("HP recovered 100%!"); Emblem 32 = Initial BRV
+   Boost; Cloud assist on 36 (live text "Cloud - Assist Character"); chest on 40 (50 gil).
+   The Stigma on 2 gave "Level finished." with no scene and returned to the field at
+   (270,350).
+
+3. Gateway of True Intent (kCh3TrueIntent13Def; field gate key 79 at (292.50,312.00); gate
+   panel "Gateway of True Intent. KP Chance: BRV Break within 60 sec."). 16 discs (012's
+   Chapter 6 Gateway of True Intent plus disc 11), entry 53 at (-6,8), Stigma on 3 at
+   (-6,-12) reached through disc 13. Transient Gunner Lv 18 (Phantom Train) on 11 (HP 2030,
+   CP 350, Bravery 193, Attack 38, Defense 31, Luck 19, Iron Sword 1 of 2); Phantasmal
+   Harlequin Lv 13 (Pandaemonium) on 13 (HP 1727, CP 362, Bravery 165, Attack 24, Defense
+   23, Luck 16, Cursed Ring); Counterfeit Youth Lv 18 (Phantom Train) on 24 (second run HP
+   2237, CP 367, Bravery 165, Attack 34, Defense 32, Luck 19, Guard Stick 1 of 2; chained in
+   after disc 13 on the first walk); Capricious Reaper Lv 13 (Old Chaos Shrine) on 51 (HP
+   1727, CP 344, Bravery 165, Attack 22, Defense 24, Luck 16, Cursed Ring); Cloud assist on
+   44; Emblems 22 Magic Critical Rate Up, 23 Stage BRV Boost, 33 Magic Damage 0 (red). The
+   Stigma played the long Terra/Cloud/Firion's dream/Golbez scene ("Level finished.", "I
+   feel a strong aura coming from the other side of the gateway. I think it's Kefka.") and
+   landed on a NEW field segment at (298,267) whose only gate is key 80 at (315.09,270.40)
+   - "Crescent Lake Gateway. KP Chance: Win within 90 seconds." Cloud still follows.
+   NOTE: terra's HP is NOT restored between boards while inside one gateway; after three
+   fights on this board she had 1124 HP left and the Capricious Reaper fight was lost twice
+   (the battle bot mashes neutral attacks and the foe kept its distance). Exiting the
+   gateway to the field (Pause -> Exit Gateway -> Yes) and re-entering restores full HP and
+   resets the board; the second full-HP walk won all four fights in 1-12 rotations.
+
+4. Crescent Lake Gateway (kCh3Crescent13Def; field gate key 80 at (315.09,270.40); gate
+   panel "Crescent Lake Gateway. KP Chance: Win within 90 seconds."). 17 discs (012's
+   Chapter 1 Crescent Lake Gateway without 26 and 42), entry 20 at (-18,-4), no Stigma: the
+   finish is the ??? piece (type 13) on 55 at (2,8). Transient Witch Lv 18 (Old Chaos
+   Shrine) on 12; Phantasmal Harlequin Lv 13 (Phantom Train) on 23; Delusory Dragoon Lv 13
+   (Orphan's Cradle) on 25; Phantasmal Girl Lv 18 (Phantom Train) on 45; chest on 2 (500
+   gil); Cloud assist on 36; Emblems 22 Initial BRV 0 (both), 34 Initial BRV Boost, 35
+   KP +1. See section M for its live walk.
+
+M1. CRESCENT LAKE'S FINISH: the ??? piece on 55 plays a Kefka dialogue first ("Hello, my
+pretty!", "Oh! Another treat for me? You shouldn't have!", "Kefka! What have you done to
+the boy?", "Who cares about that whelp?", "So how about it? Are you ready to come with me
+and destroy the world?", "I am not like you.", "Oh, but you are!", "No use acting
+holier-than-thou.", "You know you'll hurt more people when you lose control again!", "I've
+found a future that I want to protect.", "No matter how strong my powers become..."), then
+the VS and Opponent Info for KEFKA, level 20 (HP 3282, CP 369, Bravery 363, Attack 35,
+Defense 36, Luck 20, Rod 1 of 4; the VS stage line was not captured), his battle (won),
+and the chapter's closing scenes ("You were such an excellent puppet.", "I won't let you
+destroy anymore!", "This is not for you to decide.", "What they must know is true
+darkness...", "Your wish shall be granted...", "I will extinguish all light!", "Cosmos!",
+"The world is unchanging.", "Powerless beings... Fall into the shadows of despair...",
+"and begone."), then the chapter select card "Chapter 3 - The Chosen Path, 4 of 12. Terra
+Branford, Lv 100. Difficulty: 2 of 5" and its play box, and pressing Cross there restarts
+Chapter 3. So CHAPTER 3 IS COMPLETE: every board from its opening board through Crescent
+Lake Gateway's Kefka, the chapter's ending and the return to the chapter select.
+
+M. LIVE FIXES FOUND WHILE WALKING THESE BOARDS.
+
+- A board returned to after a fight announced its disc only when the identified board
+  definition changed across the fight (a signature board loses its models during the
+  battle and is re-identified on return). A generic or non-signature board kept the same
+  definition, so nothing was spoken after the victory: the player stood back on the disc
+  with no announcement, and the live harness's fight loop waited for the arrival line
+  forever. Core now treats "the battle overlay was up and is gone" as a return: it settles
+  the board and speaks the disc again even when the definition is unchanged. Host test
+  updated: "a fight while the board was live: her disc announced again" (the old check
+  asserted silence).
+- "Talk to Cloud: Cross." repeated on the field every few seconds while standing still.
+  The talk prompt is deduplicated per target object, but it re-armed after 30 frames with
+  no prompt, and a FOLLOWING assistant's prompt flickers off for a moment as it walks.
+  The re-arm now also requires that the player has moved more than 2 units from where the
+  prompt was spoken. Host check: the same person back with the prompt flickered in place
+  stays quiet; walking away and back speaks again.
+
+N. HOST TESTS AND HARNESS NOTES. New checks: the four new boards' entry lines, every
+battle prompt, the finish/Stigma/chest prompts, the Melting late bridge (24/25 and the ???
+on 35 from 25) and the Ryukahn late disc 11 neighbour, plus the talk-prompt flicker above.
+Suite 3203 passed, 0 failed; scripts/test-strength-check.py PASS; kKnownBoards 51,
+kBoardPieces 214. Harness fixes (not in the repo, left in ~/d12s): auto_board's fight loop
+now also looks for the arrival line in the press's own speech (it was arriving in L2, not
+S), open_thing returns to the board on mode 6 when a chest/pick-up keeps the same disc,
+answer_chain works from the box mode when its first line was already consumed, a chain
+offer left open on a DIFFERENT neighbouring disc is engaged (or cancelled) before a step,
+and the VS loop presses Cross past the last Opponent Info page ("Cross to start") instead
+of waiting for a "Your HP" line some stages never speak - the old loop idled inside a live
+battle while the foe attacked, losing two fights this session.
+
+
+## Addendum 152 (continued): Chapter 4 through Gateway to the Shore, and the scoped negatives
+
+O. CHAPTER 4 - GUIDANCE OF THE MOON (Cecil Harvey). Started from the 100% save's chapter
+select (scen4.state, Right x4), card row "Chapter 4 - Guidance of the Moon, 5 of 12. Cecil
+Harvey, Lv 100. Difficulty: 2 of 5", play box "Chapter 4 - Guidance of the Moon. Cecil
+Harvey, Lv 100. [Bonus Line: Lv 2] Play this story? Yes". Opening captions and narration
+("Cecil, Tidus, and Firion continue on their journey after Cloud's departure.", "Together
+they go, yet each holds his own; even their hearts are in different places..."), the
+Golbez scene ("You seem to be in a pensive mood, Cecil." / "Brother!" / "Lose yourself in
+the fog of doubt and reverie, and you will never reach the crystal." ... "If you want to
+know the secret of the crystal, follow my shadow."; Tidus and Firion: "Cecil, this is hard
+for me to say... but lower your guard and the darkness may lead you to a trap.", "Let's
+go. Tidus is getting impatient."), the narration card ("The power of darkness and the power
+of light. Within the knight Cecil dwells two opposite powers." ... "As the seeds of
+misgiving take root in his heart, a shadow approaches.") and the tutorial tips ("Cecil is a
+slow-growing character, but can freely change jobs during battle.", "Aerial HP attacks
+change him to a paladin, while ground attacks make him a dark knight.", "The character in
+your control has changed. Check equipment in the customization menu."). The chapter then
+opens DIRECTLY on its first board (ctrl state 21, entry disc 4):
+
+1. Chapter 4's first board (kCh4First13Def; no field gate). 18 discs [1,4,10,11,13,14,15,
+   16,20,24,30,31,32,33,34,42,44,45], entry 4 at (-2,-12), Stigma on 1 at (-14,-12).
+   Delusory Knight Lv 3 (Empyreal Paradox) on 15 (VS: HP 1121, CP 332, Bravery 107, Attack
+   12, Defense 13, Luck 11, Accessories Cursed Ring 1 of 1, Effect Defense -50%);
+   Capricious Thief Lv 8 (Old Chaos Shrine) on 34 (HP 1424, CP 338, Bravery 244, Attack 16,
+   Defense 10, Luck 14, Cracked Shield 1 of 2; win read "KP awarded!"); Transient Gunner
+   Lv 3 (Planet's Core) on 11 (HP 1121, CP 332, Bravery 107, Attack 14, Defense 13, Luck 11,
+   Cursed Ring; "KP awarded!"); Fleeting Flash Lv 8 (Old Chaos Shrine) on 44 (HP 1424, CP
+   338, Bravery 244, Attack 17, Defense 11, Luck 14, Cracked Shield 1 of 2); the Firion
+   assist on 42 (spoken "Firion - Assist Character"); Emblem on 14 (Initial BRV Boost);
+   chest on 45 (500 gil). KP chance Win within 90 seconds (prompt panel). Beating a piece
+   read "I am pained as well..." as the victory line. The Stigma on 1 played the Golbez
+   scene ("You are quite the thespian, Golbez. So, do you think we can lure him in?" / "Not
+   to worry. I know my brother. His faith is easily won." / "Good. I am counting on you."),
+   "Level finished.", then the field at (317.4,93.4) with Tidus, Firion and Cecil ("We head
+   for the southern isle, then the land of discord...in hopes of gaining our crystals." /
+   "Yeah! Stay on the offensive! My favorite way of playing!" / "Ardor is good, but we must
+   be vigilant. You never know what might come at you." / "(My brother headed for the
+   ancient volcano... Are we getting any closer to our crystals?)").
+
+2. Gateway to the Shore (kCh4Shore13Def; field gate key 64 at (331.46,125.99); gate panel
+   "Gateway to the Shore. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills:
+   Enabled."). 17 discs [1,10,11,14,20,22,23,30,31,32,33,34,36,41,42,43,51], entry 22 at
+   (-10,-4), Stigma on 1 at (-14,-12). Delusory Knight Lv 8 (Old Chaos Shrine) on 20 (HP
+   1424, CP 338, Bravery 222, Attack 17, Defense 12, Luck 14, Cracked Shield 1 of 2; win
+   read "Sneak Attack initialized!"); Counterfeit Youth Lv 8 (Empyreal Paradox) on 11 (HP
+   1424, CP 357, Bravery 244, Attack 15, Defense 11, Luck 14, Cracked Shield 1 of 2); Imaginary
+   Soldier Lv 8 (Old Chaos Shrine) on 34 (HP 1, CP 338, Bravery 264, Attack 18, Defense 12,
+   Luck 14, Cracked Shield 1 of 3; win read "A rank accessory created!"); Phantasmal Girl Lv
+   8 (Empyreal Paradox) on 41 (HP 1424, CP 338, Bravery 244, Attack 19, Defense 10, Luck 14,
+   Cracked Shield 1 of 2); the Tidus assist on 42 (spoken "Tidus - Assist Character");
+   Emblem on 30 (Physical Critical Rate Up, from the board pak's live text) and 32; Stigma
+   on 1. Entry scene: "Let's blow through this gateway... Um, Cecil?" / "-My apologies. I
+   was thinking to myself. Let us proceed with haste." KP chance BRV Break within 60 sec
+   (gate panel and prompt panels).
+
+P. SCOPED NEGATIVES (the method for each is stated so the next session can judge it):
+
+- Chapter 4 from Gateway to the Shore's disc 41 fight onward is NOT finished. On 2026-12-28
+  the board was walked as far as disc 41: discs 20 (Delusory Knight), 11 (Counterfeit
+  Youth) and 34 (Imaginary Soldier) were beaten, the board state was saved at grid 31 in
+  the live battle with Phantasmal Girl Lv 8 (Empyreal Paradox) at HP 7053 of 11299 for
+  Cecil, and that fight did not complete: the neutral-attack mash and foe_bot both failed
+  to land hits on that foe (it kept 12-20 units away; foe_bot read distance 12.7-19.6 over
+  rotations and the fight timed out without a Victory or Defeat line). The fight is a
+  harness/gameplay limit for a ranged manikin on Empyreal Paradox, not a reader defect: the
+  VS, Opponent Info and battle HUD lines for it all spoke. What remains in Chapter 4: that
+  fight, the Stigma on 1 and its scene, the rest of the field (gates beyond key 64), any
+  further boards, the chapter's story battles, the chapter clear/unlock card, and Chapter
+  4's quicksave path. Board tables exist for the two boards tabled; no other Chapter 4
+  board was entered.
+- Chapter 5 - ENTRUSTED POWER (Tidus, card row "Chapter 5 - Entrusted Power, 6 of 12. Tidus,
+  Lv 100. Difficulty: 3 of 5") was NOT started: its card was only read from the chapter
+  select list (rights x5 from scen4.state). No Chapter 5 board, field, gate, battle or
+  scene was entered or tabled.
+- Chapter 2's Gateway to the Shrine (key 254) stays as the earlier scoped negative
+  (addendum 152J): its panel reads "Gateway to the Shrine. KP Chance: BRV Break within 90
+  seconds." but no entry route was found from the Chapter 2 field, and Chapter 2 ended at
+  Seasonless Gateway's Cloud of Darkness without it.
+- Unreachable pieces recorded as such: Gateway of Melting Snows discs 40 and 44, Ryukahn
+  Gateway disc 10 (kPieceNone, identity unmeasured). These are unreachable through the
+  board's own layout; their discs have no neighbour in the live set even after the late
+  discs turned on.
+
+Q. CORE FIX (Core/psp_core.cpp). psp_save_state() treated PPSSPP's save-state callback as
+complete the moment the status line arrived, and a tight Process() loop (600 iterations, no
+wait) could return before PPSSPP's save-state worker finished writing, leaving a
+half-written state. It now waits for the callback (up to ~20 s, 1 ms per Process() tick) and
+returns success only when the callback reported SUCCESS. This is what the harness's state
+saves rely on.
+
+R. HOST TESTS. New checks this session: Chapter 3's Melting Snows/Ryukahn/True Intent/
+Crescent Lake boards (entry, prompts, late discs, finishes), Chapter 4's first board and
+Gateway to the Shore (entry, every prompt including Counterfeit Youth on 11, Stigmas), and
+the talk-prompt flicker. Suite 3215 passed, 0 failed; scripts/test-strength-check.py PASS
+(baseline 2529); kKnownBoards 53, kBoardPieces 222.
+
+
+
+## Addendum 155: the chapter-card notice banner reader, and the Epilogue run on the old save (t_d54e3afd)
+
+A. THE BLUE NOTICE BANNER IS NOW SPOKEN (Core/dissidia012_adapter.cpp). On
+the Story Mode chapter-card screen (block state 0xCD) the blue banner
+"A new tale has been added to Story Mode!" is drawn while the Story Mode
+block's +0x2A8 flags carry BOTH bits 0x100 and 0x200. Measured on the old
+save (~/fp-save) at the Epilogue card after Chapter 7:
+- banner up: flags 0x30A, screenshot C:/Users/Public/d12probe/ban_0.png reads
+  "A new tale has been added to Story Mode!" (also cap_15.png Chapter 7 card);
+  state ~/d12s/ban_state.state (RAM ~/d12s/ban.ram, flags 0x30A).
+- banner gone on the same card after leaving and returning: flags 0x01A,
+  state ~/d12s/ban_state4.state (RAM ~/d12s/ban3.ram).
+- a reloaded banner state fades 0x30A -> 0x31A -> 0x01A (frames 0-16, 17-18,
+  19+), and the banner is still on screen through 0x30A/0x31A and gone after
+  0x01A. Writing the bits is overwritten by the game each frame; the reader
+  only observes them.
+- Strings in the game's RAM text table (UTF-16LE, 2-byte tag before each):
+  0x096b87a2 and 0x096b87f6 "A new tale has been added to Story Mode!";
+  0x096b884a "A new report has been added!"; 0x096b8886 "A new tale has been
+  added to the Reports!".
+The reader: SmSay(SM_CHAPTERS) prepends "A new tale has been added to Story
+Mode! " while (u32(blk+0x2A8) & 0x300) == 0x300; StoryFrame tracks g_smBan so
+a banner that comes up after the card has arrived speaks the card again once
+per visit, and WhereAmI includes the banner while it is up. Live proof with
+the rebuilt flexible driver (~/d12s/adapter-drv-flex): loading ban_state.state
+spoke "A new tale has been added to Story Mode! Epilogue - An Undocumented
+Battle, 9 of 9. Lightning, Lv 25. Following the manikins' \"aura\", our heroes
+reach the land of discord."; ban_state4.state (banner gone) spoke only the
+card line. Host tests: 8 new checks in Core/dissidia012_adapter_test.cpp
+(banner arrival, no repeat, WhereAmI, fade step, gone, gone query, late
+banner, play-box ignores the bits). Suite 3223 passed, 0 failed;
+scripts/test-strength-baseline.txt 2529 -> 2537; scripts/test-strength-check.py
+PASS.
+
+B. EPILOGUE LIVE RUN ON THE OLD SAVE (incomplete at the first fixed battle;
+the Scenario 013 ending/unlock notice was NOT reached in this session). The
+old save (~/fp-save, backed up at ~/fp-save.at-card-2) at the card from
+ban_state.state: Cross on the card opened Player Select (state 0x131; party
+1st Lightning Lv 25, 2nd Vaan Lv 21, 3rd Laguna Loire Lv 19, 4th Yuna Lv 14,
+5th Tifa Lockhart Lv 26), Down x5 to OK, Cross -> Bonus Line play box (state
+0x136): "Epilogue - An Undocumented Battle. Lightning, Lv 25. Play this
+story? Triangle: Open the Customization menu. Yes"; Cross started it. Opening
+captions ("Restore hope for the future by crushing the gate to the Rift whence
+the manikins come―"; "Each with reflections of their own, the four head for
+the gate in the land of discord."), the long party scene (Kain, Tifa; the
+round-robin/tournament tutorial tips), then the first board.
+
+Boards cleared live (board2.py, D12_POLICY=rot4 except where noted; all
+against the old save's party):
+- Conflicting Virtues: disc 10 Imaginary Brawler Lv 13 (Lightning Lv 25, rot
+  18); disc 14 Fleeting Flash Lv 13 (Lightning Lv 26, rot 32) then Vaan Lv 21
+  vs False Stalwart Lv 19 (lost once, won retry rot 61, Vaan Lv 22); disc 41
+  Delusory Dragoon Lv 13 (Lightning Lv 26, rot 24) then Vaan Lv 22 vs False
+  Stalwart Lv 19 (lost once, won retry rot 48); chest disc 42 500 gil; Stigma
+  disc 5 scene ("Lightning." / "What?" ... "Level finished." ... "Let's go and
+  fulfill our mission!" / "You will travel as a party in this chapter. Press
+  Triangle to open the party menu.") -> field at (-190,-269).
+- Field: walk4.py followed the adapter's route ("Inherited Memories, 142 units
+  on foot: behind 75 units, then bear left") to (-300.9,-320.6); Cross at the
+  gate -> "Inherited Memories." and the crystal dialogue; board entry disc 43;
+  cleared disc 22 Phantasmal Harlequin Lv 19 (rot4, Lightning Lv 26), disc 12
+  Imaginary Brawler Lv 13 (rot 5), disc 13 Phantasmal Harlequin Lv 13 (rot
+  22), disc 35 round-robin (Idle Sky Pirate Lv 13 then Vaan Lv 23 vs
+  Phantasmal Harlequin Lv 19; "Victory set! Remainder of battles canceled.");
+  chest disc 25 "Recovered from KO!"; Stigma disc 0 scene -> field (-301,-321).
+- Field: walk4.py to "Gateway of Artificial Life" (99 units; arrived
+  (-314.4,-259.0)); Cross -> "Gateway of Artificial Life. KP Chance: BRV
+  Break within 60 sec."; board entry disc 30; cleared disc 12 Transient Witch
+  Lv 18 (rot 14, Lightning 27->28, Vaan 23->24), disc 35 round-robin
+  (Counterfeit Wraith Lv 18 then Vaan Lv 24 vs False Stalwart Lv 18, rot 34),
+  disc 43 Fleeting Flash Lv 24 (Lightning 28 vs 24, rot 60), chest disc 53
+  2000 gil; Stigma disc 36 long scene including "A new report has been
+  unlocked!" / "Level finished." -> field (-313,-259).
+- Field: walk4.py to "To a Foreign World" (151 units; arrived (-274.5,-128.2));
+  Cross -> "To a Foreign World. KP Chance: Win battle." Floors 1-3 are
+  sequential via their Stigmas; each Stigma transition lands on the next
+  floor's entry disc (floor1 entry 30, floor2 entry 37, floor3 entry 30) and
+  board2.py's stigma loop misreads the new floor's arrival as "still on the
+  board"; the saved fc_after_<stigma disc>.state is the clean next-floor state.
+  Floor 1: disc 34 Phantasmal Harlequin Lv 19 (rot 14/20), disc 37 Phantasmal
+  Girl Lv 18 (rot 22/27), chest disc 32 1000 gil; Stigma 38 -> floor 2.
+  Floor 2: disc 34 Idle Sky Pirate Lv 19 (chase4 rot 36; it cost Lightning
+  ~3000 HP under rot4 and left her at 1721 HP for the next piece, which then
+  lost), disc 22 Counterfeit Wraith Lv 19 (rot4 won at rot 44/64 once Lightning
+  had enough HP); Stigma 10 -> floor 3. Floor 3 entry says "HP recovered 100%
+  for all characters!" (the game heals the party on reaching floor 3). Switches
+  31/34 play story tips ("You alright, Laguna? Here, grab my hand." ...);
+  the ??? piece on disc 38 prompts "??? — Engage this piece to find its true
+  form. Engage / Cancel".
+
+Fixed battles started: "Vaan, level 25, versus Kefka, level 22. Stage:
+Empyreal Paradox. Cross for next." The old save's party was under-geared
+(Lightning Broadsword/Kunai/Bronze Helm/Leather Armor; Vaan Boomerang etc.),
+so before this run all five were optimized at field Customization (Triangle):
+Lightning Lv 29 HP 3405 ATK 47 (Iron Sword, Power Armlet, Hairband, Leather
+Armor; Saber 9300 gil bought at the field shop), Vaan Lv 25 HP 3162 ATK 56
+(Boomerang, Power Armlet, Hairband, Leather Armor) plus accessory boosters
+Attacking HP x1, Attacking Bravery x1, After 30 Seconds x1 (accessories
+equipped through Accessories -> Equip -> Slot 1-3; note no Optimize exists
+for accessories, and the list showed x0 counts after equipping). Yuna was
+given Level 10-19, Far from Opponent and Soul of Destruction (ATK 34 -> 55);
+Laguna got Saber/Iron Helm optimized. Adjust Level is a lowering control
+only (Tifa's screen read "of 1 to 27, current level 27, default level 27";
+Laguna's read 1 to 21), so it cannot raise a character. Exiting the gateway
+heals HP 100% and saves EXP, but re-entry restarts To a Foreign World at
+floor 1. Lightning's HP at the floor-2 Idle prompt was 3238/3405; under rot4
+the Idle Sky Pirate took ~3000 HP (leaving 282 at the Wraith prompt), while
+chase4 won it at rot 36 and left 2387 HP.
+
+SCOPED NEGATIVE: the fresh Scenario 013 unlock notice is NOT captured live
+yet. The Epilogue ending was not reached: Vaan Lv 25 vs Kefka Lv 22 was lost
+under rot4 (rot 44 attempts), chase4 (rot 51/72) and mix (rot 86) before the
+accessory boosters; the boosted run was still in progress at the session
+limit. Still to do on the old save: clear the five fixed battles (Vaan vs
+Kefka Lv 22; Tifa vs Ultimecia Lv 24; Yuna vs Emperor Lv 24; Laguna vs Cloud
+of Darkness Lv 22; Lightning vs Garland Lv 39, all Empyreal Paradox), then
+record the ending's speech, the scenario screen ("The Twelfth Cycle, 1 of 2"
+before the Epilogue) and the fresh Scenario 013 notice wording. The old save's
+party levels at that point: Lightning 31, Vaan 25 (23 on the farm replay),
+Laguna 22, Yuna 16, Tifa 28. All board/field states are in ~/d12s (acc_final.state
+is the field state with optimized gear/accessories; last run states last_f1.log,
+last_idle.log, last_wraith.log; fc_prompt_38.state is the ??? prompt with the
+pre-booster party; the newest fc_prompt_38.state is overwritten by each run).
+
+LATE ATTEMPT: after equipping Vaan's three accessory boosters (Attacking HP,
+Attacking Bravery, After 30 Seconds) and Yuna's boosters, To a Foreign World
+was replayed from field state acc_final.state through floor 3; Vaan Lv 25 vs
+Kefka Lv 22 was still lost under rot4 at rot 13 and rot 34 (before the
+boosters it had also lost under rot4 rot 44, chase4 rot 51/72 and mix rot 86).
+The fixed-battle leg therefore remains open; no ending or Scenario 013 unlock
+notice was observed.
+
+## Addendum 156: R3 Guide routes round walls and scenery; ahead-obstacle warnings (t_4c3a261b)
+
+A. R3 GUIDE NOW USES THE FIELD COLLISION MESH, NOT A STRAIGHT BEARING
+(Core/dissidia012_adapter.cpp). The Guide (R3) target still steps gateways, orbs and now
+field NPCs (the talk prompt's target object, position read from its own transform row at
++0x80/+0x30/+0x100; unnamed prompt targets speak "Someone"). Each press routes the
+selected target on the same WalkGrid/WalkSearch/WalkRoute path Where Am I uses: a bending
+way says the route length on foot, the first stretch's side and length and the next turn
+("Gateway of Good and Evil, 106 units on foot: behind 33 units, then bear right."), a
+straight way keeps the compact form ("Orb, 27 units behind."), and a mesh the search
+cannot reach adds ", no way on foot" to the straight line. With no readable mesh (or a
+bad header, count, shape or pointer) the line is the straight compass reading as before.
+The field beacon (CueSnapshotFill) now takes its bearing from the route's first stretch
+and its distance from the route length, falling back to the straight line when the mesh
+is unreadable or the target unreachable; kind 2 is a gateway, kind 4 an orb or NPC.
+The search is cached by the existing mesh key (head/points/faces/counts) plus her start
+cell, and the guide route result is cached by that key, the cell and the target's kind,
+key and coordinates; the grid still rebuilds only when the mesh's pointers or counts
+change. FieldNpcTarget reuses the talk-prompt target (TALK_TARGET) and adds one target
+when the game exposes it.
+
+B. SCENERY AND OBSTACLES. Walkable ground is the 0x2D face class only (FaceIsGround);
+every other kind (0x0C mountains, 0x0D cliffs, 0x01 water, anything else) and every gap
+no face covers are obstacles for the grid, and the existing height-tier step
+(GROUND_STEP 0.6) already closes cliff tiers. Targets off the mesh are snapped to the
+nearest walkable cell (WalkSnap, four cells), as Where Am I does; beyond that they are
+"no way on foot". A new ObstacleAheadFrame (separate from the WallBumpFrame thud, whose
+wall_bump cue is unchanged) watches her own recent motion on the field, samples the grid
+up to 4 units along that walking line and speaks once per approach: "Wall ahead." for a
+non-ground cell or water gap, "Cliff ahead." for a ground tier more than GROUND_STEP
+away in height, and "Map edge ahead." when the line leaves the mesh bounds. It is silent
+with no readable mesh or an untrusted position and re-arms after she stops or turns away.
+
+C. LIVE VERIFICATION (adapter-drv-flex rebuilt from this tree). after-lake.state named
+in the card is not present in ~/d12s or the Dropbox/public state folders, so the Sage's
+Path map was loaded from states whose mesh matches addendum 128 exactly (points 4708,
+faces 5647, bounds -0.5..377.75 by -0.5..336): ch6_field2.state at (273.0, 254.1) and
+ch6_aftertalk.state at (244.6, 197.7). The prologue field was ch1_field2.state at
+(114.6, -24.2), faces 7177, bounds -24..352.5 by -42..147.
+
+- Sage's Path map, ch6_field2.state. Where Am I: "On the field. Position 272, 254.
+  Gateways: Hidden Darkness Gateway, 77 units on foot: ahead 50 units, then bear right;
+  Gateway of True Intent, 100 units on foot: ahead 12 units, then left. Orbs: 6 units
+  ahead left, 12 units left, 24 units ahead." Guide cycle began "Orb, 6 units ahead
+  left." (beacon dist 6.47, bearing -49.8), then "Orb, 12 units left." (dist 12.08,
+  bearing -83.7), then "Orb, 25 units on foot: ahead 20 units, then bear right." (dist
+  25.07, bearing 1.1), then more orbs, and after the orbs in the nearest-first list
+  "Hidden Darkness Gateway, 77 units on foot: ahead 50 units, then bear right." (dist
+  76.55, bearing 1.10). WALKED THE GATEWAY: following the
+  beacon with the stick, the route shortened 77 -> 56 -> 44 -> 30 -> 15 -> 2.68 while the
+  spoken first stretch turned from ahead to behind at the bend; she arrived at
+  (253.6, 184.3), the gateway panel spoke "Hidden Darkness Gateway. KP Chance: Win within
+  90 seconds. Rules: Disabled. Skills: Enabled.", and "Wall ahead." / "Cliff ahead."
+  fired live on the way (the wall-bump cue fired once at a cliff edge too). WALKED THE
+  NEAREST ORB (straight compact form): "Orb, 6 units ahead left.", beacon 6.47 -> 4.37
+  -> 2.47 -> 0.94, arrived (277.1, 249.8).
+- Sage's Path map, ch6_aftertalk.state (same mesh, at the Firion talk prompt). Guide
+  said "Orb, 4 units behind right." (dist 3.71, bearing 132.8) and the orb was walked to
+  arrival at (243.3, 200.3), dist 0.79. Where Am I gave the gateways "Hidden Darkness
+  Gateway, 25 units on foot: behind left 8 units, then bear right." and "Gateway of True
+  Intent, 139 units on foot: behind left 28 units, then bear left.", and Guide said
+  "Orb, 13 units on foot: behind left 8 units, then bear right." (beacon bearing
+  -113.6); all matched the route the mesh produces. SCOPED NEGATIVE: from this pocket the scripted walk to Hidden Darkness
+  Gateway could not leave the area round (244,198): pushing the first stretch reached
+  "Wall ahead." within a unit and every trial direction stayed 25-26 units from the gate
+  (Firion's prompt was up at about 2 units, and the collision grid does not model
+  actors). Recorded as an unwalked route there, not as a verified arrival.
+- Prologue field, ch1_field2.state. Guide cycle started "Orb, 27 units behind." (dist
+  26.78, bearing 169.9), then "Orb, 43 units on foot: behind 33 units, then right.",
+  "Orb, 47 units on foot: behind right 7 units, then bear right.", "Orb, 58 units on
+  foot: behind 33 units, then bear right.", "Orb, 61 units on foot: behind 33 units,
+  then bear right.", "Gateway of Good and Evil, 106 units on foot: behind 33 units, then
+  bear right." (kind 2), "Beyond the Continent, 172 units on foot: ...", "Pravoka
+  Gateway, 238 units on foot: ...". WALKED THE GATEWAY: beacon distance 105.6 -> 82.2
+  following the spoken first stretches (the side word and beacon bearing turned with
+  the way); arrived at (146.0, 46.0) where the panel spoke "Gateway of Good and Evil.
+  KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; "Wall ahead."
+  and "Cliff ahead." were said live when she strayed to the mesh's edges. WALKED THE
+  NEAREST ORB: "Orb, 27 units behind." (straight compact), beacon 26.78 -> 1.66, arrived
+  at (100.5, -4.3).
+- Extra map, Chapter 7 field fc_gate.state at (162.9, 316.2): "Frozen Continent, 44 units
+  on foot: left 9 units, then bear left." walked to arrival (134.2, 288.6), beacon
+  44.06 -> 2.05, panel "Frozen Continent. KP Chance: Win within 90 seconds. Rules:
+  Disabled. Skills: Enabled.", with live "Cliff ahead." and "Wall ahead." warnings.
+
+D. HOST TESTS. 28 new checks in Core/dissidia012_adapter_test.cpp around the existing
+field fixture (mesh 150 x 100 with a wall at z 40..44, gap at its west end, player (58,
+20), gate (58, 80)): bending guide route and beacon bearing along the first stretch
+(dist 86 on foot, not straight 60); gap closed by a bad point number -> "no way on foot"
+and straight beacon; water (0x0100) and cliff (0x0D00) face kinds block the same as
+mountain (0x0C00); wall made ground -> compact straight line; full-width wall ->
+unreachable; target inside wall snaps to ground before it ("Gateway, 20 units ahead.");
+target 2 units off the mesh snaps ("92 units right"); target 10 units off the mesh is
+no way on foot; bad face count (20001) and no mesh fail closed to the straight line;
+moving the target re-routes without a mesh change; orb behind wall routes and beacon is
+kind 4, orb inside wall snaps; talk-prompt NPC target routes behind the wall and beacons
+as kind 4; ahead-obstacle warnings for wall ("Wall ahead."), cliff tier ("Cliff ahead.")
+and map edge ("Map edge ahead."), re-armed after stopping, with wall_bump still false at
+warning time. Suite: 3251 passed, 0 failed (3223 before); scripts/test-strength-baseline.txt
+2537 -> 2564; scripts/test-strength-check.py reports 2564 sites (floor 2564).
+
+E. SCOPED NEGATIVES. Field chests, assist characters and Stigma pieces are board pieces,
+not world-map objects: the field exposes no list for them (the old research notes field
+chests in a separate unlocated object list; only gateways, orbs and the current talk
+prompt's NPC object are read), so no such field target is invented. NPC targets exist
+only while the talk prompt is over someone (about 2.8 units). The after-lake.state from
+the card is missing on this machine; the Sage's Path map was verified from other states
+with its exact mesh. Walking to a gateway from ch6_aftertalk's Firion pocket stalled (see
+C). Grid rebuild on changed mesh pointers/counts, fail-closed headers and the route
+cache invalidation are verified on synthetic RAM only; the live runs used one static
+mesh per map. Water and cliff faces are treated as obstacles (and tested by kind), but
+the ahead warning names them only as "Wall ahead." (a ground gap or non-ground cell)
+unless the ground tier is the blocker ("Cliff ahead."); it does not name water
+separately. The guide selection is still an index into the nearest-first list (the
+next card, t_5cc5a062, pins identity and fixes the cycle order).
+
+## Addendum 157: R3 Guide cycle — gateway first, then orbs, then a talk-prompt NPC, pinned by identity (t_5cc5a062)
+
+A. R3 CYCLE AND ORDER (Core/dissidia012_adapter.cpp). R3 (Guide) now walks a fixed cycle:
+gateways first (the nearest three as Where Am I lists them), then light-orb spawn points,
+then a field NPC exposed by the talk prompt; it wraps to the first gateway after the last
+target. Each kind is ordered nearest first by the distance the line speaks — route length
+on foot when the field's collision mesh reads, else the straight line (ties keep the
+straight order). The first press selects the nearest gateway; each further press moves to
+the next target and wraps. The spoken line names the kind, the target and its place within
+its kind when there is more than one ("Gateway 1 of 2, Hidden Darkness Gateway, 77 units on
+foot: ahead 50 units, then bear right.", "Orb 1 of 16, 6 units ahead left.", "Gateway 1 of
+2, 6 units ahead." when the gateway has no name); a lone target speaks no place ("Gateway,
+5 units ahead.", "Orb, 8 units behind.", "Firion, 2 units behind."). The ordering metric was
+changed after the first live run: straight-line order had spoken "Gateway 1 of 2, ... 100
+units on foot" before "Gateway 2 of 2, ... 77 units on foot" (Where Am I route-sorts its
+gateways), so all kinds are now ordered by the route distance the line reports. Route
+lengths are computed when a press lands or a target vanishes; the per-frame beacon routes
+only its one selected target through the existing cache.
+
+B. IDENTITY PIN, VANISH, RESET. The selection is pinned by identity — kind plus the game's
+own target key (gateway entry key, orb record id, talk-prompt object pointer) — never by
+list index; the beacon re-finds it each frame, so a re-sorting list cannot change what it
+points at. When the selected target vanishes, the beacon advances silently to the first
+farther remaining member of its kind (its order successor), else the nearest of the next
+non-empty kind (kinds wrap), else clears; a press lands on that advanced target and the
+next press steps on from it. The selection is cleared when the field is left (gateway
+board, battle, player object gone), when the controller leaves walking state 2 (map
+screen, talk box, other menus), when the PSP pause menu is up (new g_pauseUp mirror set
+by PauseFrame), and when the map's own identity changes (gate manager pointer and count,
+world object, mesh pointers and counts — the key Where Am I's grid caches by). The beacon
+is silent when the position is untrusted, when not walking or paused, or when nothing is
+selected. Guide keeps its "No position for the beacon." refusal and "No interactables
+nearby." when the field has no targets; Next Ally/Next Enemy and Where Am I are untouched.
+Beacon pan/pulse is unchanged: bearing clockwise from walking heading along the route's
+first stretch, distance the route length (straight line fallback), kind 2 for a gateway
+and 4 for an orb or NPC.
+
+C. LIVE VERIFICATION (adapter-drv-flex rebuilt from this tree; scripts in ~/d12s:
+live_guide_cycle.py, live_vanish.py, live_menu.py, live_newmap.py, live_orb_take.py,
+live_gate_beacon.py; logs live_cycle_ch6field2.txt, live_cycle_ch1field2.txt,
+live_vanish.txt, live_menu.txt, live_newmap.txt, live_orb_take.txt, live_gate_beacon.txt).
+- Sage's Path map, ch6_field2.state at (273.0, 254.1) (the card's after-lake.state is still
+  absent on this machine; this state carries the same map mesh as addendum 156). Where Am I
+  listed Hidden Darkness Gateway 77 units on foot, Gateway of True Intent 100, orbs 6/12/24.
+  Full cycle, press by press (beacon kind, dist, bearing after each): 1 "Gateway 1 of 2,
+  Hidden Darkness Gateway, 77 units on foot: ahead 50 units, then bear right." (kind 2,
+  76.55, 1.10); 2 "Gateway 2 of 2, Gateway of True Intent, 100 units on foot: ahead 12
+  units, then left." (2, 100.09, 1.04); 3 "Orb 1 of 16, 6 units ahead left." (4, 6.47,
+  -49.83); 4 "Orb 2 of 16, 12 units left." (4, 12.08, -83.72); 5 to 18 "Orb 3..16 of 16"
+  with on-foot distances 25, 26, 29, 36, 37, 38, 39, 43, 48, 57, 59, 60, 74, 93 (monotone);
+  19 wraps to "Gateway 1 of 2, Hidden Darkness Gateway, 77 units on foot: ..." (2, 76.55,
+  1.10); 20 Gateway 2 of 2. Beacon followed the chosen gateway on foot: 76.55 -> 73.99 ->
+  72.68 -> 71.17 -> 70.24 -> 69.29 -> 68.33 -> 67.43 while the bearing turned 1 -> 36 ->
+  120 degrees and Where Am I's first stretch changed from "ahead 50" to "behind right 41".
+  Walked the selected Orb 1 to arrival: beacon 6.47 -> 5.64 -> 4.81 -> 3.96 -> 3.07 ->
+  2.15 -> 1.21 -> 1.00 at (277.5, 250.9), "Cliff ahead." firing on the way.
+- Prologue field, ch1_field2.state at (114.6, -24.2): 1 "Gateway 1 of 3, Gateway of Good
+  and Evil, 106 units on foot: behind 33 units, then bear right." (2, 105.56, 175.35); 2
+  Beyond the Continent 172 on foot; 3 Pravoka Gateway 238; 4 "Orb 1 of 5, 27 units behind."
+  (4, 26.78, 169.87); Orbs 2 to 5 at 43, 47, 58, 61 on foot; 9 wraps to Gateway 1 of 3;
+  10-14 repeat Gateway 2, Gateway 3, Orb 1, Orb 2, Orb 3.
+- Target vanishing, ch6_aftertalk.state at (244.6, 197.7), talk prompt over Firion. Cycle:
+  Gateways 1-3 (Hidden Darkness Gateway 25 on foot, Legendary Lake Gateway 34, Gateway of
+  True Intent 139), Orbs 1-16 (4 behind right through 44 on foot), then "Firion, 2 units
+  behind." (kind 4, 2.07, -160.60). Walked 3 units away until the prompt ended (Where Am I
+  at (245, 200) no longer named Firion); the beacon at once read kind 2 dist 24.95 (Hidden
+  Darkness Gateway, head of the next kind), and the next R3 press spoke "Gateway 2 of 3,
+  Legendary Lake Gateway, 33 units on foot..." — the press landed on the advanced selection
+  and then stepped from it.
+- Pause menu reset, ch6_field2.state: selected Orb 1 of 16 (kind 4, 6.47); pressed Start
+  ("Paused. Return to Game. Close the pause menu.") — the beacon went silent (cue r=0
+  field=0) while control state stayed 2; pressed Circle to close and Where Am I was back on
+  the field; the next R3 press spoke "Gateway 1 of 2, Hidden Darkness Gateway..." again.
+- Map-identity reset probe, ch6_field2.state: selected Orb 1 of 16; copied the field's
+  22-entry gate manager (ctrl+0x88 = 0x095D7110) to 0x09A08000 and pointed ctrl+0x88 at
+  the copy with the harness's wr probe (same gate list; the game kept running and Where Am
+  I was unchanged). The next frames' cue read r=0 field=0 (selection cleared by the map
+  identity check) and the next R3 press spoke Gateway 1 of 2. This is a pointer probe, not
+  a real map transition (see E).
+
+D. HOST TESTS. Suite: 3297 passed, 0 failed (3251 before this card);
+scripts/test-strength-baseline.txt 2564 -> 2610 and scripts/test-strength-check.py reports
+2610 sites (floor 2610). New checks: first press gateway; full cycle gateway 1, gateway 2,
+orb 1, orb 2, talk-prompt NPC, wrap; gateway identity pin across a distance re-sort (beacon
+stays on the chosen gateway and the next press steps from its new place); orb identity pin
+across a re-sort; vanish: last gateway -> next kind head, last orb -> wrap to the gateway,
+nearest orb -> next farther orb, empty kind -> next non-empty kind, NPC ending -> wrap to
+gateway head; wrap and lone-target lines; reset on a non-walking controller state (state
+14), off the field, a new map identity (gate count changed), untrusted position (beacon
+silent, selection resumes when trusted), and the PSP pause menu (still speaks, silences
+the beacon, clears the selection, next press gateway); route-metric ordering with the mesh
+fixture: a gateway 60 straight / 86 on foot versus one 42 away on open ground puts the 42
+one first ("Gateway 1 of 2, 42 units right.", beacon kind 2, dist 42, bearing 90) and the
+86-on-foot bend second; beacon kind 2 / 4 and bearings for gateway, orb and NPC; the
+existing position refusal and Where Am I checks unchanged. The guide routing fixture's
+controller state changed from 0 to 2 so the beacon's walking gate is satisfied.
+
+E. SCOPED NEGATIVES. Taking a light orb does not remove its spawn point from the world
+map's pint table: after walking over Orb 1 on ch6_field2.state the selected Orb 1 was still
+in the list (the next press spoke "Orb 2 of 16, 8 units behind right." and the count stayed
+16; Where Am I still listed the orb 1 unit behind her). An orb's vanish is therefore not
+observable from the pint list; the live vanish proof uses the talk-prompt NPC ending, and
+naming a consumed orb as live stays out of scope as in addendum 156. A real new-map
+transition was not driven end to end in this session: the scripted gateway walker stalled
+on cliffs around 57 units from Hidden Darkness Gateway on ch6_field2, and ch6_field2 and
+ch1_field2 were loaded as separate states (the driver's load detaches and reattaches the
+adapter, which clears every adapter static and would not prove the map check); the
+map-change reset is host-tested on the map signature and live-probed with the gate manager
+pointer copy above. Field chests, assist characters and Stigma pieces remain board pieces
+with no world-map target list (unchanged from addendum 156). after-lake.state is still
+absent. Ordering routes every target of each kind on a press (up to 20 targets on Sage's
+Path) and only the selected target per frame; press-time cost was not separately timed
+(commands answered within the driver's 2-frame poll plus the 0.2 s harness sleep).

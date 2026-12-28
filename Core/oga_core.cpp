@@ -117,6 +117,7 @@ static const OgaCoreOps kGbaOps = {
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
     NULL,                       /* read_save_card: no save medium on this console */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_gba_core(GbaCore* gba)
@@ -205,6 +206,7 @@ static const OgaCoreOps kNesOps = {
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
     NULL,                       /* read_save_card: no save medium on this console */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_nes_core(NesCore* nes)
@@ -288,6 +290,7 @@ static bool PspLoadState(void* s, const char* path) { return psp_load_state((Psp
 static unsigned long long PspFrames(void* s) { return psp_frames_completed((PspCore*) s); }
 static const char* PspLastError(void* s)     { return psp_last_error((PspCore*) s); }
 static uint32_t PspListSaves(void* s, char* buf, uint32_t cap) { return psp_list_saves((PspCore*) s, buf, cap); }
+static bool PspUtilityDialog(void* s) { return psp_utility_dialog_active((PspCore*) s); }
 
 static const OgaCoreOps kPspOps = {
     "psp",
@@ -309,6 +312,7 @@ static const OgaCoreOps kPspOps = {
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
     NULL,                       /* read_save_card: no memory card image on this console */
     PspListSaves,               /* list_saves: the memory stick's PSP/SAVEDATA folders */
+    PspUtilityDialog,           /* utility_dialog: PPSSPP's own dialog active flag */
 };
 
 OgaCore oga_psp_core(PspCore* psp)
@@ -409,6 +413,7 @@ static const OgaCoreOps kSnesOps = {
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
     NULL,                       /* read_save_card: no save medium on this console */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_snes_core(SnesCore* snes)
@@ -530,6 +535,7 @@ static const OgaCoreOps kGenesisOps = {
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
     NULL,                       /* read_save_card: no save medium on this console */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_genesis_core(GenesisCore* genesis)
@@ -656,6 +662,7 @@ static const OgaCoreOps kN64Ops = {
     NULL,                       /* frame_rate: none reported (the host keeps its own pace) */
     NULL,                       /* read_save_card: no save medium on this console */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_n64_core(N64Core* n64)
@@ -782,6 +789,7 @@ static const OgaCoreOps kPs1Ops = {
     Ps1FrameRate,               /* 50 for a PAL disc, about 59.94 for NTSC */
     Ps1ReadSaveCard,            /* slot-1 memory card copy for save-slot narration */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_ps1_core(Ps1Core* ps1)
@@ -894,6 +902,7 @@ static const OgaCoreOps kPs2Ops = {
     Ps2FrameRate,               /* 50 for a PAL disc, about 59.94 for NTSC */
     NULL,                       /* read_save_card: no save medium on this console */
     NULL,                       /* list_saves: no save folders on this console */
+    NULL,                       /* utility_dialog: no firmware-drawn dialog on this console */
 };
 
 OgaCore oga_ps2_core(Ps2Core* ps2)

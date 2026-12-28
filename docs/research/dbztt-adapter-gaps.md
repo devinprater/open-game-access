@@ -23,12 +23,21 @@ the current code and the live docs it links. Companion records:
 - 4. Dragon Walker field: DONE for position, measured heading, screen predicate and
   mission text; live-verified. Open: field HUD numbers, an objective position or
   direction, a host-side cue snapshot.
-- 5. Story / cutscene, tutorial popups and mission list: DONE; live-verified. Open:
-  narration pages carry no speaker, multi-objective "then" join is host-tested only,
-  tutorial pages inside battle not reached.
+- 5. Story / cutscene, tutorial popups and mission list: DONE; live-verified. Story
+  remainders card (2026-12-25): narration speaker is a decompiled NEGATIVE (the narration
+  class has no name field and its renderer never reads one); multi-objective "then" join
+  is a scoped NEGATIVE (chapter 1's script adds/removes missions one at a time, all live
+  dumps held one entry); "line N of M" now counts only validated VM push records,
+  requires every run containing the id to agree, and re-validates cache anchors; narration
+  pages read up to the object's 8-slot capacity; the chapter select's "About Trial
+  Adventure" popup (class 0x08A75AD8 at DIALOG_PTR) is READ (live dump + screenshot);
+  mission lists with a gap refuse. Still DROPPED: the Trial Adventure details reward list
+  ("Cleared a stage", "Obtained Item") and any story-battle result narrative (scoped
+  negatives).
 - 6. App integration: DONE on iOS and Android — the command allowlists, library text and
   this map ship in the same commit; shipped in v0.6.10 with CI-built IPA and APK on the
-  tag. OPEN: on-device speech check (no phone has run this reader).
+  tag. On-device speech check: DONE on an Android x86_64 emulator (2026-12-26, see the
+  last section); a physical phone, TalkBack's screen-reader path and iOS remain open.
 
 ## Status after the battle-completeness card (2026-12-25)
 
@@ -107,6 +116,95 @@ the current code and the live docs it links. Companion records:
   `scripts/test-strength-check.py` PASS (dbztt floor 474); `scripts/audit-adapter-speech.py
   --check` 16 files 0 violations; `scripts/gen-android-library.sh --check` ok.
 
+## Status after the field-position follow-up card (2026-12-25)
+
+- 4. Dragon Walker field: **the position line and heading now read the validated
+  world-manager player entity** (`R32(R32(0x08AEF73C)+0x78)`, vtable `0x08AEA6C0`,
+  position `+0x14/+0x18/+0x1C`), the same chain the objective bearing and cue heading
+  already used. The predicate is the field screen layer vtable plus that validated
+  entity position; every broken link fails closed to `Dragon Walker. Position
+  unreadable.` The old `0x08B6A08C` triple is read only in `CmdDump` as a diagnostic
+  (`DBZTT field player=... entityOk=N legacy 0x08B6A08C=... alt ...`). The separate
+  old-triple heading tracker was removed: one entity tracker feeds both the spoken
+  heading and the cue snapshot's relative bearing. HUD and objective readers were NOT
+  changed. Pause/See-a-Map overlays keep the player entity valid, so the adapter now
+  reports the true (frozen) position there with HUD/objective intact and the heading
+  ages out to stale, instead of a false refusal; the overlays are not separately
+  identifiable in RAM (documented limit). Live proof over the archived PPSSPP dumps:
+  `d4_field`/`d5_pause`/`d6_map` speak `Position X 930, Y 0, Z 950. Not moving. Health
+  30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0. Objective 716 units
+  east-southeast.`; `d8_fly` speaks `Position X 1232, Y 0, Z 950. ... Objective 440
+  units east-southeast.` with the legacy triple at 1550,-5,1190; `d7_fly -> d8_fly` and
+  `live_c1 -> live_c2` speak `Moving east.` while c2/c3's legacy triple was garbage
+  `(0, 1592, 50944)`. Gates: `scripts/dbztt-adapter-test.sh` 487 checks 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 485); `scripts/audit-adapter-speech.py
+  --check` 16 files 0 violations; cue live proof values unchanged. Still open: no host
+  audio cue for the countdown/ki-low lines (see cue card), objective bearing not
+  announced automatically, DW_TEAM has no numeric feed.
+
+## Status after the remaining-menus card (2026-12-25)
+
+- 2/3. Menus: **all seven remaining gaps closed or scoped.** Implemented and
+  live-verified from PPSSPP dumps through the real adapter:
+  - MAP SELECT settings values from the Free Battle flow context `fc = R32(layer+0x70)`:
+    `+0xAC` Time Limit 0..4 (60/120/180/240/no limit), `+0xB0` Music index 0..8 with the
+    game's track title message `540+idx`, `+0xB4`/`+0xB8` Senzu Team A/B 0..4. Spoken as
+    the value (`Map Select settings. Time Limit: 240. Row 1 of 4.`, `Music: 4. Enigmatic
+    Soul.`); an out-of-range value or missing title refuses (`Value not readable.`).
+  - LOBBY summary per-slot values: slot i at `layer+0xBC+i*0x6C` (raw UTF-16 player name
+    at +0x00, team +0x40, is-CPU +0x4C, CPU level +0x50 -> messages 506..510), variant i
+    at `layer+0x26C+i*0x18+4` through `VAR_MSG` (70 = random -> "Random"; above 70
+    refuses). Spoken as
+    `Lobby. 1P. Goku, team A, player 1111111111, 1 of 5.` / `2P CPU. Raditz, team A,
+    CPU Normal.`; each row fails closed on its own. Fixed a live-found truncation: the
+    first cut reused a node+4 reader and spoke "player 11111111" for "1111111111".
+  - Battle tutorial pages: the field tutorial page class (`vtable 0x08A762A8`) reached
+    through `DIALOG_PTR` with `TUT_PTR` 0; title +0x38C, body +0x388, page index +0x390,
+    count +0x384 (live: About Battle, bodies 51..58, page 0/8). Speech adds `Page N of
+    M.` and the dedup key includes the page; cue/suppression accepts either pointer.
+  - Dragon Walker chapter select: layer vtable `0x08AEE090`, `ctx=R32(layer+0x14)`
+    vtable `0x08AEDEA8`; `ctx+0xC0` chapter number 1..31, `ctx+0xCC` title id
+    (22000..22030). Spoken `Dragon Walker chapter select. Chapter 1. Unknown Warrior
+    from Another Planet.`; only the current chapter is listed on this save.
+  - Player name entry: the PSP system OSK (PPSSPP HLE). Layer vtable `0x08A90EF8`,
+    `R32(layer+0x10)` ctx vtable `0x08A911A0`; text field at ctx+0x120 (cap +0x128,
+    buffer +0x12C, max length +0x134 = 10). The guest buffer updates on every key
+    (live-verified), so the name is read live and spoken when it changes; the grid
+    cursor is host-side in the OSK, so the 4x12 grid key is echoed from the pad
+    (Menu keys, OskShift, OskFinish). Retracted the earlier "+0x134 is the length"
+    note: it is the field max length, constant through deletes and typing.
+  - Pause row count now follows the game: `ui+0x7C8` = 4 Free Battle / 3 story battle /
+    6 Training; 0 or out of range keeps the legacy six-row list.
+  - System message dialog (WLAN-off error): `DIALOG_PTR` vtable `0x08A75898`, title id
+    +0x80 (434), body id +0x84 (431); spoken `Message. Communication error occurred. The
+    WLAN switch is turned off. Please turn the WLAN switch on to connect.`
+  - Multiplayer with PPSSPP `EnableWlan = True`: reachable live — Select Room (layer
+    vtable `0x08ABC760`), Create New Room (Mode Free Battle / Use Custom Character No),
+    Room waiting screen (1P host name, Host/Mode/Custom, "Waiting for players to
+    join."), confirm "Closing Room. Are you sure?" (id 421, read by the existing
+    confirm reader). Joining a room still needs a peer. These three screens are NOT
+    mapped; the adapter is silent there.
+- 5. Locked roster cells: still no lock flag (scoped negative restated in
+  `dbztt-menus.md`: grid ctx `0x097CFA80` vtable `0x08A73E18` has no availability
+  field; `VAR_MSG`/`CHID_VARIANT` hold names only; a full-RAM sequence search in
+  `tr_roster_live` found no per-cell lock array). "Locked" = no name plate, spoken as
+  such.
+- 6. Name entry confirm prompt: WAS a scoped negative — the measured save saves
+  immediately on Start and the first-run "Is this Player Name ok?" prompt was not
+  reached. Reached from a fresh no-save boot on 2026-12-26 (first-run path section at the
+  end of this file): the name confirm, the save confirm and the first-run player-name
+  entry are now read.
+- Also found unmapped: Option menu rows (layer `0x08A90EF8`, ctx vtable `0x08A74858` /
+  `0x08A90D60`); only the name-entry screen under Change Player Name is read.
+- Gates run at this pass: `scripts/dbztt-adapter-test.sh` 544 checks 0 failed;
+  `scripts/test-strength-check.py` PASS (dbztt floor 542, 542 assertion sites);
+  `scripts/audit-adapter-speech.py --check` 16 files 0 violations;
+  `scripts/gen-android-library.sh --check` ok; live proof `dbztt-live-proof` over
+  `tl120`, `tl_next`, `m4`, `probe_chapter`, `probe_lobby*`, `battle_tut`, `name0`,
+  `ne_a`, `ne_short`, `mp_enter`. Live session: PPSSPP restarted via a scheduled task
+  in session 1 (session 0 has no window to screenshot), `ppsspp.ini` restored to
+  `EnableWlan = False`, DATA.BIN restored from `DATA.BIN.bak` (sha1 match).
+
 ## What already works (measured)
 
 - Battle reader: the battle context (`0x08A7B854` -> context, state `+0x80`, timer
@@ -132,11 +230,12 @@ the current code and the live docs it links. Companion records:
   found by stepping the D-pad and matching the RAM value to the photographed row; rows
   are announced when they change and re-read on the menu keys.
 - Dragon Walker field: the field screen layer predicate (`0x08B63CD8` -> layer,
-  `layer+0x40 == 0x08AEC540`) plus a bounded position triple (`0x08B6A08C`). The
-  position triple is INTERMITTENT while flying, so the pair fails closed with
-  "Dragon Walker. Position unreadable." Heading is measured from recent movement (15
-  units of displacement commits a heading; 1.5 s without it makes it stale and "Stopped."
-  is spoken). Field HUD numbers are read live from the field HUD layer
+  `layer+0x40 == 0x08AEC540`) plus the validated world-manager player entity position
+  (`ReadPlayerPos`: `R32(0x08AEF73C)` -> `+0x78` -> vtable `0x08AEA6C0` -> `+0x14/+0x18/
+  +0x1C`, bounded). Every link fails closed with "Dragon Walker. Position unreadable."
+  Heading is measured from the same entity's recent movement (15 units of displacement
+  commits a heading; 1.5 s without it makes it stale and "Stopped." is spoken). Field HUD
+  numbers are read live from the field HUD layer
   (`0x08AEF748` -> vtable `0x08AED3E8`, manager at +0x104): HP 30000/30000, ki
   200/200, senzu 2, union stock 0, active slots 1,0. The objective marker is read
   live from `R32(0x08A7F708)+0xA8E0` (active byte +0xA8F0) and the player entity
@@ -144,20 +243,29 @@ the current code and the live docs it links. Companion records:
   is spoken as "Objective N units <16-point compass>." (live 716 units
   east-southeast; 440 after flying east).
 - Story, tutorial and mission readers: cutscene dialogue (speaker name id `node+0x90`,
-  line id `node+0x94`) and narration (segment count `narr+0x98`, ids at `+0x74/+0x78/+0x7C`)
-  resolved from `MSG_TABLES[1]`; "Story scene." on entry, each new line as the player
-  advances, "line N of M" from the contiguous id run (measured 156 ids, 10907..11062),
-  adjacent preview with Next/Previous item (and Left/Right in a cutscene). Field
-  tutorial pages from the live page object (`0x08AEF84C`, title `+0x38C`, body `+0x388`).
-  Mission title/objective list from the shared UI manager (`0x08A7F708 -> +0x4230`, id
-  `0x41 + byte`; live id 66 "Find Gohan!!").
+  line id `node+0x94`) and narration (segment count `narr+0x98`, up to 8 ids at
+  `+0x74..+0x90`, the ctor's `+0x94` capacity) resolved from `MSG_TABLES[1]`; narration
+  pages carry no speaker (decompiled negative; renderer `FUN_08ae5e00` reads only the
+  ids). "Story scene." on entry, each new line as the player advances, "line N of M"
+  from runs of validated VM push-message records (`00 0C 01 00 <id>`; live chapter run
+  156 ids, 10907..11062, normally resident twice and agreeing); runs containing the id
+  must agree, a single push gives no number, conflicting runs or >16 runs refuse, and the
+  cache re-validates its record anchors every call. Adjacent preview with Next/Previous
+  item (and Left/Right in a cutscene). Field tutorial pages from the live page object
+  (`0x08AEF84C`, title `+0x38C`, body `+0x388`; live 1 of 10); in-battle pages at
+  `DIALOG_PTR` (same class, live 1 of 8); the page-list popup class `0x08A75AD8` at
+  `DIALOG_PTR` ("About Trial Adventure": title `+0x00`/body `+0x04` of page records at
+  `+0x8B0` stride 0x1C, index `+0x89C`, count `+0x8AC`; live 142 + 143/144/145, page 1 of
+  3). Mission title/objective list from the shared UI manager (`0x08A7F708 -> +0x4230`,
+  id `0x41 + byte`; live id 66 "Find Gohan!!"; add fills first empty byte, remove
+  compacts, so a gapped list refuses as unreadable).
 - App wiring: iOS `AdapterCommand.supported("dbztt")` and the generated Android
   `AdapterLibraryData.kt` expose Where Am I, Next/Previous item, Previous/Next value,
   Status, Next waiting ally (the re-read key) and Copy state to log. The pad echoes and
   the stick clicks reach the same commands. The allowlist sweep also found DQ9's
   adapter had no case in the Swift switch, so its full command set is exposed too.
-- Host suite: `scripts/dbztt-adapter-test.sh`, 476 checks, 0 failed (476 assertion
-  sites; floor 474). Live proof scripts: `scripts/dbztt-live-proof.cpp`,
+- Host suite: `scripts/dbztt-adapter-test.sh`, 487 checks, 0 failed (485 assertion
+  sites; floor 485). Live proof scripts: `scripts/dbztt-live-proof.cpp`,
   `scripts/dbztt-live-seq.cpp`, `scripts/psp-tt-live-proof-main.cpp`, and the cue
   proofs `scripts/dbztt-cue-live-proof.cpp` (snapshot over live dumps),
   `scripts/dbztt-cue-render.cpp` (renders the snapshot through a mirror of the shipped
@@ -173,7 +281,16 @@ the current code and the live docs it links. Companion records:
   max hits, total score and points, then the post-battle menu row.
 - Move through the front-end menus and hear the screen, the highlighted row and its
   place; character select and the team setup screens name the character under the
-  cursor; MAP SELECT names the stage under the cursor.
+  cursor; MAP SELECT names the stage under the cursor and its settings values (time
+  limit, both Senzu counts, the music track title); the LOBBY summary names each
+  slot's fighter, team and CPU level; the Dragon Walker chapter select names the
+  chapter; the Customize stat screens read attack, defense, technique and D-points;
+  the pause menu uses the game's own row count for the mode; a game message dialog
+  (such as the Multiplayer WLAN-off error) is spoken in full.
+- Enter a player name: the name-entry screen reads the live text buffer as you type
+  and announces the key under the OSK cursor from the pad echo; Start speaks the final
+  name, and the Name entry command (game toggle 3) re-reads the current key and the typed
+  name without moving the echoed cursor.
 - Fly the Dragon Walker field and ask Where Am I or Status for position, measured
   heading and the live mission title/objectives; movement start, direction changes and
   stopping are announced.
@@ -213,31 +330,66 @@ the current code and the live docs it links. Companion records:
   positions fail validation. `scripts/psp-tt-bearing.py` / `psp-tt-beacon.py` stay
   host-side/screenshot-based and are not wired into the adapter, which reads no
   pixels.
+- Field position on pause/See-a-Map: the player entity stays valid and true there, so
+  the reader reports the frozen position (and the heading goes stale) instead of
+  refusing; the overlays are not separately identified by a RAM flag (the old triple's
+  garbage on them was never a pause signal because it also fails while flying). The
+  `Position unreadable.` refusal now fires only when the entity chain fails.
 - Cue snapshot limits (the snapshot itself is implemented; see the cue-snapshot status
   above): no timer tick and no earcon for low/empty ki (speech covers them; there is no
   CueSnapshot field for either), the hit-beep pitch IS the health-band readout rather
   than a separate "below half" earcon, the field beacon keeps sounding on the field
   pause and See-a-Map overlays because the marker and player entity stay valid there,
   and Battle cue sounds still defaults OFF on both platforms.
-- Menus not mapped: Select Form and Select Color sub-panels refuse ("This menu is not
-  tracked yet."); Multiplayer was not reached (it raises the game's WLAN-off dialog; Ad
-  Hoc needs a peer and a WLAN switch this emulator session does not have); the MAP
-  SELECT settings values (Time Limit, Senzu Team A/B, Music) are spoken as row names
-  only; Dragon Walker chapter select is not mapped; the Customize stat gauges (attack,
-  defense, technic, DP) are not read; the LOBBY summary's per-slot fighter names, CPU
-  levels and team letters are not read; tutorial pages shown inside battle screens were
-  not reached.
+- Menus not mapped: the Multiplayer room screens (Select Room, Create New Room, Room
+  waiting screen) — reached live with PPSSPP `EnableWlan = True`, dumps `mp_wlan_on`,
+  `mp_selroom`, `mp_room`, but their cursors/rows were not mapped, so the adapter is
+  silent there; joining a room needs a second PPSSPP/console on the ad hoc network,
+  which this environment cannot provide. The Option menu rows (Volume Settings,
+  Controller, Camera, Install Data, Change Player Name) are not mapped either; only
+  the name-entry screen under Change Player Name is read. Select Form and Select Color
+  in the Customize flow still refuse honestly ("This menu is not tracked yet.") — they
+  were reached and read in the Free Battle and Training flows only.
 - Story narration pages never carry a speaker name id, so narration is spoken without a
-  speaker. Multi-objective "then" joining is host-tested on synthetic two-entry data
-  only — every live dump held one objective entry.
-- "Line N of M" depends on the contiguous story-id run found in the loaded chapter
-  script; when no run is found the reader says "Story scene." without a number rather
-  than guessing.
+  speaker. Scoped negative with decompiled evidence: class 0x08AEE2F8 has no name field;
+  renderer `FUN_08ae5e00` reads only count `+0x98` and ids `+0x74+k*4`; the dialogue
+  class 0x08AED040 is the only one with a name id (`+0x90`, drawn by `FUN_08acdb94`);
+  message records are plain text (`FUN_0883ee74`). Live `d2.bin` narration page reads
+  `node+0x90 = 0`.
+- Multi-objective "then" joining is host-tested on synthetic two-entry data only — every
+  live dump held one objective entry, and the loaded chapter 1 VM script adds and removes
+  mission ids 66/67/68/69 strictly one at a time (natives 0x10014 add / 0x10015 remove, no
+  consecutive adds in the parsed 5,762-record stream). Missions tried live: 66, 67, 68;
+  69 is in the script only. The measured save lists only chapter 1 on the chapter select,
+  so later chapters cannot be selected to probe a multi-entry mission.
+- "Line N of M" counts runs of VM push-message records (`00 0C 01 00 <id>`) in the loaded
+  chapter script; a single push is not a sequence, every run containing the id must agree
+  on (N, M), and conflicts or >16 runs say "Story scene." without a number. A scene
+  whose ids are non-consecutive in the script (the Turtle talk event interleaves
+  10729..10735 with 10000..10023) is counted per contiguous push run; the VM scene
+  boundary is not decoded, so no total is invented across a gap.
+- Dropped text, scoped negatives: the Trial Adventure details reward list (live dump
+  `story_trial_details.bin`, screenshot `shots/trial_details.png`: "Trial Adventure" /
+  "Cleared a stage" (id 201) / "Obtained Item" (id 171)) has no identified live widget
+  or row array holding the current list, so the reader speaks only the chapter-select
+  line there; and no story-battle result-screen narrative was observed (the result
+  reader speaks the result record; ids 2254..2261 near "Mission accomplished." are
+  story-table dialogue lines, not result-screen text).
 - Roster cells with no name plate on the measured save are spoken "Locked."; no lock
-  flag was found in RAM. No player-name entry or text-input reader exists for this title.
-- On-device speech: no iPhone or Android phone has run this reader yet. Every claim
-  above is host-tested and live-verified in PPSSPP on the development machine, not
-  heard on hardware.
+  flag was found in RAM (see the remaining-menus status: grid ctx, name tables and a
+  full-RAM sequence search came back empty). Player-name entry IS read now (live text
+  buffer plus echoed OSK keys); the first-run "Is this Player Name ok?" confirm was not
+  reached (scoped negative above).
+- On-device speech: heard on an Android x86_64 emulator (2026-12-26, last section) —
+  battle, menus, the chapter select line, story narration and named dialogue, tutorials
+  and field Where Am I. Still NOT proven: a physical phone, TalkBack's screen-reader path
+  (it was off; speech went through the app's own TTS bridge), the iOS VoiceOver path (not
+  run), and the cue tones (the emulator has no audio output; the WAV render is the proof
+  of rate, pan and timbre). New on-device gaps: the Dragon Walker field pause menu is not
+  tracked ("Menu rows are not tracked yet."), entering the chapter select screen answers
+  "This menu is not tracked yet.", the title attract-demo battle re-speaks the full lineup
+  as its timer falls, and the app header shows "No game loaded" after visiting Settings or
+  Games while the session keeps running.
 
 ## Evidence grades
 
@@ -279,6 +431,15 @@ the current code and the live docs it links. Companion records:
   against a mirror of the shipped synth; no phone has heard it). Story-battle team
   membership was proven live by the encounter-trigger card (2026-12-25); the live
   proof is two story-battle dumps read by the real adapter.
+- Live-verified by the field-position follow-up card (2026-12-25): the real adapter over
+  the archived PPSSPP dumps reads the player entity (930,0,950 in d4/d5/d6; 1231.5,0,950
+  in d8/live_c1; 1474.5,0,950 and 1474.5,0,1166 in live_c2/c3) and speaks it as the field
+  position while the legacy 0x08B6A08C triple is ignored (1664,-23,1180 in d4; garbage in
+  d5/d6/c2/c3; 1550,-5,1190 in d8). Sequence proofs d7->d8 and live_c1->live_c2 speak
+  "Moving east." on the entity move; pause/map speak the true frozen position with HUD
+  and objective intact; each broken entity-chain link fails closed in the host suite.
+  The cue snapshot values over those dumps are unchanged (440/120.7 -> 263/58.9 ->
+  136/273.8).
 
 ## Ground rules that keep biting on this title
 
@@ -287,12 +448,14 @@ the current code and the live docs it links. Companion records:
   move between entries and sessions. Never pin a heap address.
 - `EBOOT.dec` is relocatable for static code references: read LIVE instructions, not
   static immediates (the DBZ Another Road rule, same engine family).
-- The field predicate is the layer vtable PLUS a bounded position triple; the triple is
-  intermittent while flying and garbage on the field pause and map overlay. Fail closed.
-  The field HUD and objective readers do NOT use that triple: the HUD chain and the
-  objective/player-entity chain validate themselves, and are appended after the
-  position refusal on pause/map. The world-manager player entity position is the map's
-  own player coordinate and moves with the stick; the triple does not.
+- The field predicate is the layer vtable PLUS the validated world-manager player
+  entity position (`R32(R32(0x08AEF73C)+0x78)` -> vtable `0x08AEA6C0` -> `+0x14`); every
+  link fails closed. The old `0x08B6A08C` triple is NOT the player position: it is
+  intermittent while flying, garbage on the field pause and map overlay, and logged
+  only as a diagnostic. The HUD chain and the objective/player-entity chain validate
+  themselves. The player entity stays valid on pause/map, so the adapter reports the
+  true frozen position + stale heading there (the overlays are not separately
+  identifiable in RAM).
 - `node+0x18` is NOT a story-box active flag; the line id at `node+0x94` is the liveness
   signal. `node+0x94` alone can also read as a one-line run, so a run needs at least two
   consecutive ids.
@@ -304,6 +467,16 @@ the current code and the live docs it links. Companion records:
   `docs/design/dbztt-memory.md`; the public repo carries derived facts only.
 - The vision-model traps apply here: trust transcribed strings and counts, magnify crops
   before believing a negative, and settle screen identity from RAM or a pixel diff.
+
+## Gates run at the field-position follow-up pass (2026-12-25)
+
+- `scripts/dbztt-adapter-test.sh`: 487 checks, 0 failed.
+- `scripts/test-strength-check.py`: PASS (dbztt floor 485, 485 assertion sites).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- Live proof: `dbztt-live-proof` over `d4_field`, `d5_pause`, `d6_map`, `d8_fly`,
+  `live_c1`; `dbztt-live-seq` over `d4_field -> d5_pause -> d6_map -> d7_fly -> d8_fly`
+  and `live_c1 -> live_c2 -> live_c3 -> live_c4`; `dbztt-cue-live-proof` over
+  `d4_field..d8_fly` and `live_c1..live_c3`. Outputs in docs/research/dbztt-field.md.
 
 ## Gates run at the field-gaps pass (2026-12-25)
 
@@ -350,4 +523,230 @@ from the tag, downloaded back, and checked on the downloaded bytes:
   `OpenGameAccess-v0.6.10-dbztt.ipa` and `OpenGameAccess-v0.6.10-dbztt.apk` with the
   same sha256 values above.
 
-Still not proven on hardware: no phone has run the dbztt reader yet.
+Still not proven on hardware: no phone has run the dbztt reader yet. (Emulator run
+2026-12-26: see the last section — real reader speech was observed on Android, not on a phone.)
+
+
+## On-device speech check — Android emulator (2026-12-26)
+
+Run: current `main` at `4dcb477` built locally with `scripts/android-build-local.sh`
+(APK 114,807,512 bytes, sha256
+`e511c86a20b5b2df2ba29afe617d69ab012fe1471d561ff5491e0644bbed43a8`), installed on the
+Android 14 (API 34, x86_64, google_apis) emulator `test34`, with the Tag Team CSO picked
+through the app's SAF picker and the measured save `ULUS10537DAT0` (DATA.BIN sha1
+`909e599f`) in the app's memstick. PPSSPP ran on the x86_64 IR interpreter (`PSP core:
+IR interpreter (JIT not engaged)`), measured 25-80 fps — usable, not locked real-time.
+TalkBack was off, so speech went through the app's TextToSpeech bridge
+(`com.google.android.tts`); every line below is the app's own `[speech] say|queue:`
+logcat line (tag `PokemonAccess`). The shipped v0.6.10 APK was run first and showed the
+same reader behaviour.
+
+Observed on-device speech (verbatim logcat):
+
+- Session: `Game started.`, `Not in a battle.` (dbztt attached, ULUS10537).
+- Battle (title attract demo): `Ready.`, `Fight!`, `Battle. Your team: Goku and Teen
+  Gohan. Enemy team: Cell and Cell Jr.. 45 seconds left.`, `Locked on Cell.`, `Locked on
+  Cell Jr..`, `30 seconds left.`, `10 seconds left.`, `Cell Jr. below half.`, `Cell Jr.
+  critical.`, `Cell Jr. knocked out.`, `Ki empty.`, `Ki low.`, `Goku below half.`,
+  `Post-battle menu. Rematch, 1 of 4.` (v0.6.10 spoke the same family: `Battle. Your
+  team: Vegeta and Trunks (Sword). Enemy team: Dr. Gero and Android #19. 45 seconds
+  left.`, `Locked on Android #19.`, `Locked on Dr. Gero.`, `Ki low.`).
+- Menus after loading the save: `Main Menu. Dragon Walker, 1 of 7.`; on D-pad changes
+  `Main Menu. Battle Selection, 2 of 7.`, `Main Menu. Free Battle, 3 of 7.`, `Main Menu.
+  Multiplayer, 4 of 7.`, `Main Menu. Option, 7 of 7.`; `Confirm. Yes or No. No is
+  selected.` / `Confirm. Yes or No. Yes is selected.`; `Dragon Walker chapter select.
+  Chapter 1. Unknown Warrior from Another Planet.`; then `Dragon Walker.`, `Story
+  scene.`
+- Story: narration pages (`Eventually, after a fierce battle at the 23rd World
+  Tournament, he defeated King Piccolo, who wanted world domination... He had brought
+  peace back to the world... However...`), `Story scene, line 6 of 156.`, `Raditz: Just
+  as I thought, the creatures here are still alive... That Kakarot...`, `Goku: Hey,
+  Gohan!! Where are you!? Where'd you go!? Uh-oh, this is not good...`, `Story scene,
+  line 12 of 156.`, and `Moving south-east.`
+- Field: `Mission: Find Gohan!!`, `Tutorial: About Mission. Missions are given at a
+  stage. When the mission is completed the story progresses, Page 1 of 10.`, `Tutorial:
+  About Movement. Use the analog stick to move your Character. Page 6 of 10.`, and Where
+  Am I: `Mission: Find Gohan!!` then `Dragon Walker. Position X 930, Y 0, Z 950.
+  Direction stale. Move to refresh. Health 30000 of 30000. Ki 200 of 200. Senzu 2.
+  Union stock 0. Objective 716 units east-southeast.`
+- Where Am I on the title screen: `Not in a battle.`
+
+On-device findings (new gaps, recorded honestly):
+
+- The Dragon Walker field pause menu (Return to Game, See a Map, Customize, Return to
+  Main Menu) is NOT tracked: opening it is silent and a D-pad move answers `Menu rows are
+  not tracked yet.`
+- The Dragon Walker chapter select screen itself answered `This menu is not tracked yet.`
+  when entered; the reader's own `Dragon Walker chapter select. Chapter 1. ...` line was
+  spoken when the stage was confirmed.
+- The attract-demo battle re-spoke the full `Battle. ... N seconds left.` lineup as the
+  timer fell (45, 41, 40, 39, 26, 14, 13, 11, 6, 5, 3 seconds left); v0.6.10 spoke the
+  lineup once per battle.
+- After visiting Settings or Games with readers while a PSP game runs, the header shows
+  `Game screen / No game loaded` while the session keeps running and the game stays
+  controllable (cosmetic header state).
+- Emulator run notes (environment, not adapter): in the current build the memstick is
+  nested (`files/ppsspp-memstick/ppsspp-memstick/PSP/SAVEDATA`); files pushed as root need
+  `chcon -R u:object_r:app_data_file:s0:<app categories>` or PPSSPP lists the save as
+  Corrupted Data (SELinux `avc: denied { open }` on PARAM.SFO).
+- Not proven: iOS (no simulator VoiceOver run), a physical phone, TalkBack's
+  screen-reader path (was off), and the cue tones (emulator has no audio output).
+
+Evidence (local): `C:/Users/Public/dbztt-work/evidence/android/` — README, 12 screenshots
+and logcat captures.
+
+
+
+## Final status after the app-wiring, docs and release card (2026-12-26)
+
+Grades: live-verified = read from live RAM in PPSSPP (and, where noted, heard in the
+Android emulator run); host-only = exercised only by the synthetic host suite; open = a
+named gap with its scope above.
+
+- 1. Battle: DONE; live-verified in PPSSPP and heard on the Android emulator (lineup,
+  Ready/Fight, lock-on changes, health and ki bands, countdown, knockouts, result menu).
+  Open: guard-breaks, counters and ring-out bounds (scoped negatives above); the story
+  battle reads "Distance unreadable." when the live slots' positions are zero.
+- 2. Fighter identity: DONE; live-verified in PPSSPP and on the Android emulator. Open:
+  the roster-cell lock flag (scoped negative above).
+- 3. Menus: DONE for every mapped screen; live-verified in PPSSPP and on the Android
+  emulator (Main Menu rows with position, Yes/No confirm, chapter select line, Customize,
+  Map Select values, LOBBY, pause row counts, system message). Open, each with its scope
+  above: the Dragon Walker field pause menu (Return to Game, See a Map, Customize, Return
+  to Main Menu) is not tracked and answers "Menu rows are not tracked yet."; entering the
+  Dragon Walker chapter select screen itself answers "This menu is not tracked yet." (its
+  line is spoken on Where Am I and when the stage is confirmed); Multiplayer Select Room,
+  Create New Room and the Room waiting screen are unmapped; the Option menu rows are
+  unmapped; Select Form and Select Color are read in the Free Battle and Training flows
+  only.
+- 4. Dragon Walker field: DONE and live-verified (position and measured heading, mission
+  title and objective list, HUD numbers, objective distance and compass bearing). The cue
+  snapshot (field objective beacon, battle lock beacon, health-pitched hit beeps, ki-full
+  earcon) is host-rendered to WAV and polled on BOTH platforms: iOS `CueSynth` /
+  `refreshCue` -> `poke_cue_snapshot` / `poke_cue_snapshot_field`; Android
+  `PspGameSession.pollCues` -> `PspAccessibilityScript.cuePoll` ->
+  `PspSessionJNI.cpp` `nativePspCuePoll` -> the same pokecore entries. Open: the cue tones
+  are not heard on hardware (the Android emulator has no audio output), Battle cue sounds
+  defaults off, and the field pause / See-a-Map overlays keep the last valid position and
+  beacon.
+- 5. Story, tutorial popups and mission list: DONE; live-verified in PPSSPP and heard on
+  the Android emulator (narration pages, named dialogue, line counts, mission and tutorial
+  pages). Open (scoped negatives above): narration has no speaker name in the game,
+  multi-objective "then" joining is host-only, the Trial Adventure reward list and any
+  story-battle result narrative are dropped.
+- 6. App integration: DONE. iOS `AdapterCommand.supported("dbztt")` and the generated
+  Android `AdapterLibraryData.kt` list the same nine commands in the same order: Where Am
+  I, Next item, Previous item, Previous value, Next value, Status, Next waiting ally, Name
+  entry (OskToggle), Copy state to log. Name entry was implemented in the adapter since
+  the remaining-menus card but had no allowlist entry on either platform, so game toggle 3
+  and the Name entry button did not exist; it is now allowed and is a re-read key (it
+  names the current OSK key and typed name and no longer resets the echoed cursor to the
+  top-left key). `scripts/gen-android-library.sh --check` passes with the regenerated
+  Kotlin. `cue_snapshot` is used on both platforms (item 4). On-device speech check: DONE
+  on an Android x86_64 emulator; a physical phone, TalkBack's screen-reader path and iOS
+  remain open.
+
+## Gates run at the app-wiring pass (2026-12-26)
+
+- `scripts/dbztt-adapter-test.sh`: 570 checks, 0 failed.
+- `scripts/adapter-tests.sh`: every suite PASS, exit 0, no failure lines.
+- `scripts/test-strength-check.py`: PASS (dbztt floor raised 565 -> 570).
+- `scripts/audit-adapter-speech.py --check`: 16 files, 0 violations.
+- `scripts/oga-ops-check.py`: PASS (every ops table matches the struct slot count).
+- `scripts/verify-core-lists.sh`: PASS (every source list word-splits into real paths).
+- `scripts/gen-android-library.sh --check`: ok, the Kotlin matches the registry.
+- `scripts/check-no-roms.sh`: run on a clean archive of the release commit.
+- `scripts/build-core.sh`: iOS device core archive builds; `libpokecore.a` carries the
+  `dbztt` symbols.
+
+## Release v0.6.11 (verified 2026-12-26)
+
+Release: https://github.com/devinprater/open-game-access/releases/tag/v0.6.11
+(tag `v0.6.11` = `6287ade`; `git merge-base --is-ancestor` confirmed every commit from
+`ab858a5` through `6287ade` — the dbztt gap-closure cards and the Dissidia 012 / PSP audio
+changes — is inside the tag). Both assets were built by CI from the tag (the iOS device IPA
+and Android APK workflows both concluded success), downloaded back, and checked on the
+downloaded bytes:
+
+- `OpenGameAccess-v0.6.11.ipa`: 43,669,111 bytes,
+  sha256 `daca900191e501d9d8d55dd21ae38db63c2f62238f3853cd5217659601a87965`.
+  `scripts/verify-ipa.sh` PASS: platform `ios` (device), unsigned, gba-lua 207 files,
+  nes-lua 17 files, 33 cue WAVs, `oga_play_sound` present, no game data. The binary carries
+  136 dbztt symbol lines including `oga::kDbztt`, 165 strings naming `dbztt` /
+  Tenkaichi / Dragon Walker, the name-entry literals (`Player name entry. Name`,
+  `Finished. Name`), the `poke_cue` bindings, and the `Name entry` command title.
+- `app-gitHub-prod-debug.apk`: 69,709,037 bytes,
+  sha256 `42631feb847f7af2acee14e22a6c0595e7ce29f0b0f2d12bd280050550f110ed`.
+  `dbztt` and `Name entry` are in `classes16.dex` (the generated `AdapterLibraryData.kt`
+  entry; the dbztt command list now includes 31). The arm64-v8a and x86_64
+  `libmelonDS-android-frontend.so` each carry 7 `dbztt` strings, 5 Tenkaichi strings, the
+  `nativePspCuePoll` JNI symbol, `poke_cue_snapshot`, and the `Player name entry. Name`
+  literal. The armeabi-v7a library carries no PSP core (unchanged from v0.6.10).
+- Both files are also in Devin's Windows Downloads as
+  `OpenGameAccess-v0.6.11-dbztt.ipa` and `OpenGameAccess-v0.6.11-dbztt.apk` with the same
+  sha256 values above.
+
+Still not proven on hardware: no physical phone has run the reader, TalkBack's
+screen-reader path was off, iOS VoiceOver has not run it, and the cue tones are not
+audible in the emulator (no audio output).
+
+## Title screen and the first-run path (fresh-boot bug fix, 2026-12-26)
+
+**The bug.** On a fresh install (Devin's phone, and Sarah's clean sarah-phone AVD with the
+same hash-verified build) the Main Menu was never tracked: after "Game started." every
+menu key answered "Menu rows are not tracked yet." 50 times. The kMenuMain check itself was
+never wrong — live RAM at the Main Menu reads layer vtable `0x08A84748`, ctx row 0, window
+`[0,1,2,3,4]` (fresh) or `[6,0,1,2,3]` (scrolled), consecutive mod 7. The player simply
+never got there: the title screen's START menu (New Game / Load Game / Install Data) is a
+different layer (`0x08A8E850`) that `ReadMenu` did not know, so the screen stayed
+untracked. Earlier PPSSPP and emulator checks all had the measured save in the memstick
+and a human/scripted operator who walked past the title menu visually; with a save the
+default row is Load Game (row 1), which loads straight into the Main Menu, so the gap
+never showed.
+
+**Mechanism (live, PPSSPP 1.20.4, ULUS10537, fresh no-save boot + measured-save boot).**
+
+| state | layer+0x40 | +0x48/+0x4C/+0x50 | +0x94 | spoken |
+|---|---|---|---|---|
+| attract demo | `0x08A710F8` | - | - | (no title layer) |
+| Press START splash | `0x08A8E850` | `(0,0xFFFFFFFF,0)` -> `(2,1,2)` -> `(3,2,3)` | 0 | Title screen. Press Start to open the menu. |
+| menu opening (~0.5 s) | `0x08A8E850` | `(4,2,4)` | stale 0 | (silent) |
+| title menu | `0x08A8E850` | `(5,4,5)` steady | cursor 0..2 | Title menu. New Game, 1 of 3. |
+| Enter Player Name popup | layer = popup `0x08A75AD8` | page 0 count 1, body id 0x414 | - | Message. Enter Player Name. ... |
+| name entry OSK | LAYER_PTR = 0; ctx `R32(0x08A8F424)` | field ptr +0xB0, maxlen +0xB8 = 10 | - | Player name entry. Name (empty). Key 1. |
+| Is this Player Name ok? | `0x08A8ECE0` | cursor +0x7C: 0 Yes, 1 No (default No) | - | Confirm. Yes or No. No is selected. |
+| Save the Save Data...? | `0x08A763E8` | cursor +0x7C: 0 Yes (default), 1 No | - | Confirm. Yes or No. Yes is selected. |
+| Main Menu (after New Game) | `0x08A84748` | ctx row 0, window [0,1,2,3,4] | - | Main Menu. Dragon Walker, 1 of 7. |
+
+The three state fields are the only splash/menu difference (the splash leaves the cursor
+word at 0); the adapter claims the title menu only at `(5,4,5)`, so the splash never speaks
+a row. The boot autosave notice and the first-run name notices are the page-list popup
+class (`0x08A75AD8`) hosted as the active layer (not at `DIALOG_PTR`), so `ReadPopupPages`
+decodes them as a Message. The two first-run confirms are the confirm class hosted as the
+active layer with `DIALOG_PTR` 0. The first-run name entry's text field is at
+ctx+0xB0/+0xB8 and updates on every OSK key press (live `11aadd`), so the existing name
+entry speech and key echo work there too.
+
+**Live proof through the real adapter over the fresh-boot RAM dumps** (`live_titlesplash`,
+`live_titlemenu_fresh`, `live_bootpopup`, `live_namepopup`, `live_osk_empty`,
+`live_osk_typed`, `live_nameok`, `live_saveconf`, `live_mainmenu_newgame` in
+`C:/Users/Public/dbztt-work/`):
+
+```
+live_titlesplash       -> Title screen. Press Start to open the menu.
+live_titlemenu_fresh   -> Title menu. New Game, 1 of 3.
+live_bootpopup         -> Message. This game supports autosave. When your storage media access indicator is flashing, ...
+live_namepopup         -> Message. Enter Player Name. Player Name can be changed anytime from the Option Menu.
+live_osk_empty         -> Player name entry. Name (empty). Key 1.
+live_osk_typed         -> Player name entry. Name 11aadd. Key 1.
+live_nameok            -> Confirm. Yes or No. No is selected.
+live_saveconf          -> Confirm. Yes or No. Yes is selected.
+live_mainmenu_newgame  -> Main Menu. Dragon Walker, 1 of 7.
+```
+
+Gates: `scripts/dbztt-adapter-test.sh` 646 checks, 0 failed (floor raised 609 -> 646);
+`scripts/test-strength-check.py` PASS; `scripts/audit-adapter-speech.py --check` 0
+violations; `scripts/gen-android-library.sh` regenerated (the adapter notes now list the
+title menu, first-run name entry and notices). Still open: the PPSSPP savedata dialog
+(NEW DATA / Load completed) is emulator UI, not game RAM; the title menu labels are
+transcribed from screenshots (no UI message ids were found for them).

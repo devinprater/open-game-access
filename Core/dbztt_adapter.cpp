@@ -39,8 +39,10 @@
  *   result screen speaks from the result record, which matched both screens. The
  *   block is logged only.
  *
- *   Field phase: 0x08B6A08C triple (rest-to-rest cross-validated; intermittent while
- *   flying and garbage on pause/map overlays, so the position line still fails closed).
+ *   Field phase: the field screen layer (0x08B63CD8 -> +0x40 vtable 0x08AEC540) plus the
+ *   validated world-manager player entity position (R32(R32(0x08AEF73C)+0x78), vtable
+ *   0x08AEA6C0, position +0x14/+0x18/+0x1C). The old 0x08B6A08C triple is logged only:
+ *   it is intermittent while flying and is NOT the player position.
  *   FIELD HUD AND OBJECTIVE (live-verified 2026-12-25; docs/research/dbztt-field.md):
  *   static 0x08AEF748 -> field HUD outer layer (vtable 0x08AED3E8, manager at +0x104
  *   vtable 0x08AED7F8). The manager's gauges give senzu (+0xB0 current/+0xC max), ki
@@ -108,15 +110,26 @@
  *
  * STORY READER (live-verified in PPSSPP; docs/research/dbztt-story.md): the
  * cutscene dialogue box (vtable 0x08AED040) carries the speaker name id at +0x90
- * and the line id at +0x94 while active (+0x18 bit 0x10000); the narration box
- * (vtable 0x08AEE2F8/0x08AEF150) carries the active segment count at +0x98 and the
- * page's message ids at +0x74/+0x78/+0x7C. Both are children of the field screen
- * layer (0x08B63CD8 -> +0x40 vtable 0x08AEC540). Lines resolve through the second
- * loaded message table (MSG_TABLES[1]; ids 10000..11208). The reader speaks each
- * new line as the player advances, "Story scene." on entry, says "Story scene,
- * line N of M." (N/M within the loaded chapter script run), and previews adjacent
- * lines with the menu keys. It fails closed outside a scene and on an unreadable
- * box.
+ * and the line id at +0x94 (the line id is the liveness signal; the old "+0x18 bit
+ * 0x10000" active-flag idea was retracted, it read 0 on a re-entry session); the
+ * narration box (vtable 0x08AEE2F8/0x08AEF150) carries the active segment count at
+ * +0x98 and up to 8 segment message ids at +0x74..+0x90 (the ctor's +0x94 capacity
+ * is 8; the renderer FUN_08ae5e00 loops count). Narration pages carry no speaker id
+ * at all (decompiled: the renderer reads only the ids; the dialogue class alone has
+ * a name id). Both boxes are children of the field screen layer (0x08B63CD8 ->
+ * +0x40 vtable 0x08AEC540). Lines resolve through the second loaded message table
+ * (MSG_TABLES[1]; ids 10000..11208). The reader speaks each new line as the player
+ * advances, "Story scene." on entry, says "Story scene, line N of M." (N/M from the
+ * loads of validated VM push-message records `00 0C 01 00 <id>` in the loaded
+ * chapter script; every run containing the id must agree, a single push gives no
+ * number, and the cache re-checks its anchors), and previews adjacent lines with the
+ * menu keys. It fails closed outside a scene and on an unreadable box.
+ *
+ * OTHER "About ..." POPUPS: the page-list popup class (vtable 0x08A75AD8, e.g. the
+ * Dragon Walker chapter select's "About Trial Adventure" pages) is also reachable
+ * through DIALOG_PTR and is read as Tutorial title/body + "Page N of M" from its
+ * page records (+0x8B0 stride 0x1C: +0x00 title id, +0x04 body id, index +0x89C,
+ * count +0x8AC). See docs/research/dbztt-story.md.
  */
 #include "adapter.h"
 
@@ -171,13 +184,13 @@ constexpr uint32_t BATTLE_STATS   = 0x08B49000u;  // logged only (did not match 
 constexpr uint32_t OFF_MAX_DAMAGE = 0x44u;
 constexpr uint32_t OFF_MAX_HIT    = 0x54u;
 
-constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;  // player world position (rest-to-rest cross-validated)
+constexpr uint32_t FIELD_POS      = 0x08B6A08Cu;  // LEGACY diagnostic triple (NOT the player position)
 constexpr uint32_t FIELD_POS_ALT  = 0x08B69E0Cu;  // second copy, logged only (does not track the player)
 // The Dragon Walker field screen is a UI layer whose vtable is build-constant. Measured live
 // on the flying field (0x08F004C0 -> +0x40 = 0x08AEC540) and stable across pause/map overlays;
 // it is the LIVENESS half of the field predicate (the screen object exists only while the field
-// state is resident). The position triple validity is the DATA half (pause and map screens
-// overwrite it with garbage, so the pair fails closed).
+// state is resident). The validated player entity position (ReadPlayerPos) is the DATA half;
+// the old 0x08B6A08C triple is no longer read for position.
 constexpr uint32_t FIELD_LAYER_PTR = 0x08B63CD8u;  // static -> active UI layer object
 constexpr uint32_t FIELD_VTABLE    = 0x08AEC540u;  // field screen layer vtable (build-constant)
 // ---- Dragon Walker field HUD (live-verified 2026-12-25) --------------------------
@@ -213,9 +226,10 @@ constexpr uint32_t F_GAUGE_MAX        = 0x0Cu;
 // +0x1C. The mission marker position is copied from the shared UI manager
 // R32(0x08A7F708)+0xA8E0 (four floats; x,y,z,w) by FUN_08a82a2c, which the See-a-Map
 // overlay calls for its blue objective ring; byte +0xA8F0 is 1 while the marker is active.
-// The old 0x08B6A08C triple reads garbage on the flying field and on pause/map overlays;
-// these two entity positions are the map's own coordinate source (live: player 930,0,950;
-// objective 1610,0,1175 -> 716 units east-southeast).
+// The old 0x08B6A08C triple is intermittent while flying and garbage on pause/map overlays
+// (it is NOT the player position and is no longer read for position). The map's own
+// coordinate source is the player entity (live: player 930,0,950; objective 1610,0,1175 ->
+// 716 units east-southeast); the field position line now uses the same entity chain.
 constexpr uint32_t F_WORLD_MGR_PTR    = 0x08AEF73Cu;  // static -> world manager
 constexpr uint32_t F_WM_PLAYER        = 0x78u;
 constexpr uint32_t F_ENT_VTABLE       = 0x08u;
@@ -328,8 +342,12 @@ constexpr uint32_t STORY_NODE_LINE    = 0x94u;        // line message id (0 = no
 constexpr uint32_t STORY_NODE_LINK    = 0x0Cu;        // -> link node
 constexpr uint32_t STORY_NARR_VT1     = 0x08AEE2F8u;  // narration object +0x40
 constexpr uint32_t STORY_NARR_VT2     = 0x08AEF150u;  // narration object +0x44
-constexpr uint32_t STORY_NARR_COUNT   = 0x98u;        // active segment count 0..3
-constexpr uint32_t STORY_NARR_IDS[3]  = { 0x74u, 0x78u, 0x7Cu };
+// The class ctor sets +0x94 = 8 (capacity) and the renderer FUN_08ae5e00 loops
+// k = 0..count-1 reading +0x74 + k*4, so the page can hold up to 8 segment ids at
+// +0x74..+0x90. Live pages measured 1..3; refusing count > 3 dropped a longer page.
+constexpr uint32_t STORY_NARR_COUNT   = 0x98u;        // active segment count (capacity 8)
+constexpr uint32_t STORY_NARR_CAP     = 8u;           // +0x94 capacity
+constexpr uint32_t STORY_NARR_IDS[8]  = { 0x74u, 0x78u, 0x7Cu, 0x80u, 0x84u, 0x88u, 0x8Cu, 0x90u };
 constexpr size_t   STORY_TEXT_CAP     = 1000u;
 constexpr size_t   STORY_SPEAKER_CAP  = 40u;
 // Story message ids measured live: table[1] min 10000, max 11208. The table header is the
@@ -367,7 +385,7 @@ enum Phase {
     kPhaseBattle,     // ctx state 4 + a live four-fighter array
     kPhasePaused,     // ctx state 4 + the 1P pause flag in the live array
     kPhaseResult,     // ctx state 7 + a readable result record
-    kPhaseField,      // the field position triple is a plausible world triple
+    kPhaseField,      // the field screen layer plus a validated player entity position
     kPhaseMenu,       // the float-1.0 menu/character-select sentinel (legacy array)
     kPhaseInactive,   // every legacy slot reads 0/0 (boot, title, attract, cutscene)
 };
@@ -401,7 +419,7 @@ struct StorySnap {
     int state;          // 0 = no story scene, 1 = story box present but unreadable, 2 = live
     StoryKind kind;
     uint32_t lineId;    // primary message id (dialogue line, or narration slot 0)
-    uint32_t ids[3];    // active message ids (dialogue: ids[0] = line id)
+    uint32_t ids[8];    // active message ids (dialogue: ids[0] = line id)
     int idCount;
     uint32_t nameId;    // speaker name message id (0 = unnamed)
     char speaker[STORY_SPEAKER_CAP];
@@ -419,11 +437,34 @@ constexpr uint32_t TUT_PTR       = 0x08AEF84Cu;
 constexpr uint32_t TUT_VTABLE    = 0x08A762A8u;
 constexpr uint32_t TUT_TITLE_OFF = 0x38Cu;
 constexpr uint32_t TUT_BODY_OFF  = 0x388u;
+// The same tutorial page object class (vtable 0x08A762A8) is also reached through the
+// modal dialog pointer for the IN-BATTLE tutorial (state 3 "About Battle", live-verified):
+// title +0x38C = 21, bodies +0x388 = 51..58, page list at +0x84 (0x18 stride), page index
+// +0x390, page count +0x384 (8). While it is up TUT_PTR reads 0 and DIALOG_PTR holds it.
+constexpr uint32_t TUT_DIALOG_PTR = 0x08B63D14u;
+constexpr uint32_t TUT_TOTAL_OFF  = 0x384u;
+constexpr uint32_t TUT_PAGE_OFF   = 0x390u;
+// The other "About ..." popup class (vtable 0x08A75AD8, e.g. Dragon Walker chapter select's
+// "About Trial Adventure") is ALSO reached through DIALOG_PTR (0x08B63D14). Decompiled
+// (FUN_08a2ebfc ctor, FUN_08a2f7cc page list, FUN_08a2f264 inline body copy, FUN_08a2fc3c
+// draw): page index +0x89C, page count +0x8AC, 8 page records at +0x8B0 stride 0x1C whose
+// +0x00 is the title message id (resolved into the title node by the draw) and +0x04 the
+// body message id (resolved and copied into the inline UTF-16 buffer at +0x9C). Live:
+// title 142 "About Trial Adventure", bodies 143/144/145, count 3, page 0.
+constexpr uint32_t POPUP_VTABLE      = 0x08A75AD8u;
+constexpr uint32_t POPUP_PAGE_OFF    = 0x89Cu;
+constexpr uint32_t POPUP_COUNT_OFF   = 0x8ACu;
+constexpr uint32_t POPUP_PAGES_OFF   = 0x8B0u;
+constexpr uint32_t POPUP_PAGE_STRIDE = 0x1Cu;
+constexpr uint32_t POPUP_PAGES_MAX   = 8u;
+constexpr uint32_t POPUP_TITLE_REL   = 0x00u;
+constexpr uint32_t POPUP_BODY_REL    = 0x04u;
 
 struct TutorialSnap {
     int state;          // 0 = no tutorial page, 1 = page present but unreadable, 2 = live
     uint32_t titleId;
     uint32_t bodyId;
+    int page, pages;    // 0-based page and total pages when the object carries a page list
     char title[128];
     char body[STORY_TEXT_CAP];
 };
@@ -494,8 +535,8 @@ struct Snapshot {
     bool posOk;
     float px, py, pz;
     bool fieldScreen;          // the active UI layer is the Dragon Walker field screen
-    bool fieldLive;            // fieldScreen && posOk: the field state is live and readable
-    bool fieldHeadingLive;     // heading measured from recent movement and still fresh
+    bool fieldLive;            // fieldScreen && posOk: field live and player position readable
+    bool fieldHeadingLive;     // heading measured from the player entity, still fresh
     bool fieldHeadingSeen;     // a heading has been measured at least once this field visit
     float fieldHeadingDeg;     // degrees clockwise from map north (0 N, 90 E)
     uint32_t maxDamageLog, maxHitLog;
@@ -902,7 +943,7 @@ static void ReadStory(StorySnap* st)
     if (!count) return;                                  // no narration box: state 0
     st->state = 1;
     st->kind = kStoryNarration;
-    if (count > 3u) return;                              // the box has three slots; refuse more
+    if (count > STORY_NARR_CAP) return;                  // the object holds 8 id slots; refuse more
     st->idCount = (int) count;
     size_t n = 0;
     st->text[0] = 0;
@@ -950,11 +991,9 @@ static bool ResolveUiLine(uint32_t id, char* out, size_t cap)
 
 /// Read the live tutorial/help popup page. Fails closed: no page is state 0; a page whose
 /// title or body id cannot be decoded is state 1 (spoken as "Tutorial text not readable.").
-static void ReadTutorial(TutorialSnap* st)
+static void ReadTutObject(uint32_t obj, TutorialSnap* st)
 {
-    memset(st, 0, sizeof *st);
-    uint32_t obj = R32(TUT_PTR);
-    if (!InRam(obj) || obj + TUT_TITLE_OFF + 4u >= RAM_FULL_HI) return;
+    if (!InRam(obj) || obj + TUT_PAGE_OFF + 4u >= RAM_FULL_HI) return;
     if (R32(obj + 0x40u) != TUT_VTABLE) return;
     uint32_t titleId = R32(obj + TUT_TITLE_OFF);
     uint32_t bodyId = R32(obj + TUT_BODY_OFF);
@@ -974,7 +1013,54 @@ static void ReadTutorial(TutorialSnap* st)
         if (!ResolveUiLine(bodyId, st->body, sizeof st->body)) return;
     }
     if (!st->title[0] && !st->body[0]) return;
+    uint32_t total = R32(obj + TUT_TOTAL_OFF);
+    uint32_t page = R32(obj + TUT_PAGE_OFF);
+    if (total >= 2u && total <= 16u && page < total) {
+        st->pages = (int) total;
+        st->page = (int) page;
+    }
     st->state = 2;
+}
+
+/// Read the page-list popup (vtable 0x08A75AD8) reached through DIALOG_PTR, e.g. the
+/// "About Trial Adventure" pages on the Dragon Walker chapter select. Fails closed: no such
+/// object is state 0; an object whose page/ids cannot be read is state 1.
+static void ReadPopupPages(uint32_t obj, TutorialSnap* st)
+{
+    if (!InRam(obj) || obj + POPUP_PAGES_OFF + POPUP_PAGES_MAX * POPUP_PAGE_STRIDE >= RAM_FULL_HI) return;
+    if (R32(obj + 0x40u) != POPUP_VTABLE) return;
+    uint32_t count = R32(obj + POPUP_COUNT_OFF);
+    uint32_t page = R32(obj + POPUP_PAGE_OFF);
+    if (count < 1u || count > POPUP_PAGES_MAX || page >= count) return;   // not an active popup
+    uint32_t rec = obj + POPUP_PAGES_OFF + page * POPUP_PAGE_STRIDE;
+    uint32_t titleId = R32(rec + POPUP_TITLE_REL);
+    uint32_t bodyId = R32(rec + POPUP_BODY_REL);
+    if (titleId == 0xFFFFFFFFu) titleId = 0;
+    if (bodyId == 0xFFFFFFFFu) bodyId = 0;
+    if (!titleId && !bodyId) return;
+    st->state = 1;
+    st->titleId = titleId;
+    st->bodyId = bodyId;
+    if (titleId) {
+        if (!ResolveUiLine(titleId, st->title, sizeof st->title)) return;
+        char* nl = strpbrk(st->title, "\r\n");
+        if (nl) *nl = 0;
+    }
+    if (bodyId) {
+        if (!ResolveUiLine(bodyId, st->body, sizeof st->body)) return;
+    }
+    if (!st->title[0] && !st->body[0]) return;
+    st->pages = (int) count;
+    st->page = (int) page;
+    st->state = 2;
+}
+
+static void ReadTutorial(TutorialSnap* st)
+{
+    memset(st, 0, sizeof *st);
+    ReadTutObject(R32(TUT_PTR), st);
+    if (st->state == 0) ReadTutObject(R32(TUT_DIALOG_PTR), st);   // in-battle tutorial popup
+    if (st->state == 0) ReadPopupPages(R32(TUT_DIALOG_PTR), st);  // About Trial Adventure popup
 }
 
 /// Read the live mission objective list (see constants above). Fails closed: an empty list
@@ -987,7 +1073,14 @@ static void ReadMission(MissionSnap* st)
     uint32_t pack = R32(mgr + MISSION_LIST_OFF);
     for (uint32_t k = 0; k < MISSION_SLOTS; k++) {
         uint32_t b = (pack >> (k * 8u)) & 0xFFu;
-        if (!b) break;
+        // The game's add (FUN_08a825f4) fills the first empty byte and its remove
+        // (FUN_08a8253c) compacts the list, so a live list is packed from byte 0.
+        // A non-zero byte after an empty one is a mid-update or stale image: refuse.
+        if (!b) {
+            for (uint32_t j = k + 1u; j < MISSION_SLOTS; j++)
+                if (((pack >> (j * 8u)) & 0xFFu) != 0u) { st->state = 1; return; }
+            break;
+        }
         st->ids[st->count++] = MISSION_ID_BASE + b;
     }
     if (!st->count) return;
@@ -1056,7 +1149,8 @@ static void ReadFieldHud(FieldHudSnap* st)
 }
 
 /// The player entity through the world manager: class vtable check plus a bounded position
-/// triple at +0x14/+0x18/+0x1C. Used by the objective bearing and the cue heading tracker.
+/// triple at +0x14/+0x18/+0x1C. Source of the field position and measured heading (spoken
+/// and cue snapshot) and of the objective bearing's player coordinate.
 static bool ReadPlayerPos(float* x, float* y, float* z)
 {
     uint32_t wm = R32(F_WORLD_MGR_PTR);
@@ -1109,6 +1203,27 @@ static int g_storyBlockGen = 0;   // bumped on attach / scene entry to drop the 
 /// aligned u32 words in the story table's id range and split them into runs of consecutive
 /// ascending ids; the longest run containing the current id wins. Cached until the id leaves
 /// the run or the table range changes.
+/// True when the 4 bytes directly before `addr` are the event-script VM's push-message
+/// record header (op 0, flags 0x0C, argc 1). The loaded chapter script stores every story
+/// line as `00 0C 01 00 <id>`; requiring the header keeps coincidental in-range words (the
+/// dialogue node's own +0x94 line id, heap values landing in the table range) from being
+/// counted as script lines, and a single validated push is a real script line rather than
+/// a stray word.
+static bool StoryIdRecord(uint32_t addr)
+{
+    if (addr < RAM_LO + 4u) return false;
+    return R8(addr - 4u) == 0x00u && R8(addr - 3u) == 0x0Cu && R16(addr - 2u) == 1u;
+}
+
+/// Locate the chapter-script runs of validated push-message records that CONTAIN `id` and
+/// report the line's 1-based position and the run length ("line N of M"). Runs are formed
+/// only from record-validated message pushes (StoryIdRecord) with ascending consecutive
+/// ids; non-record words between records are ignored. Every run containing `id` must agree
+/// on (N, M): the loaded chapter is normally resident twice (two identical copies of the
+/// script, which agree); if two different blocks reuse the same id with different numbers,
+/// or more than 16 runs claim it, the number is refused rather than guessed. The cache is
+/// re-validated at three stored anchors on every use, so a reloaded chapter or a moved
+/// script copy rescans instead of answering from a stale block.
 static bool StoryBlock(uint32_t id, uint32_t* outLo, uint32_t* outHi, int* outN, int* outM)
 {
     uint32_t tlo, thi;
@@ -1116,49 +1231,73 @@ static bool StoryBlock(uint32_t id, uint32_t* outLo, uint32_t* outHi, int* outN,
     if (id < tlo || id > thi) return false;
     static bool cacheOk = false;
     static int cGen = -1;
-    static uint32_t cIdLo = 0, cIdHi = 0, cTlo = 0, cThi = 0;
+    static uint32_t cTlo = 0, cThi = 0;
     static uint32_t cLo = 0, cHi = 0;
+    static uint32_t cFirst = 0, cLast = 0, cHit = 0;
     static int cN = 0, cM = 0;
-    if (cacheOk && cGen == g_storyBlockGen && cTlo == tlo && cThi == thi &&
-        id >= cIdLo && id <= cIdHi) {
-        if (outLo) *outLo = cLo;
-        if (outHi) *outHi = cHi;
-        if (outN) *outN = cN;
-        if (outM) *outM = cM;
-        return cM > 0;
+    if (cacheOk && cGen == g_storyBlockGen && cTlo == tlo && cThi == thi) {
+        if (StoryIdRecord(cHit) && R32(cHit) == id &&
+            StoryIdRecord(cFirst) && R32(cFirst) == cLo &&
+            StoryIdRecord(cLast) && R32(cLast) == cHi) {
+            if (outLo) *outLo = cLo;
+            if (outHi) *outHi = cHi;
+            if (outN) *outN = cN;
+            if (outM) *outM = cM;
+            return cM >= 2;
+        }
+        cacheOk = false;
     }
-    uint32_t runStart = 0, prev = 0;
-    int runLen = 0, candIdx = 0, bestM = 0, bestN = 0;
-    uint32_t candStart = 0, bestLo = 0, bestHi = 0;
-    bool inRun = false, candActive = false;
-    for (uint32_t a = RAM_LO; a + 4u <= RAM_HI; a += 4u) {
+    struct RunCand { uint32_t lo, hi, first, last, hit, prevAddr; int n, m; };
+    constexpr int kMaxCand = 16;
+    RunCand cand[kMaxCand];
+    int ncand = 0;
+    bool overflow = false;
+    uint32_t runStart = 0, runFirst = 0, prevAddr = 0, prev = 0, hitAddr = 0;
+    int runLen = 0, nAtHit = 0;
+    bool inRun = false, runHasId = false;
+    for (uint32_t a = RAM_LO + 4u; a + 4u <= RAM_HI; a += 4u) {
         uint32_t v = R32(a);
         if (v < tlo || v > thi) continue;   // other script words sit between the ids
+        if (!StoryIdRecord(a)) continue;    // an in-range word that is not a message push
         if (inRun && v == prev + 1u) {
             runLen++;
         } else {
-            runStart = v; runLen = 1; candActive = false;
+            if (inRun && runHasId) {
+                if (ncand < kMaxCand) {
+                    cand[ncand++] = { runStart, prev, runFirst, prevAddr, hitAddr, prevAddr, nAtHit, runLen };
+                } else {
+                    overflow = true;
+                }
+            }
+            runStart = v; runFirst = a; runLen = 1; runHasId = false;
         }
-        inRun = true; prev = v;
-        if (v == id) { candStart = runStart; candIdx = runLen; candActive = true; }
-        if (candActive && runLen > bestM) {
-            bestM = runLen; bestN = candIdx; bestLo = candStart; bestHi = v;
+        inRun = true; prev = v; prevAddr = a;
+        if (v == id) { runHasId = true; hitAddr = a; nAtHit = runLen; }
+    }
+    if (inRun && runHasId) {
+        if (ncand < kMaxCand) {
+            cand[ncand++] = { runStart, prev, runFirst, prevAddr, hitAddr, prevAddr, nAtHit, runLen };
+        } else {
+            overflow = true;
         }
     }
-    // A single word is not evidence of a script sequence: the dialogue node's own +0x94
-    // holds the current line id, so requiring at least two consecutive ids keeps that live
-    // field from masquerading as a one-line run (a real chapter run is dozens of lines).
-    if (bestM < 2) {
-        cacheOk = false;
-        return false;
+    // A single push is not a sequence (the talk-event lines and one-line blocks would read
+    // "line 1 of 1"), and disagreement or overflow means the block cannot be identified.
+    if (overflow || ncand == 0) { cacheOk = false; return false; }
+    for (int k = 1; k < ncand; k++) {
+        if (cand[k].n != cand[0].n || cand[k].m != cand[0].m) { cacheOk = false; return false; }
     }
+    if (cand[0].m < 2) { cacheOk = false; return false; }
     cGen = g_storyBlockGen;
-    cTlo = tlo; cThi = thi; cLo = bestLo; cHi = bestHi; cN = bestN; cM = bestM;
-    cIdLo = bestLo; cIdHi = bestHi; cacheOk = true;
-    if (outLo) *outLo = bestLo;
-    if (outHi) *outHi = bestHi;
-    if (outN) *outN = bestN;
-    if (outM) *outM = bestM;
+    cTlo = tlo; cThi = thi;
+    cLo = cand[0].lo; cHi = cand[0].hi;
+    cFirst = cand[0].first; cLast = cand[0].last; cHit = cand[0].hit;
+    cN = cand[0].n; cM = cand[0].m;
+    cacheOk = true;
+    if (outLo) *outLo = cLo;
+    if (outHi) *outHi = cHi;
+    if (outN) *outN = cN;
+    if (outM) *outM = cM;
     return true;
 }
 
@@ -1197,16 +1336,10 @@ static void ReadLineup(Snapshot* s)
 }
 
 // Field heading tracker: anchor-based so a per-frame poll (0.8 units/frame) still accumulates
-// a real displacement before it commits to a heading.
-static bool     g_fldHaveAnchor = false;
-static float    g_fldAnchorX = 0, g_fldAnchorZ = 0;
-static float    g_fldHeadingDeg = 0;
-static bool     g_fldHeadingLive = false;
-static uint64_t g_fldHeadingStamp = 0;
-
-// Entity heading for the field cue: measured from the validated player entity's recent
-// positions (the world-manager entity, NOT the intermittent 0x08B6A08C triple). Same
-// anchor/stale constants as the spoken heading.
+// a real displacement before it commits to a heading. It rides the validated player entity
+// (ReadPlayerPos: world manager -> +0x78 -> vtable 0x08AEA6C0 -> +0x14), the same source
+// as the spoken position and the cue heading; the old 0x08B6A08C triple is never used.
+// One tracker feeds both the spoken heading and the cue snapshot's relative bearing.
 static bool     g_entHaveAnchor = false;
 static float    g_entAnchorX = 0, g_entAnchorZ = 0;
 static float    g_entHeadingDeg = 0;
@@ -1250,11 +1383,6 @@ static void UpdateEntityHeading(float px, float pz)
 
 static void ResetFieldTracker(void)
 {
-    g_fldHaveAnchor = false;
-    g_fldAnchorX = g_fldAnchorZ = 0;
-    g_fldHeadingDeg = 0;
-    g_fldHeadingLive = false;
-    g_fldHeadingStamp = 0;
     ResetEntityHeading();
 }
 
@@ -1402,41 +1530,24 @@ static void ReadSnapshot(Snapshot* s)
 
     s->maxDamageLog = R32(BATTLE_STATS + OFF_MAX_DAMAGE);
     s->maxHitLog    = R32(BATTLE_STATS + OFF_MAX_HIT);
-    s->posOk = WorldTriple(FIELD_POS, &s->px, &s->py, &s->pz);
+    s->posOk = ReadPlayerPos(&s->px, &s->py, &s->pz);
     {
         uint32_t layer = R32(FIELD_LAYER_PTR);
         s->fieldScreen = InRam(layer) && layer + 0x44u < RAM_FULL_HI &&
                          R32(layer + 0x40u) == FIELD_VTABLE;
         s->fieldLive = s->fieldScreen && s->posOk;
-        if (s->fieldLive) {
-            uint64_t now = g_host ? g_host->now_ms : 0;
-            if (!g_fldHaveAnchor) {
-                g_fldAnchorX = s->px; g_fldAnchorZ = s->pz;
-                g_fldHaveAnchor = true;
-            }
-            float dx = s->px - g_fldAnchorX, dz = s->pz - g_fldAnchorZ;
-            if (sqrtf(dx * dx + dz * dz) >= FIELD_HEADING_MIN_MOVE) {
-                float deg = atan2f(dx, -dz) * 57.29578f;
-                if (deg < 0) deg += 360.0f;
-                g_fldHeadingDeg = deg;
-                g_fldHeadingStamp = now;
-                g_fldHeadingLive = true;
-                g_fldAnchorX = s->px; g_fldAnchorZ = s->pz;
-            } else {
-                g_fldHeadingLive = g_fldHeadingStamp != 0 &&
-                                   (now - g_fldHeadingStamp) < FIELD_HEADING_STALE_MS;
-            }
-            s->fieldHeadingLive = g_fldHeadingLive;
-            s->fieldHeadingSeen = g_fldHeadingStamp != 0;
-            s->fieldHeadingDeg = g_fldHeadingDeg;
-        }
         if (s->fieldScreen) {
+            if (s->posOk) {
+                // Position and spoken heading ride the validated player entity; the cue
+                // snapshot's relative bearing uses the same tracker. Leaving the field
+                // resets it so a later field visit cannot inherit an anchor.
+                UpdateEntityHeading(s->px, s->pz);
+                s->fieldHeadingLive = g_entHeadingLive;
+                s->fieldHeadingSeen = g_entHeadingStamp != 0;
+                s->fieldHeadingDeg = g_entHeadingDeg;
+            }
             ReadFieldHud(&s->fhud);
             ReadObjective(&s->obj);
-            // The cue heading rides the validated player entity (the objective chain's own
-            // coordinate), not the intermittent old triple; leaving the field resets it so
-            // a later field visit cannot inherit a stale anchor from another place.
-            if (s->obj.playerOk) UpdateEntityHeading(s->obj.px, s->obj.pz);
         } else {
             ResetEntityHeading();
         }
@@ -1773,6 +1884,21 @@ static const char* kPausedLine =
 // ---------------------------------------------------------------------------
 constexpr uint32_t LAYER_PTR      = 0x08B63CD8u;  // static -> active UI layer (screen ctx)
 constexpr uint32_t VT_MAINMENU    = 0x08A84748u;  // layer+0x40 vtable: Main Menu
+// Title screen layer (live: every boot; same vtable for the attract "Press START Button"
+// splash and the 3-row title menu that START raises). START is the only way past it, so
+// this is the first menu a fresh player meets; without it the Main Menu is unreachable.
+// Live 2026-12-26 (fresh save + measured save, PPSSPP and the Android build):
+//   splash:  +0x48/+0x4C/+0x50 = (0,0xFFFFFFFF,0) -> (2,1,2) -> (3,2,3)
+//   opening: (4,2,4) for ~0.5 s while the rows animate in (cursor still stale 0)
+//   menu:    (5,4,5) steady while the 3-row menu is up; cursor at +0x94 0..2
+//            0 New Game, 1 Load Game (default when save data exists), 2 Install Data
+// The three state fields are the only difference between splash and menu: the splash
+// leaves the cursor word 0 too, so the cursor alone cannot tell them apart.
+constexpr uint32_t VT_TITLEMENU   = 0x08A8E850u;  // layer+0x40 vtable: Title screen (splash + title menu)
+constexpr uint32_t TM_ROW         = 0x94u;        // title menu cursor 0..2
+constexpr uint32_t TM_STATE_A     = 0x48u;        // settled title menu: +0x48 = 5
+constexpr uint32_t TM_STATE_B     = 0x4Cu;        //                       +0x4C = 4
+constexpr uint32_t TM_STATE_C     = 0x50u;        //                       +0x50 = 5
 constexpr uint32_t VT_CHARSEL     = 0x08A8E1E8u;  // Customize-flow screen vtable
 constexpr uint32_t VT_LOBBYFLOW   = 0x08A8FEB8u;  // Training / Free Battle flow vtable
 // The Customize-flow contexts are reached through the ACTIVE LAYER's own child
@@ -1807,7 +1933,29 @@ constexpr uint32_t MENU_CTX_UI    = 0x810u;       // ui root -> post-battle menu
 constexpr uint32_t POST_CUR       = 0x6Cu;        // post-battle menu ctx -> cursor 0..3
 constexpr uint32_t DIALOG_PTR     = 0x08B63D14u;  // static -> active modal ctx (0 in menus)
 constexpr uint32_t VT_CONFIRM     = 0x08A763E8u;  // P+0x40 vtable of the Yes/No confirm dialog
+// System message dialog (live: entering Multiplayer with the WLAN switch off at Main Menu):
+// P+0x40 vtable 0x08A75898, title message id at +0x80 (434 "Communication error occurred."),
+// body message id at +0x84 (431 "The WLAN switch is turned off. ..."). Both resolve through
+// the UI message table; the game copies the body inline at +0x9C too. One "Next" prompt.
+constexpr uint32_t VT_MESSAGE     = 0x08A75898u;
+constexpr uint32_t MSG_TITLE_ID   = 0x80u;
+constexpr uint32_t MSG_BODY_ID    = 0x84u;
 constexpr uint32_t DIALOG_CUR     = 0x7Cu;        // P+0x7C confirm cursor: 0 Yes, 1 No
+// The same Yes/No confirm class is also hosted as the ACTIVE LAYER (not DIALOG_PTR):
+//   Save confirm "Save the Save Data to storage media?" (vtable 0x08A763E8 == VT_CONFIRM,
+//   cursor +0x7C, default Yes) after the first-run player name is accepted.
+//   Name confirm "Is this Player Name ok?" (vtable 0x08A8ECE0, cursor +0x7C, default No).
+// Both have DIALOG_PTR 0 and LAYER_PTR -> the dialog, so DIALOG_PTR alone missed them.
+constexpr uint32_t VT_NAMEOK      = 0x08A8ECE0u;  // layer+0x40 vtable: "Is this Player Name ok?"
+// First-run (New Game) player-name entry: while the PSP system keyboard is up the active
+// layer pointer is 0 and the name-entry context is published at this static (live:
+// 0x08E31100; 0 on every other screen, including the "Enter Player Name." popup just
+// before it). The text-field widget is embedded at ctx+0xB0: +0xB0 UTF-16 buffer pointer,
+// +0xB4 mode (2), +0xB8 max length (10). The buffer updates on every OSK key press.
+constexpr uint32_t NAME_CTX_PTR   = 0x08A8F424u;  // static -> first-run name-entry context
+constexpr uint32_t NG_NE_CLASS    = 0x08A8ED68u;  // ctx+0x04 class marker (live, same on both screens)
+constexpr uint32_t NG_NE_BUF_OFF  = 0xB0u;        // ctx -> UTF-16 text buffer pointer
+constexpr uint32_t NG_NE_MAXLEN_OFF = 0xB8u;      // ctx -> field max length (10 live)
 constexpr uint32_t VT_BATTLESEL   = 0x08AA7298u;  // Battle Selection layer vtable
 constexpr uint32_t BS_CUR         = 0x6Cu;        // Battle Selection layer +0x6C cursor 0..2
 constexpr uint32_t TR_MENU_CTX    = 0x08E33C00u;  // Training mode menu context (static)
@@ -1821,10 +1969,137 @@ constexpr uint32_t OK_CUR         = 0xA0u;        // LOBBY "OK?" cursor 0..4
 constexpr uint32_t STAGE_CUR      = 0x08E33E4Cu;  // MAP SELECT stage carousel cursor (static)
 constexpr int      STAGE_COUNT    = 11;           // stage slots 0..10 (7..9 locked on the measured save)
 constexpr int      ROSTER_SLOTS   = 48;           // 4 columns x 12 rows of the roster grid
+// ---- live-verified additions (docs/research/dbztt-menus.md) -----------------------------
+// MAP SELECT settings values live in the Free Battle flow context fc = R32(layer+0x70):
+//   fc+0xAC Time Limit index 0..4 (printed 60,120,180,240,inf; msg ids 512,514,515,513,516)
+//   fc+0xB0 Music track index 0..8 (title msg id 540+idx; wraps 8->0)
+//   fc+0xB4 Senzu Team A count 0..4, fc+0xB8 Senzu Team B count 0..4 (both wrap)
+constexpr uint32_t STAGE_TL_OFF   = 0xACu;
+constexpr uint32_t STAGE_MUSIC_OFF = 0xB0u;
+constexpr uint32_t STAGE_SENZU_A  = 0xB4u;
+constexpr uint32_t STAGE_SENZU_B  = 0xB8u;
+constexpr int      STAGE_TL_COUNT = 5;
+constexpr int      STAGE_MUSIC_TRACKS = 9;
+constexpr uint32_t MUSIC_MSG_BASE = 540u;
+// LOBBY summary per-slot records (Free Battle flow layer): slot i at layer+0xBC+i*0x6C:
+//   +0x00 UTF-16 player name buffer (32 units, human row), +0x40 team 0=A/1=B,
+//   +0x4C is-CPU, +0x50 CPU level index 0..4 (msg 506+level), +0x54 human flag.
+// The slot's character variant is at layer+0x26C+i*0x18, +4; variant < 70 resolves through
+// VAR_MSG[variant] -> message id; 70 = random ("?").
+constexpr uint32_t LOBBY_SLOT_REL   = 0xBCu;
+constexpr uint32_t LOBBY_SLOT_STRIDE = 0x6Cu;
+constexpr uint32_t LOBBY_SLOT_NAME  = 0x00u;
+constexpr uint32_t LOBBY_SLOT_TEAM  = 0x40u;
+constexpr uint32_t LOBBY_SLOT_CPU   = 0x4Cu;
+constexpr uint32_t LOBBY_SLOT_LEVEL = 0x50u;
+constexpr uint32_t LOBBY_VAR_REL    = 0x26Cu;
+constexpr uint32_t LOBBY_VAR_STRIDE = 0x18u;
+constexpr uint32_t LOBBY_VAR_IDX    = 0x04u;
+constexpr uint32_t VAR_NAME_MAX     = 70u;        // live table holds 0..69 (69 Frieza Soldier); 70 = random
+constexpr uint32_t CPU_LEVEL_MSG_BASE = 506u;
+// Dragon Walker chapter select: layer vtable 0x08AEE090, ctx=R32(layer+0x14) vtable
+// 0x08AEDEA8; chapter entry copy at ctx+0xC0 = number 1..31, ctx+0xCC = title message id
+// (story ids 22000..22030 live-verified). Only the current chapter is listed on this save.
+constexpr uint32_t VT_DWCHAPTER   = 0x08AEE090u;
+constexpr uint32_t VT_DWCTX       = 0x08AEDEA8u;
+constexpr uint32_t DW_CH_NUM      = 0xC0u;
+constexpr uint32_t DW_CH_TITLE    = 0xCCu;
+constexpr int      DW_CH_COUNT    = 31;
+// Player-name entry (Option flow): layer vtable 0x08A90EF8; R32(layer+0x10) is the name
+// entry ctx (Option menu itself has a different ctx at layer+0x10, vtable 0x8A74858).
+// ctx+0x40 == 0x08A911A0; the text-field widget is embedded at ctx+0x120: capacity +0x128 =
+// 32, typed-name buffer pointer +0x12C (UTF-16, NUL-terminated), field max length +0x134
+// (10; live-verified: typing past it does nothing and deleting keeps it at 10), so the
+// current text length comes from scanning the buffer to its NUL, NOT from +0x134.
+// The grid cursor is NOT a RAM integer; the host pad-echo (MenuNext/Prev/Left/Right +
+// OskType/Delete/Space/Shift/Finish) tracks it.
+constexpr uint32_t VT_OPTIONFLOW  = 0x08A90EF8u;
+constexpr uint32_t VT_NAMEENTRY   = 0x08A911A0u;
+constexpr uint32_t NE_CTX_REL     = 0x10u;
+constexpr uint32_t NE_NAME_OFF    = 0x12Cu;  // text field widget embedded at ne_ctx+0x120
+constexpr uint32_t NE_MAXLEN_OFF  = 0x134u;  // field max length (10 live), not the text length
+constexpr uint32_t NE_CAP_OFF     = 0x128u;
+constexpr uint32_t NE_NAME_MAX    = 32u;
+// Pause menu row count: ui+0x7C8 (cursor ui+0x7C0). Free Battle pause has 4 rows, a story
+// battle pause 3 (live-verified); Training has the full 6. 0/unknown keeps the legacy 6.
+constexpr uint32_t PAUSE_ROWS_OFF = 0x7C8u;
+// ---- Multiplayer room screens (live-verified 2026-12-26; docs/research/dbztt-menus.md) ----
+// Layer vtable 0x08ABC760. Root node state word at layer+0x48 (1=Select Room, 3=Create New
+// Room waiting, 5=Room waiting); +0x4C = state-1 (0xFFFFFFFF in Select Room), +0x50 =
+// state. Embedded nodes (base = layer + rel, vtable at base+0x40): node2 at +0x70 (Select
+// Room list, vtable 0x08ABCA20), node3 at +0x254 (create/wait flow, vtable 0x08ABCBC8),
+// node4 at +0x304 (room panel, vtable 0x08ABC828).
+//   node2+0xC0 (u16): Select Room row: 1 Create New Room, 0 a room-list entry whose inline
+//   UTF-16 name starts at node2+0xC2.
+//   node3+0xA0: Create New Room focused row 0 Mode / 1 Use Custom Character. node3+0xA4:
+//   settings bits (byte0 mode 0 Free Battle/1 Battle Selection, byte1 custom 0 No/1 Yes,
+//   byte2 == 1). Descriptions 415 (row 0) / 416 (row 1), Select Room 406 / 407.
+// Room waiting screen data: state = R32(0x08A78A28) + 0x1FF8; player slot i name UTF-16
+// at state+i*0x74; +0x1D1 joined count 1..4; +0x1D2 mode byte (<4 Battle Selection else
+// Free Battle -> msg 411/410); +0x1D3 custom != 0 Yes (msg 413/414); status 433 (count 1)
+// or 418 (count > 1, unverified without a peer). Host name is slot 0's name.
+// Closing-room confirm: DIALOG_PTR vtable 0x08ABC618, +0x88 state 0, +0x8C 0, +0x90 cursor
+// 0 Yes / 1 No; message id 421 "Closing Room. Are you sure?".
+constexpr uint32_t VT_MPLAYER      = 0x08ABC760u;
+constexpr uint32_t VT_MPSELECT     = 0x08ABCA20u;
+constexpr uint32_t VT_MPCONFIRM    = 0x08ABC618u;
+constexpr uint32_t VT_MPFLOW       = 0x08ABCBC8u;
+constexpr uint32_t VT_MPROOMLIST   = 0x08ABC828u;
+constexpr uint32_t MP_NODE2_REL    = 0x70u;
+constexpr uint32_t MP_NODE3_REL    = 0x254u;
+constexpr uint32_t MP_NODE4_REL    = 0x304u;
+constexpr uint32_t MP_NODE_VT      = 0x40u;
+constexpr uint32_t MP_STATE_OFF    = 0x48u;
+constexpr uint32_t MP_SEL1_OFF     = 0x4Cu;
+constexpr uint32_t MP_COUNT_OFF    = 0x50u;
+constexpr uint32_t MP_NODE2_SEL    = 0xC0u;
+constexpr uint32_t MP_NODE2_NAME   = 0xC2u;
+constexpr uint32_t MP_ROW_OFF      = 0xA0u;
+constexpr uint32_t MP_VALS_OFF     = 0xA4u;
+constexpr uint32_t MP_ROOM_ROOT    = 0x08A78A28u;
+constexpr uint32_t MP_ROOM_STATE   = 0x1FF8u;
+constexpr uint32_t MP_ROOM_STRIDE  = 0x74u;
+constexpr uint32_t MP_ROOM_COUNT   = 0x1D1u;
+constexpr uint32_t MP_ROOM_MODE    = 0x1D2u;
+constexpr uint32_t MP_ROOM_CUSTOM  = 0x1D3u;
+constexpr uint32_t MP_DLG_STATE    = 0x88u;
+constexpr uint32_t MP_DLG_WHICH    = 0x8Cu;
+constexpr uint32_t MP_DLG_CUR      = 0x90u;
+constexpr uint32_t MSG_MP_FREEBATTLE = 410u;
+constexpr uint32_t MSG_MP_BATTLESEL  = 411u;
+constexpr uint32_t MSG_MP_YES        = 413u;
+constexpr uint32_t MSG_MP_NO         = 414u;
+constexpr uint32_t MSG_MP_CLOSE      = 421u;
+constexpr uint32_t MSG_MP_WAIT       = 433u;
+constexpr uint32_t MSG_MP_WAIT2      = 418u;
+// ---- Option menu rows (live-verified 2026-12-26) ------------------------------------------
+// Layer vtable 0x08A90EF8; R32(layer+0x14) ctx vtable 0x08A91058 carries the list cursor at
+// +0x70 (0..3 row within the 4 visible rows) and a 5-slot scroll window at +0x74 (+0,4,8,12,
+// 16) whose entries are consecutive mod 7. layer+0xA4 is the focused row's description id
+// (21000..21004, 21039, 21043 on the measured save, table 1). Inline values: the shared UI
+// manager R32(0x08A7F708) + 0x52C0 holds a settings block (magic 0x09090000 / 0x00030009)
+// whose byte +0x52C7 is Install Data and +0x52C8 Auto Save (1 ON, 0 OFF -> msg 21035/21036).
+// The name-entry branch at R32(layer+0x10) vtable 0x08A911A0 stays first.
+constexpr uint32_t VT_OPTMENU      = 0x08A91058u;
+constexpr uint32_t OPT_CTX_REL     = 0x14u;
+constexpr uint32_t OPT_ROW_OFF     = 0x70u;
+constexpr uint32_t OPT_WIN_OFF     = 0x74u;
+constexpr uint32_t OPT_ROW_MAX     = 4u;
+constexpr uint32_t OPT_COUNT       = 7u;
+constexpr uint32_t OPT_CFG_REL     = 0x52C0u;
+constexpr uint32_t OPT_CFG_MAGIC   = 0x09090000u;
+constexpr uint32_t OPT_CFG_MAGIC2  = 0x00030009u;
+constexpr uint32_t OPT_CFG_INSTALL = 0x7u;
+constexpr uint32_t OPT_CFG_AUTOSAVE = 0x8u;
+constexpr uint32_t MSG_OPT_ON      = 21035u;
+constexpr uint32_t MSG_OPT_OFF     = 21036u;
 
 static const char* const kMainRows[7] = {
     "Dragon Walker", "Battle Selection", "Free Battle", "Multiplayer", "Customize", "Training",
     "Option" };
+// Title menu rows (START at the title screen; live-verified labels in PPSSPP on both a
+// fresh save and the measured save; default cursor 0 without save data, 1 with).
+static const char* const kTitleRows[3] = { "New Game", "Load Game", "Install Data" };
 static const char* const kPauseRows[6] = {
     "Continue Battle", "View Skill Data", "CPU", "Reset standing location",
     "Re-select Character", "Return to Main Menu" };
@@ -1851,6 +2126,12 @@ static const char* const kStageSettingRows[4] = {
     "Time Limit", "Senzu Beans, Team A", "Senzu Beans, Team B", "Music" };
 // Select Color rows: the game's own labels (message ids 496..499 are "Color 1".."Color 4").
 static const char* const kColorRows[4] = { "Color 1", "Color 2", "Color 3", "Color 4" };
+// Multiplayer Create New Room rows and Option menu rows (live-verified labels; the Option
+// labels are UI assets, the ON/OFF values resolve through message ids 21035/21036).
+static const char* const kMpCreateRows[2] = { "Mode", "Use Custom Character" };
+static const char* const kOptionRows[7] = {
+    "Volume Settings", "Controller", "Camera", "Install Data", "Change Player Name",
+    "Auto Save", "Save" };
 
 // Roster grid slots, display order, measured by walking all 48 cells in PPSSPP
 // and reading each name plate photographed at the highlighted cell (the roster
@@ -1876,6 +2157,7 @@ static const char* const kRosterName[47] = {
 
 enum MenuKind {
     kMenuNone = 0,
+    kMenuTitle,        // Title menu (START at the title screen): 3 rows
     kMenuMain,         // Main Menu: 6 rows, scrolling window of 4 visible
     kMenuPause,        // 1P pause menu in battle: 6 rows
     kMenuPostBattle,   // post-battle menu: 4 rows
@@ -1886,6 +2168,7 @@ enum MenuKind {
     kMenuBattleSel,    // Battle Selection: 3 rows (Battle 100, Survival, Score Ranking)
     kMenuTrainingMenu, // Training mode menu: 2 rows (Battle Guide, Free Training)
     kMenuConfirm,      // Yes/No confirm dialog ("Exit? Yes / No" measured)
+    kMenuMessage,      // system message dialog (WLAN-off error etc.): title + body text
     kMenuLobbyOk,      // Free Battle LOBBY summary: 1P..4P, OK? (5 rows)
     kMenuStageSel,     // MAP SELECT stage carousel: 11 stage slots
     kMenuStageSettings,// MAP SELECT right-hand settings rows (4 rows, values not read)
@@ -1893,6 +2176,13 @@ enum MenuKind {
     kMenuColorSel,     // CHARACTER SELECT right panel "Select Color": Color 1..4
     kMenuDistribute,   // Customize 1..3 flow: Distribute D-Points screen
     kMenuCustomStat,   // Customize 1..3 flow: stat screen (attack/defense/technic, D-points)
+    kMenuDragonChapter,// Dragon Walker chapter select card (current chapter + title)
+    kMenuNameEntry,    // Player-name entry screen (typed name + echoed keyboard grid)
+    kMenuMpSelectRoom, // Multiplayer Select Room (Create New Room + room list)
+    kMenuMpCreateRoom, // Multiplayer Create New Room (Mode / Use Custom Character)
+    kMenuMpRoom,       // Multiplayer Room waiting screen (1P..4P, Host / Mode / Custom)
+    kMenuMpConfirm,    // Multiplayer closing-room confirm dialog (Yes / No, message 421)
+    kMenuOption,       // Option menu list (7 rows, scrolling window)
     kMenuUntracked,    // a menu is on screen but its rows are not mapped yet
 };
 
@@ -1911,6 +2201,29 @@ struct MenuState {
     int  dNow;         // Character D-Points now
     int  dMax;         // Character D-Points limit (10000 on the measured save)
     int  abilityLimit; // Ability Limit cap (2 on the measured save)
+    // MAP SELECT settings value (row is the setting; settingVal is the selected value text).
+    bool haveSetting;
+    char settingVal[64];
+    // LOBBY summary / team setup per-slot values, preformatted for speech ("" = unreadable).
+    char lobbyLine[4][160];
+    bool lobbyOk[4];
+    // Dragon Walker chapter select card.
+    int  chapterNum;
+    char chapterTitle[200];
+    // Player-name entry screen: the live typed name.
+    char typedName[NE_NAME_MAX + 4];
+    // System message dialog text (title id +0x80, body id +0x84).
+    char msgTitle[MSG_MAX_LEN + 8];
+    char msgBody[512];
+    // Multiplayer room screens and Option menu rows.
+    char mpName[48];                 // Select Room entry / host name
+    char mpRowVal[2][48];            // Create New Room row values (Mode, Use Custom)
+    bool haveMpRowVal[2];
+    char mpMode[48], mpCustom[48], mpStatus[160];
+    bool haveMpMode, haveMpCustom, haveMpStatus;
+    char mpValue[48];                // Option focused row inline value
+    bool haveMpValue;
+    int  mpJoined;                   // Room waiting screen joined player count 1..4
 };
 
 /// One gauge widget: [0] = current mapped value pointer, [1] = pair table, [2] = node,
@@ -1985,6 +2298,132 @@ static void ReadU16Ascii(uint32_t node, char* out, size_t cap)
     out[i] = 0;
 }
 
+// Player-name keyboard: 4 rows x 12 columns, measured on screen (normal / Shift). The grid
+// cursor is not a RAM integer; the host's pad echo (MenuNext/Prev/Left/Right + Osk*) tracks
+// it. Entry resets the cursor to the top-left key (live-verified), both axes wrap.
+static const char kKbKeys[2][4][13] = {
+    { "1234567890-+", "qwertyuiop[]", "asdfghjkl;@~", "zxcvbnm,./?\\" },
+    { "!@#$%^&*()_+", "QWERTYUIOP{}", "ASDFGHJKL:\"`", "ZXCVBNM<>?|" },
+};
+static int  g_neRow = 0, g_neCol = 0, g_neShift = 0;
+static char g_neLastName[NE_NAME_MAX + 4] = { 0 };
+static char KbKeyChar(int row, int col, int shift)
+{
+    if (row < 0) row = 0;
+    if (row > 3) row = 3;
+    if (col < 0) col = 0;
+    if (col > 11) col = 11;
+    return kKbKeys[shift ? 1 : 0][row][col];
+}
+
+/// Replace CR/LF runs with single spaces and trim trailing spaces (multi-line UI titles).
+static void FoldLines(char* s)
+{
+    size_t r = 0, w = 0, n = strlen(s);
+    bool pendingSpace = false;
+    for (; r < n; r++) {
+        char c = s[r];
+        if (c == '\r' || c == '\n' || c == '\t') { pendingSpace = true; continue; }
+        if (pendingSpace && w > 0) s[w++] = ' ';
+        pendingSpace = false;
+        s[w++] = c;
+    }
+    while (w > 0 && s[w - 1] == ' ') w--;
+    s[w] = 0;
+}
+
+/// LOBBY summary / team setup per-slot values (live-verified): fighter (variant name), team
+/// letter, CPU level or human player name. Each row fails closed independently.
+static void ReadLobbySummary(uint32_t layer, MenuState* m)
+{
+    for (int i = 0; i < 4; i++) {
+        m->lobbyOk[i] = false;
+        m->lobbyLine[i][0] = 0;
+        uint32_t slot = layer + LOBBY_SLOT_REL + (uint32_t) i * LOBBY_SLOT_STRIDE;
+        uint32_t varRec = layer + LOBBY_VAR_REL + (uint32_t) i * LOBBY_VAR_STRIDE;
+        if (slot + LOBBY_SLOT_LEVEL + 4u >= RAM_FULL_HI || varRec + LOBBY_VAR_IDX + 4u >= RAM_FULL_HI)
+            continue;
+        uint32_t team = R32(slot + LOBBY_SLOT_TEAM);
+        uint32_t cpu = R32(slot + LOBBY_SLOT_CPU);
+        uint32_t lvl = R32(slot + LOBBY_SLOT_LEVEL);
+        uint32_t var = R32(varRec + LOBBY_VAR_IDX);
+        if (team > 1u || cpu > 1u || lvl >= 5u) continue;
+        char ch[MSG_MAX_LEN + 8] = { 0 };
+        if (var < VAR_NAME_MAX) {
+            uint32_t msg = R32(VAR_MSG + var * 4u);
+            if (!ResolveMsg(msg, ch, sizeof ch) || !ch[0]) continue;
+        } else if (var == VAR_NAME_MAX) {
+            snprintf(ch, sizeof ch, "Random");
+        } else {
+            continue;
+        }
+        char pl[MSG_MAX_LEN + 8] = { 0 };
+        char lv[24] = { 0 };
+        if (cpu) {
+            if (!ResolveMsg(CPU_LEVEL_MSG_BASE + lvl, lv, sizeof lv) || !lv[0]) continue;
+            snprintf(m->lobbyLine[i], sizeof m->lobbyLine[i], "%s, team %c, CPU %s", ch,
+                     team ? 'B' : 'A', lv);
+        } else {
+            // The slot's +0x00 is the raw UTF-16 text (no LUI id word, unlike
+            // ReadU16Ascii's node+4), so decode straight from the slot record.
+            size_t k = 0;
+            for (; k + 1 < sizeof pl && k < 20u; k++) {
+                uint16_t c = R16(slot + LOBBY_SLOT_NAME + (uint32_t)(k * 2u));
+                if (!c) break;
+                if (c < 0x20u || c > 0x7Eu) { k = 0; pl[0] = 0; break; }
+                pl[k] = (char) c;
+            }
+            if (k == 0) continue;
+            pl[k] = 0;
+            if (!pl[0]) continue;
+            snprintf(m->lobbyLine[i], sizeof m->lobbyLine[i], "%s, team %c, player %s", ch,
+                     team ? 'B' : 'A', pl);
+        }
+        m->lobbyOk[i] = true;
+    }
+}
+
+/// First-run (New Game) player-name entry: the PSP system keyboard's context, published
+/// at NAME_CTX_PTR, carries the text-field widget at ctx+0xB0 (+0xB0 UTF-16 buffer
+/// pointer, +0xB8 max length). Fails closed unless the buffer is in RAM, the max length
+/// is sane, every unit is printable and the text fits within the field.
+static bool ReadNewGameNameEntry(uint32_t ne, MenuState* m)
+{
+    if (!InRam(ne) || ne + NG_NE_MAXLEN_OFF + 4u >= RAM_FULL_HI) return false;
+    if (R32(ne + 0x04u) != NG_NE_CLASS) return false;
+    uint32_t buf = R32(ne + NG_NE_BUF_OFF);
+    uint32_t maxLen = R32(ne + NG_NE_MAXLEN_OFF);
+    if (maxLen < 1u || maxLen > 32u) return false;                          // live: 10
+    if (buf < RAM_LO + 2u || buf + (maxLen + 1u) * 2u >= RAM_FULL_HI) return false;
+    uint32_t len = 0;
+    for (; len < maxLen && len < (uint32_t) (sizeof m->typedName - 1); len++) {
+        uint16_t chh = R16(buf + len * 2u);
+        if (!chh) break;
+        if (chh < 0x20u || chh > 0x7Eu) return false;
+        m->typedName[len] = (char) chh;
+    }
+    if (len == maxLen && R16(buf + len * 2u) != 0) return false;            // over-long / unterminated
+    m->typedName[len] = 0;
+    m->kind = kMenuNameEntry;
+    m->cursor = g_neRow * 12 + g_neCol;
+    m->count = 48;
+    m->itemIndex = m->cursor;
+    return true;
+}
+
+/// True while the title screen shows the attract "Press START Button" splash (the title
+/// layer is up with its splash animation state, before START raises the menu or while the
+/// menu rows are still animating in).
+static bool TitleSplashActive(void)
+{
+    if (!g_host || !BuildOk()) return false;
+    uint32_t layer = R32(LAYER_PTR);
+    if (!InRam(layer) || layer + TM_STATE_C + 4u >= RAM_FULL_HI) return false;
+    if (R32(layer + 0x40u) != VT_TITLEMENU) return false;
+    uint32_t a = R32(layer + TM_STATE_A);
+    return !(a == 5u && R32(layer + TM_STATE_B) == 4u && R32(layer + TM_STATE_C) == 5u) && a <= 3u;
+}
+
 static void ReadMenu(MenuState* m)
 {
     memset(m, 0, sizeof *m);
@@ -2005,8 +2444,92 @@ static void ReadMenu(MenuState* m)
                 return;
             }
         }
+        // System message dialog (live WLAN-off error when Multiplayer is chosen).
+        if (InRam(p) && p + MSG_BODY_ID + 4u < RAM_FULL_HI && R32(p + 0x40) == VT_MESSAGE) {
+            uint32_t tid = R32(p + MSG_TITLE_ID);
+            uint32_t bid = R32(p + MSG_BODY_ID);
+            bool ok = false;
+            if (tid && tid != 0xFFFFFFFFu &&
+                ResolveUiLine(tid, m->msgTitle, sizeof m->msgTitle) && m->msgTitle[0]) {
+                FoldLines(m->msgTitle);
+                ok = true;
+            }
+            if (bid && bid != 0xFFFFFFFFu &&
+                ResolveUiLine(bid, m->msgBody, sizeof m->msgBody) && m->msgBody[0]) {
+                FoldLines(m->msgBody);
+                ok = true;
+            }
+            if (ok) {
+                m->kind = kMenuMessage;
+                m->count = 1;
+                m->itemIndex = 0;
+                return;
+            }
+            m->kind = kMenuUntracked;    // message dialog with no readable text
+            return;
+        }
+        // Multiplayer closing-room confirm (vtable 0x08ABC618): state 0 / which 0 is the
+        // "Closing Room. Are you sure?" prompt (message 421); cursor +0x90 0 Yes, 1 No.
+        if (InRam(p) && p + MP_DLG_CUR + 4u < RAM_FULL_HI && R32(p + 0x40) == VT_MPCONFIRM) {
+            uint32_t st = R32(p + MP_DLG_STATE);
+            uint32_t which = R32(p + MP_DLG_WHICH);
+            uint32_t cur = R32(p + MP_DLG_CUR);
+            if (st == 0u && which == 0u && cur < 2u) {
+                char txt[MSG_MAX_LEN + 8] = { 0 };
+                if (ResolveUiLine(MSG_MP_CLOSE, txt, sizeof txt) && txt[0]) {
+                    FoldLines(txt);
+                    m->kind = kMenuMpConfirm;
+                    m->cursor = (int) cur;
+                    m->count = 2;
+                    m->itemIndex = (int) cur;
+                    m->row = kYesNoRows[cur];
+                    snprintf(m->msgTitle, sizeof m->msgTitle, "%s", txt);
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
+            return;
+        }
+        // Yes/No dialogs hosted as the ACTIVE LAYER (DIALOG_PTR is 0 on both): the
+        // first-run "Save the Save Data to storage media?" confirm (VT_CONFIRM) and
+        // "Is this Player Name ok?" (VT_NAMEOK); cursor +0x7C 0 Yes, 1 No.
+        uint32_t lay = R32(LAYER_PTR);
+        if (InRam(lay) && lay + DIALOG_CUR + 4u < RAM_FULL_HI) {
+            uint32_t lvt = R32(lay + 0x40u);
+            if (lvt == VT_CONFIRM || lvt == VT_NAMEOK) {
+                uint32_t c = R32(lay + DIALOG_CUR);
+                if (c < 2u) {
+                    m->kind = kMenuConfirm;
+                    m->cursor = (int) c;
+                    m->count = 2;
+                    m->itemIndex = (int) c;
+                    m->row = kYesNoRows[c];
+                    return;
+                }
+            }
+            // Generic message popup hosted as the active layer (vtable 0x08A75AD8): the
+            // boot autosave notice, the first-run "Enter Player Name." notice and the
+            // empty-name warning. Same class as the page-list popup, so ReadPopupPages()
+            // decodes it (title id +0x00, body id +0x04 of the active page record).
+            if (lvt == POPUP_VTABLE && lay + POPUP_PAGES_OFF + POPUP_PAGES_MAX * POPUP_PAGE_STRIDE < RAM_FULL_HI) {
+                TutorialSnap ps;
+                memset(&ps, 0, sizeof ps);
+                ReadPopupPages(lay, &ps);
+                if (ps.state == 2) {
+                    m->kind = kMenuMessage;
+                    m->count = 1;
+                    m->itemIndex = 0;
+                    snprintf(m->msgTitle, sizeof m->msgTitle, "%s", ps.title);
+                    snprintf(m->msgBody, sizeof m->msgBody, "%s", ps.body);
+                    return;
+                }
+                if (ps.state == 1) {
+                    m->kind = kMenuUntracked;   // popup whose text did not resolve
+                    return;
+                }
+            }
+        }
     }
-
     // --- the battle UI root: pause cursor and post-battle menu ---
     uint32_t ui = R32(UI_PTR);
     if (InRam(ui)) {
@@ -2022,12 +2545,21 @@ static void ReadMenu(MenuState* m)
         }
         if (paused) {
             uint32_t c = R32(ui + PAUSE_CUR);
-            if (c < 6u) {
+            uint32_t rows = R32(ui + PAUSE_ROWS_OFF);
+            if (rows == 0u || rows > 6u) rows = 6u;   // fixture/unknown: legacy six-row list
+            static const int kMap4[4] = { 0, 1, 4, 5 };   // Free Battle: no CPU / reset rows
+            static const int kMap3[3] = { 0, 1, 5 };      // story battle: no Re-select Character
+            int ri = -1;
+            if (rows == 6u && c < 6u) ri = (int) c;
+            else if (rows == 4u && c < 4u) ri = kMap4[c];
+            else if (rows == 3u && c < 3u) ri = kMap3[c];
+            else if (rows == 5u && c < 5u) ri = (int) c;
+            if (ri >= 0) {
                 m->kind = kMenuPause;
                 m->cursor = (int) c;
-                m->count = 6;
-                m->itemIndex = (int) c;
-                m->row = kPauseRows[c];
+                m->count = (int) rows;
+                m->itemIndex = ri;
+                m->row = kPauseRows[ri];
                 return;
             }
         }
@@ -2049,8 +2581,28 @@ static void ReadMenu(MenuState* m)
 
     // --- the active UI layer decides the screen family ---
     uint32_t layer = R32(LAYER_PTR);
-    if (!InRam(layer)) return;
+    if (!InRam(layer)) {
+        // First-run (New Game) player-name entry: the PSP system keyboard is up and no
+        // layer is published; the name-entry context static carries the live text field.
+        ReadNewGameNameEntry(R32(NAME_CTX_PTR), m);
+        return;
+    }
     uint32_t vt = R32(layer + 0x40);
+    if (vt == VT_TITLEMENU) {
+        // The Press-START splash shares this layer/vtable; its three UI animation-state
+        // fields are 0..3 and it leaves the cursor word at 0. Only the settled 3-row
+        // title menu (5,4,5) is claimed, so the splash never speaks a menu row.
+        if (R32(layer + TM_STATE_A) != 5u || R32(layer + TM_STATE_B) != 4u ||
+            R32(layer + TM_STATE_C) != 5u) return;
+        uint32_t row = R32(layer + TM_ROW);
+        if (row >= 3u) return;
+        m->kind = kMenuTitle;
+        m->cursor = (int) row;
+        m->count = 3;
+        m->itemIndex = (int) row;
+        m->row = kTitleRows[row];
+        return;
+    }
     if (vt == VT_MAINMENU) {
         uint32_t ctx = R32(layer + M_CTX);
         if (!InRam(ctx)) return;
@@ -2172,6 +2724,7 @@ static void ReadMenu(MenuState* m)
             m->itemIndex = (int) p;
             m->panel = (int) p;
             m->row = kLobbyPanels[p];
+            ReadLobbySummary(layer, m);
             return;
         }
         if (mode == 1u) {
@@ -2213,6 +2766,7 @@ static void ReadMenu(MenuState* m)
             m->count = 5;
             m->itemIndex = (int) c;
             m->row = kLobbyOkRows[c];
+            ReadLobbySummary(layer, m);
             return;
         }
         if (mode == 7u) {
@@ -2233,10 +2787,272 @@ static void ReadMenu(MenuState* m)
                 m->count = 4;
                 m->itemIndex = row;
                 m->row = kStageSettingRows[row];
+                m->haveSetting = false;
+                if (mode == 8u) {
+                    uint32_t v = R32(fc + STAGE_TL_OFF);
+                    if (v < (uint32_t) STAGE_TL_COUNT) {
+                        static const char* kTL[STAGE_TL_COUNT] = { "60", "120", "180", "240", "No time limit" };
+                        snprintf(m->settingVal, sizeof m->settingVal, "%s", kTL[v]);
+                        m->haveSetting = true;
+                    }
+                } else if (mode == 10u || mode == 11u) {
+                    uint32_t v = R32(fc + (mode == 10u ? STAGE_SENZU_A : STAGE_SENZU_B));
+                    if (v < 5u) {
+                        snprintf(m->settingVal, sizeof m->settingVal, "%u", v);
+                        m->haveSetting = true;
+                    }
+                } else if (mode == 9u) {
+                    uint32_t v = R32(fc + STAGE_MUSIC_OFF);
+                    if (v < (uint32_t) STAGE_MUSIC_TRACKS) {
+                        char t[MSG_MAX_LEN + 8] = { 0 };
+                        if (ResolveUiLine(MUSIC_MSG_BASE + v, t, sizeof t) && t[0]) {
+                            FoldLines(t);
+                            snprintf(m->settingVal, sizeof m->settingVal, "%u. %s", v + 1u, t);
+                            m->haveSetting = true;
+                        }
+                    }
+                }
                 return;
             }
         }
         m->kind = kMenuUntracked;
+        return;
+    }
+    if (vt == VT_DWCHAPTER) {
+        uint32_t ctx = R32(layer + M_CTX);
+        if (!InRam(ctx) || ctx + DW_CH_TITLE + 4u >= RAM_FULL_HI || R32(ctx + 0x40) != VT_DWCTX) {
+            m->kind = kMenuUntracked;
+            return;
+        }
+        uint32_t num = R32(ctx + DW_CH_NUM);
+        uint32_t tid = R32(ctx + DW_CH_TITLE);
+        if (num >= 1u && num <= (uint32_t) DW_CH_COUNT && tid != 0u && tid != 0xFFFFFFFFu) {
+            char t[200] = { 0 };
+            if (ResolveUiLine(tid, t, sizeof t) && t[0]) {
+                FoldLines(t);
+                m->kind = kMenuDragonChapter;
+                m->chapterNum = (int) num;
+                snprintf(m->chapterTitle, sizeof m->chapterTitle, "%s", t);
+                m->cursor = (int) (num - 1u);
+                m->count = DW_CH_COUNT;
+                m->itemIndex = (int) (num - 1u);
+                m->row = nullptr;
+                return;
+            }
+        }
+        m->kind = kMenuUntracked;
+        return;
+    }
+    if (vt == VT_MPLAYER) {
+        uint32_t state = R32(layer + MP_STATE_OFF);
+        uint32_t cnt = R32(layer + MP_COUNT_OFF);
+        if (layer + MP_NODE4_REL + MP_NODE_VT + 4u >= RAM_FULL_HI) return;
+        bool nodesOk = R32(layer + MP_NODE2_REL + MP_NODE_VT) == VT_MPSELECT &&
+                       R32(layer + MP_NODE3_REL + MP_NODE_VT) == VT_MPFLOW &&
+                       R32(layer + MP_NODE4_REL + MP_NODE_VT) == VT_MPROOMLIST;
+        if (!nodesOk || cnt != state) {
+            m->kind = kMenuUntracked;
+            return;
+        }
+        if (state == 1u) {
+            // Select Room: node2+0xC0 u16 row flag 1 = Create New Room, 0 = a room-list entry
+            // whose inline UTF-16 name is at node2+0xC2.
+            uint32_t rowFlag = R16(layer + MP_NODE2_REL + MP_NODE2_SEL);
+            if (rowFlag == 1u) {
+                m->kind = kMenuMpSelectRoom;
+                m->cursor = 0; m->count = 1; m->itemIndex = 0;
+                m->row = "Create New Room";
+                return;
+            }
+            if (rowFlag == 0u) {
+                char nm[32] = { 0 };
+                size_t k = 0; bool ok = true;
+                for (; k + 1 < sizeof nm && k < 12u; k++) {
+                    uint16_t chh = R16(layer + MP_NODE2_REL + MP_NODE2_NAME + (uint32_t) (k * 2u));
+                    if (!chh) break;
+                    if (chh < 0x20u || chh > 0x7Eu) { ok = false; break; }
+                    nm[k] = (char) chh;
+                }
+                if (ok && k > 0) {
+                    nm[k] = 0;
+                    snprintf(m->mpName, sizeof m->mpName, "Room %s", nm);
+                    m->kind = kMenuMpSelectRoom;
+                    m->cursor = 1; m->count = 2; m->itemIndex = 1;
+                    m->row = m->mpName;
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
+            return;
+        }
+        if (state == 3u) {
+            // Create New Room: focused row at node3+0xA0 (0 Mode, 1 Use Custom Character),
+            // settings bits at node3+0xA4 (byte0 Mode, byte1 Custom, byte2 == 1).
+            uint32_t row = R32(layer + MP_NODE3_REL + MP_ROW_OFF);
+            uint32_t vals = R32(layer + MP_NODE3_REL + MP_VALS_OFF);
+            if (row < 2u && (vals & 0xFF000000u) == 0u && ((vals >> 16) & 0xFFu) == 1u &&
+                (vals & 0xFFu) <= 1u && ((vals >> 8) & 0xFFu) <= 1u) {
+                m->kind = kMenuMpCreateRoom;
+                m->cursor = (int) row; m->count = 2; m->itemIndex = (int) row;
+                m->row = kMpCreateRows[row];
+                m->haveMpRowVal[0] = m->haveMpRowVal[1] = false;
+                m->mpRowVal[0][0] = m->mpRowVal[1][0] = 0;
+                char v[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t modeId = ((vals & 0xFFu) == 0u) ? MSG_MP_FREEBATTLE : MSG_MP_BATTLESEL;
+                if (ResolveUiLine(modeId, v, sizeof v) && v[0]) {
+                    snprintf(m->mpRowVal[0], sizeof m->mpRowVal[0], "%s", v);
+                    m->haveMpRowVal[0] = true;
+                }
+                char v2[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t custId = (((vals >> 8) & 0xFFu) == 0u) ? MSG_MP_NO : MSG_MP_YES;
+                if (ResolveUiLine(custId, v2, sizeof v2) && v2[0]) {
+                    snprintf(m->mpRowVal[1], sizeof m->mpRowVal[1], "%s", v2);
+                    m->haveMpRowVal[1] = true;
+                }
+                return;
+            }
+            m->kind = kMenuUntracked;
+            return;
+        }
+        if (state == 5u) {
+            // Room waiting screen: network room state root -> +0x1FF8. Slot i name is UTF-16
+            // at state+i*0x74; +0x1D1 joined count, +0x1D2 mode, +0x1D3 custom. Every slot
+            // and setting fails closed on its own; host is slot 0 (1P).
+            uint32_t root = R32(MP_ROOM_ROOT);
+            if (!InRam(root)) { m->kind = kMenuUntracked; return; }
+            uint32_t rs = root + MP_ROOM_STATE;
+            if (rs + MP_ROOM_CUSTOM + 1u >= RAM_FULL_HI) { m->kind = kMenuUntracked; return; }
+            uint32_t count = R8(rs + MP_ROOM_COUNT);
+            if (count < 1u || count > 4u) { m->kind = kMenuUntracked; return; }
+            uint32_t mode = R8(rs + MP_ROOM_MODE);
+            uint32_t custom = R8(rs + MP_ROOM_CUSTOM);
+            for (int i = 0; i < 4; i++) {
+                m->lobbyOk[i] = false;
+                m->lobbyLine[i][0] = 0;
+                if ((uint32_t) i >= count) continue;          // empty slot
+                char nm[32] = { 0 };
+                size_t k = 0; bool ok = true;
+                for (; k + 1 < sizeof nm && k < 20u; k++) {
+                    uint16_t chh = R16(rs + (uint32_t) i * MP_ROOM_STRIDE + (uint32_t) (k * 2u));
+                    if (!chh) break;
+                    if (chh < 0x20u || chh > 0x7Eu) { ok = false; break; }
+                    nm[k] = (char) chh;
+                }
+                if (ok && k > 0 && k < sizeof nm) {
+                    nm[k] = 0;
+                    snprintf(m->lobbyLine[i], sizeof m->lobbyLine[i], "%s", nm);
+                    m->lobbyOk[i] = true;
+                }
+            }
+            m->kind = kMenuMpRoom;
+            m->mpJoined = (int) count;
+            m->cursor = 0; m->count = 4; m->itemIndex = 0;
+            m->row = m->lobbyOk[0] ? m->lobbyLine[0] : nullptr;
+            m->haveMpMode = false; m->mpMode[0] = 0;
+            {
+                char v[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t mid = (mode < 4u) ? MSG_MP_BATTLESEL : MSG_MP_FREEBATTLE;
+                if (ResolveUiLine(mid, v, sizeof v) && v[0]) {
+                    snprintf(m->mpMode, sizeof m->mpMode, "%s", v);
+                    m->haveMpMode = true;
+                }
+            }
+            m->haveMpCustom = false; m->mpCustom[0] = 0;
+            {
+                char v[MSG_MAX_LEN + 8] = { 0 };
+                uint32_t mid = custom ? MSG_MP_YES : MSG_MP_NO;
+                if (ResolveUiLine(mid, v, sizeof v) && v[0]) {
+                    snprintf(m->mpCustom, sizeof m->mpCustom, "%s", v);
+                    m->haveMpCustom = true;
+                }
+            }
+            m->haveMpStatus = false; m->mpStatus[0] = 0;
+            {
+                char v[160] = { 0 };
+                uint32_t mid = (count == 1u) ? MSG_MP_WAIT : MSG_MP_WAIT2;
+                if (ResolveUiLine(mid, v, sizeof v) && v[0]) {
+                    FoldLines(v);
+                    snprintf(m->mpStatus, sizeof m->mpStatus, "%s", v);
+                    m->haveMpStatus = true;
+                }
+            }
+            return;
+        }
+        m->kind = kMenuUntracked;
+        return;
+    }
+    if (vt == VT_OPTIONFLOW) {
+        uint32_t ne = R32(layer + NE_CTX_REL);
+        if (InRam(ne) && ne + NE_MAXLEN_OFF + 4u < RAM_FULL_HI && R32(ne + 0x40) == VT_NAMEENTRY) {
+            uint32_t buf = R32(ne + NE_NAME_OFF);
+            uint32_t maxLen = R32(ne + NE_MAXLEN_OFF);
+            uint32_t cap = R32(ne + NE_CAP_OFF);
+            if (cap >= 4u && cap <= 64u && maxLen >= 1u && maxLen <= cap &&
+                InRam(buf) && buf + cap * 2u + 2u < RAM_FULL_HI) {
+                // The PSP OSK (PPSSPP's HLE dialog) updates this buffer on every key
+                // (live: delete took "1111111111" to 8 chars at once, typing added two),
+                // while +0x134 stays the field's max length. Scan to the NUL.
+                bool ok = true;
+                uint32_t len = 0;
+                for (; len < cap && len < (uint32_t) (sizeof m->typedName - 1); len++) {
+                    uint16_t chh = R16(buf + len * 2u);
+                    if (!chh) break;
+                    if (chh < 0x20u || chh > 0x7Eu || len >= maxLen) { ok = false; break; }
+                    m->typedName[len] = (char) chh;
+                }
+                if (ok) {
+                    m->typedName[len] = 0;
+                    m->kind = kMenuNameEntry;
+                    m->cursor = g_neRow * 12 + g_neCol;
+                    m->count = 48;
+                    m->itemIndex = m->cursor;
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
+        }
+        // Option menu list: R32(layer+0x14) ctx vtable 0x08A91058, cursor +0x70 (0..3
+        // within the 4 visible rows) and 5-slot window +0x74 consecutive mod 7.
+        uint32_t opt = R32(layer + OPT_CTX_REL);
+        if (InRam(opt) && opt + OPT_WIN_OFF + 16u < RAM_FULL_HI && R32(opt + 0x40) == VT_OPTMENU) {
+            uint32_t cur = R32(opt + OPT_ROW_OFF);
+            uint32_t w0 = R32(opt + OPT_WIN_OFF);
+            if (cur < OPT_ROW_MAX && w0 < OPT_COUNT) {
+                bool winOk = true;
+                for (uint32_t i = 1; i < 5u; i++)
+                    if (R32(opt + OPT_WIN_OFF + i * 4u) != (w0 + i) % OPT_COUNT) { winOk = false; break; }
+                if (winOk) {
+                    uint32_t idx = (w0 + cur) % OPT_COUNT;
+                    m->kind = kMenuOption;
+                    m->cursor = (int) cur;
+                    m->count = (int) OPT_COUNT;
+                    m->itemIndex = (int) idx;
+                    m->row = kOptionRows[idx];
+                    m->haveMpValue = false;
+                    m->mpValue[0] = 0;
+                    if (idx == 3u || idx == 5u) {
+                        uint32_t mgr = R32(STAT_MGR_PTR);
+                        if (InRam(mgr) && mgr + OPT_CFG_REL + 0xCu < RAM_FULL_HI) {
+                            uint32_t cfg = mgr + OPT_CFG_REL;
+                            if (R32(cfg) == OPT_CFG_MAGIC &&
+                                (R32(cfg + 4u) & 0x00FFFFFFu) == OPT_CFG_MAGIC2) {
+                                uint32_t flag = R8(cfg + (idx == 3u ? OPT_CFG_INSTALL : OPT_CFG_AUTOSAVE));
+                                if (flag <= 1u) {
+                                    char v[MSG_MAX_LEN + 8] = { 0 };
+                                    if (ResolveUiLine(flag ? MSG_OPT_ON : MSG_OPT_OFF, v, sizeof v) && v[0]) {
+                                        snprintf(m->mpValue, sizeof m->mpValue, "%s", v);
+                                        m->haveMpValue = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
+            m->kind = kMenuUntracked;
+            return;
+        }
         return;
     }
     if (vt == VT_LOBBYFLOW) {
@@ -2316,9 +3132,25 @@ static void ReadMenu(MenuState* m)
     }
 }
 
+/// One spoken line for a system message dialog: title and body when both resolve, whichever
+/// one resolves otherwise, and an explicit refusal when neither does.
+static void MessageLine(const MenuState& m, char* out, size_t cap)
+{
+    if (m.msgTitle[0] && m.msgBody[0]) snprintf(out, cap, "Message. %s %s", m.msgTitle, m.msgBody);
+    else if (m.msgTitle[0]) snprintf(out, cap, "Message. %s", m.msgTitle);
+    else if (m.msgBody[0]) snprintf(out, cap, "Message. %s", m.msgBody);
+    else snprintf(out, cap, "Message. Text not readable.");
+}
+
 static const char* MenuScreenName(const MenuState& m)
 {
     switch (m.kind) {
+        case kMenuMpSelectRoom: return "Select Room";
+        case kMenuMpCreateRoom: return "Create New Room";
+        case kMenuMpRoom:       return "Room";
+        case kMenuMpConfirm:    return "Confirm";
+        case kMenuOption:     return "Option";
+        case kMenuTitle:      return "Title menu";
         case kMenuMain:       return "Main Menu";
         case kMenuPause:      return "Battle paused";
         case kMenuPostBattle: return "Post-battle menu";
@@ -2329,6 +3161,7 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuBattleSel:  return "Battle Selection";
         case kMenuTrainingMenu: return "Training";
         case kMenuConfirm:    return "Confirm";
+        case kMenuMessage:    return "Message";
         case kMenuLobbyOk:    return "Lobby";
         case kMenuStageSel:   return "Map Select";
         case kMenuStageSettings: return "Map Select settings";
@@ -2336,14 +3169,70 @@ static const char* MenuScreenName(const MenuState& m)
         case kMenuColorSel:   return "Select Color";
         case kMenuDistribute: return "Distribute D-Points";
         case kMenuCustomStat: return "Customize";
+        case kMenuDragonChapter: return "Dragon Walker chapter";
+        case kMenuNameEntry:  return "Player name entry";
         case kMenuUntracked:  return "Menu not tracked";
         default:              return "";
     }
 }
 
+/// Full spoken line for the Multiplayer Room waiting screen: joined slots with host name
+/// and OK!, empty slots, Host / Mode / Custom and the status message, each failing closed
+/// on its own.
+static void MpRoomLine(const MenuState& m, char* out, size_t cap)
+{
+    char tmp[512];
+    int p = snprintf(tmp, sizeof tmp, "Room.");
+    static const char* const kSlot[4] = { "1P", "2P", "3P", "4P" };
+    for (int i = 0; i < 4 && p > 0 && (size_t) p < sizeof tmp; i++) {
+        if (i < m.mpJoined) {
+            if (m.lobbyOk[i])
+                p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s %s, OK!.", kSlot[i], m.lobbyLine[i]);
+            else
+                p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s name not readable.", kSlot[i]);
+        } else {
+            p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s empty.", kSlot[i]);
+        }
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.lobbyOk[0])
+            p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Host %s.", m.lobbyLine[0]);
+        else
+            p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Host name not readable.");
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.haveMpMode) p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Mode %s.", m.mpMode);
+        else p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Mode not readable.");
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.haveMpCustom) p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Custom %s.", m.mpCustom);
+        else p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Custom not readable.");
+    }
+    if (p > 0 && (size_t) p < sizeof tmp) {
+        if (m.haveMpStatus) p += snprintf(tmp + p, sizeof tmp - (size_t) p, " %s", m.mpStatus);
+        else p += snprintf(tmp + p, sizeof tmp - (size_t) p, " Status not readable.");
+    }
+    snprintf(out, cap, "%s", tmp);
+}
+
 /// The row line for the current selection, e.g. "Free Battle." or "Locked.".
 static void MenuRowLine(const MenuState& m, char* out, size_t cap)
 {
+    if (m.kind == kMenuMpCreateRoom) {
+        int r = (m.cursor >= 0 && m.cursor < 2) ? m.cursor : 0;
+        if (m.haveMpRowVal[r]) snprintf(out, cap, "%s: %s.", kMpCreateRows[r], m.mpRowVal[r]);
+        else snprintf(out, cap, "%s. Value not readable.", kMpCreateRows[r]);
+        return;
+    }
+    if (m.kind == kMenuMpRoom) {
+        MpRoomLine(m, out, cap);
+        return;
+    }
+    if (m.kind == kMenuOption) {
+        if (m.haveMpValue) snprintf(out, cap, "%s: %s.", m.row ? m.row : "Row", m.mpValue);
+        else snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
+        return;
+    }
     if (m.kind == kMenuRoster) {
         if (m.row) snprintf(out, cap, "%s.", m.row);
         else snprintf(out, cap, "Locked.");          // slot with no name plate on the measured save
@@ -2377,6 +3266,30 @@ static void MenuRowLine(const MenuState& m, char* out, size_t cap)
         else snprintf(out, cap, "Stat values not readable.");
         return;
     }
+    if (m.kind == kMenuMessage) {
+        MessageLine(m, out, cap);
+        return;
+    }
+    if (m.kind == kMenuDragonChapter) {
+        snprintf(out, cap, "Chapter %d. %s.", m.chapterNum, m.chapterTitle[0] ? m.chapterTitle : "Title unreadable");
+        return;
+    }
+    if (m.kind == kMenuStageSettings) {
+        if (m.haveSetting) snprintf(out, cap, "%s: %s.", m.row ? m.row : "Setting", m.settingVal);
+        else snprintf(out, cap, "%s. Value not readable.", m.row ? m.row : "Setting");
+        return;
+    }
+    if (m.kind == kMenuLobbyOk) {
+        if (m.cursor < 4 && m.lobbyOk[m.cursor])
+            snprintf(out, cap, "%s. %s.", m.row ? m.row : "Row", m.lobbyLine[m.cursor]);
+        else snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
+        return;
+    }
+    if (m.kind == kMenuNameEntry) {
+        snprintf(out, cap, "Name %s. Key %c.", m.typedName[0] ? m.typedName : "(empty)",
+                 KbKeyChar(g_neRow, g_neCol, g_neShift));
+        return;
+    }
     snprintf(out, cap, "%s.", m.row ? m.row : "Unknown row");
 }
 
@@ -2384,6 +3297,33 @@ static void MenuRowLine(const MenuState& m, char* out, size_t cap)
 static void MenuStateLine(const MenuState& m, char* out, size_t cap)
 {
     switch (m.kind) {
+        case kMenuMpSelectRoom:
+            snprintf(out, cap, "Select Room. %s.", m.row ? m.row : "Unknown row");
+            return;
+        case kMenuMpCreateRoom:
+            snprintf(out, cap, "Create New Room. Mode: %s. Use Custom Character: %s.",
+                     m.haveMpRowVal[0] ? m.mpRowVal[0] : "not readable",
+                     m.haveMpRowVal[1] ? m.mpRowVal[1] : "not readable");
+            return;
+        case kMenuMpRoom:
+            MpRoomLine(m, out, cap);
+            return;
+        case kMenuMpConfirm:
+            snprintf(out, cap, "Confirm. %s %s is selected.",
+                     m.msgTitle[0] ? m.msgTitle : "", m.row ? m.row : "Unknown");
+            return;
+        case kMenuOption:
+            if (m.haveMpValue)
+                snprintf(out, cap, "Option. %s: %s, %d of %d.", m.row ? m.row : "Row",
+                         m.mpValue, m.itemIndex + 1, m.count);
+            else
+                snprintf(out, cap, "Option. %s, %d of %d.", m.row ? m.row : "Row",
+                         m.itemIndex + 1, m.count);
+            return;
+        case kMenuTitle:
+            snprintf(out, cap, "Title menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
+                     m.itemIndex + 1, m.count);
+            return;
         case kMenuMain:
             snprintf(out, cap, "Main Menu. %s, %d of %d.", m.row ? m.row : "Unknown row",
                      m.itemIndex + 1, m.count);
@@ -2428,17 +3368,37 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
             snprintf(out, cap, "Confirm. Yes or No. %s is selected.",
                      m.row ? m.row : "Unknown");
             return;
+        case kMenuMessage:
+            MessageLine(m, out, cap);
+            return;
         case kMenuLobbyOk:
-            snprintf(out, cap, "Lobby. %s, %d of 5.", m.row ? m.row : "Unknown row",
-                     m.cursor + 1);
+            if (m.cursor < 4 && m.lobbyOk[m.cursor])
+                snprintf(out, cap, "Lobby. %s. %s, %d of 5.", m.row ? m.row : "Row",
+                         m.lobbyLine[m.cursor], m.cursor + 1);
+            else
+                snprintf(out, cap, "Lobby. %s, %d of 5.", m.row ? m.row : "Unknown row",
+                         m.cursor + 1);
+            return;
+        case kMenuDragonChapter:
+            snprintf(out, cap, "Dragon Walker chapter select. Chapter %d. %s.", m.chapterNum,
+                     m.chapterTitle[0] ? m.chapterTitle : "Title unreadable");
+            return;
+        case kMenuNameEntry:
+            snprintf(out, cap, "Player name entry. Name %s. Key %c.",
+                     m.typedName[0] ? m.typedName : "(empty)",
+                     KbKeyChar(g_neRow, g_neCol, g_neShift));
             return;
         case kMenuStageSel:
             snprintf(out, cap, "Map Select. %s, %d of %d.", m.row ? m.row : "Locked",
                      m.cursor + 1, m.count);
             return;
         case kMenuStageSettings:
-            snprintf(out, cap, "Map Select settings. %s, %d of 4.",
-                     m.row ? m.row : "Unknown row", m.cursor + 1);
+            if (m.haveSetting)
+                snprintf(out, cap, "Map Select settings. %s: %s. Row %d of 4.",
+                         m.row ? m.row : "Setting", m.settingVal, m.cursor + 1);
+            else
+                snprintf(out, cap, "Map Select settings. %s. Value not readable. Row %d of 4.",
+                         m.row ? m.row : "Setting", m.cursor + 1);
             return;
         case kMenuFormSel:
             snprintf(out, cap, "Select Form. Form %d.", m.cursor + 1);
@@ -2479,10 +3439,31 @@ static void MenuStateLine(const MenuState& m, char* out, size_t cap)
 static MenuKind g_menuKind = kMenuNone;
 static int g_menuCursor = -1, g_menuItem = -1, g_menuPanel = -1;
 
+/// Dedup key for ONE settled menu state: kind, cursor, item index, panel and a
+/// hash of the visible row text (so long room lines still fit the key). The pad
+/// echo and the frame watch share this key, per the announcement queue's rule
+/// that the VALUE belongs in the key: the frame watch's re-announcement of the
+/// row the echo already spoke is suppressed as a duplicate, while a moved cursor
+/// or changed value produces a different key and is never swallowed.
+static void MenuRowKey(const MenuState& m, char* out, size_t cap)
+{
+    char row[256];
+    MenuRowLine(m, row, sizeof row);
+    uint32_t h = 2166136261u;
+    for (const unsigned char* p = (const unsigned char*) row; *p; p++) {
+        h ^= (uint32_t) *p;
+        h *= 16777619u;
+    }
+    snprintf(out, cap, "m:%d:%d:%d:%d:%08x", (int) m.kind, m.cursor, m.itemIndex,
+             m.panel, (unsigned) h);
+}
+
 static void ResetMenuWatch(void)
 {
     g_menuKind = kMenuNone;
     g_menuCursor = g_menuItem = g_menuPanel = -1;
+    g_neRow = g_neCol = g_neShift = 0;
+    g_neLastName[0] = 0;
 }
 
 /// One-time entry announcement on screen change, and the row line on cursor change.
@@ -2495,6 +3476,28 @@ static void MenuWatch(void)
         g_menuCursor = g_menuItem = g_menuPanel = -1;
         return;
     }
+    if (m.kind == kMenuNameEntry) {
+        bool entered = g_menuKind != kMenuNameEntry;
+        g_menuKind = m.kind;
+        g_menuCursor = m.cursor;
+        g_menuItem = m.itemIndex;
+        g_menuPanel = m.panel;
+        if (entered) {
+            g_neRow = 0; g_neCol = 0; g_neShift = 0;   // game resets the grid cursor on entry
+            char line[256];
+            MenuStateLine(m, line, sizeof line);
+            Say(line, "menu", oga::Priority::Normal);
+            snprintf(g_neLastName, sizeof g_neLastName, "%s", m.typedName);
+        } else if (strcmp(m.typedName, g_neLastName) != 0) {
+            char line[128];
+            if (m.typedName[0]) snprintf(line, sizeof line, "Name %s.", m.typedName);
+            else snprintf(line, sizeof line, "Name empty.");
+            Say(line, "menu", oga::Priority::Normal);
+            snprintf(g_neLastName, sizeof g_neLastName, "%s", m.typedName);
+        }
+        return;
+    }
+    g_neLastName[0] = 0;
     bool entered = g_menuKind != m.kind;
     bool moved = entered || m.cursor != g_menuCursor || m.itemIndex != g_menuItem ||
                  m.panel != g_menuPanel;
@@ -2506,7 +3509,9 @@ static void MenuWatch(void)
     char line[256];
     if (entered) MenuStateLine(m, line, sizeof line);
     else MenuRowLine(m, line, sizeof line);
-    Say(line, "menu", oga::Priority::Normal);
+    char mk[64];
+    MenuRowKey(m, mk, sizeof mk);
+    SayKey(line, "menu", oga::Priority::Normal, mk);
 }
 
 // ---------------------------------------------------------------------------
@@ -2516,7 +3521,7 @@ static int      g_storySerial = 0;        // increments per story-scene entry
 static bool     g_storyWasLive = false;
 static int      g_storyLastKind = 0;
 static int      g_storyLastCount = -1;
-static uint32_t g_storyLastIds[3] = { 0, 0, 0 };
+static uint32_t g_storyLastIds[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 
 static void ResetStoryWatch(void)
 {
@@ -2524,15 +3529,15 @@ static void ResetStoryWatch(void)
     g_storyWasLive = false;
     g_storyLastKind = 0;
     g_storyLastCount = -1;
-    g_storyLastIds[0] = g_storyLastIds[1] = g_storyLastIds[2] = 0;
+    for (int k = 0; k < (int) STORY_NARR_CAP; k++) g_storyLastIds[k] = 0;
     g_storyBlockGen++;
 }
 
 static bool StorySameLine(const StorySnap& st)
 {
     if (st.kind != g_storyLastKind || st.idCount != g_storyLastCount) return false;
-    for (int k = 0; k < st.idCount && k < 3; k++)
-        if (st.ids[k] != g_storyLastIds[k]) return false;
+    for (int k = 0; k < st.idCount && k < (int) STORY_NARR_CAP; k++)
+        if (g_storyLastIds[k] != st.ids[k]) return false;
     return true;
 }
 
@@ -2540,7 +3545,7 @@ static void StoryRememberLine(const StorySnap& st)
 {
     g_storyLastKind = (int) st.kind;
     g_storyLastCount = st.idCount;
-    for (int k = 0; k < 3; k++) g_storyLastIds[k] = k < st.idCount ? st.ids[k] : 0;
+    for (int k = 0; k < (int) STORY_NARR_CAP; k++) g_storyLastIds[k] = k < st.idCount ? st.ids[k] : 0;
 }
 
 /// Per-frame story watch. A new scene entry speaks "Story scene." once and then the line
@@ -2565,9 +3570,10 @@ static void StoryWatch(const Snapshot& s)
         g_storyLastCount = -1;
     }
     if (!entered && StorySameLine(st)) return;
-    char key[96];
-    snprintf(key, sizeof key, "dbztt-story:%d:%d:%u:%u:%u",
-             g_storySerial, (int) st.kind, st.ids[0], st.ids[1], st.ids[2]);
+    char key[160];
+    snprintf(key, sizeof key, "dbztt-story:%d:%d:%u:%u:%u:%u:%u:%u:%u:%u",
+             g_storySerial, (int) st.kind, st.ids[0], st.ids[1], st.ids[2], st.ids[3],
+             st.ids[4], st.ids[5], st.ids[6], st.ids[7]);
     SayKey(st.spoken, "story", oga::Priority::Normal, key);
     StoryRememberLine(st);
 }
@@ -2668,9 +3674,12 @@ static void ResetTutorialWatch(void)
 
 static void TutorialSpeech(const TutorialSnap& st, char* out, size_t cap)
 {
-    if (st.title[0] && st.body[0]) snprintf(out, cap, "Tutorial: %s. %s", st.title, st.body);
-    else if (st.title[0]) snprintf(out, cap, "Tutorial: %s", st.title);
-    else snprintf(out, cap, "Tutorial: %s", st.body);
+    int n;
+    if (st.title[0] && st.body[0]) n = snprintf(out, cap, "Tutorial: %s. %s", st.title, st.body);
+    else if (st.title[0]) n = snprintf(out, cap, "Tutorial: %s", st.title);
+    else n = snprintf(out, cap, "Tutorial: %s", st.body);
+    if (st.pages > 1 && n > 0 && (size_t) n < cap)
+        snprintf(out + n, cap - (size_t) n, " Page %d of %d.", st.page + 1, st.pages);
 }
 
 /// Speak each tutorial page once when it appears or changes. The dedup key carries the two
@@ -2684,8 +3693,8 @@ static void TutorialWatch(const Snapshot& s)
     if (!changed) return;
     char line[STORY_TEXT_CAP + 160];
     TutorialSpeech(st, line, sizeof line);
-    char key[80];
-    snprintf(key, sizeof key, "dbztt-tutorial:%u:%u", st.titleId, st.bodyId);
+    char key[96];
+    snprintf(key, sizeof key, "dbztt-tutorial:%u:%u:%d", st.titleId, st.bodyId, st.pages > 1 ? st.page : 0);
     SayKey(line, "tutorial", oga::Priority::Normal, key);
     g_tutLastTitle = st.titleId;
     g_tutLastBody = st.bodyId;
@@ -2821,7 +3830,8 @@ static void CmdWhereAmI(void)
             Say("Menu.", "whereami", oga::Priority::High);
             return;
         case kPhaseInactive:
-            Say("Not in a battle.", "whereami", oga::Priority::High);
+            if (TitleSplashActive()) Say("Title screen. Press Start to open the menu.", "whereami", oga::Priority::High);
+            else Say("Not in a battle.", "whereami", oga::Priority::High);
             return;
         default:
             if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "whereami", oga::Priority::High);
@@ -2875,7 +3885,8 @@ static void CmdStatus(void)
             Say("Menu.", "status", oga::Priority::High);
             return;
         case kPhaseInactive:
-            Say("Not in a battle.", "status", oga::Priority::High);
+            if (TitleSplashActive()) Say("Title screen. Press Start to open the menu.", "status", oga::Priority::High);
+            else Say("Not in a battle.", "status", oga::Priority::High);
             return;
         default:
             if (s.ctxOk && s.ctxState == STATE_RESULT) Say("Result data unreadable.", "status", oga::Priority::High);
@@ -2912,11 +3923,14 @@ static void CmdDump(void)
              s.result.points, s.result.totalPoints);
     g_host->log(g_host->ctx, line);
     {
+        float ex = 0, ey = 0, ez = 0;
+        bool eok = ReadPlayerPos(&ex, &ey, &ez);
         float ax = Rf(FIELD_POS), ay = Rf(FIELD_POS + 4u), az = Rf(FIELD_POS + 8u);
         float bx = Rf(FIELD_POS_ALT), by = Rf(FIELD_POS_ALT + 4u), bz = Rf(FIELD_POS_ALT + 8u);
         snprintf(line, sizeof line,
-                 "DBZTT field 0x%08X=%.2f %.2f %.2f plausible=%d alt 0x%08X=%.2f %.2f %.2f",
-                 (unsigned) FIELD_POS, ax, ay, az, s.posOk ? 1 : 0,
+                 "DBZTT field player=%.2f %.2f %.2f entityOk=%d legacy 0x%08X=%.2f %.2f %.2f alt 0x%08X=%.2f %.2f %.2f",
+                 ex, ey, ez, eok ? 1 : 0,
+                 (unsigned) FIELD_POS, ax, ay, az,
                  (unsigned) FIELD_POS_ALT, bx, by, bz);
         g_host->log(g_host->ctx, line);
         snprintf(line, sizeof line,
@@ -3199,9 +4213,8 @@ static bool StoryBoxOnScreen(void)
     return R32(narr + STORY_NARR_COUNT) != 0u;
 }
 
-static bool TutorialPopupOnScreen(void)
+static bool TutObjectActive(uint32_t obj)
 {
-    uint32_t obj = R32(TUT_PTR);
     if (!InRam(obj) || obj + TUT_TITLE_OFF + 4u >= RAM_FULL_HI) return false;
     if (R32(obj + 0x40u) != TUT_VTABLE) return false;
     uint32_t titleId = R32(obj + TUT_TITLE_OFF);
@@ -3209,6 +4222,23 @@ static bool TutorialPopupOnScreen(void)
     if (titleId == 0xFFFFFFFFu) titleId = 0;
     if (bodyId == 0xFFFFFFFFu) bodyId = 0;
     return titleId != 0 || bodyId != 0;
+}
+
+static bool PopupPagesActive(uint32_t obj)
+{
+    if (!InRam(obj) || obj + POPUP_PAGES_OFF + POPUP_PAGES_MAX * POPUP_PAGE_STRIDE >= RAM_FULL_HI) return false;
+    if (R32(obj + 0x40u) != POPUP_VTABLE) return false;
+    uint32_t count = R32(obj + POPUP_COUNT_OFF);
+    uint32_t page = R32(obj + POPUP_PAGE_OFF);
+    if (count < 1u || count > POPUP_PAGES_MAX || page >= count) return false;
+    uint32_t rec = obj + POPUP_PAGES_OFF + page * POPUP_PAGE_STRIDE;
+    return R32(rec + POPUP_TITLE_REL) != 0u && R32(rec + POPUP_TITLE_REL) != 0xFFFFFFFFu;
+}
+
+static bool TutorialPopupOnScreen(void)
+{
+    return TutObjectActive(R32(TUT_PTR)) || TutObjectActive(R32(TUT_DIALOG_PTR)) ||
+           PopupPagesActive(R32(TUT_DIALOG_PTR));
 }
 
 /// Silent per-frame snapshot for the hosts' cue synths: no strings, no speech, read-only,
@@ -3411,13 +4441,17 @@ static void OnFrame(void)
                 // A tracked menu owns the announcement; the generic "not in a battle"
                 // filler would otherwise talk over the Main Menu and the roster.
                 if (g_menuKind == kMenuNone &&
-                    !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult)))
-                    Say("Not in a battle.", "screen", oga::Priority::Normal);
+                    !(had && (prev == kPhaseBattle || prev == kPhasePaused || prev == kPhaseResult))) {
+                    if (TitleSplashActive())
+                        Say("Title screen. Press Start to open the menu.", "screen", oga::Priority::Normal);
+                    else
+                        Say("Not in a battle.", "screen", oga::Priority::Normal);
+                }
                 break;
             default:
                 if (s.fieldScreen) {
-                    // Field pause, map overlay, or a streamed region: the field layer is
-                    // still the active screen but the position triple is gone. The reader
+                    // Field transition or a broken player entity chain: the field layer is
+                    // still the active screen but the player position is gone. The reader
                     // says so in one line and refuses position until it reads again.
                     if (had && prev == kPhaseField)
                         Say("Dragon Walker. Position unreadable.", "screen", oga::Priority::Normal);
@@ -3457,15 +4491,64 @@ static void Command(Command cmd)
             if (StoryCmd(cmd)) break;
             MenuState ms;
             ReadMenu(&ms);
+            if (ms.kind == kMenuNameEntry) {
+                if (cmd == Command::MenuRight) g_neCol = (g_neCol + 1) % 12;
+                else if (cmd == Command::MenuLeft) g_neCol = (g_neCol + 11) % 12;
+                else if (cmd == Command::MenuNext) g_neRow = (g_neRow + 1) % 4;
+                else g_neRow = (g_neRow + 3) % 4;
+                char key[8];
+                snprintf(key, sizeof key, "%c.", KbKeyChar(g_neRow, g_neCol, g_neShift));
+                Say(key, "menu", oga::Priority::High);
+                break;
+            }
             if (ms.kind == kMenuNone) {
-                Say("Menu rows are not tracked yet.", "menu", oga::Priority::High);
+                if (TitleSplashActive())
+                    Say("Title screen. Press Start to open the menu.", "menu", oga::Priority::High);
+                else
+                    Say("Menu rows are not tracked yet.", "menu", oga::Priority::High);
             } else if (ms.kind == kMenuUntracked) {
                 Say("This menu is not tracked yet.", "menu", oga::Priority::High);
             } else {
                 char ml[256];
                 MenuStateLine(ms, ml, sizeof ml);
-                Say(ml, "menu", oga::Priority::High);
+                char mk[64];
+                MenuRowKey(ms, mk, sizeof mk);
+                SayKey(ml, "menu", oga::Priority::High, mk);
             }
+            break;
+        }
+        // Player-name keyboard (in-game grid): the game has no RAM cursor, so the host's
+        // echo drives the spoken key. The typed name itself is always the live buffer.
+        case Command::OskToggle:
+        case Command::OskShift:
+        case Command::OskType:
+        case Command::OskDelete:
+        case Command::OskSpace:
+        case Command::OskFinish: {
+            MenuState ms;
+            ReadMenu(&ms);
+            if (ms.kind != kMenuNameEntry) break;
+            if (cmd == Command::OskToggle) {
+                // Re-read only. The echo cursor is reset on entry by MenuWatch and
+                // tracked from the pad afterwards; resetting it here would name the
+                // top-left key while the game's own cursor sits elsewhere.
+                char line[256];
+                MenuStateLine(ms, line, sizeof line);
+                Say(line, "menu", oga::Priority::High);
+            } else if (cmd == Command::OskShift) {
+                g_neShift = !g_neShift;
+                char line[64];
+                snprintf(line, sizeof line, "%c. Shift %s.", KbKeyChar(g_neRow, g_neCol, g_neShift),
+                         g_neShift ? "on" : "off");
+                Say(line, "menu", oga::Priority::High);
+            } else if (cmd == Command::OskFinish) {
+                char line[128];
+                if (ms.typedName[0]) snprintf(line, sizeof line, "Finished. Name %s.", ms.typedName);
+                else snprintf(line, sizeof line, "Finished. Name empty.");
+                Say(line, "menu", oga::Priority::High);
+            }
+            // Type / Delete / Space change the live buffer; MenuWatch speaks the new name
+            // from RAM on the next frame (so a full buffer or a rejected key never lies).
             break;
         }
         default:
@@ -3536,7 +4619,7 @@ const Adapter kDbztt = {
     dbztt::Ready,
     dbztt::Detach,
     dbztt::CueSnapshotFill,   // battle lock beacon + hit-beep health + ki-full earcon; field objective beacon
-    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, field HUD numbers and objective bearing, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, screen changes, and cue sounds: a lock-on distance pulse, health-pitched hit beeps, a ki-full earcon and a field objective beacon",
+    "Battle teams (health, ki, lock-on target, timer, distance to the lock target), Ready/Fight intro calls, fighter identity names, combat bands, win/loss and result stats, Dragon Walker field position and heading, field HUD numbers and objective bearing, story cutscene lines with speaker names, tutorial help pages, mission title and objective list, menus with live values (title menu, first-run name entry, Map Select settings, LOBBY summary slots, Select Form/Color, Customize stats, Dragon Walker chapter select), player name entry with echoed keyboard keys, system message dialogs, the boot autosave notice, screen changes, and cue sounds: a lock-on distance pulse, health-pitched hit beeps, a ki-full earcon and a field objective beacon",
     "Dragon Ball Z: Tenkaichi Tag Team, USA (ULUS10537). This version reads the live "
     "battle: your team and the enemy team with each fighter's health percent, which "
     "fighter is active and whether the partner is down, the current lock-on target, "
@@ -3550,21 +4633,36 @@ const Adapter kDbztt = {
     "transcribed list, and an unresolved slot is spoken as Fighter N instead. "
     "Where Am I gives the battle summary; Status gives each fighter's exact health "
     "and ki. The fighter array is located at runtime because it moves between "
-    "battles. Menus are read live: the Main Menu's seven rows, the 1P pause menu's six "
-    "rows, the post-battle menu's four rows, the Battle Selection menu, the Training "
-    "mode menu, the Yes or No confirm dialog, the Customize menu, the Customize "
-    "character panel, the Character Select roster grid with each character's name and "
-    "the player name, the team setup panel row, the Free Battle lobby summary row, "
-    "and the Map Select stage carousel. The selected row is spoken when it changes, "
-    "and the menu keys re-read it. In the Dragon Walker story field the reader speaks "
+    "battles. Menus are read live: the Title menu (New Game, Load Game, "
+    "Install Data) that START opens at the title screen, the Main Menu's seven rows, "
+    "the pause menu with the "
+    "game's own row count (six in Training, four in Free Battle, three in a story "
+    "battle), the post-battle menu's four rows, the Battle Selection menu, the Training "
+    "mode menu, the Yes or No confirm dialog (including the first-run name and save "
+    "confirms), the system message dialog (the WLAN-off "
+    "error is read from its title and body message ids), the boot autosave notice and "
+    "the first-run name notices, the Customize menu, the "
+    "Customize character panel with its stat gauges, the Character Select roster grid "
+    "with each character's name and the player name, Select Form and Select Color, "
+    "the team setup panel row, the Free Battle LOBBY summary with each slot's fighter, "
+    "team letter, CPU level or player name, the Map Select stage carousel, the Map "
+    "Select settings values (time limit, both Senzu counts, the music track title), "
+    "and the Dragon Walker chapter select (chapter number and title). The selected row "
+    "is spoken when it changes, and the menu keys re-read it. The title screen's Press "
+    "Start splash says to press Start. On the player name entry "
+    "screen (from the Option menu or the first run) the live text buffer is read as the "
+    "name changes and the key under the OSK "
+    "cursor is echoed from the pad, because the cursor lives in the emulator's OSK. "
+    "In the Dragon Walker story field the reader speaks "
     "where you are (X, Y, Z) and which way you are moving; the direction is measured "
     "from your recent movement, because the game stores no facing, and it goes stale "
     "when you stop. In story scenes and cutscenes the reader speaks each new line as "
     "you advance, with the speaker the game's own nameplate names, announces Story "
     "scene on entry, reports the line position with Where Am I and Status, and "
     "previews adjacent lines with the menu keys. Tutorial and help popups such as "
-    "About Mission are read from the live page object and announced with their "
-    "title and body as each page appears. On the field the live mission title and "
+    "About Mission and the in-battle About Battle pages are read from the live page "
+    "object and announced with their title, body and page number as each page appears. "
+    "On the field the live mission title and "
     "objective list is announced when it starts or changes, and Where Am I and Status "
     "include it. Sound cues, when Battle cue sounds is on: in battle a centred pulse "
     "whose rate carries the distance to the locked enemy, a hit beep pitched by the "
@@ -3573,10 +4671,16 @@ const Adapter kDbztt = {
     "bearing to the marker relative to your heading, quickens as you close in, and "
     "chirps for height. The countdown callouts, the ki-low warning and the named "
     "health bands stay spoken; there is no timer tick and no earcon for low ki. "
-    "Not read yet: character form and colour panels, the Map Select match settings "
-    "values, the Customize stat gauges, the Lobby summary's per-slot fighter names, "
-    "tutorial pages inside battle screens, the Multiplayer screen, and the Dragon "
-    "Walker chapter select, because those structures were not located in memory. "
+    "In Multiplayer the room screens are read from their shared layer: Select Room "
+    "names Create New Room or a room-list entry, Create New Room speaks its Mode and "
+    "Use Custom Character values, the Room waiting screen speaks the 1P to 4P slots, "
+    "host, mode, custom setting and waiting status, and the closing-room confirm "
+    "speaks its question. Joining a room still needs a second PPSSPP on the ad hoc "
+    "network, so peer joins and the join-request dialogs are not verified. The Option "
+    "menu list speaks its seven rows and the Install Data and Auto Save values; the "
+    "Option submenus (Volume Settings, Controller, Camera) are not tracked yet. "
+    "Not read yet: a lock flag for roster cells (a cell with no name plate is spoken "
+    "Locked; no availability field was found in the grid context or name tables). "
     "The sides are inferred from the lock-on target; that rule is verified in Free "
     "Battle, Training and a live story battle. When the derived "
     "player pair reads empty (no health and no position) while the other pair is "

@@ -5887,3 +5887,140 @@ trees.
 - Gates: `scripts/dbztt-adapter-test.sh` 476 checks 0 failed; test-strength floor 474;
   speech audit 16 files 0 violations; gen-android-library --check ok.
 
+## Field-position follow-up card (2026-12-25): position and heading from the player entity
+
+- Switched `Core/dbztt_adapter.cpp` from the old `0x08B6A08C` triple to the validated
+  world-manager player entity (`R32(R32(0x08AEF73C)+0x78)` -> vtable `0x08AEA6C0` ->
+  position `+0x14/+0x18/+0x1C`, bounded by `WorldTriple`). `ReadSnapshot` now calls
+  `ReadPlayerPos` for `posOk/px/py/pz`; fieldLive = field screen layer vtable AND the
+  entity chain. Every broken link (missing world manager/player pointer, wrong vtable,
+  NaN, camera constant, transition garbage, altitude bound) fails closed to
+  `Dragon Walker. Position unreadable.`
+- Removed the duplicate old-triple heading tracker (`g_fld*`): the single entity
+  tracker (`g_ent*`, `UpdateEntityHeading`) now feeds both the spoken heading and the
+  cue snapshot's relative bearing. `ResetFieldTracker` just resets that tracker.
+- Pause / See-a-Map honesty: the player entity stays valid on both overlays (the old
+  triple goes garbage there, but it also fails intermittently while flying, so triple
+  garbage was never a pause signal). The adapter now speaks the true frozen position
+  with HUD and objective intact and the heading ages out to stale; the overlays remain
+  unidentified by any RAM flag (documented limit). The HUD/objective readers were not
+  touched.
+- DumpState field LOG line is now `DBZTT field player=X Y Z entityOk=N legacy
+  0x08B6A08C=... alt 0x08B69E0C=...` — the old triples stay as diagnostics only.
+- Tests: `setFieldPos` now plants the entity chain; added checks for a valid entity
+  without the field layer, each chain link failing closed, a plausible legacy triple
+  with no entity, garbage legacy triple with a valid entity, pause/map speaking the
+  true position, and the new dump line. Host suite 487 checks 0 failed; test-strength
+  floor raised to 485 (485 sites); speech audit 0 violations.
+- Live proof over the archived PPSSPP dumps (real adapter): d4_field -> `Position X 930,
+  Y 0, Z 950. Not moving. Health 30000 of 30000. Ki 200 of 200. Senzu 2. Union stock 0.
+  Objective 716 units east-southeast.` (legacy triple 1664,-23,1180 ignored); d5_pause
+  and d6_map -> the same true line while their legacy triple is garbage (0,0,-2.3e18);
+  d8_fly -> `Position X 1232, Y 0, Z 950. ... Objective 440 units east-southeast.`
+  (entity 1231.5,0,950; legacy triple 1550,-5,1190); sequence d7_fly -> d8_fly speaks
+  `Moving east.`; sequence live_c1 -> live_c2 -> live_c3 speaks `Moving east.` on c2
+  while c2/c3's legacy triple is (0,1592,50944) and the cue snapshot still gives
+  440/120.7 -> 263/58.9 -> 136/273.8.
+- Remaining limits: pause/map overlays not separately identifiable in RAM; objective
+  bearing still spoken on WhereAmI/Status only; DW_TEAM still has no numeric feed; no
+  cue field for timer/ki-low lines.
+
+
+
+## 2026-12-25 — remaining menus and input (card t_5b432bfc)
+
+Chronological note of what was found live, what was retracted, and what stays open.
+Full narrative and verification table: `docs/research/dbztt-menus.md` (end section).
+
+- MAP SELECT values: `fc+0xAC` Time Limit, `fc+0xB0` Music (title = msg 540+idx),
+  `fc+0xB4`/`+0xB8` Senzu A/B, live in flow modes 8/9/10/11. The earlier "no clean
+  candidate" negative was a search without a before/after value diff.
+- Dragon Walker chapter select: layer `0x08AEE090`, ctx `0x08AEDEA8`, chapter number
+  `ctx+0xC0` (1..31), title id `ctx+0xCC` (22000..22030). One row on the measured save.
+- LOBBY summary slots: the decompiled `FUN_08a0e210` layout was for the layer
+  `0x08A745F0` (a different class); the Free Battle LOBBY slots are at
+  `layer+0xBC+i*0x6C` and variants at `layer+0x26C+i*0x18+4`. A first cut reused
+  `ReadU16Ascii` (node+4) on the raw UTF-16 name and spoke "player 11111111" for a
+  10-character name — fixed and host-tested with the full name.
+- Battle tutorial pages: same object class (`0x08A762A8`) behind `DIALOG_PTR` while
+  `TUT_PTR` is 0; page index +0x390, count +0x384 (About Battle, bodies 51..58, 8 pages).
+- Pause list length: `ui+0x7C8` = 4 (Free Battle) / 3 (story) / 6 (Training).
+- Player name entry: the grid is PPSSPP's HLE PSP system OSK; the game buffer
+  (`ctx+0x12C`) tracks keys live. RETRACTION: `+0x134` (= +0xF4 from the older note) is
+  the field MAX LENGTH (10), not the text length — after a live Delete the buffer held
+  8 characters while `+0x134` stayed 10, typing returned it to 10, and a key press at 10
+  did nothing. The reader now scans the buffer to its NUL. The cursor is host-side, so
+  grid keys are echoed from the pad using a 4-row table (the shared `osk_echo.h` Latin
+  grid has 5 rows and this field's input type hides the symbol row).
+- System message dialog: `DIALOG_PTR` vtable `0x08A75898`, title id +0x80, body id +0x84
+  (434/431 for the WLAN-off error). Now spoken as `Message. ...`.
+- Multiplayer: with PPSSPP `EnableWlan = True` the mode IS enterable (Select Room,
+  Create New Room, Room waiting screen); joining needs a peer. Those three screens are
+  unmapped (silent, no wrong speech). The earlier "not reachable in single-instance
+  emulation" negative is replaced by this scoped one (reached, not mapped; join needs a
+  peer).
+- Still open: locked-roster lock flag (none found), first-run name confirm prompt (not
+  reached; needs an empty save), Option menu rows (unmapped), multiplayer room screens
+  (dumps kept), Customize-flow Select Form/Color (refuse; read only in the battle flows).
+- Gates: host suite 544 checks 0 failed; test-strength floor 542; speech audit 0
+  violations; Android library regenerated; live proof over the dumped screens.
+
+## 2026-12-25 — story remainders: narration speaker, multi-objective, line counts, popup pages (card t_dd3dbb22)
+
+Chronological note. Full narrative and exact scoped negatives: `docs/research/dbztt-story.md`
+(end section, dated 2026-12-25 story remainders); memory map: `docs/design/dbztt-memory.md`.
+
+- **Narration speaker — scoped negative (decompiled).** The narration class (vtable
+  0x08AEE2F8/0x08AEF150) has no name field: ctor `FUN_08ae5264`, `FUN_08ae547c` sets only
+  `+0x94` (capacity 8); renderer `FUN_08ae5e00` reads count `+0x98` and ids `+0x74+k*4`
+  (up to `+0x90`) and draws them alone. The dialogue class (0x08AED040; ctor `FUN_08acc478`)
+  is the one with a name id `+0x90` and line `+0x94`, drawn by `FUN_08acdb94` (the earlier
+  note's `0x08acd800` is inside the neighbouring `FUN_08acd574` in Ghidra's function view).
+  Message records are plain strings: `FUN_0883ee74` maps id -> offset table -> UTF-16LE, no
+  speaker field. Live `d2.bin` narration page (count 3, ids 10907/10908/10909) reads
+  `node+0x90 = 0`, `node+0x94 = 0`. No reader change; narration stays speaker-less.
+- **RETRACTION of the 0..3 narration limit.** The ctor's `+0x94` is capacity 8 and the
+  renderer loops `count`; "ids only at +0x74/+0x78/+0x7C" was measured pages, not the
+  field's size. The reader now accepts 1..8 ids at `+0x74..+0x90` and refuses > 8.
+- **Multi-objective " then " join — scoped negative for the measured save.** The story VM
+  record stream (parse forward from 0x08ffa038 in `d2.bin`: 5,762 records, end 0x09006108)
+  shows mission natives 0x10014 (add) / 0x10015 (remove) strictly alternating for 66, 67,
+  68, 69 (and 96 later), never two ADDs before a REM, so no chapter 1 mission has two live
+  objectives. Missions tried live: 66, 67, 68. Chapter select lists only chapter 1, so a
+  later multi-entry mission is not reachable here. The list is packed by the game (add fills
+  the first empty byte, `FUN_08a8253c` compacts on remove); a gapped pack now refuses as
+  "Mission text not readable." (host-tested).
+- **"Line N of M" hardened.** A candidate id must be preceded by the VM push-record header
+  `00 0C 01 00`. That kills the four spurious runs the old scan produced in
+  `probe_chapter.bin`. Every run containing the id must agree on (N, M) (two resident script
+  copies agree; conflicting blocks or >16 runs refuse); a single validated push gives no
+  number; the cache stores hit/first/last record anchors and re-validates them each call so
+  a reloaded chapter or moved copy renumbers. Live `d2.bin` -> "Story scene, line 1 of 156."
+  Non-consecutive scenes (Turtle talk) stay per contiguous push run; no total invented.
+- **Other "About ..." pages: page-list popup class 0x08A75AD8 READ at DIALOG_PTR.** EBOOT
+  ctor `FUN_08a2ebfc`, page fill `FUN_08a2f7cc` (8 records at +0x8B0 stride 0x1C: +0 title
+  id, +4 body id; index +0x89C, count +0x8AC), inline body copy `FUN_08a2f264`, draw
+  `FUN_08a2fc3c`. Live dump `tutmenu_full.bin` (22:10, same instant as screenshot
+  `shots/ch_details.png`) has count 3, page 0, title 142 "About Trial Adventure", bodies
+  143/144/145. Rebuilt adapter over the dump: "Tutorial: About Trial Adventure. Many Trial
+  Adventures await you on the stage. Page 1 of 3." The object sits at `layer+0x10` on the
+  chapter select layer (0x08AEE090) and in DIALOG_PTR while active; the same class is the
+  boot autosave notice's active layer (layer+0x40 == 0x08A75AD8), so the adapter claims it
+  only at DIALOG_PTR with 1..8 valid pages. Page 2/3 advance host-tested; not re-triggered
+  live (the save has the popup already dismissed; the live chapter select object is count 0).
+- **Dropped text, scoped negatives.** Trial Adventure details reward list (live dump
+  `story_trial_details.bin`, screenshot `shots/trial_details.png`: "Trial Adventure",
+  rows "Cleared a stage" (id 201) and "Obtained Item" (id 171)): no live widget/row array
+  holding the current list was identified; the reader speaks only the chapter-select line
+  there. Story-battle result narrative: no result-screen dump this session; the result
+  record is read and ids 2254..2261 near "Mission accomplished." are story dialogue lines,
+  not result text.
+- **Live session.** PPSSPP 1.20.4 (launched through a scheduled task in console session 1
+  so the watcher could screenshot), save loaded and driven to the Dragon Walker chapter
+  select and its Trial Adventure details panel; fresh live dumps `story_trial_details.bin`
+  plus screenshots. `DATA.BIN` was rewritten by the game during the run and restored from
+  `DATA.BIN.bak` (sha1 909e599f...) afterwards; PPSSPP stopped and the temporary task
+  removed.
+- **Gates.** Host suite 567 checks 0 failed (`scripts/dbztt-adapter-test.sh`); test-strength
+  floor raised (565 sites); speech audit 0 violations; Android library check matches a
+  regenerated file (unchanged registry); live proof over the archived and fresh dumps.

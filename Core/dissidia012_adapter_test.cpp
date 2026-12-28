@@ -27,9 +27,10 @@ static std::vector<std::string> qsaid; static void qspk(void*,const char*s,bool,
 static std::string g_dirs; static int g_dirsFull=0;
 static uint32_t lsaves(void*,char*b,uint32_t cap){ if(g_dirsFull){ memset(b,'A',cap-1); b[cap-1]=0; return cap-1; } uint32_t n=(uint32_t)std::min<size_t>(g_dirs.size(),cap-1); memcpy(b,g_dirs.data(),n); b[n]=0; return n; }
 static uint32_t g_padHeld=0; static void ppad(void*,uint32_t* held,uint32_t* pressed){ if(held) *held=g_padHeld; if(pressed) *pressed=0; }
+static bool g_udlg=false; static bool udlg(void*){ return g_udlg; }
 static void setfp(){ ram[0x08871e28]=1007028381u; ram[0x08871e2c]=3301742380u; ram[0x088a9dec]=2946826240u; ram[0x088a9df0]=16797733u; ram[0x088d75f4]=2947547136u; ram[0x088d75f8]=2947612676u; }
 int main(){
-  oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;
+  oga::Host h={}; h.read8=r8;h.read16=r16;h.read32=r32;h.speak=spk;h.log=lg;h.utility_dialog=udlg;
   const oga::Adapter*a=&oga::kDissidia012;
   CHECK(!strcmp(a->game_code,"ULUS10566"),"game code");
   CHECK(oga::find_by_game_code("ULUS10566")==a,"registry");
@@ -1535,8 +1536,10 @@ int main(){
     ram[CP]=256; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","256 points allowed");
     ram[CP]=4;
     ram[GM]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","no gates");
-    ram[GM]=33; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","gate count bound");
-    ram[GM]=32; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","32 gates allowed");
+    ram[GM]=65; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","gate count bound");
+    ram[GM]=64; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","64 gates allowed");
+    // Scenario 013's Prologue field reads 33 entries; the old bound of 32 dropped every gateway.
+    ram[GM]=33; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateways: 40 units left, 60 units ahead.","33 gates allowed (Scenario 013 field)");
     ram[GM]=2; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","gate count read");
     ram[GM]=4;
     for (uint32_t bad : {0x095d7702u, 0x07000000u}) {   // a gate list that would read, at a bad address
@@ -1606,6 +1609,30 @@ int main(){
       W(way,"routes: the mesh again");
       ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0;
       a->command(oga::Command::WhereAmI); CHECK(said.back()==flat,"routes: mesh gone");
+      { // Ground height (addendum 150 A): a two-tier grid. Lower ground at y 0, an upper
+        // plateau at y 3 over x 40..150, z 40..75 between her (58, 20) and the gate (58, 80).
+        // The height-unaware grid walked straight across the plateau; the height-aware one
+        // must go round it through the lower west corridor (x < 40).
+        const uint32_t HD=0x09653000u, PS=0x09654000u, FC=0x09655000u;
+        auto P=[&](int i,float x,float y,float z){ ram[PS+16*i]=F(x); ram[PS+16*i+4]=F(y); ram[PS+16*i+8]=F(z); ram[PS+16*i+12]=F(1); };
+        auto Q=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+        P(0,0,0,0); P(1,150,0,0); P(2,150,0,40); P(3,0,0,40);
+        P(4,40,0,40); P(5,40,3,40); P(6,150,3,40); P(7,150,3,75); P(8,40,3,75);
+        P(9,40,0,75); P(10,150,0,75); P(11,40,0,100); P(12,0,0,100); P(13,150,0,100);
+        Q(0,0x2d00,2,{0,1,2,3}); Q(1,0x2d00,2,{3,4,11,12}); Q(2,0x2d00,2,{5,6,7,8}); Q(3,0x2d00,2,{9,10,13,11});
+        ram[HD+0x10]=F(0); ram[HD+0x18]=F(0); ram[HD+0x1c]=F(150); ram[HD+0x24]=F(100); ram[HD+0x34]=14; ram[HD+0x40]=4;
+        ram[WM+4]=HD; ram[WM+8]=PS; ram[WM+0x14]=FC;
+        ram[GM]=1; pt(1,58,80);
+        a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="On the field. Position 58, 20. Gateway: 81 units on foot: ahead left 28 units, then bear right.","height: the route goes round the cliff, not over it");
+        // A gate on the plateau above her: no step from y 0 to y 3 is allowed.
+        pt(1,58,60); a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="On the field. Position 58, 20. Gateway: 40 units ahead, no way on foot.","height: the tier above is no way on foot");
+        // A NaN height leaves its ground faces unreadable, so the lower corridor shuts.
+        P(4,40,NAN,40); ram[HD+0x40]=6; pt(1,58,80); a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead, no way on foot.","height: a NaN height leaves the ground shut");
+        ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0; ram[GM]=4;
+      }
     }
     pt(3,18,NAN); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN point skipped");
     pt(3,NAN,20); a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 60 units ahead.","NaN X skipped");
@@ -1693,7 +1720,8 @@ int main(){
         auto prompt=[&](uint32_t o){ ram[IC]=o?0x09700000u:0; ram[TG]=o; };
         auto box=[&](bool up){ ram[C+0x744]=up?V:0; ram[V+0x5bc]=V; ram[V+8]=0x09b40000u; };
         auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
-        auto away=[&](){ prompt(0); frames(30); };
+        // Stepping away means she moved: the re-arm waits for her to leave where the prompt was spoken.
+        auto away=[&](){ prompt(0); frames(30); at(61.5f); a->on_frame(); at(58); a->on_frame(); };
         at(58); a->on_frame();
         k=said.size(); prompt(KA); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Talk to Kain: Cross.","talk prompt names Kain");
         a->on_frame(); CHECK(said.size()==k+1,"talk prompt no repeat");
@@ -1702,6 +1730,9 @@ int main(){
         k=said.size(); prompt(0); frames(8); box(true); frames(100); box(false); frames(2); prompt(KA); a->on_frame(); CHECK(said.size()==k,"prompt back after a talk box: quiet");
         prompt(0); frames(29); box(true); frames(5); box(false); frames(29); prompt(KA); a->on_frame(); CHECK(said.size()==k,"a box restarts the half second");
         prompt(0); frames(29); prompt(KA); a->on_frame(); CHECK(said.size()==k,"back inside half a second: quiet");
+        // A following assistant's prompt flickers off for a moment as it walks: the same
+        // person back while she has not moved stays quiet (measured with Cloud on Chapter 3's field).
+        prompt(0); frames(40); prompt(KA); a->on_frame(); CHECK(said.size()==k,"same person, prompt flickered off in place: quiet");
         away(); prompt(KA); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Talk to Kain: Cross.","walked away and back: spoken again");
         prompt(LA); a->on_frame(); CHECK(said.size()==k+2 && said.back()=="Talk to Laguna: Cross.","another person: Laguna");
         prompt(YU); a->on_frame(); CHECK(said.size()==k+3 && said.back()=="Talk to Yuna: Cross.","Yuna");
@@ -1796,13 +1827,13 @@ int main(){
     if(said.back()!="On the field. Position 58, 20. Gateway: 5 units ahead. Orbs: 10 units ahead, 26 units ahead right.") printf("ORBSAID=[%s]\n",said.back().c_str());
     CHECK(said.back()=="On the field. Position 58, 20. Gateway: 5 units ahead. Orbs: 10 units ahead, 26 units ahead right.","field: orbs covered with gateways");
     a->command(oga::Command::Guide);
-    CHECK(said.back()=="Gateway, 5 units ahead.","guide: nearest target first");
+    CHECK(said.back()=="Gateway, 5 units ahead.","guide: first press selects the gateway");
     a->command(oga::Command::Guide);
-    CHECK(said.back()=="Orb, 10 units ahead.","guide: steps to the nearest orb");
+    CHECK(said.back()=="Orb 1 of 2, 10 units ahead.","guide: steps to the nearest orb");
     { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs);
       CHECK(r && cs.field && cs.kind==4 && fabsf(cs.dist-10.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f && cs.heading_live,"beacon: orb bearing, distance and kind"); }
     a->command(oga::Command::Guide);
-    CHECK(said.back()=="Orb, 26 units ahead right.","guide: next orb");
+    CHECK(said.back()=="Orb 2 of 2, 26 units ahead right.","guide: next orb");
     { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.bearing_deg-32.5f)<1.0f,"beacon: right is positive bearing"); }
     a->command(oga::Command::Guide); CHECK(said.back()=="Gateway, 5 units ahead.","guide: cycles");
     ram[PV]=0; { oga::CueSnapshot cs; a->command(oga::Command::Guide); CHECK(said.back()=="Gateway, 5 units ahead.","guide: list without orbs still steps"); }
@@ -1810,7 +1841,298 @@ int main(){
     { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"beacon: silent with no selection"); }
     ram[SP]=F(1.0f); for(int i=0;i<95;i++) a->on_frame(); a->command(oga::Command::Guide);
     if(said.back()!="No position for the beacon.") printf("GUIDESTSAID=[%s]\n",said.back().c_str()); CHECK(said.back()=="No position for the beacon.","guide: refuses on an untrusted position");
-    ram[SP]=0; ram[C2+0x68]=0; row(0x30,58,20); row(0x80,58,20); a->on_frame();
+    ram[SP]=0; ram[C2+0x68]=2; row(0x30,58,20); row(0x80,58,20); a->on_frame();
+    { // Guide routes on foot round the mesh's obstacles, and the ahead-obstacle warning.
+      const uint32_t GM2=0x09660000u, PT2=0x09661000u, CP2=0x09661800u;
+      const uint32_t HD=0x09662000u, PS=0x09663000u, FC=0x09664000u;
+      const uint32_t PV2=0x09665000u, LST2=0x09666000u, NPC=0x09667000u;
+      ram[C2+0x88]=GM2; ram[GM2]=1; ram[GM2+4]=0x09668000u; ram[GM2+8]=0x09668100u;
+      ram[0x09668000u+4]=0; ram[0x09668100u+2]=1;
+      ram[WM+0x210]=0xFFFFFFFFu; ram[WM+0x6c]=PT2; ram[WM+0x58]=CP2; ram[CP2]=4;
+      auto pt2=[&](int i,float x,float z){ ram[PT2+0x3c*i+0x24]=F(x); ram[PT2+0x3c*i+0x2c]=F(z); };
+      pt2(1,58,80);
+      auto P=[&](int i,float x,float z){ ram[PS+16*i]=F(x); ram[PS+16*i+4]=0; ram[PS+16*i+8]=F(z); ram[PS+16*i+12]=F(1); };
+      auto Q=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+      P(0,0,0); P(1,150,0); P(2,150,40); P(3,0,40); P(4,30,40); P(5,30,44); P(6,0,44); P(7,150,44); P(8,150,100); P(9,0,100);
+      Q(0,0x2d00,2,{0,1,2,3}); Q(1,0x2d05,2,{3,4,5,6}); Q(2,0x0c00,2,{4,2,7,5}); Q(3,0x2d00,1,{6,7,8}); Q(4,0x2d00,1,{6,9,8});
+      ram[HD+0x10]=F(0); ram[HD+0x18]=F(0); ram[HD+0x1c]=F(150); ram[HD+0x24]=F(100); ram[HD+0x34]=10; ram[HD+0x40]=5;
+      uint32_t nf=5; auto bump=[&](){ ram[HD+0x40]=++nf; };
+      ram[WM+4]=HD; ram[WM+8]=PS; ram[WM+0x14]=FC;
+      ram[0x089d83b0]=0; ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[SP]=0;
+      row(0x80,58,20); row(0x30,58,20); ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0;
+      auto reset=[&](){ ram[C2+0x6d0]=0; a->on_frame(); ram[C2+0x6d0]=PL; row(0x80,58.5f,20); row(0x30,58.5f,20); a->on_frame(); row(0x80,58,20); row(0x30,58,20); a->on_frame(); a->command(oga::Command::Guide); };
+      const std::string bend="Gateway, 86 units on foot: ahead left 35 units, then bear right.";
+      // The wall across the way, the gap at its west end: a bent route like Where Am I's.
+      reset();
+      if(said.back()!=bend) printf("GUIDE-BEND=[%s]\n",said.back().c_str());
+      CHECK(said.back()==bend,"guide route: round the wall's end, a bend");
+      { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs);
+        if(!(r && cs.field && cs.kind==2 && fabsf(cs.dist-86.0f)<1.0f && cs.bearing_deg<-22.0f && cs.bearing_deg>-68.0f))
+          printf("BEACON-BEND dist=%.2f bearing=%.2f kind=%d r=%d\n",cs.dist,cs.bearing_deg,cs.kind,(int)r);
+        CHECK(r && cs.field && cs.kind==2 && fabsf(cs.dist-86.0f)<1.0f && cs.bearing_deg<-22.0f && cs.bearing_deg>-68.0f,"beacon: bearing along the first stretch, distance the route");
+      }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()==bend,"guide route: cycling the sole target repeats it");
+      // A gap shut by a bad point number: unreachable, straight line plus the warning.
+      ram[FC+24+8]=10; bump();
+      reset();
+      if(said.back()!="Gateway, 60 units ahead, no way on foot.") printf("GUIDE-SHUT=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 60 units ahead, no way on foot.","guide route: gap shut, no way on foot");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs);
+        CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-60.0f)<1.0f && fabsf(cs.bearing_deg)<1.0f,"beacon: unreachable target falls back to the straight line"); }
+      ram[FC+24+8]=3; bump();
+      // Water and cliff face kinds are obstacles just as a mountain face is.
+      for (auto kv : std::vector<std::pair<uint32_t,const char*>>{{0x0100,"water"},{0x0d00,"cliff"}}) {
+        ram[FC+24*2]=kv.first; bump(); reset();
+        if(said.back()!=bend) printf("GUIDE-%s=[%s]\n",kv.second,said.back().c_str());
+        CHECK(said.back()==bend,kv.second);
+      }
+      ram[FC+24*2]=0x2d00; bump(); reset();
+      CHECK(said.back()=="Gateway, 60 units ahead.","guide route: wall made ground, compact straight line");
+      ram[FC+24*2]=0x0c00; bump(); reset();
+      CHECK(said.back()==bend,"guide route: wall again");
+      // A full-width wall: no way round, unreachable.
+      ram[FC+24*1]=0x0c00; bump(); reset();
+      if(said.back()!="Gateway, 60 units ahead, no way on foot.") printf("GUIDE-FULL=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 60 units ahead, no way on foot.","guide route: wall spanning the map, no way on foot");
+      ram[FC+24*1]=0x2d05; bump();
+      // A target inside the wall snaps to the nearest walkable cell before it.
+      pt2(1,60,40.5f); reset();
+      if(said.back()!="Gateway, 20 units ahead.") printf("GUIDE-INSIDE=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 20 units ahead.","guide route: a target inside the wall snaps to the ground before it");
+      // A target just off the mesh snaps too; one beyond the snap is unreachable.
+      pt2(1,152,20); reset();
+      if(said.back()!="Gateway, 92 units right.") printf("GUIDE-OFFSNAP=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 92 units right.","guide route: a target just off the mesh snaps to the nearest ground");
+      pt2(1,160,50); reset();
+      if(said.back()!="Gateway, 106 units right, no way on foot.") printf("GUIDE-OFF=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 106 units right, no way on foot.","guide route: a target far off the mesh is no way on foot");
+      // A bad header and a missing mesh fail closed to the straight line.
+      pt2(1,58,80); reset(); CHECK(said.back()==bend,"guide route: restored gate again");
+      ram[HD+0x40]=20001; reset();
+      CHECK(said.back()=="Gateway, 60 units ahead.","guide route: too many faces, straight line");
+      ram[HD+0x40]=nf;
+      { uint32_t keep=ram[WM+4]; ram[WM+4]=0; reset(); CHECK(said.back()=="Gateway, 60 units ahead.","guide route: no mesh, straight line"); ram[WM+4]=keep; }
+      reset(); CHECK(said.back()==bend,"guide route: mesh back, route again");
+      // The target moving invalidates the route cache even with the mesh unchanged.
+      pt2(1,58,30); reset();
+      if(said.back()!="Gateway, 10 units ahead.") printf("GUIDE-MOVE=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway, 10 units ahead.","guide route: a moved target re-routes");
+      // Orbs route the same way: behind the wall, and inside it (snapped).
+      pt2(1,58,80); ram[GM2]=0;
+      ram[0x089d83b0]=PV2; ram[PV2]=LST2; ram[LST2+4]=1;
+      { uint32_t r=LST2+8; ram[r]=9; ram[r+4]=1; ram[r+6]=2; ram[r+0x10]=F(58); ram[r+0x14]=F(80); }
+      reset();
+      if(said.back()!="Orb, 86 units on foot: ahead left 35 units, then bear right.") printf("GUIDE-ORB=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Orb, 86 units on foot: ahead left 35 units, then bear right.","guide route: orb target routes round the wall");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs);
+        CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-86.0f)<1.0f && cs.bearing_deg<-22.0f && cs.bearing_deg>-68.0f,"beacon: orb follows its route, kind 4"); }
+      ram[LST2+8+0x10]=F(60); ram[LST2+8+0x14]=F(40.5f); reset();
+      if(said.back()!="Orb, 20 units ahead.") printf("GUIDE-ORBINSIDE=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Orb, 20 units ahead.","guide route: an orb inside the wall snaps to the ground before it");
+      ram[0x089d83b0]=0;
+      // A field NPC exposed by the talk prompt is a target too, routed like the rest.
+      ram[GM2]=0;
+      ram[0x08b833a0]=0x09700000u; ram[0x08b833a4]=NPC;
+      ram[NPC+0x80]=F(58); ram[NPC+0x84]=F(0); ram[NPC+0x88]=F(80); ram[NPC+0x8c]=F(1);
+      reset();
+      if(said.back()!="Someone, 86 units on foot: ahead left 35 units, then bear right.") printf("GUIDE-NPC=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Someone, 86 units on foot: ahead left 35 units, then bear right.","guide route: talk-prompt NPC target routes round the wall");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs);
+        CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-86.0f)<1.0f,"beacon: NPC target is an interactable along its route"); }
+      ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[NPC+0x80]=0; ram[NPC+0x88]=0; ram[NPC+0x8c]=0;
+      // Route-metric order (t_5cc5a062): the gateway nearest by straight line (60) is farther
+      // on foot (86) than one 42 away on open ground, so the cycle puts the 42 gateway first.
+      pt2(2,100,20); ram[GM2]=2;
+      ram[0x09668200u+4]=0; ram[0x09668300u+2]=2; ram[GM2+0x14+4]=0x09668200u; ram[GM2+0x14+8]=0x09668300u;
+      reset();
+      if(said.back()!="Gateway 1 of 2, 42 units right.") printf("GUIDE-ORDER=[%s]\n",said.back().c_str());
+      CHECK(said.back()=="Gateway 1 of 2, 42 units right.","guide order: nearest on foot comes first, not nearest straight line");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-42.0f)<1.0f && fabsf(cs.bearing_deg-90.0f)<1.0f,"guide order: beacon on the nearest-on-foot gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 86 units on foot: ahead left 35 units, then bear right.","guide order: the farther-on-foot gateway follows");
+      ram[GM2]=0; ram[GM2+0x14+4]=0; ram[GM2+0x14+8]=0; ram[0x09668200u+4]=0; ram[0x09668300u+2]=0;
+      // Ahead-obstacle warning: walking at the wall says "Wall ahead." before the bump cue.
+      ram[GM2]=0; ram[C2+0x68]=2; ram[SP]=F(1.0f); row(0x80,60,36); row(0x30,60,36); a->on_frame();
+      { int gotwall=0; float pz=36.0f; int ph=0;
+        for(int i=0;i<20;i++){ if((ph++&1)){ pz+=0.28f; row(0x80,60,pz); row(0x30,60,pz); } a->on_frame(); oga::CueSnapshot cs; if(a->cue_snapshot(&cs) && cs.wall_bump) gotwall++; }
+        if(said.back()!="Wall ahead.") printf("GUIDE-WALL=[%s]\n",said.back().c_str());
+        CHECK(said.back()=="Wall ahead.","ahead obstacle: walking at the wall warns before the wall bump");
+        CHECK(gotwall==0,"ahead obstacle: the wall warning is not the bump cue");
+      }
+      for(int i=0;i<6;i++) a->on_frame();   // stop: the warning re-arms
+      row(0x80,60,36); row(0x30,60,36); a->on_frame();
+      { float pz=36.0f; int ph=0;
+        for(int i=0;i<10;i++){ if((ph++&1)){ pz+=0.28f; row(0x80,60,pz); row(0x30,60,pz); } a->on_frame(); }
+        CHECK(said.back()=="Wall ahead.","ahead obstacle: after stopping, the warning says again");
+      }
+      for(int i=0;i<6;i++) a->on_frame();
+      // A cliff: a two-tier mesh with a ground tier 3 units up ahead of her.
+      { const uint32_t HD3=0x09669000u, PS3=0x0966a000u, FC3=0x0966b000u;
+        auto P3=[&](int i,float x,float y,float z){ ram[PS3+16*i]=F(x); ram[PS3+16*i+4]=F(y); ram[PS3+16*i+8]=F(z); ram[PS3+16*i+12]=F(1); };
+        auto Q3=[&](int f,uint32_t flags,int shape,std::vector<int> v){ uint32_t A=FC3+24*f; ram[A]=flags; ram[A+4]=shape; for(size_t j=0;j<v.size();j++) ram[A+8+2*(uint32_t)j]=(uint32_t)v[j]; };
+        P3(0,0,0,0); P3(1,100,0,0); P3(2,100,0,40); P3(3,0,0,40); P3(4,0,3,40); P3(5,100,3,40); P3(6,100,3,100); P3(7,0,3,100);
+        Q3(0,0x2d00,2,{0,1,2,3}); Q3(1,0x2d00,2,{4,5,6,7});
+        ram[HD3+0x10]=F(0); ram[HD3+0x18]=F(0); ram[HD3+0x1c]=F(100); ram[HD3+0x24]=F(100); ram[HD3+0x34]=8; ram[HD3+0x40]=2;
+        ram[WM+4]=HD3; ram[WM+8]=PS3; ram[WM+0x14]=FC3;
+        row(0x80,50,36); row(0x30,50,36); a->on_frame();
+        float pz=36.0f; int ph=0;
+        for(int i=0;i<12;i++){ if((ph++&1)){ pz+=0.28f; row(0x80,50,pz); row(0x30,50,pz); } a->on_frame(); }
+        if(said.back()!="Cliff ahead.") printf("GUIDE-CLIFF=[%s]\n",said.back().c_str());
+        CHECK(said.back()=="Cliff ahead.","ahead obstacle: a height step ahead is a cliff");
+        for(int i=0;i<6;i++) a->on_frame();
+        // The map's edge: walking off the mesh's bounds.
+        row(0x80,50,2.5f); row(0x30,50,2.5f); a->on_frame();
+        pz=2.5f; ph=0;
+        for(int i=0;i<12;i++){ if((ph++&1)){ pz-=0.28f; row(0x80,50,pz); row(0x30,50,pz); } a->on_frame(); }
+        if(said.back()!="Map edge ahead.") printf("GUIDE-EDGE=[%s]\n",said.back().c_str());
+        CHECK(said.back()=="Map edge ahead.","ahead obstacle: leaving the mesh's bounds is the map edge");
+        for(int i=0;i<6;i++) a->on_frame();
+      }
+      ram[SP]=0; ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0; ram[GM2]=0; ram[0x089d83b0]=0;
+      ram[0x08b833a0]=0; ram[0x08b833a4]=0;
+      ram[C2+0x6d0]=PL; row(0x80,58,20); row(0x30,58,20); ram[C2+0x68]=0; a->on_frame();
+    }
+    // R3 Guide cycle (t_5cc5a062): the nearest gateway first, then the other gateways, then
+    // orbs nearest first, then the talk-prompt NPC; the selection is pinned by identity
+    // across a re-sort, advances to its successor when the target vanishes, wraps, and dies
+    // when the field is left, a non-walking state is entered or the map changes.
+    { const uint32_t G3=0x09670000u, PT3=0x09672000u, CP3=0x09672800u, PV3=0x09673000u, LST3=0x09673100u;
+      const uint32_t A0=0x09673a00u, B0=0x09673b00u, A1=0x09673a10u, B1=0x09673b10u, NPC3=0x09673c00u;
+      ram[0x08b834f4]=0;   // no pak: the targets are unnamed
+      ram[0x089d83b0]=PV3; ram[PV3]=LST3; ram[LST3+4]=2;
+      auto pr3=[&](int i,int id,int kind,float x,float z){ uint32_t r=LST3+8+0x2c*i; ram[r]=(uint16_t)id; ram[r+4]=1; ram[r+6]=(uint16_t)kind; ram[r+0x10]=F(x); ram[r+0x14]=F(z); };
+      pr3(0,9,2,58,12); pr3(1,10,2,58,16);      // orbs: id 9 is 8 behind, id 10 is 4 behind
+      ram[C2+0x88]=G3; ram[G3]=2;
+      ram[G3+4]=A0; ram[G3+8]=B0; ram[G3+0x14+4]=A1; ram[G3+0x14+8]=B1;
+      ram[A0+4]=7; ram[B0+2]=0; ram[A1+4]=3; ram[B1+2]=1;
+      ram[WM+0x210]=0xFFFFFFFFu; ram[WM+0x6c]=PT3; ram[WM+0x58]=CP3; ram[CP3]=2;
+      ram[PT3+0x24]=F(58); ram[PT3+0x2c]=F(30);             // key 3: 10 ahead
+      ram[PT3+0x3c+0x24]=F(58); ram[PT3+0x3c+0x2c]=F(26);   // key 7: 6 ahead
+      ram[WM+4]=0; ram[WM+8]=0; ram[WM+0x14]=0;             // no mesh: straight lines
+      ram[0x08b833a0]=0x09700000u; ram[0x08b833a4]=NPC3;    // talk prompt over an NPC
+      ram[NPC3+0x80]=F(58); ram[NPC3+0x84]=F(0); ram[NPC3+0x88]=F(22); ram[NPC3+0x8c]=F(1);
+      for(uint32_t i=0;i<12;i++) ram[NPC3+0x4cc+i]=0;
+      ram[CAM]=F(1); ram[CAM+4]=0; ram[CAM+8]=0; ram[SP]=0; ram[C2+0x68]=2;
+      row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide cycle: first press is the nearest gateway");
+      { oga::CueSnapshot cs; bool r=a->cue_snapshot(&cs); CHECK(r && cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f,"guide cycle: gateway beacon is kind 2 with its bearing"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide cycle: then the next gateway");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-10.0f)<0.1f,"guide cycle: beacon follows the second gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide cycle: then orbs nearest first");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-4.0f)<0.1f && fabsf(fabsf(cs.bearing_deg)-180.0f)<1.0f,"guide cycle: orb beacon is kind 4, behind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 2 of 2, 8 units behind.","guide cycle: next orb");
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Someone, 2 units ahead.","guide cycle: then the talk-prompt NPC");
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-2.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f,"guide cycle: NPC is kind 4 with its bearing"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide cycle: wraps to the first gateway");
+      // Identity pin: move so the gateways re-sort; the beacon keeps the chosen one and the
+      // next press steps on from ITS new place, not from the old index.
+      row(0x80,58,34); row(0x30,58,34); a->on_frame();
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-8.0f)<0.1f && fabsf(fabsf(cs.bearing_deg)-180.0f)<1.0f,"guide pin: beacon stays on the chosen gateway after a re-sort"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 18 units behind.","guide pin: the next press steps from the chosen gateway's new place");
+      // The same for an orb: move so the two orbs swap order; the chosen orb stays selected.
+      row(0x80,58,10); row(0x30,58,10); a->on_frame();
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-6.0f)<0.1f && fabsf(cs.bearing_deg)<1.0f,"guide pin: beacon stays on the chosen orb after a re-sort"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Someone, 12 units ahead.","guide pin: the next press steps from the chosen orb's new place");
+      row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      // The selected target vanishes: the beacon advances silently to its same-kind
+      // successor (or the next kind), and the next press steps on from there.
+      ram[0x08b833a0]=0;   // the NPC prompt ends
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f,"guide vanish: no NPC kind left, the beacon wraps to the first gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide vanish: the press steps from the advanced selection");
+      ram[A0+4]=0xFFFF;   // the selected gateway (the farther of the two) gone: next kind
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-4.0f)<0.1f,"guide vanish: last of the gateway kind hands over to the next kind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 2 of 2, 8 units behind.","guide vanish: the press steps on from the handed-over orb");
+      ram[A0+4]=7;
+      ram[LST3+8+6]=5;   // orb id 9 (the selected one) gone: it was the farthest orb
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f,"guide vanish: last of the orb kind wraps to the first gateway"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide vanish: the press lands on the gateway after the wrap");
+      ram[LST3+8+6]=2;
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide vanish: the cycle continues to the orbs again");
+      // A nearer target of a kind vanishes: the next farther member of the same kind takes over.
+      ram[LST3+8+0x2c+6]=5;   // orb id 10 (nearest, selected) gone: id 9 at 8 units remains
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==4 && fabsf(cs.dist-8.0f)<0.1f,"guide vanish: orb advances to the next farther orb of its kind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide vanish: the last remaining orb hands over to the gateway");
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide cycle: the next gateway after the handover");
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb, 8 units behind.","guide cycle: a lone orb needs no position");
+      ram[LST3+8+6]=5;   // last orb gone: the orb kind is empty
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-6.0f)<0.1f,"guide vanish: empty kind hands over to the next non-empty kind"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 2 of 2, 10 units ahead.","guide vanish: the press lands on the handed-over kind");
+      ram[LST3+8+6]=2; ram[LST3+8+0x2c+6]=2; ram[0x08b833a0]=0x09700000u; a->on_frame();
+      // Leaving walking (a menu, map screen, talk box, board or fight): the selection ends
+      // and the beacon is silent until the next press, which starts on the gateway again.
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide reset: selected an orb before leaving walking");
+      ram[C2+0x68]=14; a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: not walking silences the beacon"); }
+      ram[C2+0x68]=2; a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: returning to walking starts with no selection"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: the first press is the gateway again");
+      // Off the field altogether (the player object gone).
+      a->command(oga::Command::Guide);
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide reset: an orb selected before leaving the field");
+      ram[C2+0x6d0]=0; a->on_frame();
+      ram[C2+0x6d0]=PL; row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: off the field and back, the beacon is silent"); }
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: off the field and back, the cycle starts at the gateway");
+      // A new map (the map's own gate and mesh identity changes).
+      a->command(oga::Command::Guide);
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide reset: an orb selected before the map changes");
+      ram[G3]=1; a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: a new map silences the beacon"); }
+      ram[G3]=2; a->on_frame();
+      a->command(oga::Command::Guide);
+      CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: a new map's first press is the gateway");
+      // An untrusted position silences the beacon; the selection survives a stalled read
+      // and resumes when she moves again.
+      ram[SP]=F(1.0f); for(int i=0;i<95;i++) a->on_frame();
+      { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide beacon: silent while the position is untrusted"); }
+      ram[SP]=0; row(0x80,58,21); row(0x30,58,21); a->on_frame();
+      { oga::CueSnapshot cs; a->cue_snapshot(&cs); CHECK(cs.field && cs.kind==2 && fabsf(cs.dist-5.0f)<0.1f,"guide beacon: the selection resumes when the position is trusted again"); }
+      row(0x80,58,20); row(0x30,58,20); a->on_frame();
+      // The PSP pause menu is up: the selection dies and the beacon is silent; closing the
+      // menu returns to walking with no selection, so the next press is the gateway again.
+      { const uint32_t PH=0x089d69f0u, P=0x09a04000u, PT=0x09a04100u, FC=0x08b837d8u, FH=0x08b83b00u, FT=0x09a04200u;
+        auto putline=[&](uint32_t tb,uint32_t& o,int m,const char* t){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; size_t n=strlen(t); ram[ad]=2*(uint32_t)(n+1);
+          for(size_t i=0;i<n;i++) ram[ad+2+2*(uint32_t)i]=(uint8_t)t[i]; ram[ad+2+2*(uint32_t)n]=0; o+=(uint32_t)n+2; };
+        ram[PH]=P; ram[P+0x10]=66; ram[P+0x14]=PT; ram[PT]=66;
+        uint32_t poff=0x80, hoff=0x100;
+        putline(PT,poff,0x2d,"Return to Game");
+        ram[FH]=0x60; ram[FH+4]=FT; ram[FT]=0x60; putline(FT,hoff,0x4b,"Close the pause menu.");
+        uint32_t r=FC+0x3c; ram[r+0xc]=0x09a04300u; ram[0x09a04300u+4]=14; ram[r+0x18]=0x2d; ram[r+0x1c]=0x4b;
+        ram[r+0x30]=FC; ram[r+0x38]=0; ram[FC+0x1c]=3; ram[FC+0x14]=0; ram[FC+0xc]=1;
+        a->on_frame();
+        CHECK(said.back()=="Paused. Return to Game. Close the pause menu.","guide reset: the pause menu still speaks");
+        { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: the pause menu silences the beacon"); }
+        ram[FC+0xc]=0; a->on_frame();
+        { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: after the pause menu no selection remains"); }
+        a->command(oga::Command::Guide);
+        CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: after the pause the cycle starts at the gateway");
+        ram[FC+0xc]=0; ram[FC+0x14]=0; ram[FC+0x1c]=0;
+        ram[FC+0x3c+0xc]=0; ram[FC+0x3c+0x18]=0; ram[FC+0x3c+0x1c]=0; ram[FC+0x3c+0x30]=0; ram[FC+0x3c+0x38]=0;
+        ram[PH]=0; ram[P+0x10]=0; ram[P+0x14]=0; ram[PT]=0; ram[FH]=0; ram[FH+4]=0; ram[FT]=0; }
+      ram[0x089d83b0]=0; ram[0x08b833a0]=0; ram[0x08b833a4]=0; ram[C2+0x88]=0; ram[WM+4]=0;
+    }
   }
   ram[0x08b83714+0x6d0]=0; CHECK(!oga::dissidia012::FieldLiveForTest(),"player gone -> not live");
   // Gateway board (ctrl state 20; cells per session 10). Controller chain as the field.
@@ -1855,7 +2177,10 @@ int main(){
     frames(1); CHECK(said.size()==k+1 && said.back()==onB,"after a fight: then her disc, not the entry");
     a->command(oga::Command::WhereAmI); CHECK(said.back()==onB,"after a fight: query, not the entry");
     k=said.size(); ram[0x095d123c]=0; ovl(true); frames(100); ovl(false); frames(10); ram[0x095d123c]=0x08b82ad8u; frames(60);
-    CHECK(said.size()==k,"a fight while the board was live: the same disc, silent after");
+    // A fight on a board whose def did not change still returns with her disc announced (the
+    // live behaviour for a tabled board, where the def is lost during the fight and found
+    // again on return; a generic board had no such change and stayed silent -- fixed).
+    CHECK(said.size()==k+1 && said.back()==onB,"a fight while the board was live: her disc announced again");
     // From the field (another controller state): the stale overlay for a few board-state frames
     // is not a fight, so the landing disc is the entry and is said at once.
     ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20; frames(1);
@@ -1906,6 +2231,19 @@ int main(){
     ram[0x095cd0c2]=0; ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=0x19; ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82ae8u; a->on_frame();
     a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("On D.",0)==0,"board mode: focus on the chest disc she stands on, query reads her disc");
     ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82ae0u; ram[0x095cd0c0]=6; a->on_frame();
+    // A board entered from the chapter shell (controller state 21, the Epilogue's included)
+    // leaves ctrl+0x84 zero; the board object sits at the fixed 0x095CD080, so prompts still
+    // open and read there (live 2026-12-26, addendum 149).
+    { uint32_t sv=ram[0x08b83714+0x68]; ram[0x08b83714+0x68]=3; a->on_frame();   // off the board first: fresh
+      ram[0x08b83714+0x68]=21; ram[0x08b83714+0x84]=0;
+      ram[0x095cd0c0]=6; ram[0x095cd410]=0x08b82ae0u;
+      for(int i=0;i<45;i++) a->on_frame();   // fresh board settles first
+      k=said.size(); ram[0x095cd410]=0x08b82ae8u; ram[0x095cd0c0]=0x18; a->on_frame();
+      CHECK(said.size()==k+1 && said.back()==chest,"board mode: state 21 board at the fixed object opens its prompt");
+      a->command(oga::Command::WhereAmI); CHECK(said.back()==chest,"board mode: state 21 query reads the open prompt");
+      ram[0x095cd0c0]=6; a->on_frame();
+      ram[0x08b83714+0x68]=sv; ram[0x08b83714+0x84]=0x095cd080u;
+      ram[0x095cd410]=0x08b82ae0u; ram[0x095cd41c]=0xFFFFFFFFu; ram[0x095d123c]=0x08b82ae0u; ram[0x08b82a24]=22; a->on_frame(); }
     ram[0x095cd410]=0x08b82ae0u; ram[0x08b83714+0x84]=0; ram[0x095cd0c0]=0; a->on_frame(); }
   // Addendum 134: a board met fresh with the focus still on a piece (Cancel keeps it) and no
   // prompt open says her disc only; a prompt then opened, or really open at attach, is said.
@@ -2393,6 +2731,546 @@ int main(){
   ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame();
   ram[0x095cd41c]=0x08b82a30u+8u*6u; a->on_frame(); CHECK(said.back()=="Scan: disc 6. Treasure Chest \u2014 Contains helpful items.","scan solitude chest");
   ram[0x095cd41c]=0xFFFFFFFFu;
+  // 2026-12-26: Chapter 7's Frozen Continent (live from the 100% save's replay) -- a
+  // 90-second board whose finish is the ??? piece on disc 3, not a Stigma.
+  ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,2,3,10,12,20,21,22,23,24,25,30,31,32,33,41,42,52}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // entry disc 21 at (-14,-4)
+  ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: Fleeting Flash on disc 20. Right: disc 22, empty. Up: nothing. Down: disc 31, empty.","frozen continent entry");
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*3u;
+  a->on_frame(); CHECK(said.back()=="On disc 3. ??? here. Left: Imaginary Brawler on disc 2. Right: nothing. Up: nothing. Down: nothing.","frozen boss disc");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","frozen brawler prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 1. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","frozen dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Fallacious Tree \u2014 Lv 16. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","frozen tree prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 4. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","frozen rift brawler prompt");
+  ram[0x08b82a24]=2; ram[0x095d123c]=0x08b82a30u+8u*2u; ram[0x095cd410]=0x08b82a30u+8u*3u;
+  a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","frozen boss prompt");
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u;
+  ram[0x095cd410]=0x08b82a30u+8u*52u; a->on_frame(); CHECK(said.back()=="Potion. Engage / Cancel","frozen potion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*3u;
+  // Chapter 7's Snow of Sorrow has the same disc fingerprint and geometry as Chapter 2's:
+  // the piece models tell them apart. The two sig discs hold enemy01/enemy02 live here.
+  ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,11,20,21,22,23,24,31,32,33,42,43,53}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry disc 22 at (-10,-4)
+  ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // Stigma disc 42 at (-10,4)
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,24,"enemy01"); model(1,3,33,"enemy02");
+    for (int i=2;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 22, the entry disc. Left: disc 21, empty. Right: disc 23, empty. Up: nothing. Down: disc 32, empty.","snow7 entry");
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
+    a->on_frame(); CHECK(said.back()=="On disc 21. Left: enemy manikin on disc 20. Right: disc 22, the entry disc. Up: Fleeting Flash on disc 11. Down: disc 31, empty.","snow7 disc 21");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 7. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","snow7 wraith prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Imitation Despot \u2014 Lv 11. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","snow7 despot prompt");
+    // With the piece models gone the same disc set falls through to Chapter 2's table.
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: Idle Sky Pirate on disc 20. Right: disc 22, empty. Up: Idle Sky Pirate on disc 11. Down: Fleeting Flash on disc 31.","snow2 falls through when the models are absent"); }
+  // 2026-12-26: Chapter 7's Ryukahn Gateway (not Chapter 6's Ryukahn: different disc set).
+  ram[0x08b83714+0x68]=2; a->on_frame();   // leave the previous board
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {2,10,11,12,13,15,16,21,23,30,31,32,33,35,36,40,42,44}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // entry disc 42 at (-10,4)
+  ram[0x095cd570+0x40*2]=0xC1200000u; ram[0x095cd570+0x40*2+8]=0xC1400000u;   // Stigma disc 2 at (-10,-12)
+  ram[0x08b82a24]=42; ram[0x095d123c]=0x08b82a30u+8u*42u; ram[0x095cd410]=0x08b82a30u+8u*42u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","ryu7 entry");
+  ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u;
+  a->on_frame(); CHECK(said.back()=="On disc 12. Left: Kain on disc 11. Right: Imaginary Brawler on disc 13. Up: Stigma of Chaos on disc 2. Down: nothing.","ryu7 disc 12");
+  ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Kain \u2014 Assist Character. Engage / Cancel","ryu7 kain prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 16. Battle stage: Old Chaos Shrine. KP chance: Win battle. Engage / Cancel","ryu7 flash prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 11. Battle stage: Old Chaos Shrine. KP chance: Win battle. Engage / Cancel","ryu7 dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 11. Battle stage: Pandaemonium. KP chance: Win battle. Engage / Cancel","ryu7 brawler prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","ryu7 stigma prompt");
+  // 2026-12-26: the Epilogue's optional blue gateways. Recurring Tragedy (28 discs, entry 60,
+  // Stigma 40) and Gateway of Lost Innocence (18 discs, entry 11, Stigma 1).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,4,5,15,20,21,22,23,24,25,34,35,40,42,43,44,50,53,54,60,61,62,63,64,65}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*60]=0xC1900000u; ram[0x095cd570+0x40*60+8]=0x41400000u;   // entry disc 60 at (-18,12)
+  ram[0x095cd570+0x40*40]=0xC1900000u; ram[0x095cd570+0x40*40+8]=0x40800000u;   // Stigma disc 40 at (-18,4)
+  ram[0x08b82a24]=60; ram[0x095d123c]=0x08b82a30u+8u*60u; ram[0x095cd410]=0x08b82a30u+8u*60u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 60, the entry disc. Left: nothing. Right: disc 61, empty. Up: disc 50, empty. Down: nothing.","recurring tragedy entry");
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u;
+  a->on_frame(); CHECK(said.back()=="On disc 22. Left: Transient Gunner on disc 21. Right: disc 23, empty. Up: nothing. Down: nothing.","recurring tragedy disc 22");
+  ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Ephemeral Summoner \u2014 Lv 24. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy summoner prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*54u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 24. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy pirate prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*65u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 24. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 24. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","recurring tragedy girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*40u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","recurring tragedy stigma prompt");
+  // Gateway of Lost Innocence
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {1,2,3,4,11,13,14,16,20,21,22,24,25,26,32,33,34,36}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*11]=0xC1600000u; ram[0x095cd570+0x40*11+8]=0xC1000000u;   // entry disc 11 at (-14,-8)
+  ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;   // Stigma disc 1 at (-14,-12)
+  ram[0x08b82a24]=11; ram[0x095d123c]=0x08b82a30u+8u*11u; ram[0x095cd410]=0x08b82a30u+8u*11u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 11, the entry disc. Left: nothing. Right: nothing. Up: Stigma of Chaos on disc 1. Down: disc 21, empty.","lost innocence entry");
+  ram[0x08b82a24]=2; ram[0x095d123c]=0x08b82a30u+8u*2u; ram[0x095cd410]=0x08b82a30u+8u*2u;
+  a->on_frame(); CHECK(said.back()=="On disc 2. Phantasmal Harlequin here. Left: Stigma of Chaos on disc 1. Right: disc 3, empty. Up: nothing. Down: nothing.","lost innocence disc 2");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame();
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*4u;
+  a->on_frame(); CHECK(said.back()=="Transient Witch \u2014 Lv 24. Battle stage: Crystal World. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence witch prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 24. Battle stage: The Rift. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence stalwart prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 35. Battle stage: The Rift. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence champion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","lost innocence stigma prompt");
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*2u;
+  a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 19. Battle stage: Orphan's Cradle. KP chance: BRV Break within 60 seconds. Engage / Cancel","lost innocence harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*2u;
+  // 2026-12-27: Scenario 013's Prologue board and Chapter 1's four boards (addendum 152).
+  // Every prompt string below was read live at the piece; the KP chance is the board panel's.
+  {
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {1,10,11,13,20,21,22,23,24,25,30,31,33,40,43,52,53,54}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+  ram[0x095cd570+0x40*25]=0x40000000u; ram[0x095cd570+0x40*25+8]=0xC0800000u;   // Stigma 25 at (2,-4)
+  ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+  // Scenario 013's chapters open on a board whose object is up before its mode word is real
+  // and before the piece records are live (measured on Chapter 2's entry: mode 0x96CD100 and
+  // every piece 1/1 for the whole opening scene). The arrival must wait for a real mode word,
+  // or it reports a neighbour "empty" that holds an Emblem.
+  ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=0x96cd100u; size_t k0=said.size(); ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.size()==k0,"s13 board: no arrival while the mode word is garbage");
+  // A piece record still in the pre-activation 1/1 state holds the arrival back, so a disc
+  // whose piece goes live after the opening scene is never called "empty".
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u; uint32_t r=PL0, d=DF;
+    ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=d; ram[d]=0x6d656e65u; ram[d+4]=0x30327900u; ram[d+0x12]=3; ram[d+0x18]=21;
+    size_t k1=said.size(); ram[0x08b83714+0x68]=20; ram[0x095cd0c0]=6; for(int q=0;q<41;q++) a->on_frame(); CHECK(said.size()==k1,"s13 board: a 1/1 piece holds the arrival");
+    ram[r+4]=2; for(int q=0;q<3;q++) a->on_frame();
+    CHECK(said.back().rfind("On disc 20, the entry disc.",0)==0,"s13 prologue entry");
+    for (uint32_t b=PL0; b<PL0+0x24; b++) ram.erase(b);
+    for (uint32_t b=DF; b<DF+0x40; b++) ram.erase(b); }
+  for(int q=0;q<2;q++) a->on_frame();
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u;
+  a->on_frame(); CHECK(said.back()=="On disc 22. Left: disc 21, empty. Right: False Hero on disc 23. Up: nothing. Down: nothing.","s13 prologue disc 22");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="False Hero \u2014 Lv 8. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 prologue false hero prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 8. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 prologue fleeting flash prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 prologue stigma prompt");
+  ram[0x08b82a24]=53; ram[0x095d123c]=0x08b82a30u+8u*53u; ram[0x095cd410]=0x08b82a30u+8u*52u;
+  a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 prologue chest prompt");
+  // Chapter 1's first board: 21 discs, entry 52 at (-10,8), Stigma on 2.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,4,10,12,14,20,21,22,23,24,32,33,34,40,41,42,43,52}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*52]=0xC1200000u; ram[0x095cd570+0x40*52+8]=0x41000000u;   // entry 52 at (-10,8)
+  ram[0x095cd570+0x40*2]=0xC1200000u; ram[0x095cd570+0x40*2+8]=0xC1400000u;     // Stigma 2 at (-10,-12)
+  ram[0x08b82a24]=52; ram[0x095d123c]=0x08b82a30u+8u*52u; ram[0x095cd410]=0x08b82a30u+8u*52u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=21; a->on_frame(); CHECK(said.back()=="On disc 52, the entry disc. Left: nothing. Right: nothing. Up: disc 42, empty. Down: nothing.","s13 ch1 first board entry");
+  ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u;
+  ram[0x095cd410]=0x08b82a30u+8u*10u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 8. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch1 flash prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="False Hero \u2014 Lv 5. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch1 false hero prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 8. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch1 thief 8 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*22u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 5. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch1 thief 5 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*21u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch1 chest prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch1 stigma prompt");
+  // Gateway of Good and Evil: 19 discs, entry 32 at (-10,0), no Stigma; ??? finish on 15.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {2,12,13,14,15,21,22,23,24,32,33,34,41,42,43,44,45,52,53}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*32]=0xC1200000u; ram[0x095cd570+0x40*32+8]=0;   // entry 32 at (-10,0)
+  ram[0x08b82a24]=32; ram[0x095d123c]=0x08b82a30u+8u*32u; ram[0x095cd410]=0x08b82a30u+8u*32u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 32, the entry disc. Left: nothing. Right: disc 33, empty. Up: disc 22, empty. Down: disc 42, empty.","s13 gge entry");
+  ram[0x08b82a24]=43; ram[0x095d123c]=0x08b82a30u+8u*43u;
+  ram[0x095cd410]=0x08b82a30u+8u*52u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 5. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 gge dragoon prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 8. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 gge brawler prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Ephemeral Vision \u2014 Lv 8. Battle stage: The Rift. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 gge vision prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 5. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 gge champion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*15u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 gge ??? prompt");
+  // Beyond the Continent: 18 discs, entry 30 at (-18,0), Stigma on 50.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {11,21,22,23,24,30,31,32,33,34,35,42,43,44,50,51,52,54}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*30]=0xC1900000u; ram[0x095cd570+0x40*30+8]=0;   // entry 30 at (-18,0)
+  ram[0x095cd570+0x40*50]=0xC1900000u; ram[0x095cd570+0x40*50+8]=0x41000000u;   // Stigma 50 at (-18,8)
+  ram[0x08b82a24]=30; ram[0x095d123c]=0x08b82a30u+8u*30u; ram[0x095cd410]=0x08b82a30u+8u*30u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 btc entry");
+  ram[0x08b82a24]=32; ram[0x095d123c]=0x08b82a30u+8u*32u;
+  ram[0x095cd410]=0x08b82a30u+8u*22u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 9. Battle stage: Order's Sanctuary. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 btc knight prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 15. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 btc champion prompt");
+  ram[0x08b82a30+8*22]=0; ram[0x08b82a30+8*51]=0;
+  // (51 is part of the set; put it back so the fingerprint still matches)
+  ram[0x08b82a30+8*51]=1; ram[0x08b82a30+8*22]=1;
+  ram[0x095cd410]=0x08b82a30u+8u*54u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 15. Battle stage: Order's Sanctuary. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 btc soldier prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*52u; a->on_frame(); CHECK(said.back()=="Ephemeral Vision \u2014 Lv 9. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 btc vision prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*51u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 9. Battle stage: Order's Sanctuary. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 btc second knight prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 btc stigma prompt");
+  // Dried River Gateway: 15 discs, entry 3 at (-6,-12), Stigma on 40.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,3,10,13,20,21,22,23,24,33,34,40,41,42,43}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;   // entry 3 at (-6,-12)
+  ram[0x095cd570+0x40*40]=0xC1900000u; ram[0x095cd570+0x40*40+8]=0x40800000u;   // Stigma 40 at (-18,4)
+  ram[0x08b82a24]=3; ram[0x095d123c]=0x08b82a30u+8u*3u; ram[0x095cd410]=0x08b82a30u+8u*3u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 3, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 13, empty.","s13 drg entry");
+  ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82a30u+8u*23u;
+  ram[0x095cd410]=0x08b82a30u+8u*10u; a->on_frame(); CHECK(said.back()=="Delusory Warlock \u2014 Lv 20. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 drg warlock prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 14. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 drg soldier prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Fallacious Wanderer \u2014 Lv 14. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 drg wanderer prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 19. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","s13 drg harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*40u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 drg stigma prompt");
+  // Gulg Gateway: 20 discs, entry 11 at (-14,-8), no Stigma; ??? finish (Sephiroth Lv 20,
+  // Planet's Core) on 25.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*11]=0xC1600000u; ram[0x095cd570+0x40*11+8]=0xC1000000u;   // entry 11 at (-14,-8)
+  ram[0x08b82a24]=11; ram[0x095d123c]=0x08b82a30u+8u*11u; ram[0x095cd410]=0x08b82a30u+8u*11u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 11, the entry disc. Left: nothing. Right: disc 12, empty. Up: nothing. Down: disc 21, empty.","s13 gulg entry");
+  ram[0x08b82a24]=31; ram[0x095d123c]=0x08b82a30u+8u*31u;
+  ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 14. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 gulg pirate prompt");
+  ram[0x08b82a24]=33; ram[0x095d123c]=0x08b82a30u+8u*33u;
+  ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.back()=="Capricious Reaper \u2014 Lv 25. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","s13 gulg reaper prompt");
+  ram[0x08b82a24]=31; ram[0x095d123c]=0x08b82a30u+8u*31u;
+  ram[0x095cd410]=0x08b82a30u+8u*32u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 14. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 gulg gunner prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 19. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","s13 gulg wraith prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Potion \u2014 Restores HP and EX Gauge to 100%. Engage / Cancel","s13 gulg potion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 gulg ??? prompt");
+  // Main Scenario 013 Chapter 2's first board shares its fingerprint with Scenario 012's West
+  // Melmond Gateway: the piece models tell them apart (enemy03 on 1, enemy00 on 22, enemy01
+  // on 24). Without them the same disc set falls through to West Melmond's table.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {1,2,11,12,20,21,22,23,24,25,26,31,34,35,41,45,51}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+  ram[0x095cd570+0x40*26]=0x40C00000u; ram[0x095cd570+0x40*26+8]=0xC0800000u;   // Stigma 26 at (6,-4)
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,1,"enemy03"); model(1,3,22,"enemy00"); model(2,3,24,"enemy01");
+    for (int i=3;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=21; for(int q=0;q<41;q++) a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.","s13 ch2 first board entry");
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u;
+    ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd0c0]=0x19; a->on_frame();
+    CHECK(said.back()=="Ephemeral Summoner \u2014 Lv 5. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 summoner prompt");
+    ram[0x095cd0c0]=6;
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 5. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 wraith prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 9. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 9. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 youth prompt");
+    // Without the models the same board is Chapter 4's West Melmond Gateway.
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*22u;
+    ram[0x08b83714+0x68]=21; for(int q=0;q<41;q++) a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: disc 20, empty. Right: Imitation Despot on disc 22. Up: disc 11, empty. Down: disc 31, empty.","s13 ch2 falls through to West Melmond"); }
+  // Chapter 2's North Melmond Gateway (17 discs, entry 63 at (-6,12), Stigma 3 at (-6,-12))
+  // and Gateway to Decay (17 discs, entry 20 at (-18,-4), no Stigma; ??? finish on 46).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {3,13,22,23,30,31,33,34,35,41,43,45,51,52,53,54,63}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*63]=0xC0C00000u; ram[0x095cd570+0x40*63+8]=0x41400000u;   // entry 63 at (-6,12)
+  ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;     // Stigma 3 at (-6,-12)
+  ram[0x08b82a24]=63; ram[0x095d123c]=0x08b82a30u+8u*63u; ram[0x095cd410]=0x08b82a30u+8u*63u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 63, the entry disc. Left: nothing. Right: nothing. Up: disc 53, empty. Down: nothing.","s13 ch2 north melmond entry");
+  ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82a30u+8u*23u;
+  ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="False Hero \u2014 Lv 9. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm false hero prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*22u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 5. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 9. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm flash prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*52u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 9. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 nm thief prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*35u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 nm chest prompt");
+  // Gateway to Decay
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {11,14,20,21,22,23,24,25,26,33,34,41,42,44,45,46,51}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+  ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.","s13 ch2 gateway to decay entry");
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u;
+  ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 18. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay champion prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay gunner 18 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 13. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay gunner 13 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*45u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 decay soldier prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*46u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch2 decay ??? prompt");
+  // Chapter 2's Omen of Destruction (18 discs, entry 30 at (-18,0), Stigma 44 at (-2,4)).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {4,12,13,14,21,22,23,30,31,32,33,41,43,44,52,53,54,62}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*30]=0xC1900000u; ram[0x095cd570+0x40*30+8]=0;   // entry 30 at (-18,0)
+  ram[0x095cd570+0x40*44]=0xC0000000u; ram[0x095cd570+0x40*44+8]=0x40800000u;   // Stigma 44 at (-2,4)
+  ram[0x08b82a24]=30; ram[0x095d123c]=0x08b82a30u+8u*30u; ram[0x095cd410]=0x08b82a30u+8u*30u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 ch2 omen entry");
+  ram[0x08b82a24]=32; ram[0x095d123c]=0x08b82a30u+8u*32u;
+  ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 13. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen thief prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 13. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen stalwart prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 24. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Crystal World. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch2 omen girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch2 omen stigma prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*4u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 omen chest prompt");
+  // Chapter 2's Seasonless Gateway (19 discs, entry 31 at (-14,0), no Stigma; ??? on 55).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {10,20,23,24,25,30,31,32,33,34,35,40,43,44,50,53,54,55,60}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*31]=0xC1600000u; ram[0x095cd570+0x40*31+8]=0;   // entry 31 at (-14,0)
+  ram[0x08b82a24]=31; ram[0x095d123c]=0x08b82a30u+8u*31u; ram[0x095cd410]=0x08b82a30u+8u*31u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 31, the entry disc. Left: disc 30, empty. Right: disc 32, empty. Up: nothing. Down: nothing.","s13 ch2 seasonless entry");
+  ram[0x095cd410]=0x08b82a30u+8u*10u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless wraith prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 13. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless youth prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 18. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless stalwart prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 13. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless youth 43 prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch2 seasonless girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*55u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch2 seasonless ??? prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*60u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch2 seasonless chest prompt");
+  // Chapter 3's first board (15 discs, entry 22 at (-10,-4), Stigma 42 at (-10,4)).
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,1,2,3,11,20,21,22,23,24,31,33,42,43,53}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry 22 at (-10,-4)
+  ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // Stigma 42 at (-10,4)
+  ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd41c]=0xFFFFFFFFu;
+  ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 22, the entry disc. Left: disc 21, empty. Right: disc 23, empty. Up: nothing. Down: nothing.","s13 ch3 first board entry");
+  ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u;
+  ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 7. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 girl prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 harlequin prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 4. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 youth prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 4. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 pirate prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 stigma prompt");
+  ram[0x095cd410]=0x08b82a30u+8u*0u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 chest prompt");
+  // Chapter 3's Frozen Continent (19 discs, entry 21 at (-14,-4), Stigma 3 at (-6,-12));
+  // 012's Frozen Continent shares the disc set and entry but has no Stigma, so the models
+  // and the Stigma's presence pick the 013 def.
+  ram[0x08b83714+0x68]=2; a->on_frame();
+  for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+  for (int g : {0,2,3,10,11,12,20,21,22,23,24,25,30,31,32,33,41,42,52}) ram[0x08b82a30+8*g]=1;
+  ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // entry 21 at (-14,-4)
+  ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;     // Stigma 3 at (-6,-12)
+  { const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,2,"enemy02"); model(1,3,12,"enemy01"); model(2,3,24,"enemy04");
+    for (int i=3;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: disc 20, empty. Right: disc 22, empty. Up: disc 11, empty. Down: disc 31, empty.","s13 ch3 frozen entry");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen pirate prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 4. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 7. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 7. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 frozen dragoon prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 frozen stigma prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 frozen chest prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame(); }
+  }
+  // Chapter 3's Solitude and Treachery (19 discs, entry 21 at (-14,-4), Stigma 20 at
+  // (-18,-4)); 012's Chapter 7 board shares the disc set and Stigma, so the models pick
+  // the 013 def and the 013 prompt lines.
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {3,4,5,6,12,13,15,20,21,22,23,25,32,33,35,43,44,45,46}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // entry 21 at (-14,-4)
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // Stigma 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,3,"enemy01"); model(1,3,5,"enemy00"); model(2,3,12,"enemy02"); model(3,3,32,"enemy05"); model(4,3,43,"enemy04");
+    model(5,6,6,"tbox01"); model(6,7,20,"step");
+    for (int i=7;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 21, the entry disc. Left: Stigma of Chaos on disc 20. Right: disc 22, empty. Up: nothing. Down: nothing.","s13 ch3 solitude entry");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Imitation Liegeman \u2014 Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude liegeman prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*5u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude champion prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*32u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude stalwart prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Fallacious Wanderer \u2014 Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 solitude wanderer prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 solitude stigma prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*6u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 solitude chest prompt");
+    // models cleared: the same board falls through to 012's Solitude and Treachery table.
+    for (int i=0;i<7;i++) { uint32_t d=DF+0xf0*i; for (int b=0;b<4;b++) ram.erase(d+b); }
+    ram[0x08b83714+0x68]=2; a->on_frame();   // leave, so the next entry re-identifies
+    ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
+    ram[0x08b83714+0x68]=20; a->on_frame();
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Ephemeral Vision \u2014 Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 solitude falls to 012 table");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Gateway of Melting Snows (entry 20 at (-18,-4), no Stigma: the ??? finish
+  // is on 35; discs 24 and 25 are late bridge discs).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,4,10,11,12,13,15,20,21,22,23,32,33,35,40,42,44}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,11,"enemy00"); model(1,3,12,"enemy01"); model(2,3,13,"enemy04"); model(3,13,35,"step"); model(4,6,2,"tbox01");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: disc 10, empty. Down: nothing.","s13 ch3 melting entry with late discs absent");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Delusory Warlock \u2014 Lv 9. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 melting warlock prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 melting girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 9. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 melting harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*35u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch3 melting finish prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 melting chest prompt");
+    // the bridge opens: 24 and 25 exist and 25 is the way to the finish on 35.
+    ram[0x08b82a30+8*24]=1; ram[0x08b82a30+8*25]=1;
+    ram[0x08b82a24]=25; ram[0x095d123c]=0x08b82a30u+8u*25u; ram[0x095cd410]=0x08b82a30u+8u*25u;
+    a->on_frame(); CHECK(said.back()=="On disc 25. Left: disc 24, empty. Right: nothing. Up: disc 15, empty. Down: ??? on disc 35.","s13 ch3 melting bridge to the finish");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Ryukahn Gateway (entry 42 at (-10,4), Stigma 2 at (-10,-12), discs 11 and
+  // 20 late: disc 10 has no other neighbour in the set).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,10,12,13,14,15,16,21,23,30,31,32,33,34,35,36,40,42,44,50}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // entry 42 at (-10,4)
+    ram[0x095cd570+0x40*2]=0xC1200000u; ram[0x095cd570+0x40*2+8]=0xC1400000u;     // Stigma 2 at (-10,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,2,"step"); model(1,3,14,"enemy07"); model(2,3,21,"enemy06"); model(3,3,30,"enemy02"); model(4,3,34,"enemy08");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=42; ram[0x095d123c]=0x08b82a30u+8u*42u; ram[0x095cd410]=0x08b82a30u+8u*42u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch3 ryukahn entry");
+    ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn brawler prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*21u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn gunner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 22. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn wraith prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn pirate prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 ryukahn stigma prompt");
+    ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u;
+    a->on_frame(); CHECK(said.back()=="On disc 12. Left: nothing. Right: disc 13, empty. Up: Stigma of Chaos on disc 2. Down: nothing.","s13 ch3 ryukahn disc 11 absent");
+    ram[0x08b82a30+8*11]=1;
+    ram[0x08b82a24]=13; ram[0x095d123c]=0x08b82a30u+8u*13u; ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame();
+    ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u;
+    a->on_frame(); CHECK(said.back()=="On disc 12. Left: disc 11, empty. Right: disc 13, empty. Up: Stigma of Chaos on disc 2. Down: nothing.","s13 ch3 ryukahn late disc 11 on");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Gateway of True Intent (entry 53 at (-6,8), Stigma 3 at (-6,-12)).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {3,11,13,21,22,23,24,25,30,33,43,44,51,52,53,55}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*53]=0xC0C00000u; ram[0x095cd570+0x40*53+8]=0x41000000u;   // entry 53 at (-6,8)
+    ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;     // Stigma 3 at (-6,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,3,"step"); model(1,3,11,"enemy03"); model(2,3,13,"enemy02"); model(3,3,24,"enemy01"); model(4,3,51,"enemy08");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=53; ram[0x095d123c]=0x08b82a30u+8u*53u; ram[0x095cd410]=0x08b82a30u+8u*53u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 53, the entry disc. Left: disc 52, empty. Right: nothing. Up: disc 43, empty. Down: nothing.","s13 ch3 true intent entry");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 18. Battle stage: Phantom Train. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent gunner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 13. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 18. Battle stage: Phantom Train. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent youth prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*51u; a->on_frame(); CHECK(said.back()=="Capricious Reaper \u2014 Lv 13. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent reaper prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 true intent stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Crescent Lake Gateway (entry 20 at (-18,-4), no Stigma: ??? on 55).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,12,16,20,22,23,25,30,31,32,33,34,35,36,45,52,55}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,12,"enemy01"); model(1,3,23,"enemy10"); model(2,3,25,"enemy02"); model(3,3,45,"enemy09"); model(4,13,55,"step");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 30, empty.","s13 ch3 crescent entry");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Transient Witch \u2014 Lv 18. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent witch prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 13. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 13. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent dragoon prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*45u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*55u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch3 crescent finish prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 4's first board (the chapter opens on it; entry 4 at (-2,-12), Stigma 1).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,4,10,11,13,14,15,16,20,24,30,31,32,33,34,42,44,45}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*4]=0xC0000000u; ram[0x095cd570+0x40*4+8]=0xC1400000u;     // entry 4 at (-2,-12)
+    ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;     // Stigma 1 at (-14,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,1,"step"); model(1,3,11,"enemy03"); model(2,3,15,"enemy00"); model(3,3,34,"enemy06"); model(4,3,44,"enemy04");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=4; ram[0x095d123c]=0x08b82a30u+8u*4u; ram[0x095cd410]=0x08b82a30u+8u*4u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 4, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 14, empty.","s13 ch4 first board entry");
+    ram[0x095cd410]=0x08b82a30u+8u*15u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 3. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first thief prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 3. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first gunner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Fleeting Flash \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 first flash prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch4 first stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 4's Gateway to the Shore (entry 22 at (-10,-4), Stigma 1 at (-14,-12)).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,10,11,14,20,22,23,30,31,32,33,34,36,41,42,43,51}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry 22 at (-10,-4)
+    ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;     // Stigma 1 at (-14,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,1,"step"); model(1,3,11,"enemy03"); model(2,3,20,"enemy01"); model(3,3,34,"enemy02"); model(4,3,41,"enemy00");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=22; ram[0x095d123c]=0x08b82a30u+8u*22u; ram[0x095cd410]=0x08b82a30u+8u*22u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 22, the entry disc. Left: nothing. Right: disc 23, empty. Up: nothing. Down: disc 32, empty.","s13 ch4 shore entry");
+    ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 8. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore soldier prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 shore youth prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch4 shore stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.
@@ -3709,6 +4587,23 @@ int main(){
     slot(10,24); slot(11,65); a->on_frame(); CHECK(said.back()==std::string("Chapter 1 - A New Threat, 2 of 2. ")+syn1,"story menu: carousel move");
     ram[BLK+0x2bc]=0; slot(10,28); a->on_frame(); CHECK(said.back()==pro,"story menu: carousel back");
     a->command(oga::Command::WhereAmI); CHECK(said.back()==pro,"story menu: query reads the chapter");
+    // The blue notice banner over the card screen: block +0x2A8 bits 0x100 and 0x200 together
+    // hold "A new tale has been added to Story Mode!" while it is drawn (old save's Epilogue
+    // card: flags 0x30A with the banner, 0x01A once it fades, 0x31A on its fade step). The
+    // line comes with the card on arrival and once per visit; the play box ignores the bits.
+    ram[BLK+0x2a8]=0x30a; ram[BLK+0x2ac]=0xd2; a->on_frame();
+    ram[BLK+0x2ac]=0xcd; k=said.size(); a->on_frame();
+    const std::string ban=std::string("A new tale has been added to Story Mode! ")+pro;
+    CHECK(said.size()==k+1 && said.back()==ban,"story menu: card banner reads the new tale notice");
+    a->on_frame(); CHECK(said.size()==k+1,"story menu: banner no repeat");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==ban,"story menu: query reads the banner with the card");
+    k=said.size();
+    ram[BLK+0x2a8]=0x31a; a->on_frame(); CHECK(said.size()==k,"story menu: banner fade step no repeat");
+    ram[BLK+0x2a8]=0x1a; a->on_frame(); CHECK(said.size()==k,"story menu: banner gone silent");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==pro,"story menu: banner gone, card only");
+    ram[BLK+0x2a8]=0x30a; a->on_frame(); CHECK(said.back()==ban,"story menu: banner coming up speaks the card again");
+    ram[BLK+0x2a8]=0; ram[BLK+0x2ac]=0xd2; a->on_frame();
+    CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. Yes","story menu: play box ignores the banner bits");
     ram[BLK+0x2ac]=0xd2; a->on_frame(); CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. Yes","story menu: play box, its icon counted in the drawn length");
     ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","story menu: play box No");
     a->command(oga::Command::WhereAmI); CHECK(said.back()=="Prologue - Path to Sanctuary. Play this story? Triangle: Open the Customization menu. No","story menu: query reads the box");
@@ -3731,6 +4626,148 @@ int main(){
       ram[g.at]=keep; a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()==q3,g.name); }
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || (f>=SV && f<SV+0x100) || f==PH || (f>=P && f<P+0x4000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"story menu: cleared, silent"); }
+  // The chapter card's lead header (addendum 148): the lead character id in the Story Mode
+  // block at +0x92C (0x14 bytes a record; scenario 0's nine from 0, the second scenario's from
+  // 9), the name from the game's own verified names, and the level from the character record
+  // table at *(0x089D712C)+0xF58 (0x778 bytes a record: +0 the id, the current level at
+  // +0x773's page * 0xC6 + 0xD5, else the default at +1). A lead whose name was not seen on
+  // the disc's chapter cards is left unnamed, not guessed.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, PH=0x099fb5c0, P=0x096b5080,
+      TB=P+0x2000, TB10=P+0x4000, TO=0x08bf0000, R0=0x08a93a32, R1=0x08a93a7a, CP=0x089d712c, QB=0x08a864d0;
+    uint32_t off=0x80;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13; ram[P+0x10+16]=0x2000; ram[P+0x10+80]=0x4000; ram[TB]=90; ram[TB10]=64;
+    const char* tt="Chapter 3 - Clues"; const char* sy="Laguna ends up within a gateway."; const char* pl="Play this story?";
+    const char* t1="Prologue - A Final Hope"; const char* s1="Difficulty: 1 of 5";
+    put(TB,off,4,txt({},tt)); put(TB,off,25,txt({},sy)); put(TB,off,55,txt({},pl));
+    put(TB,off,13,txt({},t1)); put(TB,off,34,txt({},s1));
+    // The game's own character table (0x08A864D0: d at +6, id at +8) names the lead through
+    // the story pak's table 10: d 1..22 at 6+d, the 012 cast at 33+d. Id 29 is given no entry.
+    auto qb=[&](uint32_t i,int d,int id){ ram[QB+12*i+6]=(uint32_t)d; ram[QB+12*i+8]=(uint32_t)id; };
+    qb(0,26,27); qb(1,25,26); qb(2,1,1); qb(3,13,13);
+    uint32_t o10=0x80;
+    put(TB10,o10,7,txt({},"Warrior of Light")); put(TB10,o10,19,txt({},"Cloud Strife"));
+    put(TB10,o10,58,txt({},"Tifa Lockhart")); put(TB10,o10,59,txt({},"Laguna Loire"));
+    ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
+    ram[R0+8*3]=4; ram[R0+8*3+2]=25; ram[R0+8*3+4]=55; ram[R0+8*3+6]=86;
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[BLK+0x2b8]=1; ram[BLK+0x2b4]=0; ram[BLK+0x308]=0;
+    ram[BLK+0x628]=3; ram[BLK+0x628+0x30]=1; ram[BLK+0x2bc]=0; ram[BLK+0x2c4]=0;
+    slot(10,(uint32_t)strlen(tt)); slot(11,(uint32_t)strlen(sy)); slot(4,(uint32_t)strlen(pl));
+    const uint32_t base=0x08baed38u+0xf58u, rec=base+25*0x778u;
+    ram[CP]=0x08baed38u; ram[rec]=27; ram[rec+1]=7; ram[rec+0x773]=0; ram[rec+0xd5]=19;
+    ram[BLK+0x92c+3*0x14]=27;
+    const std::string head="Chapter 3 - Clues.", lead19="Laguna Loire, Lv 19.", syn="Laguna ends up within a gateway.";
+    auto arrive=[&](uint32_t st){ uint32_t other=st==0xcd?0xd2:0xcd; ram[BLK+0x2ac]=other; a->on_frame(); ram[BLK+0x2ac]=st; a->on_frame(); };
+    arrive(0xcd); CHECK(said.back()==head+" "+lead19+" "+syn,"lead: chapter card reads its lead and level");
+    size_t k=said.size(); a->on_frame(); CHECK(said.size()==k,"lead: no repeat");
+    ram[BLK+0x2ac]=0xd2; a->on_frame(); CHECK(said.back()==head+" "+lead19+" Play this story? Yes","lead: play box reads the lead");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()==head+" "+lead19+" Play this story? Yes","lead: query repeats it");
+    // The default level when the current-level cell is 0 (0x088CBAD0's fallback).
+    ram[rec+0xd5]=0; arrive(0xcd);
+    CHECK(said.back()==head+" Laguna Loire, Lv 7. "+syn,"lead: default level when the current cell is 0");
+    // A page inside the record picks that page's level.
+    ram[rec+0x773]=1; ram[rec+0xc6+0xd5]=23; arrive(0xd2);
+    CHECK(said.back()==head+" Laguna Loire, Lv 23. Play this story? Yes","lead: a later page's current level");
+    // Page too far for the record falls back to the default.
+    ram[rec+0x773]=9; ram[rec+1]=7; arrive(0xcd);
+    CHECK(said.back()==head+" Laguna Loire, Lv 7. "+syn,"lead: a page outside the record falls back to the default");
+    // Guards: no lead sentence, and the screen still reads.
+    ram[rec+0x773]=0; ram[rec+0xd5]=19;
+    ram[BLK+0x92c+3*0x14]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no lead id, no lead");
+    ram[BLK+0x92c+3*0x14]=99; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: lead id out of range, no lead");
+    ram[BLK+0x92c+3*0x14]=27; ram[rec]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no record for the id, no lead");
+    ram[rec]=27; ram[rec+0xd5]=0; ram[rec+1]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no level, no lead");
+    ram[rec+0xd5]=101; ram[rec+1]=101; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: level over 100, no lead");
+    ram[rec+0xd5]=19; ram[rec+1]=7; ram[CP]=0; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: no character table, no lead");
+    ram[CP]=0x0a000000u; arrive(0xcd); CHECK(said.back()==head+" "+syn,"lead: character table outside RAM, no lead");
+    ram[CP]=0x08baed38u;
+    // A valid record whose character has no entry in the game's table stays unnamed (id 29).
+    ram[rec]=29; ram[rec+0xd5]=1; ram[BLK+0x92c+3*0x14]=29; arrive(0xcd);
+    CHECK(said.back()==head+" "+syn,"lead: an unverified name speaks no name");
+    ram[rec]=26; ram[rec+0xd5]=7; ram[BLK+0x92c+3*0x14]=26; arrive(0xcd);
+    CHECK(said.back()==head+" Tifa Lockhart, Lv 7. "+syn,"lead: Chapter 7's Tifa card");
+    ram[rec]=27; ram[rec+0xd5]=19; ram[BLK+0x92c+3*0x14]=27;
+    ram[rec]=27; ram[rec+0xd5]=19; ram[BLK+0x92c+3*0x14]=27;
+    // Scenario 013 (the second scenario): its lead records start at +0x9 and its leads name
+    // from the same table (the prologue card read "Warrior of Light, Lv 100" live).
+    ram[BLK+0x2b8]=2; ram[BLK+0x2b4]=1; ram[BLK+0x308+4]=1;
+    ram[BLK+0x628+0x2cc]=0; ram[BLK+0x628+0x2cc+0x30]=1; ram[BLK+0x2bc+4]=0;
+    slot(10,(uint32_t)strlen(t1)); slot(11,(uint32_t)strlen(s1));
+    ram[BLK+0x92c+9*0x14]=1; ram[rec]=1; ram[rec+0xd5]=5; arrive(0xcd);
+    CHECK(said.back()==std::string(t1)+". Warrior of Light, Lv 5. "+s1,"lead: second scenario's lead names from the game table");
+    ram[BLK+0x92c+9*0x14]=13; ram[rec]=13; ram[rec+0xd5]=8; arrive(0xcd);
+    CHECK(said.back()==std::string(t1)+". Cloud Strife, Lv 8. "+s1,"lead: second scenario's chapter 1 lead");
+    ram[BLK+0x92c+9*0x14]=29; ram[rec]=29; ram[rec+0xd5]=8; arrive(0x39); arrive(0xcd);
+    CHECK(said.back()==std::string(t1)+". "+s1,"lead: second scenario lead with no table entry, no name");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u) || (f>=QB && f<QB+12u*32u)) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"lead: cleared, silent"); }
+  // Story Mode's Epilogue screens (live 2026-12-26, 100% save): the Player Select
+  // party-order screen is state 0x131 and the Bonus Line "Play this story?" box that follows
+  // it is state 0x136. Player Select's party ids are {id, job} pairs at block+0x3A4C, the
+  // cursor at +0x3A78 (0 to 4 the slots, 5 OK), the pick mode at +0x3A80 (mirrored +0x3A98;
+  // 5 normal, 4 picking), the picked slot at +0x3AA0. Names come from the story pak's table
+  // 10 through the select table at 0x08A864D0 (number d at +6, id at +8); the help is table
+  // 10 line 103 with the game's bullet asterisk dropped; levels from the record table.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, PH=0x099fb5c0, P=0x096b5080,
+      TB2=P+0x2000, TB10=P+0x4000, TO=0x08bf0000, R0=0x08a93a32, R1=0x08a93a7a, CP=0x089d712c, QB=0x08a864d0;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13;
+    ram[P+0x10+16]=0x2000; ram[P+0x10+80]=0x4000;
+    ram[TB2]=90; ram[TB10]=104;
+    const char* tt="Chapter 3 - Clues"; const char* sy="Laguna ends up within a gateway."; const char* pl="Play this story?";
+    uint32_t o2=0x80, o10=0x80;
+    put(TB2,o2,4,txt({},tt)); put(TB2,o2,25,txt({},sy)); put(TB2,o2,55,txt({},pl));
+    put(TB10,o10,58,txt({},"Tifa Lockhart")); put(TB10,o10,59,txt({},"Laguna Loire"));
+    put(TB10,o10,60,txt({},"Yuna")); put(TB10,o10,61,txt({},"Vaan")); put(TB10,o10,62,txt({},"Lightning"));
+    put(TB10,o10,103,txt({},"Cannot change party roster.\n*Party can be repositioned at any time."));
+    ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
+    ram[R0+8*3]=4; ram[R0+8*3+2]=25; ram[R0+8*3+4]=55; ram[R0+8*3+6]=86;
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[BLK+0x2b8]=1; ram[BLK+0x2b4]=0; ram[BLK+0x308]=0;
+    ram[BLK+0x628]=3; ram[BLK+0x628+0x30]=1; ram[BLK+0x2bc]=0; ram[BLK+0x2c4]=0;
+    slot(10,(uint32_t)strlen(tt)); slot(11,(uint32_t)strlen(sy)); slot(4,(uint32_t)strlen(pl));
+    const uint32_t base=0x08baed38u+0xf58u;
+    ram[CP]=0x08baed38u;
+    auto chr=[&](uint32_t idx,int id,int lv){ uint32_t r=base+idx*0x778u; ram[r]=id; ram[r+1]=lv; ram[r+0x773]=0; ram[r+0xd5]=lv; };
+    chr(25,27,19); chr(26,28,14); chr(27,30,21); chr(28,31,25); chr(29,26,7);
+    ram[BLK+0x92c+3*0x14]=27;
+    const int pids[5]={31,30,27,28,26};
+    for(int i=0;i<5;i++){ ram[BLK+0x3A4C+8*i]=pids[i]; ram[BLK+0x3A4C+8*i+4]=0; }
+    const int did[5]={29,28,26,27,25};
+    for(int i=0;i<5;i++){ ram[QB+12*i+6]=did[i]; ram[QB+12*i+8]=pids[i]; }
+    ram[BLK+0x3A78]=5; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5; ram[BLK+0x3AA0]=0;
+    ram[BLK+0x2ac]=0x131;
+    const std::string order="1st Lightning, Lv 25. 2nd Vaan, Lv 21. 3rd Laguna Loire, Lv 19. 4th Yuna, Lv 14. 5th Tifa Lockhart, Lv 7.";
+    const std::string help="Cannot change party roster. Party can be repositioned at any time.";
+    size_t k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Player Select. "+help+" "+order+" OK.","party: arrival reads the roster and the help");
+    a->on_frame(); CHECK(said.size()==k+1,"party: no repeat");
+    ram[BLK+0x3A78]=0; a->on_frame(); CHECK(said.back()=="1st Lightning, Lv 25","party: cursor row");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Select. "+help+" "+order+" OK. On 1st Lightning, Lv 25.","party: query reads the screen");
+    ram[BLK+0x3A80]=4; ram[BLK+0x3A98]=4; ram[BLK+0x3AA0]=0; a->on_frame();
+    CHECK(said.back()=="1st Lightning picked up. Move to a slot and press Cross to swap, Circle to cancel.","party: member picked up");
+    ram[BLK+0x3A78]=1; a->on_frame(); CHECK(said.back()=="2nd Vaan, Lv 21. Cross to swap.","party: move while picking");
+    ram[BLK+0x3A4C]=30; ram[BLK+0x3A4C+8]=31; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5; a->on_frame();
+    CHECK(said.back()=="Swapped. 1st Vaan, Lv 21. 2nd Lightning, Lv 25. 3rd Laguna Loire, Lv 19. 4th Yuna, Lv 14. 5th Tifa Lockhart, Lv 7.","party: swap reads the new order");
+    ram[BLK+0x3A78]=5; a->on_frame(); CHECK(said.back()=="OK","party: OK row");
+    // Guards: a cursor past OK, a mode without its mirror, a zero party id.
+    ram[BLK+0x3A78]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k&& (a->command(oga::Command::WhereAmI),said.back()=="Not on the field."),"party: cursor out of range, silent");
+    ram[BLK+0x3A78]=5; ram[BLK+0x3A98]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: mode mirror mismatch, silent");
+    ram[BLK+0x3A98]=5; ram[BLK+0x3A4C]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: party id 0, silent");
+    ram[BLK+0x3A4C]=31; ram[BLK+0x3A4C+8]=30; a->on_frame(); CHECK(said.back()=="Player Select. "+help+" "+order+" OK.","party: recovers after guards");
+    // The Bonus Line play box's state 0x136 reads like SM_PLAY.
+    ram[BLK+0x2ac]=0x136; ram[BLK+0x2c4]=0; a->on_frame();
+    CHECK(said.back()==std::string("Chapter 3 - Clues. Laguna Loire, Lv 19. Play this story? Yes"),"play box 0x136: reads the chapter, lead and Yes");
+    ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","play box 0x136: No");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u) || (f>=QB && f<QB+12u*32u)) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: cleared, silent"); }
   // Story Mode's Report pages (addendum 140): the report showing and its page from the block, the
   // page's line through the object's +0x1C rows (table 4, slot 23), aqua terms (0x1F, a letter,
   // a colour up to 0x1B), the term pointed at, and the "Watch this story?" box from table 3.
@@ -5068,6 +6105,74 @@ bad("shop: another block state",B+0xb3c,9);
       del(); ram[SD+0x5C8]=1; a->on_frame(); CHECK(said.back()=="Delete. 1 of 3: another game's save, a."+DKEYS,"delete: the first"); close();
       del(); ram[SD+0x5C8]=5; a->on_frame(); CHECK(said.back()=="Delete. Not sure which save is chosen. Up to the top finds it."+DKEYS,"delete: other start rules, not sure"); close();
       for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=LIST&&ad<LIST+420); it=drop?ram.erase(it):std::next(it); }
+      h.list_saves=nullptr; g_dirs=""; ram[O+0x484]=0x10; ram[O+4]=1; a->on_frame(); }
+    // The firmware Save list raised after the autosave dialog chain (addendum 154): the same
+    // Save screen as Data Management's, but with no Options witness (O + 0x484 reads 0x10).
+    // The request at 0x08BAEF18 is mode 5 "GameData00" with focus 0 and reads identically
+    // before and after the screen closes, so the witness is the emulator's own active-dialog
+    // flag (Host::utility_dialog). The Save screen is read only while that flag is true and
+    // the request is a list save, with no message box or keyboard on top.
+    { const uint32_t SD=0x08BAEF18u, LIST=0x08BAED38u;
+      auto put=[](uint32_t ad,const char*s){ size_t i=0; for(;s[i];i++) ram[ad+i]=(uint8_t)s[i]; ram[ad+i]=0; };
+      auto say=[&](oga::Command c){ a->command(c); return said.back(); };
+      using C=oga::Command;
+      const std::string KEYS=" Up and Down choose a slot, Cross saves there, Circle goes back.";
+      const std::string SAVING="Saving. Circle goes back when it's done.";
+      auto names=[&](){ for(int i=0;i<16;i++){ char b[16]; snprintf(b,sizeof b,"GameData%02d",i); put(LIST+20*i,b); } put(LIST+320,""); };
+      auto save=[&](){ ram[SD]=0x600; put(SD+0x3C,"ULUS10566"); ram[SD+0x30]=5; put(SD+0x4C,"GameData00"); ram[SD+0x1C]=0; ram[SD+0x60]=LIST; ram[SD+0x5C8]=0; names(); ram[O+0x484]=0x10; };
+      auto close=[&](){ g_udlg=false; a->on_frame(); };
+      h.list_saves=lsaves; g_dirs="ULUS10566GameData00\n"; ram[O+4]=1; a->on_frame();
+      k=said.size(); save(); a->on_frame(); CHECK(said.size()==k,"autosave save: no host dialog, silent");
+      g_udlg=true; save(); a->on_frame(); CHECK(said.size()==k+1&&said.back()=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: arrives on the slot named");
+      a->on_frame(); CHECK(said.size()==k+1,"autosave save: said once");
+      CHECK(say(C::WhereAmI)=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: Where Am I");
+      k=said.size(); run(35); a->command(C::MenuNext); CHECK(said.size()==k,"autosave save: Down while it fades, silent");
+      a->on_frame(); CHECK(say(C::MenuNext)=="Not sure which slot is chosen. Up to the top finds it.","autosave save: Down at the fade's edge, not sure");
+      run(4); CHECK(say(C::MenuPrev)=="Slot 1 of 16, your save.","autosave save: Up settles it");
+      CHECK(say(C::MenuNext)=="Slot 2 of 16, empty.","autosave save: Down to an empty slot");
+      a->command(C::OskType); CHECK(said.back()==SAVING,"autosave save: an empty slot saves at once");
+      CHECK(say(C::WhereAmI)==SAVING,"autosave save: Where Am I while saving");
+      close(); CHECK(said.back()=="Saved.","autosave save: closed after a save, says Saved.");
+      // The stale request stays after the screen closes; with the flag down it says nothing.
+      k=said.size(); save(); a->on_frame(); CHECK(said.size()==k,"autosave save: stale request after close, silent");
+      a->command(C::WhereAmI); CHECK(said.back().rfind("Save.",0)!=0,"autosave save: query after close does not name the screen");
+      // The overwrite question and Cancel.
+      g_dirs="ULUS10566GameData00\n"; g_udlg=true; save(); a->on_frame(); run(42);
+      CHECK(say(C::OskType)=="Do you want to overwrite the data? No","autosave save: Cross on a save asks on No");
+      CHECK(say(C::MenuLeft)=="Yes","autosave save: Left to Yes");
+      CHECK(say(C::OskDelete)=="Slot 1 of 16, your save.","autosave save: Circle back to the list");
+      k=said.size(); ram[SD+0x1C]=1; close(); CHECK(said.size()==k,"autosave save: Circle on the list, silent");
+      // The message box on top speaks; the Save screen is said again once the box is gone.
+      { const uint32_t MD=0x08B84B54u;
+        g_udlg=true; save(); a->on_frame(); CHECK(said.back().rfind("Save. Slot 1",0)==0,"autosave save: screen up before the box");
+        ram[MD]=0x2C4; ram[MD+0x34]=1; put(MD+0x3C,"Proceed to save?"); ram[MD+0x23C]=0x10; ram[MD+0x240]=0; a->on_frame();
+        CHECK(said.back()=="Proceed to save? Yes","autosave save: the box on top speaks");
+        a->command(C::WhereAmI); CHECK(said.back()=="Proceed to save? Yes","autosave save: Where Am I on the box");
+        ram[MD+0x240]=1; a->on_frame(); CHECK(said.back()=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: screen again once the box is gone");
+        for(uint32_t i=0;i<0x2C4;i++) ram.erase(MD+i); a->on_frame(); }
+      // A keyboard on top suppresses the Save screen even while the request is stale.
+      k=said.size(); ram[0x096ae20c]=9; ram[0x096aea6c]=8;   // the keyboard is not under the title
+      ram[0x096aec1c]=8; ram[0x096aea70]=0; ram[0x096aec00]=0x096aeecc; ram[0x096aec0c]=0x096aecd0; ram[0x096aec18]=4;
+      const char* nm="PPSSPP"; for(int i=0;nm[i];i++) ram[0x096aecd0+2*i]=(uint8_t)nm[i];
+      save(); a->on_frame(); CHECK(said.back().rfind("Save.",0)!=0,"autosave save: keyboard on top, no Save line");
+      a->command(C::WhereAmI); CHECK(said.back().rfind("Save.",0)!=0,"autosave save: keyboard query, no Save line");
+      ram.erase(0x096aec1c); ram.erase(0x096aec00); ram.erase(0x096aec0c); ram.erase(0x096aec18); for(int i=0;i<20;i++) ram.erase(0x096aecd0+2*i); ram.erase(0x096aea70);
+      close(); k=said.size(); a->on_frame(); CHECK(said.size()==k,"autosave save: keyboard gone, flag down, silent");
+      // Each piece of the request missing, or the host verb absent: silent.
+      auto off=[&](const char* what,std::function<void()> f){ g_udlg=true; save(); f(); size_t k2=said.size(); a->on_frame(); bool quiet=said.size()==k2;
+        a->command(C::WhereAmI); CHECK(quiet&&said.back().rfind("Save.",0)!=0,what); g_udlg=false; for(uint32_t i=0;i<16;i++) ram.erase(SD+0x3C+i); a->on_frame(); };
+      off("autosave save: other request size",[&](){ ram[SD]=0x5FC; });
+      off("autosave save: the other game's code",[&](){ put(SD+0x3C,"ULUS10437"); });
+      off("autosave save: answered",[&](){ ram[SD+0x1C]=1; });
+      off("autosave save: another slot named",[&](){ put(SD+0x4C,"GameData01"); });
+      off("autosave save: list load",[&](){ ram[SD+0x30]=4; });
+      off("autosave save: list all delete",[&](){ ram[SD+0x30]=7; put(SD+0x4C,"GameData*"); });
+      g_udlg=true; save(); h.utility_dialog=nullptr; k=said.size(); a->on_frame(); CHECK(said.size()==k,"autosave save: no host verb, silent");
+      h.utility_dialog=udlg; close();
+      // The Options witness still works without the host verb.
+      g_udlg=false; save(); ram[O+0x484]=0x210; a->on_frame(); CHECK(said.back()=="Save. Slot 1 of 16, your save."+KEYS,"autosave save: Options witness alone still gates the screen");
+      close();
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=SD&&ad<SD+0x600)||(ad>=LIST&&ad<LIST+360); it=drop?ram.erase(it):std::next(it); }
       h.list_saves=nullptr; g_dirs=""; ram[O+0x484]=0x10; ram[O+4]=1; a->on_frame(); }
     // Every check fails closed: silent, and Where Am I gives no Options line.
     auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); a->on_frame();

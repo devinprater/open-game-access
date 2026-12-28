@@ -22,7 +22,9 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Common/Common.h"
@@ -46,6 +48,7 @@
 #include "Core/ELF/ParamSFO.h"
 #include "Core/MemMap.h"
 #include "Core/HLE/sceCtrl.h"
+#include "Core/HLE/sceUtility.h"
 #include "Core/HLE/sceKernel.h"
 #include "Core/SaveState.h"
 #include "Core/System.h"
@@ -56,6 +59,12 @@
 #include "GPU/Software/SoftGpu.h"
 #include "Core/Screenshot.h"
 #include "Core/Debugger/Breakpoints.h"
+
+// PPSSPP's utility layer keeps one exported flag for "a firmware dialog is on
+// screen" (sceUtility.cpp). The dialog type beside it is file-static upstream,
+// so this is the only host-visible signal; the adapter combines it with the
+// game's savedata request to identify the screen.
+extern bool currentDialogActive;
 
 // ---- software-only GPU factory (replaces GPU/GPU.cpp) -----------------------
 // GPU.cpp's factory references every hardware backend (GLES/Vulkan/D3D11) by
@@ -744,12 +753,20 @@ bool psp_save_state(PspCore *core, const char *path)
 {
     if (!core || !core->booted || !path || !*path) return false;
     bool done = false;
+    bool ok = false;
     SaveState::Save(Path(path), -1, [&](SaveState::Status status, std::string_view, std::string_view) {
-        done = (status == SaveState::Status::SUCCESS);
+        ok = (status == SaveState::Status::SUCCESS);
+        done = true;
     });
-    for (int i = 0; i < 600 && !done; i++) SaveState::Process();
+    // The file write runs on PPSSPP's save-state worker, and its completion only lands
+    // after a Process() call; a tight loop can finish before the worker does, leaving the
+    // state half-written. Wait up to ~20 s for the callback before giving up.
+    for (int i = 0; i < 20000 && !done; i++) {
+        SaveState::Process();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     if (!done) SetError(core, "Could not save the game state.");
-    return done;
+    return done && ok;
 }
 
 uint32_t psp_list_saves(PspCore *core, char *buf, uint32_t cap)
@@ -781,6 +798,12 @@ bool psp_load_state(PspCore *core, const char *path)
     for (int i = 0; i < 600 && !done; i++) SaveState::Process();
     if (!done) SetError(core, "The saved state could not be loaded.");
     return done;
+}
+
+bool psp_utility_dialog_active(PspCore *core)
+{
+    if (!core || !core->booted) return false;
+    return currentDialogActive;
 }
 
 unsigned long long psp_frames_completed(PspCore *core)

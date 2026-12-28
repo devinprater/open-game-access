@@ -98,6 +98,13 @@ bool psp_load_state(PspCore *core, const char *path);
  * firmware's save screens, whose contents never reach guest memory. */
 uint32_t psp_list_saves(PspCore *core, char *buf, uint32_t cap);
 
+/* True while PPSSPP's utility layer reports one of its own dialogs active
+ * (the savedata Save/Load/Delete lists, a system message box, the system
+ * keyboard). The dialog's type is PPSSPP's own file-static state; this is its
+ * exported currentDialogActive flag, so an adapter pairs it with the game's
+ * request block to tell which screen is up. False before boot. */
+bool psp_utility_dialog_active(PspCore *core);
+
 unsigned long long psp_frames_completed(PspCore *core);
 const char *psp_last_error(PspCore *core);
 
