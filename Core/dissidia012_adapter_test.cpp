@@ -1720,7 +1720,8 @@ int main(){
         auto prompt=[&](uint32_t o){ ram[IC]=o?0x09700000u:0; ram[TG]=o; };
         auto box=[&](bool up){ ram[C+0x744]=up?V:0; ram[V+0x5bc]=V; ram[V+8]=0x09b40000u; };
         auto frames=[&](int n){ for(int i=0;i<n;i++) a->on_frame(); };
-        auto away=[&](){ prompt(0); frames(30); };
+        // Stepping away means she moved: the re-arm waits for her to leave where the prompt was spoken.
+        auto away=[&](){ prompt(0); frames(30); at(61.5f); a->on_frame(); at(58); a->on_frame(); };
         at(58); a->on_frame();
         k=said.size(); prompt(KA); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Talk to Kain: Cross.","talk prompt names Kain");
         a->on_frame(); CHECK(said.size()==k+1,"talk prompt no repeat");
@@ -1729,6 +1730,9 @@ int main(){
         k=said.size(); prompt(0); frames(8); box(true); frames(100); box(false); frames(2); prompt(KA); a->on_frame(); CHECK(said.size()==k,"prompt back after a talk box: quiet");
         prompt(0); frames(29); box(true); frames(5); box(false); frames(29); prompt(KA); a->on_frame(); CHECK(said.size()==k,"a box restarts the half second");
         prompt(0); frames(29); prompt(KA); a->on_frame(); CHECK(said.size()==k,"back inside half a second: quiet");
+        // A following assistant's prompt flickers off for a moment as it walks: the same
+        // person back while she has not moved stays quiet (measured with Cloud on Chapter 3's field).
+        prompt(0); frames(40); prompt(KA); a->on_frame(); CHECK(said.size()==k,"same person, prompt flickered off in place: quiet");
         away(); prompt(KA); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Talk to Kain: Cross.","walked away and back: spoken again");
         prompt(LA); a->on_frame(); CHECK(said.size()==k+2 && said.back()=="Talk to Laguna: Cross.","another person: Laguna");
         prompt(YU); a->on_frame(); CHECK(said.size()==k+3 && said.back()=="Talk to Yuna: Cross.","Yuna");
@@ -1882,7 +1886,10 @@ int main(){
     frames(1); CHECK(said.size()==k+1 && said.back()==onB,"after a fight: then her disc, not the entry");
     a->command(oga::Command::WhereAmI); CHECK(said.back()==onB,"after a fight: query, not the entry");
     k=said.size(); ram[0x095d123c]=0; ovl(true); frames(100); ovl(false); frames(10); ram[0x095d123c]=0x08b82ad8u; frames(60);
-    CHECK(said.size()==k,"a fight while the board was live: the same disc, silent after");
+    // A fight on a board whose def did not change still returns with her disc announced (the
+    // live behaviour for a tabled board, where the def is lost during the fight and found
+    // again on return; a generic board had no such change and stayed silent -- fixed).
+    CHECK(said.size()==k+1 && said.back()==onB,"a fight while the board was live: her disc announced again");
     // From the field (another controller state): the stale overlay for a few board-state frames
     // is not a fight, so the landing disc is the entry and is said at once.
     ram[0x08b83714+0x68]=3; ram[0x095d123c]=0; frames(1); ram[0x08b83714+0x68]=20; frames(1);
@@ -2804,6 +2811,120 @@ int main(){
     ram[0x08b82a24]=21; ram[0x095d123c]=0x08b82a30u+8u*21u; ram[0x095cd410]=0x08b82a30u+8u*21u;
     ram[0x08b83714+0x68]=20; a->on_frame();
     ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Ephemeral Vision \u2014 Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 solitude falls to 012 table");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Gateway of Melting Snows (entry 20 at (-18,-4), no Stigma: the ??? finish
+  // is on 35; discs 24 and 25 are late bridge discs).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,4,10,11,12,13,15,20,21,22,23,32,33,35,40,42,44}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,11,"enemy00"); model(1,3,12,"enemy01"); model(2,3,13,"enemy04"); model(3,13,35,"step"); model(4,6,2,"tbox01");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: disc 10, empty. Down: nothing.","s13 ch3 melting entry with late discs absent");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Delusory Warlock \u2014 Lv 9. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 melting warlock prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 melting girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 9. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 melting harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*35u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch3 melting finish prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch3 melting chest prompt");
+    // the bridge opens: 24 and 25 exist and 25 is the way to the finish on 35.
+    ram[0x08b82a30+8*24]=1; ram[0x08b82a30+8*25]=1;
+    ram[0x08b82a24]=25; ram[0x095d123c]=0x08b82a30u+8u*25u; ram[0x095cd410]=0x08b82a30u+8u*25u;
+    a->on_frame(); CHECK(said.back()=="On disc 25. Left: disc 24, empty. Right: nothing. Up: disc 15, empty. Down: ??? on disc 35.","s13 ch3 melting bridge to the finish");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Ryukahn Gateway (entry 42 at (-10,4), Stigma 2 at (-10,-12), discs 11 and
+  // 20 late: disc 10 has no other neighbour in the set).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,10,12,13,14,15,16,21,23,30,31,32,33,34,35,36,40,42,44,50}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*42]=0xC1200000u; ram[0x095cd570+0x40*42+8]=0x40800000u;   // entry 42 at (-10,4)
+    ram[0x095cd570+0x40*2]=0xC1200000u; ram[0x095cd570+0x40*2+8]=0xC1400000u;     // Stigma 2 at (-10,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,2,"step"); model(1,3,14,"enemy07"); model(2,3,21,"enemy06"); model(3,3,30,"enemy02"); model(4,3,34,"enemy08");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=42; ram[0x095d123c]=0x08b82a30u+8u*42u; ram[0x095cd410]=0x08b82a30u+8u*42u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch3 ryukahn entry");
+    ram[0x095cd410]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Imaginary Brawler \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn brawler prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*21u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn gunner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 22. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn wraith prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 ryukahn pirate prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 ryukahn stigma prompt");
+    ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u;
+    a->on_frame(); CHECK(said.back()=="On disc 12. Left: nothing. Right: disc 13, empty. Up: Stigma of Chaos on disc 2. Down: nothing.","s13 ch3 ryukahn disc 11 absent");
+    ram[0x08b82a30+8*11]=1;
+    ram[0x08b82a24]=13; ram[0x095d123c]=0x08b82a30u+8u*13u; ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame();
+    ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u;
+    a->on_frame(); CHECK(said.back()=="On disc 12. Left: disc 11, empty. Right: disc 13, empty. Up: Stigma of Chaos on disc 2. Down: nothing.","s13 ch3 ryukahn late disc 11 on");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Gateway of True Intent (entry 53 at (-6,8), Stigma 3 at (-6,-12)).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {3,11,13,21,22,23,24,25,30,33,43,44,51,52,53,55}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*53]=0xC0C00000u; ram[0x095cd570+0x40*53+8]=0x41000000u;   // entry 53 at (-6,8)
+    ram[0x095cd570+0x40*3]=0xC0C00000u; ram[0x095cd570+0x40*3+8]=0xC1400000u;     // Stigma 3 at (-6,-12)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,3,"step"); model(1,3,11,"enemy03"); model(2,3,13,"enemy02"); model(3,3,24,"enemy01"); model(4,3,51,"enemy08");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=53; ram[0x095d123c]=0x08b82a30u+8u*53u; ram[0x095cd410]=0x08b82a30u+8u*53u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 53, the entry disc. Left: disc 52, empty. Right: nothing. Up: disc 43, empty. Down: nothing.","s13 ch3 true intent entry");
+    ram[0x095cd410]=0x08b82a30u+8u*11u; a->on_frame(); CHECK(said.back()=="Transient Gunner \u2014 Lv 18. Battle stage: Phantom Train. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent gunner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 13. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Counterfeit Youth \u2014 Lv 18. Battle stage: Phantom Train. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent youth prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*51u; a->on_frame(); CHECK(said.back()=="Capricious Reaper \u2014 Lv 13. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch3 true intent reaper prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch3 true intent stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 3's Crescent Lake Gateway (entry 20 at (-18,-4), no Stigma: ??? on 55).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,12,16,20,22,23,25,30,31,32,33,34,35,36,45,52,55}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,3,12,"enemy01"); model(1,3,23,"enemy10"); model(2,3,25,"enemy02"); model(3,3,45,"enemy09"); model(4,13,55,"step");
+    for (int i=5;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 30, empty.","s13 ch3 crescent entry");
+    ram[0x095cd410]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Transient Witch \u2014 Lv 18. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent witch prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 13. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 13. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent dragoon prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*45u; a->on_frame(); CHECK(said.back()=="Phantasmal Girl \u2014 Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch3 crescent girl prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*55u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch3 crescent finish prompt");
     for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
     ram[0x08b83714+0x68]=2; a->on_frame();
   }

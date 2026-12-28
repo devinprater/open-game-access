@@ -1538,18 +1538,35 @@ static bool TalkPromptLine(char* out, size_t cap)
 // so only half a second with neither (she walked away) lets the next approach speak again.
 static const uint32_t TALK_REARM = 30u;
 static uint32_t g_talkSaid = 0, g_talkGone = 0;
+static float g_talkX = 0, g_talkZ = 0;
 static void TalkPromptFrame(void)
 {
     uint32_t t = TalkTarget();
     if (!t) {
         if (TalkLive()) g_talkGone = 0;
-        else if (++g_talkGone >= TALK_REARM) g_talkSaid = 0;
+        else if (++g_talkGone >= TALK_REARM) {
+            // Re-arm only after she has walked away from where the prompt was spoken. A
+            // follower assistant's prompt flickers off for a moment as it walks, and a bare
+            // time re-arm made "Talk to Cloud: Cross." repeat every few seconds in place
+            // (measured on Chapter 3's field with Cloud following).
+            if (g_talkSaid) {
+                uint32_t pl = FieldPlayer();
+                if (!pl) { g_talkSaid = 0; }
+                else {
+                    float dx = f32at(pl + PL_OFF_X) - g_talkX, dz = f32at(pl + PL_OFF_Z) - g_talkZ;
+                    if (dx < 0) dx = -dx;
+                    if (dz < 0) dz = -dz;
+                    if (dx > 2.0f || dz > 2.0f) g_talkSaid = 0;
+                }
+            }
+        }
         return;
     }
     g_talkGone = 0;
     char line[96];
     if (t == g_talkSaid || !TalkPromptLine(line, sizeof line)) return;
     g_talkSaid = t;
+    { uint32_t pl = FieldPlayer(); if (pl) { g_talkX = f32at(pl + PL_OFF_X); g_talkZ = f32at(pl + PL_OFF_Z); } }
     SayLine(line, oga::Priority::Normal);
 }
 
@@ -1759,9 +1776,16 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C3Girl7Lunar, kPiece13C3Harlequin7SoS, kPiece13C3Youth4SoS, kPiece13C3Pirate4Lunar,
                         kPiece13C3Girl4Cradle, kPiece13C3Pirate4Wod, kPiece13C3Harlequin7Wod, kPiece13C3Dragoon7Cradle,
                         kPiece13C3SolLiegeman7Crystal, kPiece13C3SolKnight7Ocs, kPiece13C3SolChampion7Ocs,
-                        kPiece13C3SolStalwart7Crystal, kPiece13C3SolWanderer7Crystal };
+                        kPiece13C3SolStalwart7Crystal, kPiece13C3SolWanderer7Crystal,
+                        kPiece13C3MelWarlock9Ocs, kPiece13C3MelGirl14Empyreal, kPiece13C3MelHarlequin9Ocs,
+                        kPiece13C3RyuBrawler14Pand, kPiece13C3RyuGunner14Empyreal, kPiece13C3RyuWraith22Rift,
+                        kPiece13C3RyuPirate14Empyreal,
+                        kPiece13C3TiGunner18Phantom, kPiece13C3TiHarlequin13Pand, kPiece13C3TiYouth18Phantom,
+                        kPiece13C3TiReaper13Ocs,
+                        kPiece13C3ClWitch18Ocs, kPiece13C3ClHarlequin13Phantom, kPiece13C3ClDragoon13Cradle,
+                        kPiece13C3ClGirl18Phantom };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[199] = {
+static const BoardPieceInfo kBoardPieces[214] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2204,6 +2228,62 @@ static const BoardPieceInfo kBoardPieces[199] = {
       "Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
     { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 7. Battle stage: Crystal Tower",
       "Lv 7. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    // Chapter 3's Gateway of Melting Snows (live 2026-12-27; the field gate key 78; the
+    // board's prompt panel read "KP BRV Break within 60 sec"). Its battle pieces:
+    // Delusory Warlock Lv 9 (Old Chaos Shrine) on 11; Phantasmal Girl Lv 14 (Empyreal
+    // Paradox) on 12; Phantasmal Harlequin Lv 9 (Old Chaos Shrine) on 13. Winning disc 11
+    // chained into disc 13 (Phantasmal Harlequin) and turned disc 24 on; winning that
+    // turned disc 25 on, which opens the way to the ??? finish on disc 35.
+    { "Delusory Warlock", "Delusory Warlock", "Lv 9. Battle stage: Old Chaos Shrine",
+      "Lv 9. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 14. Battle stage: Empyreal Paradox",
+      "Lv 14. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 9. Battle stage: Old Chaos Shrine",
+      "Lv 9. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    // Chapter 3's Ryukahn Gateway (live 2026-12-27; field gate key 82 at (280.68,327.56),
+    // the board opened after Gateway of Melting Snows; the gate panel read "Ryukahn Gateway.
+    // KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."). Imaginary
+    // Brawler Lv 14 (Pandaemonium) on 14; Transient Gunner Lv 14 (Empyreal Paradox) on 21;
+    // Counterfeit Wraith Lv 22 (The Rift) on 30; Idle Sky Pirate Lv 14 (Empyreal Paradox)
+    // on 34.
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 14. Battle stage: Pandaemonium",
+      "Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 14. Battle stage: Empyreal Paradox",
+      "Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 22. Battle stage: The Rift",
+      "Lv 22. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 14. Battle stage: Empyreal Paradox",
+      "Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    // Chapter 3's Gateway of True Intent (live 2026-12-27; field gate key 79 at
+    // (292.50,312.00), opened from the field after Ryukahn Gateway; the gate panel read
+    // "Gateway of True Intent. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills:
+    // Enabled."). Transient Gunner Lv 18 (Phantom Train) on 11; Phantasmal Harlequin Lv 13
+    // (Pandaemonium) on 13; Counterfeit Youth Lv 18 (Phantom Train) on 24; Capricious Reaper
+    // Lv 13 (Old Chaos Shrine) on 51; the Cloud assist on 44 and the Emblems on 22, 23 and
+    // 33 are named from the board pak's own text.
+    { "Transient Gunner", "Transient Gunner", "Lv 18. Battle stage: Phantom Train",
+      "Lv 18. Battle stage: Phantom Train. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 13. Battle stage: Pandaemonium",
+      "Lv 13. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 18. Battle stage: Phantom Train",
+      "Lv 18. Battle stage: Phantom Train. KP chance: BRV Break within 60 sec", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 13. Battle stage: Old Chaos Shrine",
+      "Lv 13. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    // Chapter 3's Crescent Lake Gateway (live 2026-12-28; field gate key 80 at
+    // (315.09,270.40), the only gate on the new field segment reached after Gateway of True
+    // Intent; the gate panel read "Crescent Lake Gateway. KP Chance: Win within 90 seconds.
+    // Rules: Enabled. Skills: Enabled."). Transient Witch Lv 18 (Old Chaos Shrine) on 12;
+    // Phantasmal Harlequin Lv 13 (Phantom Train) on 23; Delusory Dragoon Lv 13 (Orphan's
+    // Cradle) on 25; Phantasmal Girl Lv 18 (Phantom Train) on 45; Cloud assist on 36;
+    // Emblems on 22 (Initial BRV 0 for both), 34 (Initial BRV Boost) and 35 (KP +1).
+    { "Transient Witch", "Transient Witch", "Lv 18. Battle stage: Old Chaos Shrine",
+      "Lv 18. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 13. Battle stage: Phantom Train",
+      "Lv 13. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 13. Battle stage: Orphan's Cradle",
+      "Lv 13. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Phantom Train",
+      "Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3459,8 +3539,9 @@ static const BoardDef kCh3Frozen13Def = { kCh3FrozenDiscs, 19, 21, 3, kCh3Frozen
 // the VS and Opponent Info screens named Imitation Liegeman Lv 7 at Crystal Tower, not the
 // prompt text of 012's board), and its KP chance is BRV Break within 60 sec where 012's is
 // Win within 90 seconds. 19 discs, entry 21 at (-14,-4), Stigma on 20 at (-18,-4).
-// Imitation Liegeman Lv 7 (Crystal Tower) on 3 -- the piece ran two battles, the second
-// Delusory Knight Lv 7 (Old Chaos Shrine), consumed after both; Imaginary Champion Lv 7
+// Imitation Liegeman Lv 7 (Crystal Tower) on 3; its win chained into the adjacent Delusory
+// Knight Lv 7 (Old Chaos Shrine) on 12 (the game's chain draws in a beaten piece's
+// neighbours); Imaginary Champion Lv 7
 // (Old Chaos Shrine) on 5; Delusory Knight Lv 7 (Old Chaos Shrine) on 12; False Stalwart
 // Lv 7 (Crystal Tower) on 32; Fallacious Wanderer Lv 7 (Crystal Tower) on 43; chest on 6
 // (50 gil); Emblem on 13 (Initial BRV 0 for both fighters) and on 33 (magic critical rate
@@ -3490,8 +3571,134 @@ static const BoardDisc kCh3SolitudeDiscs[19] = {
 };
 static const BoardPieceSig kCh3SolitudeSig[3] = { { 3, "enemy01" }, { 12, "enemy02" }, { 43, "enemy04" } };
 static const BoardDef kCh3Solitude13Def = { kCh3SolitudeDiscs, 19, 21, 20, kCh3SolitudeSig, 3 };
-static const BoardDef* const kKnownBoards[47] = { &kCh2FirstDef, &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
-    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def };
+// Chapter 3's Gateway of Melting Snows (live 2026-12-27; the field gate key 78 at
+// (259.01,345.15)). 21 discs once the bridge is open; discs 24 and 25 are LATE: disc 24
+// turned on after the win on disc 11 and disc 25 after the chained win on disc 13, and 25
+// is the only way to disc 35. Entry 20 at (-18,-4), no Stigma: the finish is the ??? piece
+// (type 13) on 35 at (2,0), engaged from 25 -- its victory plays the mirror fight
+// (Phantasmal Harlequin Lv 14, Planet's Core) and then the story battle with Cloud Lv 8
+// (Planet's Core), after which the field returns with Cloud as an assistant and the scene
+// points to a gateway up north. Delusory Warlock Lv 9 (Old Chaos Shrine) on 11; Phantasmal
+// Girl Lv 14 (Empyreal Paradox) on 12; Phantasmal Harlequin Lv 9 (Old Chaos Shrine) on 13;
+// chest on 2 (500 gil); Emblem on 22 (Booster Accessory x5) and 32 (Initial BRV Boost);
+// discs 40 and 44 hold enemy pieces that never became reachable (their discs have no
+// neighbour in the set). KP chance BRV Break within 60 sec (prompt panel).
+static const BoardDisc kCh3Melting13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceChest },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPiece13C3MelWarlock9Ocs },
+    { 12, nullptr, -10, -8, kPiece13C3MelGirl14Empyreal },
+    { 13, nullptr, -6, -8, kPiece13C3MelHarlequin9Ocs },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone, true },
+    { 25, nullptr, 2, -4, kPieceNone, true },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceUnknown },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardDef kCh3Melting13Def = { kCh3Melting13Discs, 20, 20, -1, nullptr, 0 };
+// Chapter 3's Ryukahn Gateway (live 2026-12-27; field gate key 82 at (280.68,327.56), opened
+// from the field at (299,340) after Gateway of Melting Snows). 20 discs now, entry 42 at
+// (-10,4), Stigma on 2 at (-10,-12). Imaginary Brawler Lv 14 (Pandaemonium) on 14;
+// Transient Gunner Lv 14 (Empyreal Paradox) on 21; Counterfeit Wraith Lv 22 (The Rift) on
+// 30; Idle Sky Pirate Lv 14 (Empyreal Paradox) on 34; the Potion pick-up on 16, the
+// Emblem on 32 (Initial BRV Boost), the Cloud assist on 36 and the chest on 40 are named
+// from the board pak's own text. Discs 11 and 20 are marked late: discs 10's only
+// neighbours in the set are 11 and 20, so the enemy on 10 is unreachable until they turn
+// on (as 24 and 25 did on Gateway of Melting Snows). Disc 10's enemy04 piece identity is
+// not yet measured and it is tabled kPieceNone. KP chance Win within 90 seconds (gate
+// panel).
+static const BoardDisc kCh3Ryukahn13Discs[22] = {
+    { 2, nullptr, -10, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone, true },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C3RyuBrawler14Pand },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone, true },
+    { 21, nullptr, -14, -4, kPiece13C3RyuGunner14Empyreal },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPiece13C3RyuWraith22Rift },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C3RyuPirate14Empyreal },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceNone },
+};
+static const BoardDef kCh3Ryukahn13Def = { kCh3Ryukahn13Discs, 22, 42, 2 };
+// Chapter 3's Gateway of True Intent (live 2026-12-27; the field gate key 79). 16 discs,
+// entry 53 at (-6,8), Stigma on 3 at (-6,-12) (reached through disc 13). Its disc set is
+// Scenario 012's Chapter 6 Gateway of True Intent plus disc 11, so the fingerprint is its
+// own. Transient Gunner Lv 18 (Phantom Train) on 11; Phantasmal Harlequin Lv 13
+// (Pandaemonium) on 13; Counterfeit Youth Lv 18 (Phantom Train) on 24; Capricious Reaper Lv
+// 13 (Old Chaos Shrine) on 51; Cloud assist on 44; Emblem on 22 (Magic Critical Rate Up),
+// 23 (Stage BRV Boost) and 33 (Magic Damage 0, a red Emblem). KP chance BRV Break within 60
+// sec (panel).
+static const BoardDisc kCh3TrueIntent13Discs[16] = {
+    { 3, nullptr, -6, -12, kPieceStigma },
+    { 11, nullptr, -14, -8, kPiece13C3TiGunner18Phantom },
+    { 13, nullptr, -6, -8, kPiece13C3TiHarlequin13Pand },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C3TiYouth18Phantom },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPiece13C3TiReaper13Ocs },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceNone },
+};
+static const BoardDef kCh3TrueIntent13Def = { kCh3TrueIntent13Discs, 16, 53, 3 };
+// Chapter 3's Crescent Lake Gateway (live 2026-12-28; the field gate key 80). 17 discs,
+// entry 20 at (-18,-4), no Stigma: the finish is the ??? piece (type 13) on 55 at (2,8).
+// Its disc set is Scenario 012's Chapter 1 Crescent Lake Gateway without discs 26 and 42,
+// so the fingerprint is its own. Transient Witch Lv 18 (Old Chaos Shrine) on 12;
+// Phantasmal Harlequin Lv 13 (Phantom Train) on 23; Delusory Dragoon Lv 13 (Orphan's
+// Cradle) on 25; Phantasmal Girl Lv 18 (Phantom Train) on 45; chest on 2 (500 gil); the
+// Cloud assist on 36 and the Emblems on 22, 34 and 35 are named from the board pak text.
+// KP chance Win within 90 seconds (gate panel).
+static const BoardDisc kCh3Crescent13Discs[17] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13C3ClWitch18Ocs },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C3ClHarlequin13Phantom },
+    { 25, nullptr, 2, -4, kPiece13C3ClDragoon13Cradle },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 45, nullptr, 2, 4, kPiece13C3ClGirl18Phantom },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceUnknown },
+};
+static const BoardDef kCh3Crescent13Def = { kCh3Crescent13Discs, 17, 20, -1 };
+static const BoardDef* const kKnownBoards[51] = { &kCh2FirstDef, &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
@@ -3991,7 +4198,11 @@ static bool BoardFrame(void)
     int grid = -1;
     const BoardDef* def = nullptr;
     if ((st == 20 || st == 21) && BoardCells(&grid, &def)) {
-        bool fresh = !g_boardWasLive || def != g_boardDef;
+        // A board the fight did not re-identify (a generic or non-signature board: the
+        // disc set and def survive the battle) is still a board returned to: announce the
+        // disc she is back on, as a signature board does once its def is re-identified.
+        bool returning = g_boardFight && !BattleOverlay();
+        bool fresh = returning || !g_boardWasLive || def != g_boardDef;
         g_boardWasLive = true;
         if (fresh) {
             g_boardDef = def;
@@ -4004,7 +4215,7 @@ static bool BoardFrame(void)
         }
         g_boardFight = false; g_boardFightFrames = 0;
         if (g_boardSettle && g_frameNo - g_boardFreshAt < BOARD_SETTLE_FRAMES) {
-            BoardMoneyWatch(fresh);
+            BoardMoneyWatch(fresh && !returning);
             return true;
         }
         int mode = BoardMode();
@@ -4015,11 +4226,11 @@ static bool BoardFrame(void)
         // the whole scene, the Emblem on disc 21 live only afterwards). Announcing then said
         // "disc 21, empty" for a disc that holds an Emblem. Wait for a real mode word.
         if (mode > 0x100) {
-            BoardMoneyWatch(fresh);
+            BoardMoneyWatch(fresh && !returning);
             return true;
         }
         if (!PiecesSettled() && g_frameNo - g_boardFreshAt < BOARD_PIECE_WAIT) {
-            BoardMoneyWatch(fresh);
+            BoardMoneyWatch(fresh && !returning);
             return true;
         }
         bool up = BoardPromptUp(mode);
@@ -4058,7 +4269,7 @@ static bool BoardFrame(void)
                 if (line[0]) SayBoard(line, oga::Priority::Normal);
             }
         } else g_boardScan = -2;
-        BoardMoneyWatch(fresh);
+        BoardMoneyWatch(fresh && !returning);
         return true;
     }
     if (g_boardWasLive && st != 20 && st != 21) {
@@ -12129,11 +12340,12 @@ const Adapter kDissidia012 = {
     "Scenario 013 (Light to All) reads its chapter cards with every lead "
     "character's name and level and its difficulty; its Prologue board, Chapter "
     "1's five boards, all five of Chapter 2's boards (through the Seasonless "
-    "Gateway's Cloud of Darkness, the chapter's end) and Chapter 3's first three "
-    "boards (its opening board, Frozen Continent and Solitude and Treachery) are "
-    "tabled, with every battle prompt, chest and finish. Chapter 2's Gateway to "
-    "the Shrine could not be entered, and Chapter 3 from Gateway of Melting Snows "
-    "on and Chapters 4 and 5 are not tabled yet.",
+    "Gateway's Cloud of Darkness, the chapter's end) and Chapter 3's boards "
+    "through Crescent Lake Gateway (its opening board, Frozen Continent, Solitude "
+    "and Treachery, Gateway of Melting Snows, Ryukahn Gateway, Gateway of True "
+    "Intent and Crescent Lake Gateway) are tabled, with every battle prompt, "
+    "chest and finish. Chapter 2's Gateway to the Shrine could not be entered, "
+    "and Chapters 4 and 5 are not tabled yet.",
 };
 
 } // namespace oga

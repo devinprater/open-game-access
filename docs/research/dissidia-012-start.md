@@ -21129,8 +21129,9 @@ VS screen named different enemies, and the prompt's top-left panel read "KP BRV 
 BATTLE STAGE Old Chaos Shrine"). The 013 def is therefore identified by piece models
 (enemy01 on 3, enemy02 on 12, enemy04 on 43), listed before kSolitudeDef, and carries its
 own prompt lines. 19 discs, entry 21, Stigma 20. Imitation Liegeman Lv 7 (Crystal Tower) on
-3 -- the piece ran two battles, the second Delusory Knight Lv 7 (Old Chaos Shrine, "Foe
-Dark Knight form"), consumed after both; Imaginary Champion Lv 7 (Old Chaos Shrine) on 5;
+3; its win chained into the adjacent Delusory Knight Lv 7 (Old Chaos Shrine) on disc 12 (the
+game's chain draws in a beaten piece's neighbours, which is why disc 12 was consumed during
+that sequence); Imaginary Champion Lv 7 (Old Chaos Shrine) on 5;
 Delusory Knight Lv 7 (Old Chaos Shrine) on 12; False Stalwart Lv 7 (Crystal Tower) on 32;
 Fallacious Wanderer Lv 7 (Crystal Tower) on 43; chest on 6 (50 gil); Emblem on 13 ("Initial
 bravery for both fighters set to 0 at start of battle" in the board pak) and on 33 (magic
@@ -21147,3 +21148,110 @@ Bravery 200, Attack 18, Defense 21, Luck 13, Barbut); Fallacious Wanderer Lv 7 (
 Host checks: entry line, five battle prompts, Stigma, chest, and the models-cleared
 fall-through to 012's Solitude table. Suite 3175 passed, 0 failed. kKnownBoards 47,
 kBoardPieces 199.
+
+
+## Addendum 152 (continued): Chapter 3 completed, and two live fixes (t_a7e93303)
+
+L. CHAPTER 3'S REMAINING BOARDS, walked and tabled in this session. Every board below was
+entered from its field gate, its pieces captured from their own prompt boxes (vision read of
+the prompt card: name, Lv, BATTLE STAGE, plus the top-left KP banner) and confirmed against
+the live VS and Opponent Info screens; every level, HP, CP, Bravery, Attack, Defense, Luck
+and equipment line quoted in the code comments was read off those screens.
+
+1. Gateway of Melting Snows (kCh3Melting13Def; field gate key 78 at (259.01,345.15); gate
+   panel "Gateway of Melting Snows. KP Chance: BRV Break within 60 sec."). 20 discs listed,
+   with discs 24 and 25 LATE: disc 24 turned on after the win on disc 11 and disc 25 after
+   the chained win on disc 13 (the game's chain drew the adjacent Phantasmal Harlequin on
+   13 into the fight). Entry 20 at (-18,-4), no Stigma: the finish is the ??? piece (type
+   13) on 35 at (2,0), engaged from 25. Delusory Warlock Lv 9 (Old Chaos Shrine) on 11
+   (VS HP 1485, CP 339, Bravery 141, Attack 19, Defense 21, Luck 14, Cursed Ring); Phantasmal
+   Harlequin Lv 9 (Old Chaos Shrine) on 13 (HP 1485, CP 358, Bravery 141, Attack 20,
+   Defense 19, Luck 14, Cursed Ring); Phantasmal Girl Lv 14 (Empyreal Paradox) on 12
+   (HP 1788, CP 345, Bravery 278, Attack 25, Defense 24, Luck 17, Toque Blanche); chest on
+   2 (500 gil); Emblem 22 = Booster Accessory x5, Emblem 32 = Initial BRV Boost. The ???
+   on 35 is a two-part battle: first Phantasmal Harlequin Lv 14 at Planet's Core (HP 1788,
+   CP 363, Bravery 278, Attack 25, Defense 24, Luck 17, Wizard's Hat), then after a scene
+   in which Terra loses control of her powers, Cloud Lv 8 at Planet's Core (HP 2034, CP
+   338, Bravery 190, Attack 29, Defense 20, Luck 14, Greatsword 1 of 3). Winning the Cloud
+   fight reads a long Terra/Cloud scene ending "There's a gateway up north ... Let's go,
+   Cloud." and returns to the field at (299,340) with Cloud following (a "Talk to Cloud:
+   Cross." prompt on the field) and a new field segment's gates. Discs 40 and 44 hold enemy
+   pieces that never became reachable (no neighbour disc in the set) and the ??? finish is
+   tabled with its prompt; the two unreachable pieces are not identified.
+
+2. Ryukahn Gateway (kCh3Ryukahn13Def; field gate key 82 at (280.68,327.56); gate panel
+   "Ryukahn Gateway. KP Chance: Win within 90 seconds."). 20 discs present, discs 11 and 20
+   tabled late (disc 10's only neighbours in the set are 11 and 20; the enemy04 on 10 stayed
+   unreachable through the whole board and its identity is unmeasured, tabled kPieceNone).
+   Entry 42 at (-10,4), Stigma on 2 at (-10,-12). Imaginary Brawler Lv 14 (Pandaemonium) on
+   14 (HP 1, CP 345, Bravery 170, Attack 22, Defense 25, Luck 17, The Rotten, Initial HP is
+   1); Transient Gunner Lv 14 (Empyreal Paradox) on 21 (HP 1, CP 345, Bravery 170, Attack
+   25, Defense 24, Luck 17, The Rotten); Counterfeit Wraith Lv 22 (The Rift) on 30 (HP 2991,
+   CP 371, Bravery 407, Attack 47, Defense 41, Luck 21, Elder Staff 1 of 4); Idle Sky Pirate
+   Lv 14 (Empyreal Paradox) on 34 (HP 1, CP 345, Bravery 170, Attack 23, Defense 26, Luck
+   17, The Rotten); Potion pick-up on 16 ("HP recovered 100%!"); Emblem 32 = Initial BRV
+   Boost; Cloud assist on 36 (live text "Cloud - Assist Character"); chest on 40 (50 gil).
+   The Stigma on 2 gave "Level finished." with no scene and returned to the field at
+   (270,350).
+
+3. Gateway of True Intent (kCh3TrueIntent13Def; field gate key 79 at (292.50,312.00); gate
+   panel "Gateway of True Intent. KP Chance: BRV Break within 60 sec."). 16 discs (012's
+   Chapter 6 Gateway of True Intent plus disc 11), entry 53 at (-6,8), Stigma on 3 at
+   (-6,-12) reached through disc 13. Transient Gunner Lv 18 (Phantom Train) on 11 (HP 2030,
+   CP 350, Bravery 193, Attack 38, Defense 31, Luck 19, Iron Sword 1 of 2); Phantasmal
+   Harlequin Lv 13 (Pandaemonium) on 13 (HP 1727, CP 362, Bravery 165, Attack 24, Defense
+   23, Luck 16, Cursed Ring); Counterfeit Youth Lv 18 (Phantom Train) on 24 (second run HP
+   2237, CP 367, Bravery 165, Attack 34, Defense 32, Luck 19, Guard Stick 1 of 2; chained in
+   after disc 13 on the first walk); Capricious Reaper Lv 13 (Old Chaos Shrine) on 51 (HP
+   1727, CP 344, Bravery 165, Attack 22, Defense 24, Luck 16, Cursed Ring); Cloud assist on
+   44; Emblems 22 Magic Critical Rate Up, 23 Stage BRV Boost, 33 Magic Damage 0 (red). The
+   Stigma played the long Terra/Cloud/Firion's dream/Golbez scene ("Level finished.", "I
+   feel a strong aura coming from the other side of the gateway. I think it's Kefka.") and
+   landed on a NEW field segment at (298,267) whose only gate is key 80 at (315.09,270.40)
+   - "Crescent Lake Gateway. KP Chance: Win within 90 seconds." Cloud still follows.
+   NOTE: terra's HP is NOT restored between boards while inside one gateway; after three
+   fights on this board she had 1124 HP left and the Capricious Reaper fight was lost twice
+   (the battle bot mashes neutral attacks and the foe kept its distance). Exiting the
+   gateway to the field (Pause -> Exit Gateway -> Yes) and re-entering restores full HP and
+   resets the board; the second full-HP walk won all four fights in 1-12 rotations.
+
+4. Crescent Lake Gateway (kCh3Crescent13Def; field gate key 80 at (315.09,270.40); gate
+   panel "Crescent Lake Gateway. KP Chance: Win within 90 seconds."). 17 discs (012's
+   Chapter 1 Crescent Lake Gateway without 26 and 42), entry 20 at (-18,-4), no Stigma: the
+   finish is the ??? piece (type 13) on 55 at (2,8). Transient Witch Lv 18 (Old Chaos
+   Shrine) on 12; Phantasmal Harlequin Lv 13 (Phantom Train) on 23; Delusory Dragoon Lv 13
+   (Orphan's Cradle) on 25; Phantasmal Girl Lv 18 (Phantom Train) on 45; chest on 2 (500
+   gil); Cloud assist on 36; Emblems 22 Initial BRV 0 (both), 34 Initial BRV Boost, 35
+   KP +1. See section M for its live walk.
+
+M. LIVE FIXES FOUND WHILE WALKING THESE BOARDS.
+
+- A board returned to after a fight announced its disc only when the identified board
+  definition changed across the fight (a signature board loses its models during the
+  battle and is re-identified on return). A generic or non-signature board kept the same
+  definition, so nothing was spoken after the victory: the player stood back on the disc
+  with no announcement, and the live harness's fight loop waited for the arrival line
+  forever. Core now treats "the battle overlay was up and is gone" as a return: it settles
+  the board and speaks the disc again even when the definition is unchanged. Host test
+  updated: "a fight while the board was live: her disc announced again" (the old check
+  asserted silence).
+- "Talk to Cloud: Cross." repeated on the field every few seconds while standing still.
+  The talk prompt is deduplicated per target object, but it re-armed after 30 frames with
+  no prompt, and a FOLLOWING assistant's prompt flickers off for a moment as it walks.
+  The re-arm now also requires that the player has moved more than 2 units from where the
+  prompt was spoken. Host check: the same person back with the prompt flickered in place
+  stays quiet; walking away and back speaks again.
+
+N. HOST TESTS AND HARNESS NOTES. New checks: the four new boards' entry lines, every
+battle prompt, the finish/Stigma/chest prompts, the Melting late bridge (24/25 and the ???
+on 35 from 25) and the Ryukahn late disc 11 neighbour, plus the talk-prompt flicker above.
+Suite 3203 passed, 0 failed; scripts/test-strength-check.py PASS; kKnownBoards 51,
+kBoardPieces 214. Harness fixes (not in the repo, left in ~/d12s): auto_board's fight loop
+now also looks for the arrival line in the press's own speech (it was arriving in L2, not
+S), open_thing returns to the board on mode 6 when a chest/pick-up keeps the same disc,
+answer_chain works from the box mode when its first line was already consumed, a chain
+offer left open on a DIFFERENT neighbouring disc is engaged (or cancelled) before a step,
+and the VS loop presses Cross past the last Opponent Info page ("Cross to start") instead
+of waiting for a "Your HP" line some stages never speak - the old loop idled inside a live
+battle while the foe attacked, losing two fights this session.
+
