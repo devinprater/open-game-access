@@ -24,6 +24,7 @@ TESTS=(
   osk-echo-test.sh
   android-compose-launcher-test.sh
   android-touch-pads-test.sh
+  android-controller-input-test.sh
   android-sandfly-test.sh
   android-direct-touch-test.sh
   android-separator-actions-test.sh

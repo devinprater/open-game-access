@@ -79,9 +79,21 @@ grep -qF 'if (isKeyboardEvent(event.device)) return handleKeyboardKeyEvent(event
 grep -qF 'if (!sessionActive) return false' "$CI" \
   && ok "the funnel refuses all input outside a session (keyboards included: the gate precedes routing)" \
   || bad "the session gate is missing from handleKeyEvent"
-grep -qF '.filter { it.isGameController() && !it.isKeyboard() }' "$CI" \
-  && ok "connectedName scans real game controllers only: a combo keyboard/joystick device never hides the on-screen pad" \
-  || bad "refresh() no longer excludes keyboard-classified devices from connectedName: a combo keyboard would be named the connected controller and hide the on-screen pad"
+# refresh(): a controller is decided on what the device can DO (gamepad
+# buttons or stick axes), never on the keyboard class alone. The old
+# !isKeyboard() filter rejected real pads that declare the keyboard class
+# for media keys (game-screen cleanup card, 2026-12-28); a keys-only combo
+# keyboard (the ProtoArc XK04) has no gamepad inputs and is still rejected
+# by ControllerProfile. See scripts/android-controller-input-test.sh.
+REFRESH="$(body_of "$CI" 'private fun refresh()')"
+[ -n "$REFRESH" ] || bad "refresh() is missing from ControllerInput.kt"
+if printf '%s' "$REFRESH" | grep -qF 'ControllerProfile.verdict(' \
+   && printf '%s' "$REFRESH" | grep -qF 'DebugChannel.log(' \
+   && ! printf '%s' "$REFRESH" | grep -qF 'isKeyboard()'; then
+  ok "connectedName scans real controllers by capability (ControllerProfile), never by the keyboard class, and logs each candidate"
+else
+  bad "refresh() must decide through ControllerProfile (gamepad buttons/axes), log each candidate through DebugChannel, and never exclude the keyboard class"
+fi
 
 echo
 echo "== a combo keyboard/joystick device: letters reach the keyboard handler, the pad path is untouched"
@@ -248,11 +260,11 @@ if grep -qF 'if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyK
 else
   ok "dropping the combo route's isKeyboardEvent guard is detectable"
 fi
-sed 's|\.filter { it.isGameController() && !it.isKeyboard() }|.filter { it.isGameController() }|' "$CI" > "$MUT"
-if grep -qF '.filter { it.isGameController() && !it.isKeyboard() }' "$MUT"; then
-  bad "the control mutation did not revert the refresh filter"
+sed 's|verdict == ControllerProfile.Verdict.ACCEPTED|verdict == ControllerProfile.Verdict.ACCEPTED \&\& !device.isKeyboard()|' "$CI" > "$MUT"
+if body_of "$MUT" 'private fun refresh()' | grep -qF 'isKeyboard()'; then
+  ok "re-adding the !isKeyboard() exclusion to refresh() is detectable"
 else
-  ok "reverting refresh() to scan combo keyboards as controllers is detectable"
+  bad "the control mutation did not re-add the keyboard exclusion to refresh()"
 fi
 sed 's|private val keyboardOnlyKeyCodes = keyboardKeyCodes - handledKeyCodes|private val keyboardOnlyKeyCodes = keyboardKeyCodes|' "$CI" > "$MUT"
 if python3 "$SETCHECK" "$MUT" > /dev/null 2>&1; then

@@ -233,6 +233,33 @@ case_sysregjni() {  # sabotage: rename a SystemRegistry JNI symbol so it no long
   sed -i 's/Java_me_magnum_melonds_accessibility_SystemRegistry_nativeSystemIdForExtension/Java_me_magnum_melonds_accessibility_SystemRegistry_nativeSystemIdForExtensionRenamed/' \
      "$TMP/t/app/native-overlay/app/src/main/cpp/SystemRegistryJNI.cpp"
 }
+case_furniture() {  # sabotage: the load-screen furniture leaves its !anyRunning gate
+  python3 - "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt" <<'PYEOF2'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+old = "            if (!anyRunning) {"
+assert s.count(old) == 1, "furniture gate anchor matched %d" % s.count(old)
+open(p, "w", encoding="utf-8").write(s.replace(old, "            if (true) {"))
+PYEOF2
+}
+case_padbranch() {
+  python3 - "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt" "$1" "$2" <<'PYEOF2'
+import sys
+p, branch, first = sys.argv[1], sys.argv[2], sys.argv[3]
+s = open(p, encoding="utf-8").read()
+old = "                if (!controllerConnected) {\n                    " + first
+new = "                if (true) {\n                    " + first
+assert s.count(old) == 1, "%s pad gate anchor matched %d" % (branch, s.count(old))
+open(p, "w", encoding="utf-8").write(s.replace(old, new))
+PYEOF2
+}
+case_dspad() { case_padbranch ds DsDirectionalPad; }
+case_genesis_pad() { case_padbranch genesis GenesisDirectionalPad; }
+case_ps1pad() { case_padbranch ps1 Ps1DirectionalPad; }
+case_ps2pad() { case_padbranch ps2 Ps2DirectionalPad; }
+case_n64pad() { case_padbranch n64 N64StickButtons; }
+
 case_sysregroute() {  # sabotage: drop unsupportedReason refusal in LauncherScreen
   sed -i 's/SystemRegistry\.unsupportedReason(pickedName)/""/g' \
      "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
@@ -250,7 +277,7 @@ else
   bad=1
 fi
 
-for s in key announce sideeffect jni webview stale bridgelate library dsguard pspkeys pspjni pspline pspbridge pspcmd pspregistry pspsupported dsjni dskeys mesenjni mesenkeys mesenstubs genkeys genjni ps1keys ps1jni ps1bios ps1sniff ps1folder ps1clock ps1triggers n64keys n64jni n64stick n64thread gbstopspeech gbprobe gbstubs gbglue sysregid sysregjni sysregroute; do
+for s in key announce sideeffect jni webview stale bridgelate library dsguard pspkeys pspjni pspline pspbridge pspcmd pspregistry pspsupported dsjni dskeys mesenjni mesenkeys mesenstubs genkeys genjni ps1keys ps1jni ps1bios ps1sniff ps1folder ps1clock ps1triggers n64keys n64jni n64stick n64thread gbstopspeech gbprobe gbstubs gbglue sysregid sysregjni sysregroute furniture dspad genesis_pad ps1pad ps2pad n64pad; do
   stage
   "case_$s"
   if python3 "$TMP/t/scripts/android-compose-launcher-test.py" "$TMP/t" >/dev/null 2>&1; then

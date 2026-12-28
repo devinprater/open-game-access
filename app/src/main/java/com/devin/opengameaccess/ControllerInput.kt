@@ -81,9 +81,15 @@ import me.magnum.melonds.accessibility.AccessibilityScript
  * Tiles around you, and the browse face toggles — stay pad-only
  * until keys are assigned to them.
  *
- * A keyboard is not a controller here: it never sets [connectedName],
- * so the on-screen pad stays put and nothing calls it a pad. It is
- * accepted on its own device test below — never through the pad's.
+ * A keyboard is not a controller here unless it exposes gamepad inputs:
+ * [connectedName] is set by a device that declares a gamepad/joystick
+ * source class AND exposes gamepad button key codes or stick axes (the
+ * capability check in [ControllerProfile]). A keyboard that merely declares
+ * the joystick class (the ProtoArc XK04: keys only) has no gamepad inputs
+ * and never sets [connectedName], so the on-screen pad stays put; a real pad
+ * that also declares the keyboard class for media keys still counts, so the
+ * on-screen pad hides. The keyboard is accepted on its own device test below
+ * — never through the pad's.
  *
  * Face buttons map BY POSITION to the emulated console's layout, not by
  * the letter printed on the controller: on the Game Boy the right button
@@ -212,24 +218,59 @@ object ControllerInput {
         wasSessionActive = false
     }
 
-    /** Re-scan: publish the first gamepad's name, or none. */
+    /** Re-scan: publish the first real controller's name, or none.
+     *
+     * A device counts as a controller when it declares a gamepad/joystick
+     * source class AND exposes gamepad inputs — gamepad button key codes or
+     * joystick stick axes — never on the keyboard class alone. Some real
+     * pads present a keyboard HID interface for media/system keys, and the
+     * old `!isKeyboard()` filter rejected them, so the on-screen pad never
+     * hid. A keyboard that merely declares the joystick class (the ProtoArc
+     * XK04: keys only, no gamepad buttons, no axes) has no gamepad inputs
+     * and is still rejected. Every candidate device is logged to the
+     * DebugChannel with its sources and verdict, so the next device report
+     * can be checked against evidence instead of guesses.
+     */
     private fun refresh() {
         // (getDeviceIds returns an IntArray, which has no mapNotNull —
         // map + filterNotNull it is.)
-        val pads = InputDevice.getDeviceIds()
+        val devices = InputDevice.getDeviceIds()
             .map { id -> InputDevice.getDevice(id) }
             .filterNotNull()
-            // A combo device (a keyboard that also declares the
-            // joystick class, like the ProtoArc XK04) passes the pad
-            // test, but it is a keyboard the player is typing on: it
-            // must not be named the connected controller or hide the
-            // on-screen pad. A real pad never declares the keyboard
-            // class, so pad detection is unchanged.
-            .filter { it.isGameController() && !it.isKeyboard() }
-        val name = pads.firstOrNull()?.name?.takeIf { it.isNotBlank() } ?: pads.firstOrNull()?.let { "Game controller" }
+        var controller: InputDevice? = null
+        for (device in devices) {
+            val buttons = device.hasGamepadButtons()
+            val axes = device.hasJoystickAxes()
+            val verdict = ControllerProfile.verdict(
+                isVirtual = device.isVirtual,
+                sources = device.sources,
+                hasGamepadButtons = buttons,
+                hasStickAxes = axes,
+            )
+            DebugChannel.log(
+                appContext,
+                "controller scan: '${device.name}' id=${device.id}" +
+                    " sources=0x${Integer.toHexString(device.sources)}" +
+                    " gamepadKeys=$buttons stickAxes=$axes -> ${verdict.name}",
+            )
+            if (verdict == ControllerProfile.Verdict.ACCEPTED && controller == null) {
+                controller = device
+            }
+        }
+        val name = controller?.name?.takeIf { it.isNotBlank() }
+            ?: controller?.let { "Game controller" }
         if (name == null && connectedName != null) releaseAll()
         connectedName = name
     }
+
+    /** Gamepad button key codes the device exposes (a keyboard has none). */
+    private fun InputDevice.hasGamepadButtons(): Boolean =
+        hasKeys(*ControllerProfile.GAMEPAD_KEYCODES).any { it }
+
+    /** Joystick stick ranges the device exposes; a keys-only device has none. */
+    private fun InputDevice.hasJoystickAxes(): Boolean =
+        getMotionRange(MotionEvent.AXIS_X) != null ||
+            getMotionRange(MotionEvent.AXIS_Y) != null
 
     // ⛔ COMPLETE-MASK MATCHES, NEVER A NONZERO TEST. Android's source
     // constants share class bits (SOURCE_KEYBOARD is 0x101 and
@@ -238,9 +279,7 @@ object ControllerInput {
     // as a controller: the pad would hide and its arrow keys would be
     // intercepted during play. Each allowed source must match in full.
     private fun InputDevice.isGameController(): Boolean =
-        !isVirtual &&
-            ((sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-                (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK)
+        !isVirtual && ControllerProfile.sourceIsGamepad(sources)
 
     /** An event is ours when its device is a gamepad; a device-less event
      *  (some pads emit them) must at least carry a gamepad source flag. */
@@ -355,9 +394,10 @@ object ControllerInput {
         // Tab — everything in the keyboard map that is NOT a gamepad
         // keycode) route to the keyboard handler instead. The pad test
         // comes first here; the keyboard route is taken only for a
-        // device that passes BOTH tests, so a real gamepad — which never
-        // declares the keyboard class and never sends letter
-        // keycodes — keeps the pad branch untouched. The arrows
+        // device that passes BOTH tests. A pad that also declares the
+        // keyboard class keeps its gamepad codes (BUTTON_*, DPAD_*) on the
+        // pad path, because those codes are not in keyboardOnlyKeyCodes;
+        // only its keyboard-only keys route to the keyboard handler. The arrows
         // (DPAD_*) stay on the pad path: both paths call direction()
         // with the same "key:<device>:<code>" source.
         if (isKeyboardEvent(event.device) && event.keyCode in keyboardOnlyKeyCodes) {

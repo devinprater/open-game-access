@@ -33,4 +33,24 @@ object DebugChannel
         }
         return dir.absolutePath
     }
+
+    /**
+     * Append one line to the controller scan log (controller.log beside the
+     * debug channel) and echo it to logcat under [TAG]. The file is the
+     * evidence a device report can be checked against: adb pull
+     * Android/data/<package>/files/oga-debug/controller.log.
+     */
+    fun log(context: Context?, message: String)
+    {
+        Log.i(TAG, message)
+        if (context == null) return
+        try
+        {
+            File(dir(context), "controller.log").appendText(message + "\n")
+        }
+        catch (t: Throwable)
+        {
+            Log.w(TAG, "could not write controller.log: ${t.message}")
+        }
+    }
 }

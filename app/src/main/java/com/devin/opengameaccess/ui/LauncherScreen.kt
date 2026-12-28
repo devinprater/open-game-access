@@ -1043,35 +1043,43 @@ fun LauncherScreen(
             modifier = Modifier.padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Open Game Access",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() },
-            )
+            // Idle launcher furniture. ⛔ WHILE A GAME RUNS IT LEAVES THE
+            // SCREEN: the running screen keeps its header, status, picture,
+            // console controls and Quit. Settings stays reachable from the
+            // touch separator's game options menu during play, and quitting
+            // returns to the launcher where both buttons live.
+            if (!anyRunning) {
+                Text(
+                    text = "Open Game Access",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
 
-            Text(
-                text = "Load a $extensions game. The reader speaks the game's own content.",
-                fontSize = 16.sp,
-                color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
-            )
+                Text(
+                    text = "Load a $extensions game. The reader speaks the game's own content.",
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.8f),
+                )
 
-            Button(
-                onClick = { onOpenSettings() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Settings", fontSize = 18.sp)
-            }
+                Button(
+                    onClick = { onOpenSettings() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Settings", fontSize = 18.sp)
+                }
 
-            // The library: every game that has a reader, with its notes.
-            // Mirrors iOS, whose home screen IS this list (AdapterLibraryView);
-            // here it sits one tap off the launcher because the launcher also
-            // carries the running game's controls.
-            Button(
-                onClick = { onOpenGames() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Games with readers", fontSize = 18.sp)
+                // The library: every game that has a reader, with its notes.
+                // Mirrors iOS, whose home screen IS this list (AdapterLibraryView);
+                // here it sits one tap off the launcher because the launcher also
+                // carries the running game's controls.
+                Button(
+                    onClick = { onOpenGames() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Games with readers", fontSize = 18.sp)
+                }
+
             }
 
             if (!running && !pspRunning && !dsRunning && !mesenRunning && !genesisRunning && !ps1Running && !ps2Running && !n64Running) {
@@ -1138,9 +1146,11 @@ fun LauncherScreen(
                 // offers coarse taps in the bottom screen's own
                 // coordinates; see DsGameSession's touch note for what
                 // that honestly is and is not.
-                DsDirectionalPad(DsGameSession)
-                DsActionButtons(DsGameSession)
-                DsSystemButtons(DsGameSession)
+                if (!controllerConnected) {
+                    DsDirectionalPad(DsGameSession)
+                    DsActionButtons(DsGameSession)
+                    DsSystemButtons(DsGameSession)
+                }
                 DsReaderGroup(DsGameSession) { message -> say(message) }
                 if (DsGameSession.isPokemonGame) {
                     DsPathGroup(DsGameSession)
@@ -1160,9 +1170,11 @@ fun LauncherScreen(
                 // quit-with-save. NO reader group, deliberately:
                 // Genesis has no reader in this build, so there are
                 // no reader commands to offer (see GenesisGameSession).
-                GenesisDirectionalPad(GenesisGameSession)
-                GenesisActionButtons(GenesisGameSession)
-                GenesisSystemButtons(GenesisGameSession)
+                if (!controllerConnected) {
+                    GenesisDirectionalPad(GenesisGameSession)
+                    GenesisActionButtons(GenesisGameSession)
+                    GenesisSystemButtons(GenesisGameSession)
+                }
                 GenesisSpeechGroup(GenesisGameSession, say = { message -> say(message) },
                     sayControl = { message -> sayControl(message) })
                 GenesisStateGroup(GenesisGameSession) { message -> say(message) }
@@ -1171,10 +1183,12 @@ fun LauncherScreen(
                 // Running a PlayStation game: the digital pad, the game's
                 // reader commands (when its adapter exposes any), the
                 // speech controls, the whole-core savestates and quit-with-save.
-                Ps1DirectionalPad(Ps1GameSession)
-                Ps1ActionButtons(Ps1GameSession)
-                Ps1ShoulderButtons(Ps1GameSession)
-                Ps1SystemButtons(Ps1GameSession)
+                if (!controllerConnected) {
+                    Ps1DirectionalPad(Ps1GameSession)
+                    Ps1ActionButtons(Ps1GameSession)
+                    Ps1ShoulderButtons(Ps1GameSession)
+                    Ps1SystemButtons(Ps1GameSession)
+                }
                 Ps1ReaderGroup(Ps1GameSession) { message -> say(message) }
                 Ps1SpeechGroup(Ps1GameSession, sayControl = { message -> sayControl(message) })
                 Ps1StateGroup(Ps1GameSession) { message -> say(message) }
@@ -1184,10 +1198,12 @@ fun LauncherScreen(
                 // the speech controls, the whole-core savestates and
                 // quit. NO reader group: PlayStation 2 has no reader
                 // in this build (see Ps2GameSession).
-                Ps2DirectionalPad(Ps2GameSession)
-                Ps2ActionButtons(Ps2GameSession)
-                Ps2ShoulderButtons(Ps2GameSession)
-                Ps2SystemButtons(Ps2GameSession)
+                if (!controllerConnected) {
+                    Ps2DirectionalPad(Ps2GameSession)
+                    Ps2ActionButtons(Ps2GameSession)
+                    Ps2ShoulderButtons(Ps2GameSession)
+                    Ps2SystemButtons(Ps2GameSession)
+                }
                 Ps2SpeechGroup(Ps2GameSession, sayControl = { message -> sayControl(message) })
                 Ps2StateGroup(Ps2GameSession) { message -> say(message) }
                 QuitPs2Game(Ps2GameSession, { message -> say(message) })
@@ -1197,11 +1213,13 @@ fun LauncherScreen(
                 // savestates and quit-with-save. NO reader group: the
                 // Nintendo 64 has no reader in this build (see
                 // N64GameSession).
-                N64StickButtons(N64GameSession)
-                N64DirectionalPad(N64GameSession)
-                N64ActionButtons(N64GameSession)
-                N64CButtons(N64GameSession)
-                N64TriggerButtons(N64GameSession)
+                if (!controllerConnected) {
+                    N64StickButtons(N64GameSession)
+                    N64DirectionalPad(N64GameSession)
+                    N64ActionButtons(N64GameSession)
+                    N64CButtons(N64GameSession)
+                    N64TriggerButtons(N64GameSession)
+                }
                 N64SpeechGroup(N64GameSession, sayControl = { message -> sayControl(message) })
                 N64StateGroup(N64GameSession) { message -> say(message) }
                 QuitN64Game(N64GameSession, { message -> say(message) })

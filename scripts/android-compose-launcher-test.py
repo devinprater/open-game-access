@@ -1779,6 +1779,96 @@ else:
         "leftover flags=%s or missing SystemRegistry calls in LauncherScreen.kt"
         % leftover_flags)
 
+# ---- 16. THE RUNNING SCREEN: FURNITURE LEAVES, EVERY CONSOLE HIDES ITS PAD ---
+# Devin's two field reports (2026-12-28):
+#  (1) the game screen still carried the load screen's furniture — the
+#      "Open Game Access" title, the "Load a ... game" line, Settings and
+#      "Games with readers" — above the running console's controls;
+#  (2) the on-screen pad stayed on DS, Genesis, PS1, PS2 and N64 even with a
+#      controller connected (the gate existed only on GB, PSP and Mesen).
+# Read the RAW screen and strip line comments only: strip_kt's /*...*/ rule
+# eats everything between the picker's two "*/*" MIME literals.
+code = re.sub(r"(?m)//[^\n]*$", "", screen_raw)
+
+
+def brace_block(src, open_index):
+    """Return the body of the balanced { ... } block at src[open_index]."""
+    if open_index < 0 or open_index >= len(src) or src[open_index] != "{":
+        return ""
+    depth = 0
+    for i in range(open_index, len(src)):
+        c = src[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return src[open_index + 1:i]
+    return ""
+
+
+def branch_body(src, condition):
+    marker = "} else if (%s) {" % condition
+    at = src.find(marker)
+    if at < 0:
+        return ""
+    return brace_block(src, at + len(marker) - 1)
+
+
+furniture = ('text = "Open Game Access"',
+             'text = "Load a $extensions game.',
+             'Text("Settings", fontSize = 18.sp)',
+             'Text("Games with readers", fontSize = 18.sp)')
+gate_at = code.find("if (!anyRunning) {")
+furniture_ok = False
+if gate_at >= 0:
+    gate_body = brace_block(code, gate_at + len("if (!anyRunning) {") - 1)
+    idle_at = code.find("if (!running && !pspRunning")
+    furniture_ok = (idle_at > gate_at
+                    and all(tok in gate_body for tok in furniture)
+                    and all(code.count(tok) == 1 for tok in furniture))
+if furniture_ok:
+    ok("the idle launcher furniture is composed only when no game is running")
+else:
+    bad("the idle launcher furniture is composed only when no game is running",
+        "the Open Game Access title, the Load a ... line, Settings and Games "
+        "with readers must sit inside `if (!anyRunning) { ... }`, so the game "
+        "screen keeps only its header, status, picture, controls and Quit")
+
+PAD_BRANCHES = {
+    "dsRunning": (["DsDirectionalPad", "DsActionButtons", "DsSystemButtons"],
+                  ["DsReaderGroup", "DsSpeechGroup", "DsStateGroup", "QuitDsGame", "DsTouchGroup"]),
+    "genesisRunning": (["GenesisDirectionalPad", "GenesisActionButtons", "GenesisSystemButtons"],
+                       ["GenesisSpeechGroup", "GenesisStateGroup", "QuitGenesisGame"]),
+    "ps1Running": (["Ps1DirectionalPad", "Ps1ActionButtons", "Ps1ShoulderButtons", "Ps1SystemButtons"],
+                   ["Ps1ReaderGroup", "Ps1SpeechGroup", "Ps1StateGroup", "QuitPs1Game"]),
+    "ps2Running": (["Ps2DirectionalPad", "Ps2ActionButtons", "Ps2ShoulderButtons", "Ps2SystemButtons"],
+                   ["Ps2SpeechGroup", "Ps2StateGroup", "QuitPs2Game"]),
+    "n64Running": (["N64StickButtons", "N64DirectionalPad", "N64ActionButtons", "N64CButtons", "N64TriggerButtons"],
+                   ["N64SpeechGroup", "N64StateGroup", "QuitN64Game"]),
+}
+for condition, (pads, stays) in PAD_BRANCHES.items():
+    body = branch_body(code, condition)
+    gated = False
+    if body:
+        head = "if (!controllerConnected) {"
+        g_at = body.find(head)
+        if g_at >= 0:
+            gate_body = brace_block(body, g_at + len(head) - 1)
+            after_gate = body[g_at + len(head) + len(gate_body) + 1:]
+            gated = (all((p + "(") in gate_body for p in pads)
+                     and not any((p + "(") in after_gate for p in pads)
+                     and all((g + "(") in after_gate for g in stays))
+    label = ("the %s branch hides its pad while a controller is connected and "
+             "keeps the reader, speech, state and quit groups"
+             % condition.replace("Running", ""))
+    if gated:
+        ok(label)
+    else:
+        bad(label,
+            "the pad groups (%s) must sit inside `if (!controllerConnected) { ... }` "
+            "and the reader/speech/state/quit groups outside it" % ", ".join(pads))
+
 print()
 if fails:
     print("FAIL: the Compose launcher contract is broken:")
