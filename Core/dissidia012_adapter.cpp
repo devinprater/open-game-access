@@ -2151,9 +2151,14 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C6EncGirl11Crystal, kPiece13C6EncDespot18Crystal,
                         kPiece13C6EncUltimecia20Wod,
                         kPiece13C7B1Thief12Crystal, kPiece13C7B1Witch6Crystal,
-                        kPiece13C7B1Lion6Os };
+                        kPiece13C7B1Lion6Os,
+                        kPiece13C6GWdragoon11Pt, kPiece13C6GWreaper18Pt,
+                        kPiece13C6GWwanderer18Os, kPiece13C6GWyouth18Os,
+                        kPiece13C6WailsWanderer18Oc, kPiece13C6WailsWarlock18Oc,
+                        kPiece13C6WailsStalwart18Pt, kPiece13C6WailsWarlock11Pt,
+                        kPiece13C6WailsEmperor22Pand };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[297] = {
+static const BoardPieceInfo kBoardPieces[306] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2993,6 +2998,34 @@ static const BoardPieceInfo kBoardPieces[297] = {
       "Lv 6. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
     { "Transient Lion", "Transient Lion", "Lv 6. Battle stage: Order's Sanctuary",
       "Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 6's Gateway of the Great Will and The Gateway of Wails
+    // (live 2026-12-29). Great Will (kCh6GW13Def): Delusory Dragoon Lv 11 (Phantom Train)
+    // on 22; Fallacious Wanderer Lv 18 (Order's Sanctuary) on 24; Capricious Reaper Lv 18
+    // (Phantom Train) on 42; Counterfeit Youth Lv 18 (Order's Sanctuary) on 44; Stigma of
+    // Chaos on 4; chest on 45 (500 gil); Emblem on 32 (gimick_01). The Gateway of Wails
+    // (kCh6Wails13Def): Fallacious Wanderer Lv 18 (Orphan's Cradle) on 14; Delusory Warlock
+    // Lv 18 (Orphan's Cradle) on 12; False Stalwart Lv 18 (Phantom Train) on 30; Delusory
+    // Warlock Lv 11 (Phantom Train) on 42; the ??? piece on 40 is The Emperor Lv 22
+    // (Pandaemonium), whose victory plays the chapter ending; chests on 2 and 43 (500 gil
+    // each); Emblem on 32 (gimick_01).
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 11. Battle stage: Phantom Train",
+      "Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 18. Battle stage: Phantom Train",
+      "Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 18. Battle stage: Order's Sanctuary",
+      "Lv 18. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 18. Battle stage: Order's Sanctuary",
+      "Lv 18. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 18. Battle stage: Orphan's Cradle",
+      "Lv 18. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 18. Battle stage: Orphan's Cradle",
+      "Lv 18. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 18. Battle stage: Phantom Train",
+      "Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 11. Battle stage: Phantom Train",
+      "Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "The Emperor", "The Emperor", "Lv 22. Battle stage: Pandaemonium",
+      "Lv 22. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4945,7 +4978,67 @@ static const BoardPieceSig kCh7First13Sig[] = {
     { 22, "enemy01" }, { 24, "enemy03" }, { 40, "enemy02" }, { 41, "tbox01" }, { 25, "step" },
 };
 static const BoardDef kCh7First13Def = { kCh7First13Discs, 19, 20, 25, kCh7First13Sig, 5 };
-static const BoardDef* const kKnownBoards[70] = { &kCh7First13Def, &kCh6First13Def, &kCh6Lake13Def,
+// Main Scenario 013 Chapter 6's Gateway of the Great Will (live 2026-12-29). 17 discs, entry
+// 40 at (-18,4), Stigma 4 at (-2,-12). Delusory Dragoon Lv 11 on 22; Fallacious Wanderer
+// Lv 18 on 24; Capricious Reaper Lv 18 on 42; Counterfeit Youth Lv 18 on 44; chest on 45;
+// Emblem on 32 (gimick_01). No twin shares this disc set.
+static const BoardDisc kCh6GW13Discs[17] = {
+    { 4, nullptr, -2, -12, kPieceStigma },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPiece13C6GWdragoon11Pt },
+    { 24, nullptr, -2, -4, kPiece13C6GWwanderer18Os },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C6GWreaper18Pt },
+    { 44, nullptr, -2, 4, kPiece13C6GWyouth18Os },
+    { 45, nullptr, 2, 4, kPieceChest },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardPieceSig kCh6GWSig[] = {
+    { 4, "step" }, { 22, "enemy02" }, { 24, "enemy04" }, { 42, "enemy01" }, { 44, "enemy05" }, { 45, "tbox01" },
+};
+static const BoardDef kCh6GW13Def = { kCh6GW13Discs, 17, 40, 4, kCh6GWSig, 6 };
+// Main Scenario 013 Chapter 6's The Gateway of Wails (live 2026-12-29). 18 discs, entry 17
+// at (10,-8), no Stigma: the ??? piece (type 4) on 40 at (-18,4) is The Emperor Lv 22 and
+// the finish. Fallacious Wanderer Lv 18 (Orphan's Cradle) on 14; Delusory Warlock Lv 18
+// (Orphan's Cradle) on 12; False Stalwart Lv 18 (Phantom Train) on 30; Delusory Warlock
+// Lv 11 (Phantom Train) on 42; chests on 2 and 43 (500 gil each); Emblem on 32 (gimick_01).
+// Disc 10's battle piece (model enemy03) is an isolated disc (no neighbour in the set, never
+// reached) tabled as a generic manikin. No twin shares this disc set.
+static const BoardDisc kCh6Wails13Discs[18] = {
+    { 2, nullptr, -10, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPieceManikin },
+    { 12, nullptr, -10, -8, kPiece13C6WailsWarlock18Oc },
+    { 14, nullptr, -2, -8, kPiece13C6WailsWanderer18Oc },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 17, nullptr, 10, -8, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPiece13C6WailsStalwart18Pt },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceUnknown },
+    { 42, nullptr, -10, 4, kPiece13C6WailsWarlock11Pt },
+    { 43, nullptr, -6, 4, kPieceChest },
+};
+static const BoardPieceSig kCh6WailsSig[] = {
+    { 2, "tbox01" }, { 10, "enemy03" }, { 12, "enemy02" }, { 14, "enemy00" }, { 30, "enemy06" },
+    { 40, "step" }, { 42, "enemy05" }, { 43, "tbox03" },
+};
+static const BoardDef kCh6Wails13Def = { kCh6Wails13Discs, 18, 17, -1, kCh6WailsSig, 8 };
+static const BoardDef* const kKnownBoards[72] = { &kCh7First13Def, &kCh6First13Def, &kCh6Lake13Def,
+    &kCh6GW13Def, &kCh6Wails13Def,
     &kCh6Hidden13Def, &kCh6Enc13Def, &kCh5First13Def, &kCh5Shore13Def,
     &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def, &kCh5Cres13Def,
     &kCh5Gulg13Def,
@@ -13583,7 +13676,7 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 70 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 72 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and Main Scenario 013 through Chapter 6 with Chapter 7's first board. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "

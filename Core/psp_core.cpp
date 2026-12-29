@@ -504,6 +504,15 @@ bool psp_load_rom(PspCore *core, const char *rom_path, const char *save_path, ch
     File::CreateDir(g_Config.memStickDirectory, true);
     CreateSysDirectories();
     g_Config.nandRootDirectory = GetSysDirectory(DIRECTORY_NAND);
+    // Video playback in a build with no firmware dump: Dissidia 012's video player
+    // (FFSTJP, a module inside the disc) imports sceMpeg and the disc ships no
+    // mpeg.prx, yet the fork defaults sceMpeg to "real module" and its availability
+    // check does not run on this headless boot path -- all 25 imports stayed
+    // unresolved stubs and the chapter-ending movie hung the game on a black screen
+    // (measured 2026-12-29: Chapter 6's ending, 16,000 frames in one state, no change).
+    // Force the HLE for the video libraries so the endings actually play.
+    g_Config.iForceEnableHLE |= (int) DisableHLEFlags::sceMpeg | (int) DisableHLEFlags::scePsmf |
+                               (int) DisableHLEFlags::scePsmfPlayer;
 
     // Worker threads for the software rasterizer's binning. Without Init the
     // looper count is 0 and the rasterizer divides by it (SIGFPE on first

@@ -3724,6 +3724,71 @@ int main(){
     arrive(0,"On disc 0. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch7 b1 unreached piece on 0 a generic manikin");
     leave();
   }
+  // Main Scenario 013 Chapter 6's Gateway of the Great Will and The Gateway of Wails
+  // (live 2026-12-29): 17 discs with entry 40 and Stigma 4; and 18 discs with entry 17 and
+  // the ??? piece on 40 as the finish (disc 10 an isolated piece tabled as a manikin).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,"s13 ch6 gw entry"); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    // Gateway of the Great Will: entry 40 at (-18,4), Stigma 4 at (-2,-12).
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {4,12,13,14,20,22,24,30,31,32,34,40,42,44,45,50,51}) ram[0x08b82a30+8*g]=1;
+    pos(4,0xC0000000u,0xC1400000u); pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0);
+    pos(34,0xC0000000u,0); pos(40,0xC1900000u,0x40800000u); pos(42,0xC1200000u,0x40800000u);
+    pos(44,0xC0000000u,0x40800000u); pos(45,0x40000000u,0x40800000u); pos(50,0xC1900000u,0x41000000u);
+    pos(51,0xC1600000u,0x41000000u);
+    model(0,7,4,"step"); model(1,3,22,"enemy02"); model(2,3,24,"enemy04"); model(3,11,32,"gimick_01");
+    model(4,3,42,"enemy01"); model(5,3,44,"enemy05"); model(6,6,45,"tbox01");
+    clear(7);
+    enter(40,"On disc 40, the entry disc. Left: nothing. Right: nothing. Up: disc 30, empty. Down: disc 50, empty.");
+    prompt(22,"Delusory Dragoon \u2014 Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 gw dragoon11");
+    prompt(24,"Fallacious Wanderer \u2014 Lv 18. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 gw wanderer18");
+    prompt(42,"Capricious Reaper \u2014 Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 gw reaper18");
+    prompt(44,"Counterfeit Youth \u2014 Lv 18. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 gw youth18");
+    prompt(4,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch6 gw stigma");
+    prompt(45,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch6 gw chest");
+    // The Gateway of Wails: entry 17 at (10,-8), no Stigma, the ??? piece on 40 as the finish.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,10,12,14,15,16,17,22,23,24,26,30,31,32,34,40,42,43}) ram[0x08b82a30+8*g]=1;
+    pos(2,0xC1200000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u); pos(16,0x40C00000u,0xC1000000u);
+    pos(17,0x41200000u,0xC1000000u); pos(22,0xC1200000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(26,0x40C00000u,0xC0800000u); pos(30,0xC1900000u,0);
+    pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(34,0xC0000000u,0); pos(40,0xC1900000u,0x40800000u);
+    pos(42,0xC1200000u,0x40800000u); pos(43,0xC0C00000u,0x40800000u);
+    model(0,6,2,"tbox01"); model(1,3,10,"enemy03"); model(2,3,12,"enemy02"); model(3,3,14,"enemy00");
+    model(4,3,30,"enemy06"); model(5,11,32,"gimick_01"); model(6,4,40,"step"); model(7,3,42,"enemy05");
+    model(8,6,43,"tbox03");
+    clear(9);
+    enter(17,"On disc 17, the entry disc. Left: disc 16, empty. Right: nothing. Up: nothing. Down: nothing.");
+    prompt(14,"Fallacious Wanderer \u2014 Lv 18. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 wails wanderer18");
+    prompt(12,"Delusory Warlock \u2014 Lv 18. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 wails warlock18");
+    prompt(30,"False Stalwart \u2014 Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 wails stalwart18");
+    prompt(42,"Delusory Warlock \u2014 Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch6 wails warlock11");
+    prompt(40,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch6 wails finish");
+    prompt(2,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch6 wails chest 2");
+    prompt(43,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch6 wails chest 43");
+    arrive(10,"On disc 10. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch6 wails unreached piece on 10 a generic manikin");
+    leave();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.
