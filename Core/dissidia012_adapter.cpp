@@ -2106,9 +2106,32 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C4FirstKnight3Empyreal, kPiece13C4FirstThief8Ocs,
                         kPiece13C4G1Knight8Ocs, kPiece13C4G1Soldier8Ocs, kPiece13C4G1Girl8Empyreal,
                         kPiece13C4FirstGunner3Core, kPiece13C4FirstFlash8Ocs,
-                        kPiece13C4G1Youth8Empyreal };
+                        kPiece13C4G1Youth8Empyreal,
+                        kPiece13C4G2Phantom19Rift, kPiece13C4G2Harlequin14Pand,
+                        kPiece13C4G2Champion14Pand, kPiece13C4G2Stalwart8Rift,
+                        kPiece13C4G3Wraith21Kefka, kPiece13C4G3Knight8Kefka,
+                        kPiece13C4G3Dragoon8Pand, kPiece13C4G3Summoner14Pand,
+                        kPiece13C4G4Warlock11Lunar, kPiece13C4G4Dragoon18Dreams,
+                        kPiece13C4G4Soldier11Dreams, kPiece13C4G4Champion18Lunar,
+                        kPiece13C4G4Reaper23Dreams,
+                        kPiece13C4G5Liegeman18Crystal, kPiece13C4G5Warlock18Train,
+                        kPiece13C4G5Pirate11Train, kPiece13C4G5Knight11Os,
+                        kPiece13C5F1Youth4Wod, kPiece13C5F1Phantom4Ocs,
+                        kPiece13C5F1Vision4Wod, kPiece13C5F1Vision9Wod,
+                        kPiece13C5G1Youth9Prima, kPiece13C5G1Vision4Prima,
+                        kPiece13C5G1Soldier4Bahamut, kPiece13C5G1Vision9Bahamut,
+                        kPiece13C5G2Phantom9Crystal, kPiece13C5G2Flash4Wod,
+                        kPiece13C5G2Thief4Crystal, kPiece13C5G2Vision9Bahamut,
+                        kPiece13C5G2Thief9Wod,
+                        kPiece13C5G3Summoner16Crystal, kPiece13C5G3Dragoon16Crystal,
+                        kPiece13C5G3Phantom16Prima, kPiece13C5G3Summoner10Crystal,
+                        kPiece13C5G3Warlock10Prima,
+                        kPiece13C5G4Brawler16Dreams, kPiece13C5G4Tree25Dreams,
+                        kPiece13C5G4Knight16Core, kPiece13C5G4Wraith10Core,
+                        kPiece13C5G5Phantom10Os, kPiece13C5G5Thief19Os,
+                        kPiece13C5G5Summoner10Dreams, kPiece13C5G5Wraith26Dreams };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[222] = {
+static const BoardPieceInfo kBoardPieces[265] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2640,6 +2663,168 @@ static const BoardPieceInfo kBoardPieces[222] = {
     // Attack 15, Defense 11, Luck 14, Cracked Shield 1 of 2).
     { "Counterfeit Youth", "Counterfeit Youth", "Lv 8. Battle stage: Empyreal Paradox",
       "Lv 8. Battle stage: Empyreal Paradox. KP chance: BRV Break within 60 sec", true },
+    // Main Scenario 013 Chapter 4, End of Isolation Gateway (live 2026-12-28; field gate
+    // key 68 at (366.03,151.94); gate panel "End of Isolation Gateway. KP Chance: BRV Break
+    // within 60 sec. Rules: Enabled. Skills: Enabled."). Ephemeral Phantom Lv 19 (The Rift)
+    // on 3; Phantasmal Harlequin Lv 14 (Pandaemonium) on 10; Imaginary Champion Lv 14
+    // (Pandaemonium) on 30; False Stalwart Lv 8 (The Rift) on 42.
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 19. Battle stage: The Rift",
+      "Lv 19. Battle stage: The Rift. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 14. Battle stage: Pandaemonium",
+      "Lv 14. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 14. Battle stage: Pandaemonium",
+      "Lv 14. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "False Stalwart", "False Stalwart", "Lv 8. Battle stage: The Rift",
+      "Lv 8. Battle stage: The Rift. KP chance: BRV Break within 60 sec", true },
+    // Chapter 4, Gateway of Fools and Hope (live 2026-12-28; the field gate 2 of 3 on the
+    // Chapter 4 field; gate panel "Gateway of Fools and Hope. KP Chance: Win within 90
+    // seconds. Rules: Enabled. Skills: Enabled."). Counterfeit Wraith Lv 21 (Kefka's Tower)
+    // on 2; Delusory Knight Lv 8 (Kefka's Tower) on 32; Delusory Dragoon Lv 8
+    // (Pandaemonium) on 34; Ephemeral Summoner Lv 14 (Pandaemonium) on 43. The ??? piece
+    // on 15 (type 4) is the finish: a Golbez/Exdeath scene, then a fixed battle with
+    // Exdeath Lv 18 at Planet's Core (HP 3138, CP 367, Bravery 209, Attack 41, Defense 35,
+    // Luck 19, Healing Rod 1 of 3), then the Golbez/Jecht closing scene and the field.
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 21. Battle stage: Kefka's Tower",
+      "Lv 21. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 8. Battle stage: Kefka's Tower",
+      "Lv 8. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 8. Battle stage: Pandaemonium",
+      "Lv 8. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 14. Battle stage: Pandaemonium",
+      "Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    // Chapter 4, Sunken Lake Gateway (live 2026-12-28; gate panel "Sunken Lake Gateway. KP
+    // Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; the same disc
+    // fingerprint as Scenario 012's Sunken Lake Gateway, so the 013 def carries piece
+    // models and sits before it). Delusory Warlock Lv 11 (Lunar Subterrane) on 3; Delusory
+    // Dragoon Lv 18 (Dream's End) on 23; Imaginary Soldier Lv 11 (Dream's End) on 24;
+    // Imaginary Champion Lv 18 (Lunar Subterrane) on 32; Capricious Reaper Lv 23 (Dream's
+    // End) on 34.
+    { "Delusory Warlock", "Delusory Warlock", "Lv 11. Battle stage: Lunar Subterrane",
+      "Lv 11. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 18. Battle stage: Dream's End",
+      "Lv 18. Battle stage: Dream's End. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 11. Battle stage: Dream's End",
+      "Lv 11. Battle stage: Dream's End. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 18. Battle stage: Lunar Subterrane",
+      "Lv 18. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 23. Battle stage: Dream's End",
+      "Lv 23. Battle stage: Dream's End. KP chance: BRV Break within 60 sec", true },
+    // Chapter 4, Gulg Gateway (live 2026-12-28; gate panel "Gulg Gateway. KP Chance: Win
+    // within 90 seconds. Rules: Enabled. Skills: Enabled."; the same disc fingerprint and
+    // entry disc as Chapter 2's Gulg Gateway, so the 013 def carries piece models and sits
+    // before it). Imitation Liegeman Lv 18 (Crystal World) on 31; Delusory Warlock Lv 18
+    // (Phantom Train) on 20; Delusory Dragoon Lv 18 (Phantom Train) on 13; Idle Sky Pirate
+    // Lv 18 (Old Chaos Shrine) on 33.
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 18. Battle stage: Crystal World",
+      "Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 18. Battle stage: Phantom Train",
+      "Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 11. Battle stage: Phantom Train",
+      "Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 11. Battle stage: Order's Sanctuary",
+      "Lv 11. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 5, first board (live 2026-12-28; same disc set, entry 4 and
+    // Stigma 1 as Chapter 4's first board, so the 013 def carries piece models; KP chance
+    // from the board's own top-left banner: "Win within 90 seconds"). Counterfeit Youth
+    // Lv 4 (World of Darkness) on 10; Ephemeral Phantom Lv 4 (Old Chaos Shrine) on 11;
+    // Ephemeral Vision Lv 4 (World of Darkness) on 15; Ephemeral Vision Lv 9 (World of
+    // Darkness) on 44; chest on 45 (500 gil); Emblem on 14; Assist Firion on 42.
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 4. Battle stage: World of Darkness",
+      "Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 4. Battle stage: Old Chaos Shrine",
+      "Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 4. Battle stage: World of Darkness",
+      "Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 9. Battle stage: World of Darkness",
+      "Lv 9. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    // Chapter 5, Gateway to the Shore (live 2026-12-28; gate panel "Gateway to the Shore.
+    // KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; the same disc
+    // set, entry 22 and Stigma 1 as Chapter 4's Gateway to the Shore, so this def is
+    // identified by piece models and listed before it). Counterfeit Youth Lv 9 (M.S. Prima
+    // Vista) on 11; Ephemeral Vision Lv 4 (M.S. Prima Vista) on 20; Imaginary Soldier Lv 4
+    // (Sky Fortress Bahamut) on 34; Ephemeral Vision Lv 9 (Sky Fortress Bahamut) on 41;
+    // Emblem on 31 (gimick_02); switch piece on 11 (swicth00); Assist on 42.
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 9. Battle stage: M.S. Prima Vista",
+      "Lv 9. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 4. Battle stage: M.S. Prima Vista",
+      "Lv 4. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 4. Battle stage: Sky Fortress Bahamut",
+      "Lv 4. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 9. Battle stage: Sky Fortress Bahamut",
+      "Lv 9. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 60 sec", true },
+    // Chapter 5, Sage's Path Gateway (live 2026-12-28; gate panel "Sage's Path Gateway. KP
+    // Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; the same disc set
+    // and entry 20 as 012's Sage's Path Gateway, so this def is identified by piece models
+    // and listed before it). No Stigma: the ??? piece (type 4) on 7 at (10,-12) is the
+    // finish -- a Jecht/Firion scene, then The Emperor Lv 18 at Pandaemonium (HP 2944,
+    // CP 350, Bravery 550, Attack 37, Defense 30, Luck 19), then the Golbez/Jecht closing
+    // scene. Ephemeral Phantom Lv 9 (Crystal Tower) on 3; Fleeting Flash Lv 4 (World of
+    // Darkness) on 12; Capricious Thief Lv 4 (Crystal Tower) on 14; Ephemeral Vision Lv 9
+    // (Sky Fortress Bahamut) on 25; Capricious Thief Lv 9 (World of Darkness) on 32;
+    // chest on 42 (cleared at entry; contents dropped by the harness); Emblems on 13 and
+    // 33; switch piece on 26 (swicth00); Assist Firion on 35.
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 9. Battle stage: Crystal Tower",
+      "Lv 9. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 4. Battle stage: World of Darkness",
+      "Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 4. Battle stage: Crystal Tower",
+      "Lv 4. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 9. Battle stage: Sky Fortress Bahamut",
+      "Lv 9. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 9. Battle stage: World of Darkness",
+      "Lv 9. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    // Chapter 5, Legendary Lake Gateway (live 2026-12-28; gate panel "Legendary Lake
+    // Gateway. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; the
+    // same disc set, entry 32 and Stigma 34 as 012's Legendary Lake Gateway, so this def is
+    // identified by piece models and listed before it). Ephemeral Summoner Lv 16 (Crystal
+    // World) on 2; Delusory Dragoon Lv 16 (Crystal World) on 4; chest on 5 (500 gil);
+    // Ephemeral Phantom Lv 16 (M.S. Prima Vista) on 10; Ephemeral Summoner Lv 10 (Crystal
+    // World) on 13 (fought first as the chain opponent from 24, then its grid was empty);
+    // Delusory Warlock Lv 10 (M.S. Prima Vista) on 24; Emblems on 3 (gimick_03) and 22
+    // (gimick_01).
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 16. Battle stage: Crystal World",
+      "Lv 16. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 16. Battle stage: Crystal World",
+      "Lv 16. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 16. Battle stage: M.S. Prima Vista",
+      "Lv 16. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 10. Battle stage: Crystal World",
+      "Lv 10. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 10. Battle stage: M.S. Prima Vista",
+      "Lv 10. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    // Chapter 5, Hidden Darkness Gateway (live 2026-12-28; gate panel "Hidden Darkness
+    // Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; entry
+    // line "This isn't the gateway I need to use. --Might as well clean house!"; the same
+    // 18-disc set, entry 23 and Stigma 14 as Chapter 2's and Chapter 6's Hidden Darkness,
+    // which stay untabled, so this def is identified by piece models). Imaginary Brawler
+    // Lv 16 (Dream's End) on 3; Fallacious Tree Lv 25 (Dream's End) on 10; Delusory Knight
+    // Lv 16 (Planet's Core) on 21; Counterfeit Wraith Lv 10 (Planet's Core) on 35; chests
+    // on 0 and 36 (50 gil each); Emblems on 13, 32 and 34; Assist Firion on 11.
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 16. Battle stage: Dream's End",
+      "Lv 16. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 25. Battle stage: Dream's End",
+      "Lv 25. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 16. Battle stage: Planet's Core",
+      "Lv 16. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 10. Battle stage: Planet's Core",
+      "Lv 10. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    // Chapter 5, Encounters and Treason (live 2026-12-28; gate panel "Encounters and Treason.
+    // KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; entry line "Tidus,
+    // do the Emperor's words still bother you?"; the same 24-disc set and entry 53 at (-6,8)
+    // as Chapter 2's Encounters and Treason, but with a Stigma on 31 at (-14,0), so this def
+    // is identified by piece models and listed before it). Ephemeral Phantom Lv 10 (Order's
+    // Sanctuary) on 34; Capricious Thief Lv 19 (Order's Sanctuary; HP 1, Bravery 4179, Soul of
+    // the Destroyer 1 of 2, Initial BRV +2000%) on 13; Ephemeral Summoner Lv 10 (Dream's End)
+    // on 36; Counterfeit Wraith Lv 26 (Dream's End) on 51; chest on 50 (500 gil); Emblem on
+    // 33 (gimick_04); Assist on 20 (Firion, blocks its disc).
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 10. Battle stage: Order's Sanctuary",
+      "Lv 10. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 19. Battle stage: Order's Sanctuary",
+      "Lv 19. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 10. Battle stage: Dream's End",
+      "Lv 10. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 26. Battle stage: Dream's End",
+      "Lv 26. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4104,7 +4289,294 @@ static const BoardDisc kCh4Shore13Discs[17] = {
     { 51, nullptr, -14, 8, kPieceNone },
 };
 static const BoardDef kCh4Shore13Def = { kCh4Shore13Discs, 17, 22, 1 };
-static const BoardDef* const kKnownBoards[53] = { &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def, &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
+// Main Scenario 013 Chapter 4's End of Isolation Gateway (live 2026-12-28; field gate key
+// 68 at (366.03,151.94)). 19 discs, entry 12 at (-10,-8), Stigma 53 at (-6,8). Entry scene
+// "There's no one around. This is a perfect opportunity to train." Emblems on 2 and 22.
+static const BoardDisc kCh4EndIso13Discs[19] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13C4G2Phantom19Rift },
+    { 4, nullptr, -2, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPiece13C4G2Harlequin14Pand },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPiece13C4G2Champion14Pand },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C4G2Stalwart8Rift },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceStigma },
+};
+static const BoardDef kCh4EndIso13Def = { kCh4EndIso13Discs, 19, 12, 53 };
+// Main Scenario 013 Chapter 4's Gateway of Fools and Hope (live 2026-12-28; gate panel
+// "Gateway of Fools and Hope. KP Chance: Win within 90 seconds. Rules: Enabled. Skills:
+// Enabled."; opening lines "My brother should be up ahead." / "I need to get some
+// information on the crystals for everyone."). 15 discs, entry 20 at (-18,-4), no Stigma:
+// the finish is the ??? piece (type 4) on 15 at (2,-8). Chest on 1 (contents dropped by the
+// harness on the opening run; the record was cleared), Emblems on 12 and 22.
+static const BoardDisc kCh4Fools13Discs[15] = {
+    { 1, nullptr, -14, -12, kPieceChest },
+    { 2, nullptr, -10, -12, kPiece13C4G3Wraith21Kefka },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceUnknown },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C4G3Knight8Kefka },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C4G3Dragoon8Pand },
+    { 43, nullptr, -6, 4, kPiece13C4G3Summoner14Pand },
+};
+static const BoardDef kCh4Fools13Def = { kCh4Fools13Discs, 15, 20, -1 };
+// Main Scenario 013 Chapter 4's Sunken Lake Gateway (live 2026-12-28; gate panel "Sunken
+// Lake Gateway. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled.";
+// opening Golbez/Cecil scene, the last line "Will I...find the answers if I continue
+// fighting?"). The disc set, entry 20 at (-18,-4) and Stigma 26 at (6,-4) are Scenario
+// 012's Sunken Lake Gateway exactly: before this def existed the reader spoke 012's table
+// over the live board ("Delusory Dragoon - Lv 3. KP chance: Win battle." for the Lv 18
+// Delusory Dragoon really standing there), so the 013 def is identified by piece models
+// and listed before kSunkenDef. Emblem on 22; chest on 44 (500 gil).
+static const BoardDisc kCh4Sunken13Discs[15] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13C4G4Warlock11Lunar },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C4G4Dragoon18Dreams },
+    { 24, nullptr, -2, -4, kPiece13C4G4Soldier11Dreams },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceStigma },
+    { 32, nullptr, -10, 0, kPiece13C4G4Champion18Lunar },
+    { 34, nullptr, -2, 0, kPiece13C4G4Reaper23Dreams },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceChest },
+};
+static const BoardPieceSig kCh4Sunken13Sig[] = {
+    { 3, "enemy03" }, { 23, "enemy00" }, { 24, "enemy05" }, { 32, "enemy04" }, { 34, "enemy01" },
+};
+static const BoardDef kCh4Sunken13Def = { kCh4Sunken13Discs, 15, 20, 26, kCh4Sunken13Sig, 5 };
+// Main Scenario 013 Chapter 4's Gulg Gateway (live 2026-12-28; gate panel "Gulg Gateway.
+// KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; entry line "Now I
+// know that I must fight... no matter who my opponent might be."). The disc set (20 discs
+// including 11) and entry disc 11 at (-14,-8) are Chapter 2's Gulg Gateway exactly, so the
+// 013 def is identified by piece models and listed before kGulg13Def. No Stigma: the ???
+// piece (type 13) on 25 at (2,-4) is the finish. Emblems on 12 and 30; chest on 51.
+static const BoardDisc kCh4Gulg13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C4G5Pirate11Train },
+    { 20, nullptr, -18, -4, kPiece13C4G5Warlock18Train },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceUnknown },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPiece13C4G5Liegeman18Crystal },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPiece13C4G5Knight11Os },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceChest },
+};
+static const BoardPieceSig kCh4Gulg13Sig[] = {
+    { 13, "enemy00" }, { 20, "enemy05" }, { 31, "enemy04" }, { 33, "enemy01" },
+};
+static const BoardDef kCh4Gulg13Def = { kCh4Gulg13Discs, 20, 11, -1, kCh4Gulg13Sig, 4 };
+// Main Scenario 013 Chapter 5's first board (live 2026-12-28). 18 discs, entry 4 at
+// (-2,-12), Stigma 1 at (-14,-12): the same fingerprint as Chapter 4's first board, so the
+// 013 def is identified by piece models and listed before it.
+static const BoardDisc kCh5First13Discs[18] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPiece13C5F1Youth4Wod },
+    { 11, nullptr, -14, -8, kPiece13C5F1Phantom4Ocs },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13C5F1Vision4Wod },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPiece13C5F1Vision9Wod },
+    { 45, nullptr, 2, 4, kPieceChest },
+};
+static const BoardPieceSig kCh5First13Sig[] = {
+    { 10, "enemy05" }, { 42, "asist" }, { 45, "tbox01" },
+};
+static const BoardDef kCh5First13Def = { kCh5First13Discs, 18, 4, 1, kCh5First13Sig, 3 };
+// Main Scenario 013 Chapter 5's Gateway to the Shore (live 2026-12-28). 17 discs, entry 22
+// at (-10,-4), Stigma 1 at (-14,-12): the same fingerprint as Chapter 4's Gateway to the
+// Shore, so the 013 def is identified by piece models (the emblem on 31 and the switch on
+// 11) and listed before it.
+static const BoardDisc kCh5Shore13Discs[17] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPiece13C5G1Youth9Prima },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13C5G1Vision4Prima },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C5G1Soldier4Bahamut },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiece13C5G1Vision9Bahamut },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardPieceSig kCh5Shore13Sig[] = {
+    { 31, "gimick_02" }, { 11, "swicth00" },
+};
+static const BoardDef kCh5Shore13Def = { kCh5Shore13Discs, 17, 22, 1, kCh5Shore13Sig, 2 };
+// Main Scenario 013 Chapter 5's Sage's Path Gateway (live 2026-12-28). 22 discs, entry 20 at
+// (-18,-4), no Stigma: the ??? piece (type 4) on 7 at (10,-12) is the finish. The same disc
+// set and entry as 012's Sage's Path Gateway, so the 013 def is identified by piece models
+// and listed before it.
+static const BoardDisc kCh5Sage13Discs[22] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13C5G2Phantom9Crystal },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 6, nullptr, 6, -12, kPieceNone },
+    { 7, nullptr, 10, -12, kPieceUnknown },
+    { 12, nullptr, -10, -8, kPiece13C5G2Flash4Wod },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C5G2Thief4Crystal },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPiece13C5G2Vision9Bahamut },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C5G2Thief9Wod },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceChest },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardPieceSig kCh5Sage13Sig[] = {
+    { 3, "enemy02" }, { 12, "enemy01" }, { 14, "enemy03" }, { 25, "enemy04" }, { 26, "switch00" },
+};
+static const BoardDef kCh5Sage13Def = { kCh5Sage13Discs, 22, 20, -1, kCh5Sage13Sig, 5 };
+// Main Scenario 013 Chapter 5's Legendary Lake Gateway (live 2026-12-28). 17 discs, entry 32
+// at (-10,0), Stigma 34 at (-2,0): the same fingerprint as 012's Legendary Lake Gateway, so
+// the 013 def is identified by piece models and listed before it.
+static const BoardDisc kCh5Lake13Discs[17] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPiece13C5G3Summoner16Crystal },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPiece13C5G3Dragoon16Crystal },
+    { 5, nullptr, 2, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPiece13C5G3Phantom16Prima },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C5G3Summoner10Crystal },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C5G3Warlock10Prima },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceStigma },
+};
+static const BoardPieceSig kCh5Lake13Sig[] = {
+    { 2, "enemy03" }, { 4, "enemy02" }, { 10, "enemy04" }, { 13, "enemy01" }, { 24, "enemy00" },
+};
+static const BoardDef kCh5Lake13Def = { kCh5Lake13Discs, 17, 32, 34, kCh5Lake13Sig, 5 };
+// Main Scenario 013 Chapter 5's Hidden Darkness Gateway (live 2026-12-28). 18 discs, entry 23
+// at (-10,-4), Stigma 14 at (-2,-8). Chapter 2's and Chapter 6's Hidden Darkness boards share
+// this fingerprint and stay untabled, so this 013 def is identified by piece models.
+static const BoardDisc kCh5Hidden13Discs[18] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 3, nullptr, -6, -12, kPiece13C5G4Brawler16Dreams },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPiece13C5G4Tree25Dreams },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceStigma },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPiece13C5G4Knight16Core },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C5G4Wraith10Core },
+    { 36, nullptr, 6, 0, kPieceChest },
+};
+static const BoardPieceSig kCh5Hidden13Sig[] = {
+    { 0, "tbox02" }, { 3, "enemy03" }, { 10, "enemy01" }, { 21, "enemy00" }, { 35, "enemy05" },
+};
+static const BoardDef kCh5Hidden13Def = { kCh5Hidden13Discs, 18, 23, 14, kCh5Hidden13Sig, 5 };
+// Main Scenario 013 Chapter 5's Encounters and Treason (live 2026-12-28). 24 discs, entry
+// 53 at (-6,8), Stigma 31 at (-14,0). Chapter 2's Encounters and Treason shares the disc set
+// and entry (without a Stigma), so this 013 def is identified by piece models and listed
+// before it. Disc 0 is in the set but has no cardinal neighbour in it.
+static const BoardDisc kCh5Enc13Discs[24] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C5G5Thief19Os },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceStigma },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C5G5Phantom10Os },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPiece13C5G5Summoner10Dreams },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceChest },
+    { 51, nullptr, -14, 8, kPiece13C5G5Wraith26Dreams },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 63, nullptr, -6, 12, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+};
+static const BoardPieceSig kCh5Enc13Sig[] = {
+    { 13, "enemy07" }, { 34, "enemy00" }, { 36, "enemy03" }, { 51, "enemy01" },
+};
+static const BoardDef kCh5Enc13Def = { kCh5Enc13Discs, 24, 53, 31, kCh5Enc13Sig, 4 };
+static const BoardDef* const kKnownBoards[63] = { &kCh5First13Def, &kCh5Shore13Def,
+    &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def,
+    &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
+    &kCh4EndIso13Def, &kCh4Fools13Def, &kCh4Sunken13Def, &kCh4Gulg13Def,
+    &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -12713,7 +13185,7 @@ const Adapter kDissidia012 = {
     "story subtitles, narration, field dialogue, Player Select party order); gateway boards (discs and "
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 3, "
-    "plus Chapter 4's first board and Gateway to the Shore); the field (position, gateways with on-foot "
+    "Chapter 4 complete, and Chapter 5 through Encounters and Treason); the field (position, gateways with on-foot "
     "routes, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -12736,14 +13208,14 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 53 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 3 plus Chapter 4's first board and "
-    "Gateway to the Shore. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "pieces, Stigma finishes and banners, and 63 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 3, Chapter 4 complete and Chapter 5 "
+    "through Encounters and Treason. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapter 4 past Gateway to the Shore's disc 41 fight, "
-    "Chapters 5-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
+    "Untold Tale), the rest of Main Scenario 013 (Chapter 5 from Crescent Lake Gateway, "
+    "Chapters 6-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
     "scenario unlock screens. Only an Android emulator and the host suite have run it: a physical phone, iOS, "

@@ -21858,3 +21858,364 @@ J. TESTS RUN. dissidia012 adapter host suite: 3297 passed, 0 failed. Another Roa
 suite: 440 passed, 0 failed. scripts/adapter-tests.sh: 53 checks, 0 failures, PASS.
 scripts/gen-android-library.sh --check: matches the Core registry. Android APK built locally
 (scripts/android-build-local.sh, rc=0) and installed on the emulator.
+## Addendum 159: Main Scenario 013 Chapter 4 completed (Guidance of the Moon, Cecil) (t_b35f3a95)
+
+A. THE DISC 41 FIGHT, AND HOW TO DAMAGE A KITING / AERIAL MANIKIN (harness + gameplay note).
+Phantasmal Girl Lv 8 (Empyreal Paradox) on Gateway to the Shore's disc 41 was lost to the
+old neutral-attack mash because it kites in the air. Two moves settle it, both measured
+live on 2026-12-28:
+1. DAMPENING THE FOE ON THE BOARD (not needed for this fight, but measured): the board's
+   top-right skill list for Chapter 4 was Assist Charge, EX Charge, BRV Charge, BRV Zero and
+   Soundwave (Square on the board is the skill menu), i.e. the card's two options exist.
+2. IN THE FIGHT ITSELF: Square is the HP attack and Circle the Bravery attack (wiki +
+   confirmed by the HUD's form changes), and the homing dash is R + Triangle (Free Air Dash;
+   the party has no Ground Dash, so jump with Cross first: the aerial R+Triangle homes). The
+   winning loop, used for every fight from here on (clear_board.py): while dist > 3.5 press
+   Cross (if the foe is more than 2 units above) and chord R+Triangle (10 frames); once the
+   pose distance is <= 3.5, RUN 8 FRAMES to let the dash landing settle and then press a
+   plain Square (10 frames).
+   - Phantasmal Girl Lv 8 was beaten in 13 rotations from the mid-fight state (foe HP 1590
+     with own Bravery 8349): dash closed 14.3 -> 1.4, the Square landed, Victory.
+   - The 8-frame settle is the difference on an air-kiting foe: Chapter 5's Capricious Thief
+     Lv 4 (Crystal Tower, Lv 100 Tidus with Bravery ~9900 against 1182 HP) took 90 rotations
+     with Square pressed straight out of the dash and won at rotation 47 with the settle;
+     the same thief Lv 9 took 79 rotations.
+   - HP does matter: the Chapter 4 party (Lv 100, HP 11299) lost nothing here, but Tidus'
+     HP fell 11299 -> 10972 at the field roamer battle and never refilled until a gateway
+     exit. Exiting a gateway and re-entering heals HP 100% (unchanged from 012's behaviour).
+   - Assist and EX chords stayed on blind cadence (L+Circle every 10 rotations, L+Square
+     every 23, R+Square every 17) and were never confirmed to fill or fire in these fights.
+
+B. CHAPTER 4'S REMAINING BOARDS, all entered from the Chapter 4 field and tabled in
+Core/dissidia012_adapter.cpp (piece ids kPiece13C4G2..G5; kKnownBoards is 57 entries,
+kBoardPieces 239). Every level, HP, CP, Bravery, Attack, Defense, Luck and equipment line
+below was read from the live VS and Opponent Info screens; every KP chance from the gateway
+panel's own line unless noted.
+
+1. End of Isolation Gateway (kCh4EndIso13Def; field gate key 68 at (366.03,151.94), the
+   nearest of the three gates on the Chapter 4 field after Gateway to the Shore's Stigma;
+   gate panel "End of Isolation Gateway. KP Chance: BRV Break within 60 sec. Rules: Enabled.
+   Skills: Enabled."). 19 discs [2,3,4,10,12,20,21,22,23,24,30,33,34,40,42,43,44,50,53],
+   entry 12 at (-10,-8), Stigma 53 at (-6,8). Entry scene "There's no one around. This is a
+   perfect opportunity to train." Ephemeral Phantom Lv 19 (The Rift) on 3 (HP 2823, CP 351,
+   Bravery 307, Attack 46, Defense 34, Luck 19, Flamberge 1 of 4); Phantasmal Harlequin
+   Lv 14 (Pandaemonium) on 10 (HP 1593, CP 363, Bravery 299, Attack 25, Defense 24, Luck 17,
+   Mythril Hairpin 1 of 1); Imaginary Champion Lv 14 (Pandaemonium) on 30 (HP 1788, CP 345,
+   Bravery 256, Attack 25, Defense 27, Luck 17, Mythril Helm 1 of 1); False Stalwart Lv 8
+   (The Rift) on 42 (HP 1424, CP 338, Bravery 136, Attack 19, Defense 20, Luck 14, Cursed
+   Ring 1 of 1, Defense -50%); chest on 4 (50 gil); Emblems on 2 and 22 (named from the
+   board pak's live text). The Stigma on 53 read "Level finished." with no scene and
+   returned to the field at (364,153).
+
+2. Gateway of Fools and Hope (kCh4Fools13Def; the gateway at about (305,167), the nearest
+   gate to End of Isolation's exit (walked to (307.2,165.6)); gate panel "Gateway of Fools and Hope. KP
+   Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."). 15 discs
+   [1,2,4,12,14,15,20,21,22,24,31,32,33,34,43], entry 20 at (-18,-4), NO Stigma: the finish
+   is the ??? piece (type 4) on 15 at (2,-8). Opening lines "My brother should be up ahead."
+   / "I need to get some information on the crystals for everyone." Counterfeit Wraith Lv 21
+   (Kefka's Tower) on 2 (HP 2822, CP 370, Bravery 349, Attack 43, Defense 38, Luck 20, Mage's
+   Staff 1 of 4); Delusory Knight Lv 8 (Kefka's Tower) on 32 (HP 1424, CP 338, Bravery 136,
+   Attack 17, Defense 18, Luck 14, Cursed Ring 1 of 1, Defense -50%); Delusory Dragoon Lv 8
+   (Pandaemonium) on 34 (HP 1424, CP 338, Bravery 136, Attack 18, Defense 19, Luck 14, Cursed
+   Ring 1 of 1, Defense -50%); Ephemeral Summoner Lv 14 (Pandaemonium) on 43 (HP 1788, CP
+   345, Bravery 278, Attack 24, Defense 24, Luck 17, Wizard's Hat 1 of 1); chest on 1 (tbox02,
+   opened on the walk in; the grant line was dropped by the harness and the record cleared
+   3/0, so its contents are unmeasured); Emblems on 12 and 22. THE FINISH: the ??? on 15
+   plays a Golbez / Exdeath / Jecht scene ("So you've come, Cecil." ... "You will not punish
+   my brother!"), then the VS and Opponent Info for EXDEATH, Lv 18 at Planet's Core (HP 3138,
+   CP 367, Bravery 209, Attack 41, Defense 35, Luck 19, Healing Rod 1 of 3), his battle, the
+   Golbez / Jecht closing scene ("I must tell my friends what you just told me." ... "They're
+   the enemy. There's no end unless we fight 'em." / "You make a compelling argument."), the
+   two inner lines ("Is he saying that it's wrong to want to do something for someone other
+   than myself?" / "What could the crystal be seeking of me?") and the field at (306,166).
+
+3. Sunken Lake Gateway (kCh4Sunken13Def; 118 units on foot from Fools' exit, the nearest
+   gate on the Chapter 4 field; gate panel "Sunken Lake Gateway. KP Chance: BRV Break within 60
+   sec. Rules: Enabled. Skills: Enabled."). 15 discs [1,3,12,13,20,21,22,23,24,25,26,32,34,
+   42,44], entry 20 at (-18,-4), Stigma 26 at (6,-4). THE FINGERPRINT IS 012'S SUNKEN LAKE
+   GATEWAY EXACTLY (same discs, entry and Stigma): before this def existed the reader spoke
+   012's table over the live board -- the prompt on disc 23 read "Delusory Dragoon - Lv 3.
+   KP chance: Win battle." for the Lv 18 Delusory Dragoon really standing there, and the
+   arrival named a "Transient Gunner on disc 25" that does not exist on this board. The 013
+   def carries piece models {3 enemy03, 23 enemy00, 24 enemy05, 32 enemy04, 34 enemy01} and
+   is listed before kSunkenDef. Opening Golbez/Cecil scene ("I should return to my friends.
+   But-" / "Brother! You came!" ... "The friendship you believe in is nothing but an
+   illusion." / "Will I...find the answers if I continue fighting?"). Delusory Warlock Lv 11
+   (Lunar Subterrane) on 3 (HP 1606, CP 342, Bravery 153, Attack 21, Defense 23, Luck 15,
+   Cursed Ring 1 of 1, Defense -50%); Delusory Dragoon Lv 18 (Dream's End) on 23 (HP 2030,
+   CP 350, Bravery 193, Attack 35, Defense 34, Luck 19, Dagger 1 of 2); Imaginary Soldier
+   Lv 11 (Dream's End) on 24 (HP 1606, CP 342, Bravery 153, Attack 21, Defense 23, Luck 15,
+   Cursed Ring 1 of 1, Defense -50%); Imaginary Champion Lv 18 (Lunar Subterrane) on 32
+   (HP 2030, CP 350, Bravery 193, Attack 40, Defense 30, Luck 19, Greatsword 1 of 2);
+   Capricious Reaper Lv 23 (Dream's End) on 34 (HP 3549, CP 356, Bravery 315, Attack 50,
+   Defense 44, Luck 21, Mythril Rod 1 of 4); chest on 44 (500 gil); Emblem on 22. The
+   Stigma's Cosmos scene ("Still confused?" ... "The answer can be found inside you." /
+   "I must do this."), "Level finished.", the field line "I shall see Brother one more time.
+   I must show him my answer!" and the field at (211,152).
+
+4. Gulg Gateway (kCh4Gulg13Def; field gate key 67 at (154.08,229.42), 130 units on foot
+   from Sunken Lake's exit -- End of Isolation is the other gate, key 68 at
+   (366.03,151.94); both read live by gate_coords on the Chapter 4 field).
+   Gate panel "Gulg Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills:
+   Enabled." 20 discs [0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51], entry 11
+   at (-14,-8), NO Stigma: the ??? piece (type 13) on 25 at (2,-4) is the finish. The disc
+   set and entry disc are Chapter 2's Gulg Gateway exactly, so this def carries piece
+   models {13 enemy00, 20 enemy05, 31 enemy04, 33 enemy01} and is listed before kGulg13Def
+   (before it existed the reader spoke "Capricious Reaper - Lv 25. Battle stage: Sky
+   Fortress Bahamut" over the live "Imitation Liegeman Lv 18, Crystal World"). Entry line
+   "Now I know that I must fight... no matter who my opponent might be." Imitation Liegeman
+   Lv 18 (Crystal World) on 31 (HP 2115, CP 350, Bravery 193, Attack 40, Defense 29, Luck 19,
+   Greatsword 1 of 2); Idle Sky Pirate Lv 11 (Phantom Train) on 13 (HP 1606, CP 342, Bravery
+   153, Attack 20, Defense 23, Luck 15, Cursed Ring 1 of 1, Defense -50%); Delusory Warlock
+   Lv 18 (Phantom Train) on 20 (HP 2030, CP 350, Bravery 165, Attack 41, Defense 33, Luck 19,
+   Light Axe 1 of 2); Delusory Knight Lv 11 (Order's Sanctuary) on 33 (HP 1606, CP 342,
+   Bravery 153, Attack 20, Defense 21, Luck 15, Cursed Ring 1 of 1, Defense -50%); chest on
+   51 (500 gil); Emblems on 12 and 30. THE FINISH: the scene ("There is a different air about
+   you..." / "prove it with your blade, my brother!" / "I can turn darkness— into hallowed
+   light! Behold!" / "You're naïve, Cecil." / "I swear on this blade— I will not be
+   dissuaded!"), then the VS and Opponent Info for GOLBEZ, Lv 21 at Lunar Subterrane (HP
+   2967, CP 354, Bravery 308, Attack 53, Defense 39, Luck 20, Mythril Spear 1 of 4), his
+   battle, the post-battle scene ("Hatred alone will never yield the crystal." / "Your
+   prayers shall be heard by no one." ... "I... Dammit!"), the two inner lines ("When it
+   came down to it, my problem wasn't that he got away." / "It just isn't like you... taking
+   orders like that!") -- all read live.
+
+C. CHAPTER 4 COMPLETED. After Golbez falls the ending plays: the crystal scene ("The crystal!"
+   / "This is ours, Brother. We found this light together." / "Spare me the folderol..." /
+   "This is only the beginning. Do your eyes see as far as the light shines?" / "No matter
+   the hardship, I'll face it head-on, together with my friends." / "(And someday, with you
+   as well.)" / "(Because our bond is my guiding light.)"), the narrator card ("It was right
+   to give him space. We now see his true colors." / "After the fierce battle with his own
+   brother, light finally shines on the gentle knight." ... "Under the crystal's gentle glow,
+   he makes a wish—" / "that he and his friends might overcome this adversity." / "And that
+   someday, he might walk alongside his brother again..."), the Cosmos/Chaos closing ("Let's
+   end this fight, here and now." / "It has already been settled." / "Your fate is to fall...
+   into true darkness." / "For all your wandering, still you end up in purgatory." / "Your
+   wish shall be granted..." / "I will extinguish all light!" / "The world is unchanging." /
+   "Powerless beings... Fall into the shadows of despair... and begone."), then the chapter
+   card "Chapter 4 - Guidance of the Moon, 5 of 12. Cecil Harvey, Lv 100. Difficulty: 2 of 5"
+   (ctrl state 0xCD). No blue "A new tale..." banner was on the card (Main Scenario 013 was
+   already unlocked on this save). Pressing Cross on the card showed the game's autosave
+   notice ("This game has an autosave function. Do not remove the storage media or turn off
+   the power while the Memory Stick™ access indicator is flashing. OK"), then the Load
+   screen and the start menu: the chapter's clear autosaved and returned to the title.
+
+D. PAUSE MENU AND SAVE PATHS (measured on Chapter 5's field, same menus as Chapter 4's):
+   Start on the field pauses: "Paused. Return to Game. Close the pause menu."; Down steps
+   "Save and Quit. Save current progress and return to the Start Menu.", "Original Rule
+   Settings. Configures Original Rule Settings.", "Help Manual. Display the help manual for
+   the world map. Check here if you're confused about something." On the field there is NO
+   Quicksave row (that row exists on a gateway board's pause menu, unchanged from 012).
+   Opening Help Manual spoke "Help Manual, World Map. The Basics, 1 of 7." and its page
+   "The Basics, page 1 of 3. Now let's go over the basic world map controls, kupo! Circle:
+   Attack, Cross: Dodge/Enter Gateway, L R: Rotate camera, Select: Bring up world map...".
+
+E. LIVE BUGS FOUND AND FIXED IN THE READER DURING THIS WALK (all were misidentifications
+   where a 013 board shares a fingerprint with an existing def):
+   - Chapter 4's Sunken Lake Gateway was read with 012's Sunken Lake table (prompt and
+     arrival names wrong) until kCh4Sunken13Def was added with piece models.
+   - Chapter 4's Gulg Gateway was read with Chapter 2's Gulg Gateway table until
+     kCh4Gulg13Def was added with piece models.
+   - Chapter 5's opening board was read with Chapter 4's first-board table ("Fleeting Flash -
+     Lv 8. Battle stage: Old Chaos Shrine." for the live "Ephemeral Vision Lv 9, World of
+     Darkness"), and Chapter 5's Gateway to the Shore with Chapter 4's Shore table; both
+     013 defs (kCh5First13Def, kCh5Shore13Def) are added with piece models in addendum 160.
+   - The harness's own VS walk: an Opponent Info screen can be two pages ("Cross to start"
+     on the second), and the old fight() stopped pressing Cross on the first OI line, so
+     Golbez's battle sat on the info screen for 90 rotations; clear_board.py now presses
+     through every VS/OI page until the battle HUD is live.
+
+F. HOST TESTS. 30 new checks in Core/dissidia012_adapter_test.cpp: End of Isolation's entry
+   line, its four battle prompts, the chest and the Stigma; Gateway of Fools and Hope's
+   entry, four battle prompts, chest and ??? finish; Sunken Lake's entry, five battle
+   prompts, chest, Stigma and the models-cleared fall-through to 012's Sunken table; Gulg's
+   entry, four battle prompts, chest and ??? finish. Suite 3327 passed, 0 failed;
+   scripts/test-strength-baseline.txt 2610 -> 2640 sites, test-strength-check.py PASS.
+   kKnownBoards 57, kBoardPieces 239.
+
+## Addendum 160: Main Scenario 013 Chapter 5 "Entrusted Power" (Tidus) — first four gateways, Hidden Darkness and Encounters and Treason tabled (t_b35f3a95)
+
+A. FIXES AND FINDINGS THAT CARRIED FROM ADDENDUM 159 INTO CHAPTER 5.
+1. THE AIR-KITING FOE: Chapter 5 opens with Lv 4-9 manikins that kite in the air (Capricious
+   Thief Lv 4 at Crystal Tower, Ephemeral Phantom Lv 16 at M.S. Prima Vista). The rule that
+   beat them, now in clear_board.py's fight(): while dist > 3.5 press Cross when the foe is
+   > 2 units above and chord R+Triangle (10 frames); at dist <= 3.5 run 8 frames and press a
+   plain Square (10 frames). Capricious Thief Lv 4: 47 rotations. Ephemeral Phantom Lv 16:
+   96 rotations (the first attempt failed at the old 90-rotation cap with the foe at 1368 HP
+   -- the cap was raised to 200). An Opponent Info screen can be two pages ("Cross to start"
+   on the second): the VS walk now presses Cross until the battle HUD is live instead of
+   stopping at the first OI line (Golbez's battle sat on the info screen for 90 rotations).
+2. A FOE WITH "Initial BRV +2000%" TAKES ONE HIT TO BREAK: Capricious Thief Lv 19 on Chapter
+   5's Encounters and Treason showed HP 1, CP 351, Bravery 4179, Soul of the Destroyer 1 of
+   2, Effect: Initial BRV +2000% -- the HP-1 piece is the manikin's own HP (not a read
+   error); it held 119 rotations with Bravery 4179 against Tidus's 100-level Bravery.
+3. ENTERING A GATEWAY FROM THE FIELD NEEDS THE RIGHT DISTANCE: measured on the Chapter 5
+   field, Cross enters at 1.5-2.5 units from the gate anchor (1.89 and 2.21 both entered;
+   Hidden Darkness at 2.46 entered) but at 0.5-0.9 units against the arch it is a dodge
+   ("Wall ahead.") and at 2.7-3.3 it is a dodge too. enter_ring.py picks the distance.
+   The Chapter 4 field's Gulg and End of Isolation gates entered at 1.9-2.1.
+4. AN AUTOSAVE NOTICE ON A SAVESTATE MAKES THAT STATE UNUSABLE: PPSSPP savestates taken
+   while the game shows "This game has an autosave function. Do not remove the storage
+   media or turn off the power while the Memory Stick access indicator is flashing. OK"
+   load back into the dialog and dismiss to the title screen, not the game -- several
+   walk runs were lost this way. to_field2.py waits for the dialog, presses Cross and only
+   saves once the dialog is gone and ctrl state is 2.
+5. THE FOLLOWERS' TALK PROMPT DOES NOT BLOCK GATEWAY ENTRY: "Talk to Cecil: Cross." and
+   "Talk to Firion: Cross." stay up beside the gates; Cross still entered every gateway.
+
+B. CHAPTER 5'S BOARDS, all walked and tabled (kKnownBoards is now 63, kBoardPieces 265;
+every level/HP/CP/Bravery/Attack/Defense/Luck/equipment line is from the live VS and
+Opponent Info screens, every KP chance from the gateway panel or the board's own banner):
+
+1. Chapter 5's first board (kCh5First13Def; card row "Chapter 5 - Entrusted Power, 6 of 12.
+   Tidus, Lv 100. Difficulty: 3 of 5"). 18 discs [1,4,10,11,13,14,15,16,20,24,30,31,32,33,
+   34,42,44,45], entry 4 at (-2,-12), Stigma 1 at (-14,-12); KP chance "Win within 90
+   seconds" (the board's own top-left banner: "KP Win within 90 seconds"). Fingerprint: the
+   same fingerprint as Chapter 4's first board, so models {10 enemy05, 42 asist, 45 tbox01}
+   pick it (before it existed the prompts read Chapter 4's: "Fleeting Flash - Lv 8. Battle
+   stage: Old Chaos Shrine." for the live Ephemeral Vision Lv 9). Counterfeit Youth Lv 4
+   (World of Darkness) on 10 (HP 1182, CP 353, Bravery 113, Attack 11, Defense 15, Luck 12,
+   Cursed Ring 1 of 1, Defense -50%); Ephemeral Phantom Lv 4 (Old Chaos Shrine) on 11
+   (HP 1182, CP 333, Bravery 113, Attack 16, Defense 15, Luck 12, Cursed Ring 1 of 1,
+   Defense -50%); Ephemeral Vision Lv 4 (World of Darkness) on 15 (HP 1182, CP 333, Bravery
+   113, Attack 14, Defense 15, Luck 12, Cursed Ring 1 of 1, Defense -50%); Ephemeral Vision
+   Lv 9 (World of Darkness) on 44 (HP 823, CP 339, Bravery 141, Attack 19, Defense 20, Luck
+   14, Rusted Armor 1 of 1); chest on 45 (500 gil); Emblem on 14; Assist Firion on 42. Stigma
+   1 scene (Tidus/Cecil): "We head for the southern isle..." / "Yeah! Stay on the offensive!"
+   / "Ardor is good, but we must be vigilant..." / "I'll beat anything that comes at me!",
+   then "Level finished." and the field at (269,93).
+
+2. Gateway to the Shore (kCh5Shore13Def; gate panel "Gateway to the Shore. KP Chance: BRV
+   Break within 60 sec. Rules: Enabled. Skills: Enabled."). 17 discs [1,10,11,14,20,22,23,
+   30,31,32,33,34,36,41,42,43,51], entry 22 at (-10,-4), Stigma 1 at (-14,-12); same
+   fingerprint as Chapter 4's Gateway to the Shore, so models {31 gimick_02, 11 swicth00}
+   pick it. Counterfeit Youth Lv 9 (M.S. Prima Vista) on 11 (HP 823, CP 358, Bravery 141,
+   Attack 16, Defense 20, Luck 14, Rusted Armor 1 of 1); Ephemeral Vision Lv 4 (M.S. Prima
+   Vista) on 20 (HP 1182, CP 333, Bravery 113, Attack 14, Defense 15, Luck 12, Cursed Ring
+   1 of 1, Defense -50%); Imaginary Soldier Lv 4 (Sky Fortress Bahamut) on 34 (HP 1182,
+   CP 333, Bravery 113, Attack 14, Defense 16, Luck 12, Cursed Ring 1 of 1, Defense -50%);
+   Ephemeral Vision Lv 9 (Sky Fortress Bahamut) on 41 (HP 823, CP 339, Bravery 141, Attack
+   19, Defense 20, Luck 14, Rusted Armor 1 of 1); Emblem on 31 (gimick_02); switch piece on
+   11 (swicth00); Assist Firion on 42. Stigma 1 scene (Cecil: "I must speak to my brother
+   alone..." lines) then narration "As Cecil sets off to meet his brother, Tidus reminisces
+   about his father." / "A lost memory smolders deep inside him. Could it really be hatred
+   that he feels?" and the field at (365,158).
+
+3. Sage's Path Gateway (kCh5Sage13Def; gate panel "Sage's Path Gateway. KP Chance: Win
+   within 90 seconds. Rules: Enabled. Skills: Enabled."). 22 discs [2,3,5,6,7,12,13,14,16,
+   20,21,22,23,24,25,26,32,33,34,35,42,44], entry 20 at (-18,-4), NO Stigma: the ??? piece
+   (type 4) on 7 at (10,-12) is the finish. Same fingerprint as 012's Sage's Path Gateway,
+   so models {3 enemy02, 12 enemy01, 14 enemy03, 25 enemy04, 26 switch00} pick it.
+   Ephemeral Phantom Lv 9 (Crystal Tower) on 3 (HP 823, CP 339, Bravery 141, Attack 21,
+   Defense 20, Luck 14, Rusted Armor 1 of 1); Fleeting Flash Lv 4 (World of Darkness) on 12
+   (HP 1182, CP 333, Bravery 113, Attack 13, Defense 15, Luck 12, Cursed Ring 1 of 1,
+   Defense -50%); Capricious Thief Lv 4 (Crystal Tower) on 14 (HP 1182, CP 333, Bravery
+   113, Attack 12, Defense 14, Luck 12, Cursed Ring 1 of 1, Defense -50%); Ephemeral Vision
+   Lv 9 (Sky Fortress Bahamut) on 25 (HP 823, CP 339, Bravery 141, Attack 19, Defense 20,
+   Luck 14, Rusted Armor 1 of 1); Capricious Thief Lv 9 (World of Darkness) on 32 (HP 823,
+   CP 339, Bravery 141, Attack 17, Defense 19, Luck 14, Rusted Armor 1 of 1); chest on 42
+   (already cleared at entry -- contents dropped by the harness, unmeasured); Emblems on 13
+   and 33; switch on 26; Assist Firion on 35 (blocks its disc -- route round it). THE FINISH:
+   Firion lost, Jecht appears, the Emperor's scene ("Meddling child." / "What the hell are
+   you doing here?"), then the VS and Opponent Info for THE EMPEROR, Lv 18 at Pandaemonium
+   (HP 2944, CP 350, Bravery 550, Attack 37, Defense 30, Luck 19), his battle (won at
+   rotation 43), then his closing scene ("Hatred alone will never yield the crystal." / "Your
+   prayers shall be heard by no one." / "What does that mean!? Try making some sense!"), the
+   Jecht/Golbez lines ("...The past ain't important. I'm not just convinced that this'll get
+   me back home." / "Will you follow the man's every whim, even at the cost of betraying
+   your son's heart?" / "I... Dammit!"), "Exited the gateway." and the field lines ("Dad's
+   acting all funny, and now Firion's gone missing." / "Dammit... That shiny guy in gold
+   threw me off." / "I guess I should go find Firion. He might have gone into one of the
+   gateways.").
+
+4. Legendary Lake Gateway (kCh5Lake13Def; gate panel "Legendary Lake Gateway. KP Chance:
+   BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."). 17 discs [1,2,3,4,5,10,12,13,
+   14,20,21,22,23,24,30,32,34], entry 32 at (-10,0), Stigma 34 at (-2,0); same fingerprint
+   as 012's Legendary Lake Gateway, so models {2 enemy03, 4 enemy02, 10 enemy04, 13 enemy01,
+   24 enemy00} pick it (before it existed the arrival read 012's: "Down: Summonstone on disc
+   30" and "Delusory Dragoon here" on disc 20 -- neither is on this board). Entry line "What's
+   with the old man? Becoming that guy in gold's lackey..." Ephemeral Summoner Lv 16
+   (Crystal World) on 2 (HP 1247, CP 348, Bravery 182, Attack 26, Defense 26, Luck 18, Rusted
+   Armor 1 of 1); Delusory Dragoon Lv 16 (Crystal World) on 4 (HP 1247, CP 348, Bravery 182,
+   Attack 26, Defense 27, Luck 18, Rusted Armor 1 of 1); chest on 5 (500 gil); Ephemeral
+   Phantom Lv 16 (M.S. Prima Vista) on 10 (HP 1247, CP 348, Bravery 182, Attack 28, Defense
+   27, Luck 18, Rusted Armor 1 of 1); Ephemeral Summoner Lv 10 (Crystal World) on 13 (HP
+   1545, CP 341, Bravery 147, Attack 20, Defense 20, Luck 15, Cursed Ring 1 of 1, Defense
+   -50% -- fought as the chain opponent after the disc-24 win, then its grid was empty);
+   Delusory Warlock Lv 10 (M.S. Prima Vista) on 24 (HP 1545, CP 341, Bravery 147, Attack 20,
+   Defense 22, Luck 15, Cursed Ring 1 of 1, Defense -50%); Emblems on 3 (gimick_03) and 22
+   (gimick_01). Stigma 34 scene ("Graaahhh!" / "I've waited for this for so long—" / "so why
+   am I so confused?" / "Always the same desires, the same aims... Puppets who cannot see
+   their own strings." / "Such is the cycle." / "And again, you are saved by the light.
+   Tell me, is your will so much stronger than the truth?" / "Your words matter not. All is
+   nothing against the Great Will."), "Level finished.", then the field lines ("Finally
+   caught up! Are you alright? Why did you go running off all of a sudden?" / "Huh? Oh,
+   sorry! I just...couldn't help it." / "You should at least tell me before you go running
+   off. Then I can get prepared." / "I understand your eagerness...but we would do our best
+   to remain calm.").
+
+5. Hidden Darkness Gateway (kCh5Hidden13Def; gate panel "Hidden Darkness Gateway. KP
+   Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."). 18 discs [0,3,4,10,11,
+   12,13,14,20,21,22,23,24,32,33,34,35,36], entry 23 at (-6,-4), Stigma 14 at (-2,-8);
+   entry line "This isn't the gateway I need to use. --Might as well clean house!" This is a
+   THIRD instance of the Hidden Darkness board (Chapter 2's and Chapter 6's share the same
+   disc set, entry and Stigma and stay untabled, addendum 29): this one is tabled by piece
+   models {0 tbox02, 3 enemy03, 10 enemy01, 21 enemy00, 35 enemy05}; a board without those
+   models still falls back to generic (the Session 46 test still passes). Imaginary Brawler
+   Lv 16 (Dream's End) on 3 (HP 1247, CP 348, Bravery 182, Attack 24, Defense 27, Luck 18,
+   Rusted Armor 1 of 1); Fallacious Tree Lv 25 (Dream's End) on 10 (HP 3659, CP 374, Bravery
+   252, Attack 57, Defense 54, Luck 22, Rod of Wisdom 1 of 4); Delusory Knight Lv 16
+   (Planet's Core) on 21 (HP 1247, CP 348, Bravery 182, Attack 25, Defense 26, Luck 18,
+   Rusted Armor 1 of 1); Counterfeit Wraith Lv 10 (Planet's Core) on 35 (HP 1545, CP 359,
+   Bravery 147, Attack 19, Defense 21, Luck 15, Cursed Ring 1 of 1, Defense -50%); chests on
+   0 and 36 (50 gil each); Emblems on 13 (gimick_01), 32 (gimick_03) and 34 (gimick_04);
+   Assist Firion on 11. Stigma 14 on the first press of the finish piece read "Level
+   finished." and returned to the field at (253,183): no scene on this board.
+
+6. Encounters and Treason (kCh5Enc13Def; gate panel "Encounters and Treason. KP Chance: Win
+   within 90 seconds. Rules: Enabled. Skills: Enabled."). 24 discs [0,11,12,13,14,15,20,21,
+   25,30,31,33,34,35,36,37,40,43,50,51,52,53,63,64], entry 53 at (-6,8), Stigma 31 at
+   (-14,0); entry line "Tidus, do the Emperor's words still bother you?" Same disc set and
+   entry as Chapter 2's Encounters and Treason (which has no Stigma), so this def is
+   identified by models {13 enemy07, 34 enemy00, 36 enemy03, 51 enemy01} and listed before
+   it. Disc 0 has no cardinal neighbour in the set. Ephemeral Phantom Lv 10 (Order's
+   Sanctuary) on 34 (HP 1545, CP 341, Bravery 147, Attack 22, Defense 21, Luck 15, Cursed
+   Ring 1 of 1, Defense -50%); Capricious Thief Lv 19 (Order's Sanctuary) on 13 (HP 1, CP
+   351, Bravery 4179, Attack 27, Defense 29, Luck 19, Soul of the Destroyer 1 of 2, Effect:
+   Initial BRV +2000%); Ephemeral Summoner Lv 10 (Dream's End) on 36 (HP 1545, CP 341,
+   Bravery 147, Attack 20, Defense 20, Luck 15, Cursed Ring 1 of 1, Defense -50%);
+   Counterfeit Wraith Lv 26 (Dream's End) on 51 (HP 3524, CP 375, Bravery 314, Attack 57,
+   Defense 49, Luck 23, Full Metal Staff 1 of 4); chest on 50 (500 gil); Emblem on 33
+   (gimick_04); Assist Firion on 20 (blocks its disc; route round it). The Stigma 31 finish
+   read "Exited the gateway.", a Tidus/Firion scene ("You guys are all so selfish..." /
+   "Here, take this." / "I've been saving this potion. You know what to do with it." /
+   "Thanks so much, Firion." / "I know I'm being selfish..." / "But...this is my story."),
+   then the field line "Alright. I'm coming for you, Dad—" and the game's own Moogle Shop
+   message "STOP! Please hold on, young lad, kupo!" / "Wha—!?" / "Moogle Shop Pravoka now
+   delivers, kupo! Spend your extra KP here, kupo!" / "—Ah! You scared me! I almost dropped
+   my Potion..." and the field at (223,193).
+
+C. CHAPTER 5 STATUS AT THIS COMMIT. Walked end to end: the chapter card, the opening board
+   (first board), Gateway to the Shore, Sage's Path Gateway (with The Emperor story battle),
+   Legendary Lake Gateway, Hidden Darkness Gateway and Encounters and Treason (with its
+   Stigma). NOT YET WALKED: Crescent Lake Gateway (the field's remaining gate at
+   (315.09,270.4), 109 units on foot from Encounters and Treason's exit, read live as
+   "Crescent Lake Gateway, 109 units on foot: left 44 units, then bear right"), whatever
+   follows it, the chapter-clear card and the ending. The reader speaks every screen in the
+   walked range correctly (board arrival, prompts, chests, emblems from the pak text,
+   Stigma finish, VS/OI battle cards, results, scenes, field, gateway panels, Guide); no
+   Chapter 5 screen was found silent or wrong except where a def did not exist yet (fixed
+   above by the six 013 defs).
+
+D. LIVE BUGS FIXED THIS ADDENDUM (all were shared fingerprints or silent screens):
+   - Chapter 5's first board read with Chapter 4's first-board table (wrong names/levels).
+   - Chapter 5's Gateway to the Shore read with Chapter 4's Shore table.
+   - Chapter 5's Sage's Path, Legendary Lake and Encounters and Treason read with 012's
+     tables (wrong prompts and arrival names).
+   - Hidden Darkness read generically (fine, but the Chapter 5 instance can now be named).
+
+E. HOST TESTS. 41 new checks: the six Chapter 5 defs (entry lines, every battle prompt,
+   chests, ??? finish, Stigma), the signature fall-throughs, and the Hidden Darkness
+   generic fall-back. Suite 3371 passed, 0 failed; scripts/test-strength-baseline.txt
+   2640 -> 2650 sites (26 checks added); scripts/test-strength-check.py PASS. kKnownBoards
+   63, kBoardPieces 265.

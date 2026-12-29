@@ -3271,6 +3271,263 @@ int main(){
     for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
     ram[0x08b83714+0x68]=2; a->on_frame();
   }
+  // Chapter 4's End of Isolation Gateway (entry 12 at (-10,-8), Stigma 53 at (-6,8)).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,3,4,10,12,20,21,22,23,24,30,33,34,40,42,43,44,50,53}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*12]=0xC1200000u; ram[0x095cd570+0x40*12+8]=0xC1000000u;   // entry 12 at (-10,-8)
+    ram[0x095cd570+0x40*53]=0xC0C00000u; ram[0x095cd570+0x40*53+8]=0x41000000u;     // Stigma 53 at (-6,8)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,53,"step"); model(1,3,3,"enemy03"); model(2,3,10,"enemy02"); model(3,3,30,"enemy00"); model(4,3,42,"enemy05"); model(5,6,4,"tbox01");
+    for (int i=6;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=12; ram[0x095d123c]=0x08b82a30u+8u*12u; ram[0x095cd410]=0x08b82a30u+8u*12u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 12, the entry disc. Left: nothing. Right: nothing. Up: disc 2, empty. Down: disc 22, empty.","s13 ch4 end of isolation entry");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Ephemeral Phantom \u2014 Lv 19. Battle stage: The Rift. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 end of isolation phantom prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*10u; a->on_frame(); CHECK(said.back()=="Phantasmal Harlequin \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 end of isolation harlequin prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 end of isolation champion prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="False Stalwart \u2014 Lv 8. Battle stage: The Rift. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 end of isolation stalwart prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*4u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch4 end of isolation chest prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*53u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch4 end of isolation stigma prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 4's Gateway of Fools and Hope (entry 20 at (-18,-4), no Stigma: ??? on 15).
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,2,4,12,14,15,20,21,22,24,31,32,33,34,43}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,4,15,"step"); model(1,3,2,"enemy02"); model(2,3,32,"enemy05"); model(3,3,34,"enemy03"); model(4,3,43,"enemy06"); model(5,6,1,"tbox02");
+    for (int i=6;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.","s13 ch4 fools and hope entry");
+    ram[0x095cd410]=0x08b82a30u+8u*2u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 21. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 fools wraith prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*32u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 8. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 fools knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 8. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 fools dragoon prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Ephemeral Summoner \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 fools summoner prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch4 fools chest prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*15u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch4 fools finish prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 4's Sunken Lake Gateway (entry 20 at (-18,-4), Stigma 26 at (6,-4)); same disc
+  // fingerprint as 012's Sunken Lake, so the piece models pick the 013 def and clearing them
+  // falls through to 012's table.
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,3,12,13,20,21,22,23,24,25,26,32,34,42,44}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    ram[0x095cd570+0x40*26]=0x40C00000u; ram[0x095cd570+0x40*26+8]=0xC0800000u;     // Stigma 26 at (6,-4)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,7,26,"step"); model(1,3,3,"enemy03"); model(2,3,23,"enemy00"); model(3,3,24,"enemy05"); model(4,3,32,"enemy04"); model(5,3,34,"enemy01"); model(6,6,44,"tbox01");
+    for (int i=7;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.","s13 ch4 sunken entry");
+    ram[0x095cd410]=0x08b82a30u+8u*3u; a->on_frame(); CHECK(said.back()=="Delusory Warlock \u2014 Lv 11. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 sunken warlock prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Delusory Dragoon \u2014 Lv 18. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 sunken dragoon prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Imaginary Soldier \u2014 Lv 11. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 sunken soldier prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*32u; a->on_frame(); CHECK(said.back()=="Imaginary Champion \u2014 Lv 18. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 sunken champion prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Capricious Reaper \u2014 Lv 23. Battle stage: Dream's End. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch4 sunken reaper prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch4 sunken chest prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*26u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch4 sunken stigma prompt");
+    // Models cleared: the signature no longer holds and, on the next visit, 012's Sunken
+    // Lake table takes over for whatever is still live.
+    for (int i=0;i<7;i++) { uint32_t d=DF+0xf0*i; for (int b=0;b<4;b++) ram.erase(d+b); }
+    ram[0x08b83714+0x68]=2; a->on_frame();   // leave, so the next entry re-identifies
+    ram[0x08b82a24]=20; ram[0x095d123c]=0x08b82a30u+8u*20u; ram[0x095cd410]=0x08b82a30u+8u*20u;
+    ram[0x08b83714+0x68]=20; a->on_frame();
+    ram[0x095cd410]=0x08b82a30u+8u*32u; a->on_frame(); CHECK(said.back()=="Imitation Despot \u2014 Lv 7. KP chance: Win battle. Engage / Cancel","s13 ch4 sunken falls through to 012");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Chapter 4's Gulg Gateway (entry 11 at (-14,-8), no Stigma: ??? on 25); the same disc set
+  // and entry disc as Chapter 2's Gulg Gateway, so the piece models pick the 013 def.
+  {
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*11]=0xC1600000u; ram[0x095cd570+0x40*11+8]=0xC1000000u;   // entry 11 at (-14,-8)
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    model(0,13,25,"step"); model(1,3,13,"enemy00"); model(2,3,20,"enemy05"); model(3,3,31,"enemy04"); model(4,3,33,"enemy01"); model(5,6,51,"tbox02");
+    for (int i=6;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=11; ram[0x095d123c]=0x08b82a30u+8u*11u; ram[0x095cd410]=0x08b82a30u+8u*11u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6;
+    ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()=="On disc 11, the entry disc. Left: nothing. Right: disc 12, empty. Up: nothing. Down: disc 21, empty.","s13 ch4 gulg entry");
+    ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.back()=="Imitation Liegeman \u2014 Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 gulg liegeman prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*20u; a->on_frame(); CHECK(said.back()=="Delusory Warlock \u2014 Lv 18. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 gulg warlock prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Idle Sky Pirate \u2014 Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 gulg pirate prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Delusory Knight \u2014 Lv 11. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch4 gulg knight prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*51u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch4 gulg chest prompt");
+    ram[0x095cd410]=0x08b82a30u+8u*25u; a->on_frame(); CHECK(said.back()=="??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch4 gulg finish prompt");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
+  // Main Scenario 013 Chapter 5 boards (live 2026-12-28; t_b35f3a95). Each shares a disc
+  // fingerprint with an existing def, so each is identified by piece models.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,"s13 ch5 entry"); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    // (1) Chapter 5's first board: same fingerprint as Chapter 4's first board.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,4,10,11,13,14,15,16,20,24,30,31,32,33,34,42,44,45}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*4]=0xC0000000u; ram[0x095cd570+0x40*4+8]=0xC1400000u;     // entry 4 at (-2,-12)
+    ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;     // Stigma 1 at (-14,-12)
+    model(7,6,45,"tbox01"); model(0,7,1,"step"); model(1,3,10,"enemy05"); model(2,3,11,"enemy03");
+    model(3,3,15,"enemy00"); model(4,3,44,"enemy04"); model(5,9,42,"asist"); model(6,11,14,"gimick_02");
+    clear(8);
+    enter(4,"On disc 4, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 14, empty.");
+    prompt(10,"Counterfeit Youth \u2014 Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 first youth");
+    prompt(11,"Ephemeral Phantom \u2014 Lv 4. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 first phantom");
+    prompt(15,"Ephemeral Vision \u2014 Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 first vision lv4");
+    prompt(44,"Ephemeral Vision \u2014 Lv 9. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 first vision lv9");
+    prompt(45,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 first chest");
+    prompt(1,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch5 first stigma");
+    // (2) Chapter 5's Gateway to the Shore: same fingerprint as Chapter 4's Shore board.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,10,11,14,20,22,23,30,31,32,33,34,36,41,42,43,51}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*22]=0xC1200000u; ram[0x095cd570+0x40*22+8]=0xC0800000u;   // entry 22 at (-10,-4)
+    ram[0x095cd570+0x40*1]=0xC1600000u; ram[0x095cd570+0x40*1+8]=0xC1400000u;
+    model(0,7,1,"step"); model(1,3,11,"enemy03"); model(2,12,11,"swicth00"); model(3,3,20,"enemy01");
+    model(4,3,34,"enemy02"); model(5,3,41,"enemy00"); model(6,11,31,"gimick_02"); model(7,9,42,"asist");
+    clear(8);
+    enter(22,"On disc 22, the entry disc. Left: nothing. Right: disc 23, empty. Up: nothing. Down: disc 32, empty.");
+    prompt(11,"Counterfeit Youth \u2014 Lv 9. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 shore youth");
+    prompt(20,"Ephemeral Vision \u2014 Lv 4. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 shore vision lv4");
+    prompt(34,"Imaginary Soldier \u2014 Lv 4. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 shore soldier");
+    prompt(41,"Ephemeral Vision \u2014 Lv 9. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 shore vision lv9");
+    prompt(1,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch5 shore stigma");
+    // (3) Chapter 5's Sage's Path Gateway: same fingerprint as 012's Sage's Path.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,3,5,6,7,12,13,14,16,20,21,22,23,24,25,26,32,33,34,35,42,44}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    model(0,4,7,"step"); model(1,3,3,"enemy02"); model(2,3,12,"enemy01"); model(3,3,14,"enemy03");
+    model(4,3,25,"enemy04"); model(5,3,32,"enemy00"); model(6,12,26,"switch00"); model(7,6,42,"tbox01");
+    model(8,9,35,"asist");
+    clear(9);
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.");
+    prompt(3,"Ephemeral Phantom \u2014 Lv 9. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 sage phantom");
+    prompt(12,"Fleeting Flash \u2014 Lv 4. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 sage flash");
+    prompt(14,"Capricious Thief \u2014 Lv 4. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 sage thief lv4");
+    prompt(25,"Ephemeral Vision \u2014 Lv 9. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 sage vision");
+    prompt(32,"Capricious Thief \u2014 Lv 9. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 sage thief lv9");
+    prompt(7,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch5 sage finish");
+    prompt(42,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 sage chest");
+    // (4) Chapter 5's Legendary Lake Gateway: same fingerprint as 012's Legendary Lake.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,2,3,4,5,10,12,13,14,20,21,22,23,24,30,32,34}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*32]=0xC1200000u; ram[0x095cd570+0x40*32+8]=0x00000000u;   // entry 32 at (-10,0)
+    ram[0x095cd570+0x40*34]=0xC0000000u; ram[0x095cd570+0x40*34+8]=0x00000000u;   // Stigma 34 at (-2,0)
+    model(0,7,34,"step"); model(1,3,2,"enemy03"); model(2,3,4,"enemy02"); model(3,3,10,"enemy04");
+    model(4,3,13,"enemy01"); model(5,3,24,"enemy00"); model(6,6,5,"tbox02"); model(7,11,3,"gimick_03");
+    model(8,11,22,"gimick_01");
+    clear(9);
+    enter(32,"On disc 32, the entry disc. Left: nothing. Right: nothing. Up: disc 22, empty. Down: nothing.");
+    prompt(2,"Ephemeral Summoner \u2014 Lv 16. Battle stage: Crystal World. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 lake summoner lv16");
+    prompt(4,"Delusory Dragoon \u2014 Lv 16. Battle stage: Crystal World. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 lake dragoon");
+    prompt(10,"Ephemeral Phantom \u2014 Lv 16. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 lake phantom");
+    prompt(13,"Ephemeral Summoner \u2014 Lv 10. Battle stage: Crystal World. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 lake summoner lv10");
+    prompt(24,"Delusory Warlock \u2014 Lv 10. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch5 lake warlock");
+    prompt(5,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 lake chest");
+    prompt(34,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch5 lake stigma");
+    // (5) Chapter 5's Hidden Darkness Gateway: a third instance of the board Chapter 2's and
+    // Chapter 6's Hidden Darkness share; this one is tabled by piece models.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,3,4,10,11,12,13,14,20,21,22,23,24,32,33,34,35,36}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*23]=0xC0C00000u; ram[0x095cd570+0x40*23+8]=0xC0800000u;   // entry 23 at (-6,-4)
+    ram[0x095cd570+0x40*14]=0xC0000000u; ram[0x095cd570+0x40*14+8]=0xC1000000u;   // Stigma 14 at (-2,-8)
+    model(0,7,14,"step"); model(1,3,3,"enemy03"); model(2,3,10,"enemy01"); model(3,3,21,"enemy00");
+    model(4,3,35,"enemy05"); model(5,6,0,"tbox02"); model(6,6,36,"tbox01"); model(7,9,11,"asist");
+    model(8,11,13,"gimick_01");
+    clear(9);
+    enter(23,"On disc 23, the entry disc. Left: disc 22, empty. Right: disc 24, empty. Up: disc 13, empty. Down: disc 33, empty.");
+    prompt(3,"Imaginary Brawler \u2014 Lv 16. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 hidden brawler");
+    prompt(10,"Fallacious Tree \u2014 Lv 25. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 hidden tree");
+    prompt(21,"Delusory Knight \u2014 Lv 16. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 hidden knight");
+    prompt(35,"Counterfeit Wraith \u2014 Lv 10. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 hidden wraith");
+    prompt(0,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 hidden chest");
+    prompt(14,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch5 hidden stigma");
+    // Models cleared: the signature no longer holds, so Hidden Darkness falls back to generic
+    // and the other four boards fall through to their colliding defs.
+    for (int i=0;i<9;i++) { uint32_t d=DF+0xf0*i; for (int b=0;b<4;b++) ram.erase(d+b); }
+    clear(0);
+    leave();
+    ram[0x08b82a24]=23; ram[0x095d123c]=0x08b82a30u+8u*23u; ram[0x095cd410]=0x08b82a30u+8u*23u;
+    ram[0x08b83714+0x68]=20; a->on_frame();
+    CHECK(said.back().rfind("On disc 23, the entry disc.",0)==0, "s13 ch5 hidden falls back to generic");
+    leave();
+  }
+  // Chapter 5's Encounters and Treason: Chapter 2's board shape plus a Stigma on 31; the
+  // piece models pick this 013 def.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,11,12,13,14,15,20,21,25,30,31,33,34,35,36,37,40,43,50,51,52,53,63,64}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*53]=0xC0C00000u; ram[0x095cd570+0x40*53+8]=0x41000000u;   // entry 53 at (-6,8)
+    ram[0x095cd570+0x40*31]=0xC1600000u; ram[0x095cd570+0x40*31+8]=0x00000000u;   // Stigma 31 at (-14,0)
+    model(0,7,31,"step"); model(1,3,34,"enemy00"); model(2,3,13,"enemy07"); model(3,3,36,"enemy03");
+    model(4,3,51,"enemy01"); model(5,6,50,"tbox01"); model(6,9,20,"asist"); model(7,11,33,"gimick_04");
+    for (int i=8;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=53; ram[0x095d123c]=0x08b82a30u+8u*53u; ram[0x095cd410]=0x08b82a30u+8u*53u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+    CHECK(said.back()=="On disc 53, the entry disc. Left: disc 52, empty. Right: nothing. Up: disc 43, empty. Down: disc 63, empty.","s13 ch5 enc entry");
+    ram[0x095cd410]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Ephemeral Phantom \u2014 Lv 10. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 enc phantom");
+    ram[0x095cd410]=0x08b82a30u+8u*13u; a->on_frame(); CHECK(said.back()=="Capricious Thief \u2014 Lv 19. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 enc thief");
+    ram[0x095cd410]=0x08b82a30u+8u*36u; a->on_frame(); CHECK(said.back()=="Ephemeral Summoner \u2014 Lv 10. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 enc summoner");
+    ram[0x095cd410]=0x08b82a30u+8u*51u; a->on_frame(); CHECK(said.back()=="Counterfeit Wraith \u2014 Lv 26. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 enc wraith");
+    ram[0x095cd410]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 enc chest");
+    ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.back()=="Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch5 enc stigma");
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.
