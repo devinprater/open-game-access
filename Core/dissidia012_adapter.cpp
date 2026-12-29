@@ -2163,9 +2163,16 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C7EMBrawler6Old, kPiece13C7EMWanderer6Old,
                         kPiece13C7EMReaper6Rift, kPiece13C7EMKuja17Rift,
                         kPiece13C7FSStalwart12Os, kPiece13C7FSWitch12Os,
-                        kPiece13C7FSWanderer6PandTop, kPiece13C7FSPirate6PandTop };
+                        kPiece13C7FSWanderer6PandTop, kPiece13C7FSPirate6PandTop,
+                        kPiece13C7FTFalseHero13Core, kPiece13C7FTLion19PandTop,
+                        kPiece13C7FTFlash13Wod, kPiece13C7FTDespot24Wod,
+                        kPiece13C7NLHarlequin13Uc, kPiece13C7NLWanderer13Uc,
+                        kPiece13C7NLWitch19Prima, kPiece13C7NLHero19Prima,
+                        kPiece13C7SLGunner19Prima, kPiece13C7SLWitch13Prima,
+                        kPiece13C7SLWanderer13Uc, kPiece13C7SLHarlequin13Uc,
+                        kPiece13C7SLLiegeman19Prima };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[320] = {
+static const BoardPieceInfo kBoardPieces[333] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3077,6 +3084,50 @@ static const BoardPieceInfo kBoardPieces[320] = {
       "Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
     { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 6. Battle stage: Pandaemonium - Top Floor",
       "Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 7: Forgotten Trail, Northern Lufenia Gateway and
+    // Southern Lufenia Gateway (live 2026-12-29). Forgotten Trail (kCh7Ft13Def):
+    // False Hero Lv 13 (Planet's Core) on 14; Transient Lion Lv 19 (Pandaemonium -
+    // Top Floor) on 15; Fleeting Flash Lv 13 (World of Darkness) on 20; Imitation
+    // Despot Lv 24 (World of Darkness) on 42; ??? on 16 is Warrior of Light Lv 20
+    // (Crystal World); chest on 52; Emblem (gimick_03) shares disc 14 with the
+    // battle piece, and Emblem (gimick_01) is on 32; disc 40 (enemy01) is isolated
+    // and tabled as a generic manikin. Northern Lufenia Gateway (kCh7Nl13Def):
+    // Phantasmal Harlequin Lv 13 (Ultimecia's Castle) on 2; Fallacious Wanderer
+    // Lv 13 (Ultimecia's Castle) on 13; Transient Witch Lv 19 (M.S. Prima Vista)
+    // on 42; False Hero Lv 19 (M.S. Prima Vista) on 61; Stigma of Chaos on 10;
+    // chest on 60; Emblems on 12 (gimick_01) and 51 (gimick_02). Southern Lufenia
+    // Gateway (kCh7Sl13Def): Transient Gunner Lv 19 (M.S. Prima Vista) on 0;
+    // Transient Witch Lv 13 (M.S. Prima Vista) on 20; Fallacious Wanderer Lv 13
+    // (Ultimecia's Castle) on 2; Phantasmal Harlequin Lv 13 (Ultimecia's Castle)
+    // on 35; Imitation Liegeman Lv 19 (M.S. Prima Vista) on 13; ??? on 30 is
+    // Ultimecia Lv 22 (Ultimecia's Castle); Emblems on 11 (gimick_03) and 12
+    // (gimick_01).
+    { "False Hero", "False Hero", "Lv 13. Battle stage: Planet's Core",
+      "Lv 13. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "Transient Lion", "Transient Lion", "Lv 19. Battle stage: Pandaemonium - Top Floor",
+      "Lv 19. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 13. Battle stage: World of Darkness",
+      "Lv 13. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 24. Battle stage: World of Darkness",
+      "Lv 24. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 13. Battle stage: Ultimecia's Castle",
+      "Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 13. Battle stage: Ultimecia's Castle",
+      "Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 19. Battle stage: M.S. Prima Vista",
+      "Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "False Hero", "False Hero", "Lv 19. Battle stage: M.S. Prima Vista",
+      "Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 19. Battle stage: M.S. Prima Vista",
+      "Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 13. Battle stage: M.S. Prima Vista",
+      "Lv 13. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 13. Battle stage: Ultimecia's Castle",
+      "Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 13. Battle stage: Ultimecia's Castle",
+      "Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 19. Battle stage: M.S. Prima Vista",
+      "Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -5176,8 +5227,101 @@ static const BoardPieceSig kCh7Flow13Sig[] = {
     { 2, "tbox01" }, { 13, "enemy03" }, { 25, "step" }, { 31, "enemy00" }, { 33, "enemy05" }, { 51, "enemy04" },
 };
 static const BoardDef kCh7Flow13Def = { kCh7Flow13Discs, 20, 20, 25, kCh7Flow13Sig, 6 };
-static const BoardDef* const kKnownBoards[75] = { &kCh7First13Def, &kCh7North13Def,
-    &kCh7East13Def, &kCh7Flow13Def,
+// Main Scenario 013 Chapter 7's Forgotten Trail (live 2026-12-29). 19 discs, entry 11 at
+// (-14,-8), no Stigma: the ??? piece on 16 at (6,-8) is Warrior of Light Lv 20 (Crystal
+// World) and the finish. False Hero Lv 13 (Planet's Core) on 14; Transient Lion Lv 19
+// (Pandaemonium - Top Floor) on 15; Fleeting Flash Lv 13 (World of Darkness) on 20;
+// Imitation Despot Lv 24 (World of Darkness) on 42; chest on 52 (500 gil); Emblems on 32
+// (gimick_01) and on 14 (gimick_03, sharing the disc with the battle piece: the table names
+// the battle the game's prompt shows, and LiveBattleOn lets the live reader name the Emblem
+// once the battle is used up). Disc 40 (model enemy01) has no neighbour in the disc set and
+// is tabled as a generic manikin.
+static const BoardDisc kCh7FT13Discs[19] = {
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C7FTFalseHero13Core },
+    { 15, nullptr, 2, -8, kPiece13C7FTLion19PandTop },
+    { 16, nullptr, 6, -8, kPieceUnknown },
+    { 20, nullptr, -18, -4, kPiece13C7FTFlash13Wod },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceManikin },
+    { 42, nullptr, -10, 4, kPiece13C7FTDespot24Wod },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceChest },
+};
+static const BoardPieceSig kCh7FTSig[] = {
+    { 14, "enemy05" }, { 15, "enemy03" }, { 16, "step" }, { 20, "enemy00" },
+    { 40, "enemy01" }, { 42, "enemy06" }, { 52, "tbox01" },
+};
+static const BoardDef kCh7Ft13Def = { kCh7FT13Discs, 19, 11, -1, kCh7FTSig, 7 };
+// Main Scenario 013 Chapter 7's Northern Lufenia Gateway (live 2026-12-29). 14 discs,
+// entry 21 at (-14,-4), Stigma of Chaos 10 at (-18,-8). Phantasmal Harlequin Lv 13
+// (Ultimecia's Castle) on 2; Fallacious Wanderer Lv 13 (Ultimecia's Castle) on 13;
+// Transient Witch Lv 19 (M.S. Prima Vista) on 42; False Hero Lv 19 (M.S. Prima Vista)
+// on 61; chest on 60 (50 gil); Emblems on 12 (gimick_01) and 51 (gimick_02).
+static const BoardDisc kCh7NL13Discs[14] = {
+    { 2, nullptr, -10, -12, kPiece13C7NLHarlequin13Uc },
+    { 10, nullptr, -18, -8, kPieceStigma },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C7NLWanderer13Uc },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C7NLWitch19Prima },
+    { 51, nullptr, -14, 8, kPieceNone },
+    { 60, nullptr, -18, 12, kPieceChest },
+    { 61, nullptr, -14, 12, kPiece13C7NLHero19Prima },
+};
+static const BoardPieceSig kCh7NLSig[] = {
+    { 2, "enemy04" }, { 10, "step" }, { 12, "gimick_01" }, { 13, "enemy03" },
+    { 42, "enemy01" }, { 51, "gimick_02" }, { 60, "tbox01" }, { 61, "enemy02" },
+};
+static const BoardDef kCh7Nl13Def = { kCh7NL13Discs, 14, 21, 10, kCh7NLSig, 8 };
+// Main Scenario 013 Chapter 7's Southern Lufenia Gateway (live 2026-12-29). 19 discs,
+// entry 42 at (-10,4), no Stigma: the ??? piece on 30 at (-18,0) is Ultimecia Lv 22
+// (Ultimecia's Castle) and the finish. Transient Gunner Lv 19 (M.S. Prima Vista) on 0;
+// Transient Witch Lv 13 (M.S. Prima Vista) on 20; Fallacious Wanderer Lv 13 (Ultimecia's
+// Castle) on 2; Phantasmal Harlequin Lv 13 (Ultimecia's Castle) on 35; Imitation Liegeman
+// Lv 19 (M.S. Prima Vista) on 13; Emblems on 11 (gimick_03) and 12 (gimick_01).
+static const BoardDisc kCh7SL13Discs[19] = {
+    { 0, nullptr, -18, -12, kPiece13C7SLGunner19Prima },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPiece13C7SLWanderer13Uc },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C7SLLiegeman19Prima },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13C7SLWitch13Prima },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceUnknown },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C7SLHarlequin13Uc },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardPieceSig kCh7SLSig[] = {
+    { 0, "enemy07" }, { 2, "enemy01" }, { 11, "gimick_03" }, { 12, "gimick_01" },
+    { 13, "enemy02" }, { 20, "enemy05" }, { 30, "step" }, { 35, "enemy04" },
+};
+static const BoardDef kCh7Sl13Def = { kCh7SL13Discs, 19, 42, -1, kCh7SLSig, 8 };
+static const BoardDef* const kKnownBoards[78] = { &kCh7First13Def, &kCh7North13Def,
+    &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
     &kCh6Hidden13Def, &kCh6Enc13Def, &kCh5First13Def, &kCh5Shore13Def,
@@ -13833,12 +13977,12 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 75 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 6 with Chapter 7's first board. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "pieces, Stigma finishes and banners, and 78 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 7. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapters 7-10, only Chapter 7's first board tabled, and the Epilogue; Gateway to the Shrine could not be entered), the Teleport Stone's "
+    "Untold Tale), the rest of Main Scenario 013 (Chapters 8-10 and the Epilogue; Gateway to the Shrine could not be entered), the Teleport Stone's "
     "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "

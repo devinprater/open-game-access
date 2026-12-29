@@ -3689,6 +3689,90 @@ int main(){
     CHECK(said.back()=="Fleeting Flash \u2014 Lv 2. Battle stage: World of Darkness. KP chance: Win battle. Engage / Cancel","s13 ch6 enc falls through to 012 Encounters");
     leave();
   }
+  // Main Scenario 013 Chapter 7's Forgotten Trail, Northern Lufenia Gateway and Southern
+  // Lufenia Gateway (live 2026-12-29): 19 discs entry 11 with the ??? piece on 16 as the
+  // finish; 14 discs entry 21 Stigma 10; 19 discs entry 42 with the ??? piece on 30 as the
+  // finish.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    // Forgotten Trail: disc 14 holds enemy05 and gimick03 together; the prompt is the battle.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {3,10,11,12,13,14,15,16,20,22,23,24,31,32,34,40,42,44,52}) ram[0x08b82a30+8*g]=1;
+    pos(3,0xC0C00000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u);
+    pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u);
+    pos(15,0x40000000u,0xC1000000u); pos(16,0x40C00000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u);
+    pos(22,0xC1200000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(34,0xC0000000u,0); pos(40,0xC1900000u,0x40800000u);
+    pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u); pos(52,0xC1200000u,0x41000000u);
+    model(0,3,14,"enemy05"); model(1,11,14,"gimick_03"); model(2,3,15,"enemy03");
+    model(3,13,16,"step"); model(4,3,20,"enemy00"); model(5,11,32,"gimick01");
+    model(6,3,40,"enemy01"); model(7,3,42,"enemy06"); model(8,6,52,"tbox01");
+    clear(9);
+    enter(11,"On disc 11, the entry disc. Left: disc 10, empty. Right: disc 12, empty. Up: nothing. Down: nothing.","s13 ch7 forgotten entry");
+    prompt(14,"False Hero \u2014 Lv 13. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 forgotten false hero 13 beats the emblem on the same disc");
+    prompt(15,"Transient Lion \u2014 Lv 19. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 forgotten lion19");
+    prompt(20,"Fleeting Flash \u2014 Lv 13. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 forgotten flash13");
+    prompt(42,"Imitation Despot \u2014 Lv 24. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 forgotten despot24");
+    prompt(16,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch7 forgotten finish");
+    prompt(52,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch7 forgotten chest");
+    arrive(13,"On disc 13. Left: disc 12, empty. Right: False Hero on disc 14. Up: disc 3, empty. Down: disc 23, empty.","s13 ch7 forgotten arrival names the battle on dual disc 14");
+    // Northern Lufenia Gateway
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,10,12,13,20,21,22,23,31,41,42,51,60,61}) ram[0x08b82a30+8*g]=1;
+    pos(2,0xC1200000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u); pos(21,0xC1600000u,0xC0800000u);
+    pos(22,0xC1200000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u); pos(31,0xC1600000u,0);
+    pos(41,0xC1600000u,0x40800000u); pos(42,0xC1200000u,0x40800000u); pos(51,0xC1600000u,0x41000000u);
+    pos(60,0xC1900000u,0x41400000u); pos(61,0xC1600000u,0x41400000u);
+    model(0,3,2,"enemy04"); model(1,7,10,"step"); model(2,11,12,"gimick_01"); model(3,3,13,"enemy03");
+    model(4,3,42,"enemy01"); model(5,11,51,"gimick_02"); model(6,6,60,"tbox01"); model(7,3,61,"enemy02");
+    clear(8);
+    enter(21,"On disc 21, the entry disc. Left: disc 20, empty. Right: disc 22, empty. Up: nothing. Down: disc 31, empty.","s13 ch7 north lufenia entry");
+    prompt(2,"Phantasmal Harlequin \u2014 Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north lufenia harlequin13");
+    prompt(13,"Fallacious Wanderer \u2014 Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north lufenia wanderer13");
+    prompt(42,"Transient Witch \u2014 Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north lufenia witch19");
+    prompt(61,"False Hero \u2014 Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north lufenia hero19");
+    prompt(10,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch7 north lufenia stigma");
+    prompt(60,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch7 north lufenia chest");
+    // Southern Lufenia Gateway
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,10,11,12,13,15,20,22,24,30,32,33,34,35,36,42,44}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(1,0xC1600000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u);
+    pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u);
+    pos(22,0xC1200000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u); pos(30,0xC1900000u,0);
+    pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(35,0x40000000u,0);
+    pos(36,0x40C00000u,0); pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    model(0,3,0,"enemy07"); model(1,3,2,"enemy01"); model(2,11,11,"gimick_03"); model(3,11,12,"gimick_01");
+    model(4,3,13,"enemy02"); model(5,3,20,"enemy05"); model(6,13,30,"step"); model(7,3,35,"enemy04");
+    clear(8);
+    enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch7 south lufenia entry");
+    prompt(0,"Transient Gunner \u2014 Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia gunner19");
+    prompt(20,"Transient Witch \u2014 Lv 13. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia witch13");
+    prompt(2,"Fallacious Wanderer \u2014 Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia wanderer13");
+    prompt(35,"Phantasmal Harlequin \u2014 Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia harlequin13");
+    prompt(13,"Imitation Liegeman \u2014 Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia liegeman19");
+    prompt(30,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch7 south lufenia finish");
+    leave();
+  }
   // Main Scenario 013 Chapter 7's Northern Mirage Gateway, Eastern Mirage Gateway and The
   // Flowing Spring (live 2026-12-29): 23 discs entry 50 Stigma 6; 21 discs entry 30 with the
   // ??? piece on 64 as the finish; 20 discs entry 20 Stigma 25.

@@ -22927,3 +22927,104 @@ Teleport Stone's Destination/Teleport? menu is still unread (addendum 165 B), an
 movies still never finish headless — now seen twice (the Chapter 6 ending and the after-Kuja
 scene): any scene containing a movie hangs in ctrl state 20 until Skip Cutscene. Northern
 Mirage's chest on 43 and disc 25 remain unmeasured.
+
+## Addendum 167: Main Scenario 013 Chapter 7 completed — Forgotten Trail, Northern Lufenia Gateway and Southern Lufenia Gateway tabled; Chapter 7 ending and clear, Chapter 8 unlocked (t_d536b062)
+
+A. WHERE THIS PICKS UP. Addendum 166 left Chapter 7 after The Flowing Spring (field at
+(247,-210)). This pass walked the rest on the same save and lineage.
+
+B. FORGOTTEN TRAIL (kCh7Ft13Def; gate key 92 at (334.5,-153.0), entered at (334.04,-154.83)).
+19 discs [3,10,11,12,13,14,15,16,20,22,23,24,31,32,34,40,42,44,52], entry 11 at (-14,-8), no
+Stigma: the ??? piece on 16 at (6,-8) is Warrior of Light Lv 20 (Crystal World), the finish.
+Arrival line "I have to keep fighting alone."; panel "Forgotten Trail. KP Chance: Win within 90
+seconds. Rules: Enabled. Skills: Enabled." Pieces (live VS and Opponent Info):
+* disc 14: False Hero Lv 13, Planet's Core — HP 1727, CP 344, Bravery 165, Attack 23, Defense
+  26, Luck 16, Cursed Ring 1 of 1, Defense -50%. The disc holds TWO piece records: slot 0 is
+  enemy05 (the battle) and slot 1 is gimick03 (an Emblem). The game's prompt box reads "False
+  Hero / Lv 13 / BATTLE STAGE / Planet's Core / Engage Cancel" (screenshot), while the adapter
+  before this def spoke "Emblem — One bonus KP is received if KP Chance conditions are met. Engage
+  / Cancel" (LivePiece names types 6 and up first). Tabled with the battle piece on 14.
+* disc 15: Transient Lion Lv 19, Pandaemonium - Top Floor — HP 2091, CP 351, Bravery 199,
+  Attack 55, Defense 30, Luck 19, Rapier 1 of 1.
+* disc 20: Fleeting Flash Lv 13, World of Darkness — HP 1727, CP 344, Bravery 165, Attack 22,
+  Defense 24, Luck 16, Cursed Ring 1 of 1, Defense -50%.
+* disc 42: Imitation Despot Lv 24, World of Darkness — HP 3598, CP 358, Bravery 302, Attack
+  56, Defense 46, Luck 22, Ice Rod 1 of 4.
+* disc 16: Warrior of Light Lv 20, Crystal World — HP 3101, CP 353, Bravery 308, Attack 43,
+  Defense 35, Luck 20, Flametongue 1 of 3. Victory results: Star's Core x1, 1 AP, 500 gil,
+  10 PP. Scene ("You are strong." ... "Do not forget. None of us are alone." / "(None of us
+  are alone, huh...)"), "Exited the gateway.", field lines "She must be nearby... I feel the
+  witch." / "(Zidane, Bartz... Hang in there.)"; field returned at (311,-45.1).
+* disc 52 chest 500 gil; Emblems on 32 (gimick_01) and 14 (gimick_03, shares the disc); disc
+  40 (model enemy01) is isolated (no neighbour in the set) and tabled as a generic manikin.
+
+C. NORTHERN LUFENIA GATEWAY (kCh7Nl13Def; gate key 94 at (310.07,-121.31), entered at
+(312.2,-121.2)). 14 discs [2,10,12,13,20,21,22,23,31,41,42,51,60,61], entry 21 at (-14,-4),
+Stigma of Chaos 10 at (-18,-8). Arrival line "I've always had the determination. It's thanks to
+him that I've realized that."; panel "Northern Lufenia Gateway. KP Chance: Win within 90
+seconds. Rules: Enabled. Skills: Enabled." Pieces (live VS and Opponent Info):
+* disc 2: Phantasmal Harlequin Lv 13, Ultimecia's Castle — HP 1727, CP 362, Bravery 165,
+  Attack 24, Defense 23, Luck 16, Cursed Ring 1 of 1, Defense -50%.
+* disc 13: Fallacious Wanderer Lv 13, Ultimecia's Castle — HP 1727, CP 362, Bravery 165,
+  Attack 23, Defense 24, Luck 16, Cursed Ring 1 of 1, Defense -50%.
+* disc 42: Transient Witch Lv 19, M.S. Prima Vista — HP 2358, CP 351, Bravery 139, Attack
+  57, Defense 30, Luck 19, Faerie Rod 1 of 1.
+* disc 61: False Hero Lv 19, M.S. Prima Vista — HP 2091, CP 351, Bravery 139, Attack 60,
+  Defense 32, Luck 19, Death Sickle 1 of 1.
+* disc 60 chest 50 gil; Emblems on 12 (gimick_01) and 51 (gimick_02). The Stigma read "Level
+  finished." and the field resumed at (312.2,-121.2) with Southern Lufenia Gateway 118 units
+  on foot.
+
+D. SOUTHERN LUFENIA GATEWAY (kCh7Sl13Def; gate key 162 at (307.5,-9.0), entered at
+(307.0,-10.8)). Entering plays a 33-line Squall/Ultimecia scene ("Take up your sword,
+Squall." ... "I trust I can count on your cooperation.") before the board. 19 discs
+[0,1,2,10,11,12,13,15,20,22,24,30,32,33,34,35,36,42,44], entry 42 at (-10,4), no Stigma: the
+??? piece on 30 at (-18,0) is Ultimecia Lv 22 (Ultimecia's Castle), the finish. Arrival line
+"I have only my own strength to rely on. That's enough."; panel "Southern Lufenia Gateway. KP
+Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled." Pieces (live VS/OI):
+* disc 0: Transient Gunner Lv 19, M.S. Prima Vista — HP 2091, CP 351, Bravery 199, Attack 57,
+  Defense 29, Luck 19, Gold Sword 1 of 1.
+* disc 20: Transient Witch Lv 13, M.S. Prima Vista — HP 1727, CP 344, Bravery 165, Attack
+  24, Defense 22, Luck 16, Cursed Ring 1 of 1, Defense -50%.
+* disc 2: Fallacious Wanderer Lv 13, Ultimecia's Castle — HP 1727, CP 362, Bravery 165,
+  Attack 23, Defense 24, Luck 16, Cursed Ring 1 of 1, Defense -50%.
+* disc 35: Phantasmal Harlequin Lv 13, Ultimecia's Castle — HP 1727, CP 362, Bravery 165,
+  Attack 24, Defense 23, Luck 16, Cursed Ring 1 of 1, Defense -50%.
+* disc 13: Imitation Liegeman Lv 19, M.S. Prima Vista — HP 1, CP 351, Bravery 1041, Attack
+  30, Defense 23, Luck 19, Cracked Shield 1 of 3.
+* disc 30: Ultimecia Lv 22, Ultimecia's Castle — HP 3475, CP 355, Bravery 325, Attack 51,
+  Defense 34, Luck 21, Mythril Rod 1 of 4. Engaging plays a 37-line Squall/Ultimecia/Zidane
+  scene before the VS screen ("So you've come—" ... "Your ability to mess with time— is coming
+  to an end!"). Victory results: A rank accessory created, Time Warp x1, Witch's Desire x1,
+  Witch's Dream x1, 1 AP, 594 gil, 10 PP.
+* Emblems on 11 (gimick_03) and 12 (gimick_01).
+
+E. THE CHAPTER 7 ENDING AND CLEAR, CHAPTER 8 UNLOCKED. Ultimecia's victory plays the ending
+scene and narration ("Someday, you too will know." ... "They hurry under the light. To save
+their comrade's precious life..."), then the chapter-ending movie: in the headless core it
+hangs like Chapter 6's (ctrl state 20, board mode 0x96cd880, black framebuffer, no input
+advances it). Skip Cutscene (Start, Down, Cross) shows "Paused. Resume" / "Skip Cutscene" and
+returns to Chapter 7's card screen (ctrl state 21, mode 0x8): "Chapter 7 - Resolve for
+Seclusion, 8 of 12. Squall Leonhart, Lv 100. Difficulty: 3 of 5" with the play box "Play this
+story? Yes". The game autosaved (DISSIDIA.BIN written 16:16). A FRESH BOOT loading that
+autosave read Story Mode -> The Final Battle opening the twelve-row chapter select directly
+(no "There is a story in progress. Continue"); Chapter 8's row reads "Chapter 8 - Trust, 9 of
+12. Zidane Tribal, Lv 100. Difficulty: 4 of 5" and its play box opened plain ("Play this
+story? Yes", no abandon box). CHAPTER 7 IS CLEAR AND CHAPTER 8 IS UNLOCKED.
+
+F. ADAPTER, TESTS, DOCS. Core/dissidia012_adapter.cpp: 13 piece entries (kBoardPieces 320 ->
+333), kKnownBoards 75 -> 78 with kCh7Ft13Def, kCh7Nl13Def and kCh7Sl13Def; coverage now says
+78 boards and Main Scenario 013 through Chapter 7; "Not read yet" now names Chapters 8-10 and
+the Epilogue. Core/dissidia012_adapter_test.cpp: +22 checks for the three boards, including the
+Forgotten Trail dual-disc prompt/arrival (False Hero beats the Emblem on disc 14). Suite 3490
+passed, 0 failed; test-strength 2672 sites (floor 2669 -> 2672); scripts/adapter-tests.sh PASS.
+The full per-screen findings log for Chapters 6 and 7 is
+docs/research/dissidia012-scenario013-ch6-7-findings.md: every screen type has an entry with
+observed content, adapter output, verdict, candidate RAM address and Ghidra function, and each
+non-OK entry names a concrete address or an explicit scoped negative (the Teleport Stone's
+Destination/Teleport? box silent, the ending movies stuck, the Forgotten Trail dual-disc prompt
+wrong before the table).
+
+G. STILL OPEN on t_71a479b0. Chapters 8, 9, 10 and the Epilogue are NOT walked on this save.
+The Teleport Stone Destination/Teleport? box is still unread; the ending movies still never
+finish headless (now seen three times: Chapter 6 ending, after-Kuja scene, Chapter 7 ending).
