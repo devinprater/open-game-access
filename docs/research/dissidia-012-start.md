@@ -22294,7 +22294,11 @@ discs [0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51], entry 11 at (-1
 Stigma: the ??? piece (type 13) on 25 at (2,-4) is the finish. THE SAME DISC SET AND ENTRY AS
 CHAPTER 4'S GULG GATEWAY (kCh4Gulg13Def), so this def is identified by the emblem on 33
 (gimick_04; Chapter 4's 33 is the Delusory Knight enemy01) and the ??? on 25, both live until
-the board ends, and listed before it. Pieces: False Stalwart Lv 19 (Kefka's Tower) on 3 --
+the board ends, and listed before it. BEFORE THIS DEF EXISTED the board was read with 012's Gulg table: the
+post-fight arrival on disc 31 spoke "On disc 31. Capricious Reaper here. Left: disc 30, empty.
+Right: Transient Gunner on disc 32. Up: disc 21, empty. Down: Potion on disc 41." for a board
+whose live pieces are only 3, 4, 13, 25, 30, 33, 34 and 35 (probe_pieces on the entry state).
+Pieces: False Stalwart Lv 19 (Kefka's Tower) on 3 --
 HP 1429, CP 351, Bravery 199, Attack 30, Defense 31, Luck 19, Rusted Armor 1 of 1 (won at
 rotation 101); Imaginary Brawler Lv 10 (Kefka's Tower) on 13 -- HP 1545, CP 341, Bravery 147,
 Attack 18, Defense 21, Luck 15, Cursed Ring 1 of 1, Defense -50% (rotation 5); False Stalwart
