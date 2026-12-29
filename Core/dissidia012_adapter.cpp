@@ -2149,9 +2149,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C6HDChampion21Crystal,
                         kPiece13C6EncTree11Wod, kPiece13C6EncGirl18Crystal,
                         kPiece13C6EncGirl11Crystal, kPiece13C6EncDespot18Crystal,
-                        kPiece13C6EncUltimecia20Wod };
+                        kPiece13C6EncUltimecia20Wod,
+                        kPiece13C7B1Thief12Crystal, kPiece13C7B1Witch6Crystal,
+                        kPiece13C7B1Lion6Os };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[294] = {
+static const BoardPieceInfo kBoardPieces[297] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2974,6 +2976,23 @@ static const BoardPieceInfo kBoardPieces[294] = {
       "Lv 18. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
     { "Ultimecia", "Ultimecia", "Lv 20. Battle stage: World of Darkness",
       "Lv 20. Battle stage: World of Darkness. KP chance: BRV Break within 60 sec", true },
+    // Main Scenario 013 Chapter 7 "Resolve for Seclusion" (Squall Leonhart, live 2026-12-28).
+    // The chapter's first board (kCh7First13Def) opens on the board after the card, play box
+    // and opening scene; board banner "KP Win within 90 seconds" ("Physical Critical Rate Up").
+    // Capricious Thief Lv 12 (Crystal World) on 22; Transient Witch Lv 6 (Crystal World) on
+    // 24; Transient Lion Lv 6 (Order's Sanctuary) on 40; chest on 41 (500 gil); Emblem on 21
+    // (gimick_02); Stigma of Chaos on 25 (the finish: "Level finished." then the field lines
+    // "So the next gateway will be―" / "That's three down! And I'm taking all of them! You
+    // can't stop me!" / "What? Hey, I found that one first! You're not taking that one from
+    // me!" / "(...They're still around?)" at (122,-292)). The battle piece on 0 (model
+    // enemy00) has no neighbour in the set and was never reached, so it is tabled as a
+    // generic manikin.
+    { "Capricious Thief", "Capricious Thief", "Lv 12. Battle stage: Crystal World",
+      "Lv 12. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 6. Battle stage: Crystal World",
+      "Lv 6. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Transient Lion", "Transient Lion", "Lv 6. Battle stage: Order's Sanctuary",
+      "Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4898,7 +4917,35 @@ static const BoardPieceSig kCh6Enc13Sig[] = {
     { 13, "enemy07" }, { 15, "enemy02" }, { 31, "step" }, { 34, "enemy00" }, { 51, "enemy01" },
 };
 static const BoardDef kCh6Enc13Def = { kCh6Enc13Discs, 24, 53, -1, kCh6Enc13Sig, 5 };
-static const BoardDef* const kKnownBoards[69] = { &kCh6First13Def, &kCh6Lake13Def,
+// Main Scenario 013 Chapter 7's first board (live 2026-12-28). 19 discs, entry 20 at
+// (-18,-4), Stigma 25 at (2,-4). Disc 0's battle piece is tabled as a generic manikin
+// (never reached: no neighbour in the set).
+static const BoardDisc kCh7First13Discs[19] = {
+    { 0, nullptr, -18, -12, kPieceManikin },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPiece13C7B1Thief12Crystal },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C7B1Witch6Crystal },
+    { 25, nullptr, 2, -4, kPieceStigma },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPiece13C7B1Lion6Os },
+    { 41, nullptr, -14, 4, kPieceChest },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceNone },
+};
+static const BoardPieceSig kCh7First13Sig[] = {
+    { 22, "enemy01" }, { 24, "enemy03" }, { 40, "enemy02" }, { 41, "tbox01" }, { 25, "step" },
+};
+static const BoardDef kCh7First13Def = { kCh7First13Discs, 19, 20, 25, kCh7First13Sig, 5 };
+static const BoardDef* const kKnownBoards[70] = { &kCh7First13Def, &kCh6First13Def, &kCh6Lake13Def,
     &kCh6Hidden13Def, &kCh6Enc13Def, &kCh5First13Def, &kCh5Shore13Def,
     &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def, &kCh5Cres13Def,
     &kCh5Gulg13Def,
@@ -13536,12 +13583,12 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 69 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 6. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "pieces, Stigma finishes and banners, and 70 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 6 with Chapter 7's first board. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapters 7-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
+    "Untold Tale), the rest of Main Scenario 013 (Chapters 7-10, only Chapter 7's first board tabled, and the Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
     "scenario unlock screens. Only an Android emulator and the host suite have run it: a physical phone, iOS, "

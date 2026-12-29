@@ -3689,6 +3689,41 @@ int main(){
     CHECK(said.back()=="Fleeting Flash \u2014 Lv 2. Battle stage: World of Darkness. KP chance: Win battle. Engage / Cancel","s13 ch6 enc falls through to 012 Encounters");
     leave();
   }
+  // Main Scenario 013 Chapter 7's first board (live 2026-12-28): 19 discs, entry 20 at
+  // (-18,-4), Stigma 25 at (2,-4); disc 0's battle piece is a generic manikin (unreached).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,"s13 ch7 entry"); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,11,13,20,21,22,23,24,25,30,33,40,41,42,44,52}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    ram[0x095cd570+0x40*25]=0x40000000u; ram[0x095cd570+0x40*25+8]=0xC0800000u;   // Stigma 25 at (2,-4)
+    model(0,3,0,"enemy00"); model(1,11,21,"gimick_02"); model(2,3,22,"enemy01"); model(3,3,24,"enemy03");
+    model(4,7,25,"step"); model(5,3,40,"enemy02"); model(6,6,41,"tbox01");
+    clear(7);
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: disc 30, empty.");
+    prompt(22,"Capricious Thief \u2014 Lv 12. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 b1 thief12");
+    prompt(24,"Transient Witch \u2014 Lv 6. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 b1 witch6");
+    prompt(40,"Transient Lion \u2014 Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 b1 lion6");
+    prompt(41,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch7 b1 chest");
+    prompt(25,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch7 b1 stigma");
+    arrive(0,"On disc 0. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch7 b1 unreached piece on 0 a generic manikin");
+    leave();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.

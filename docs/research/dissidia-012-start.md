@@ -22547,7 +22547,7 @@ From there Story Mode -> The Final Battle still reads "There is a story in progr
 Continue", so CHAPTER 6 IS NOT CLEARED: the Gateway of the Great Will was not reached and
 no Chapter 6 card/clear was seen. This is the chapter's remaining gap.
 
-I. HOST TESTS. 30 new checks: the four Chapter 6 defs (entry lines, every battle prompt,
+I. HOST TESTS. 32 new checks: the four Chapter 6 defs (entry lines, every battle prompt,
 chest, ??? and Stigma prompts), the first board's disc swap (42 off, 40 on with 43 reading
 "Left: nothing"), the Encounters unmeasured piece on 30 read as a generic manikin, and the
 Encounters fall-through to 012's kEncountersDef once its piece models are cleared, plus
@@ -22559,3 +22559,70 @@ Remaining for the card t_71a479b0: the land-of-discord landing / Gateway of the 
 Will entry (H), Chapters 7-10 and the Epilogue on this save (the Epilogue's boards,
 optional blue gateways and ending were tabled earlier from the 100% save in addenda
 149-151, and its Scenario 013 unlock screens remain unobserved).
+
+## Addendum 163: Main Scenario 013 Chapter 7 "Resolve for Seclusion" started — card, opening and first board tabled; the abandon box and the field's single gateway (t_71a479b0 continuation)
+
+A. WHERE THIS PICKS UP. After Chapter 6 stalled on the land of discord field (addendum 162),
+the story select was left with "There is a story in progress. Continue" for The Final
+Battle. Down picks "Return to story selection menu." and Cross (needs ~900 frames: at 700
+the box was still up) returns to the twelve-row chapter select. Choosing a DIFFERENT
+chapter while a story is in progress raises the game's own box "Do you wish to abandon
+the current story in progress? Chapter 6 - Seeds of Hope, Elven Snowfields. Yes"; Cross on
+Yes abandons Chapter 6's in-progress story and opens the chosen chapter's card. The box's
+stage line names the in-progress story's stage ("Elven Snowfields" for Chapter 6 on the
+land of discord field). The reader spoke the box, the Return row and the card correctly.
+
+B. CHAPTER 7's CARD AND OPENING (Squall Leonhart). Card: "Chapter 7 - Resolve for
+Seclusion, 8 of 12. Squall Leonhart, Lv 100. Difficulty: 3 of 5". Play box: "Chapter 7 -
+Resolve for Seclusion. Squall Leonhart, Lv 100. [Bonus Line: Lv 2] Play this story? Yes".
+Opening captions "Squall walks alone in pursuit of his crystal and his archnemesis." / "In
+the midst of his journey, he rescues Bartz and Zidane at a gateway in his path...", the
+story scene ("Whew! You saved our hides. Thanks!" / "Oh. Are you all by yourself?" / "Then
+you can come with us. Let's look for our crystals together!" / "No offense to you guys—" /
+"But I'd much rather be by myself." / "Well, I guess if he wants to go off on his own..." /
+"We'll meet up later— after we get our crystals!" / "What is it?" / "Here, take this!" /
+"Hey, watch your mouth!" / "Whenever I found myself in danger, this good-luck charm saved
+me." / "This is a battlefield. It's not the place to be concerned about others." / "Just
+give it back the next time we meet." / "Promise, okay?" / "(Who said anything about a
+promise?)"), the narration ("Squall is a noble warrior with the pride of a lion." / "He
+is on his lonely path when he sees his comrades under attack by the manikins." / "But to
+him, perhaps they are not comrades at all." / "They may be mere strangers accidentally
+born in the same world.") and the board. All read correctly.
+
+C. CHAPTER 7's FIRST BOARD (kCh7First13Def; no field gate, the chapter opens on it). 19
+discs [0,2,3,4,11,13,20,21,22,23,24,25,30,33,40,41,42,44,52], entry 20 at (-18,-4),
+Stigma 25 at (2,-4); its fingerprint matched NO existing def, so before this def the
+board was the generic one and every battle prompt was silent (piece types below 6 are not
+named from the pak). Entry line "(This feather... It must be important to Bartz.)". Board
+banner (screenshot of the prompt on 22): "KP Win within 90 seconds", "Physical Critical
+Rate Up". Live prompt box: Capricious Thief Lv 12, BATTLE STAGE Crystal World. Pieces
+(live VS and Opponent Info; prompts "KP chance: Win within 90 seconds"):
+* disc 22: Capricious Thief Lv 12, Crystal World — HP 1667, CP 343, Bravery 159, Attack
+  38, Defense 22, Luck 16, Mythril Sword 1 of 1.
+* disc 24: Transient Witch Lv 6, Crystal World — HP 1303, CP 336, Bravery 124, Attack 17,
+  Defense 15, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* disc 40: Transient Lion Lv 6, Order's Sanctuary — HP 1303, CP 336, Bravery 124, Attack
+  15, Defense 17, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* chest on 41 (500 gil); Emblem on 21 (gimick_02); Stigma of Chaos on 25 ("Engaging this
+  piece finishes the level"): "Level finished.", the field lines "So the next gateway will
+  be―" / "That's three down! And I'm taking all of them! You can't stop me!" / "What? Hey,
+  I found that one first! You're not taking that one from me!" / "(...They're still
+  around?)", and the field at (122,-292).
+Scoped negative: the battle piece on disc 0 (model enemy00) has no neighbour in the disc
+set and was never reached, so it is tabled as a generic manikin (identity unmeasured).
+
+D. CHAPTER 7's FIELD SO FAR. At (122,-292) the field holds ONE gateway, Northern Mirage
+Gateway, 83 units on foot ("behind left 7 units, then bear left") and 6 light orbs;
+Where Am I and Guide (R3) cycle them correctly. A scripted walk toward the gateway was
+interrupted by a roaming-manikin contact (ctrl state 5), which is the field-roamer battle
+already read (addendum 152 E); the gateway was not entered in this session.
+Scoped negative: Northern Mirage Gateway's board and everything after it in Chapter 7
+were not walked; Chapters 8-10 and the Epilogue were not walked on this save.
+
+E. HOST TESTS. 7 new checks: the Chapter 7 first-board def (entry, the three battle
+prompts, chest, Stigma and the unreached piece on 0 read as a generic manikin). Suite
+3428 passed, 0 failed; scripts/test-strength-baseline.txt 2658 -> 2661 sites;
+scripts/test-strength-check.py PASS; scripts/adapter-tests.sh PASS. kKnownBoards 70,
+kBoardPieces 297. Coverage and notes strings say 70 boards, "Main Scenario 013 through
+Chapter 6 with Chapter 7's first board", and "Not read yet" names Chapters 7-10 (only
+Chapter 7's first board tabled) and the Epilogue.
