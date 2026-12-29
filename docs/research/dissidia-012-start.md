@@ -22626,3 +22626,38 @@ scripts/test-strength-check.py PASS; scripts/adapter-tests.sh PASS. kKnownBoards
 kBoardPieces 297. Coverage and notes strings say 70 boards, "Main Scenario 013 through
 Chapter 6 with Chapter 7's first board", and "Not read yet" names Chapters 7-10 (only
 Chapter 7's first board tabled) and the Epilogue.
+
+## Addendum 164: t_d54e3afd closed as accepted partial — banner reader shipped, old-save Epilogue cleared to the fixed battles, Scenario 013 notice handed to t_b86b41b6
+
+Board decision (t_d54e3afd unblock comment from default): the card is
+completed as an accepted partial. The banner reader is committed and
+live-verified in addendum 155 A (commit 966a442; host tests 3223 passed, 0
+failed; scripts/test-strength-baseline.txt 2529 -> 2537), and the old-save
+Epilogue was cleared live through To a Foreign World floors 1-3 (addendum
+155 B; commit 6cdbb71 records the late Vaan booster attempt). The five fixed
+Epilogue battles, the Epilogue ending, the scenario screen after it and the
+fresh Scenario 013 unlock notice were not reached on the old save: Vaan
+Lv 25 vs Kefka Lv 22 (Empyreal Paradox) was lost under rot4 (rot 13/34/44),
+chase4 (rot 51/72) and mix (rot 86) before and after accessory optimization.
+That remaining leg is handed to battle card t_b86b41b6 (D012 battle readouts
+and blind playability across every fight type), whose body now names all
+five fights (Vaan vs Kefka Lv 22, Tifa vs Ultimecia Lv 24, Yuna vs Emperor
+Lv 24, Laguna vs Cloud of Darkness Lv 22, Lightning vs Garland Lv 39,
+Empyreal Paradox), the recovery states (~/d12s/acc_final.state,
+last_f3.state, fc_prompt_38.state) and the ending/scenario/notice capture.
+
+SCOPED NEGATIVE (old save): no fresh Scenario 013 unlock notice was observed
+on the old save (~/fp-save, lacking 013). The notice surface itself is the
+blue chapter-card banner "A new tale has been added to Story Mode!" already
+live-verified in addendum 155 A at the Epilogue card and spoken by
+SmSay(SM_CHAPTERS) while the Story Mode block's +0x2A8 flags hold bits 0x100
+and 0x200 (0x30A up, 0x01A gone). The scenario screen before the Epilogue
+read "The Twelfth Cycle, 1 of 2". What remains unmeasured on the old save is
+only the exact post-Epilogue unlock wording and the scenario screen count
+after the Epilogue ending ("The Twelfth Cycle, 1 of 4" was read on the 100%
+save); t_b86b41b6 owns that measurement.
+
+HOST SUITE at this close: no adapter code changed in this close-out (only
+documentation). Last verified run from addendum 155 A: 3223 passed, 0
+failed; scripts/test-strength-check.py PASS. Later cards have since extended
+the suite (addendum 163 reports 3428 passed, 0 failed with baseline 2661).
