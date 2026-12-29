@@ -22837,3 +22837,93 @@ this save this session (Chapter 7 was restarted at its opening); (4) Encounters 
 disc 51 (Imitation Despot Lv 18) and chest 50 and disc 30 were not fought this pass either
 (the scripted path stepped onto Ultimecia first); (5) the Chapter 6 Hidden Darkness Gateway
 (optional blue gateway) was skipped this pass — already tabled in addendum 162.
+
+## Addendum 166: Main Scenario 013 Chapter 7 — Northern Mirage Gateway, Eastern Mirage Gateway and The Flowing Spring tabled and walked; the after-Kuja cutscene movie (t_71a479b0 continuation)
+
+A. WHERE THIS PICKS UP. Addendum 165 restarted Chapter 7 from the chapter card on the fresh
+lineage. Chapter 7's first board (kCh7First13Def) was replayed and cleared: Stigma 25 played
+"Level finished." and the field returned at (122,-292) with Northern Mirage Gateway as its one
+gateway (83 units on foot; gate 0 key 0x5a, POS_gate07-style anchor at (178.42,-238.62)).
+
+B. NORTHERN MIRAGE GATEWAY (kCh7North13Def; live 2026-12-29). 23 discs
+[0,2,3,4,5,6,10,11,12,14,20,21,23,25,31,32,34,41,43,50,51,52,53], entry 50 at (-18,8), Stigma
+6 at (6,-12); no twin shares the set. Arrival line "I've seen that manikin before. Right,
+I've seen that face in my dreams..." Panel "Northern Mirage Gateway. KP Chance: Win within 90
+seconds. Rules: Enabled. Skills: Enabled." Pieces (live VS/OI; prompts "KP chance: Win within
+90 seconds"):
+* disc 5 (enemy00): Ephemeral Summoner Lv 6, Order's Sanctuary — HP 1303, CP 336, Bravery 124,
+  Attack 16, Defense 16, Luck 13, Cursed Ring (Defense -50%).
+* disc 12 (enemy03): Imitation Liegeman Lv 12, The Rift — HP 1, CP 343, Bravery 783, Attack
+  23, Defense 16, Luck 16, Cracked Shield 1 of 3.
+* disc 32 (enemy02): Fallacious Tree Lv 6, M.S. Prima Vista — HP 1303, CP 355, Bravery 124,
+  Attack 16, Defense 19, Luck 13, Cursed Ring.
+* disc 53 (enemy01): Transient Gunner Lv 12, M.S. Prima Vista — HP 1667, CP 343, Bravery 159,
+  Attack 41, Defense 22, Luck 16, Mythril Sword 1 of 1.
+* disc 25 (enemy06): isolated disc (no neighbour in the set: "NO PATH 12 25"), never fought —
+  tabled as a generic manikin. Its live board coordinate read (2,-4), and an earlier draft
+  that placed it at (-2,-4) made the adapter's own arrival line disagree with the live one;
+  corrected from the board records (0x095CD570 + 0x40*g).
+* disc 43 (tbox01): Treasure Chest — arrived, not opened this pass (content unmeasured).
+* discs 14 (gimick_01) and 52 (gimick_02): Emblems. disc 6: Stigma of Chaos.
+Stigma scene: "(A good-luck charm...)" ... "Yes... Ultimecia, the witch who controls time." /
+"Defeat her, and the crystal shall be yours." / "Level finished." / "I can obtain the crystal
+by defeating Ultimecia―" / "Could it really be that simple?" / "Crystal or no crystal― She is
+one to be defeated." Field returned at (178,-241) with three gateways: Eastern Mirage Gateway
+(76), The Flowing Spring (118), Forgotten Trail (201).
+
+C. EASTERN MIRAGE GATEWAY (kCh7East13Def; live 2026-12-29). 21 discs
+[11,13,15,21,22,23,24,25,26,27,30,31,33,34,35,36,45,53,54,55,64], entry 30 at (-18,0), no
+Stigma: the ??? piece (type 4) on 64 at (-2,12) is Kuja Lv 17 and the finish. Panel "Eastern
+Mirage Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled." Arrival
+line '("Lofty dedication to solitude"? Makes it sound like a pretty big deal.)'. Pieces:
+* disc 13 (enemy01): Transient Lion Lv 12, Old Chaos Shrine — HP 1667, CP 343, Bravery 159,
+  Attack 39, Defense 23, Luck 16, Mythril Sword 1 of 1.
+* disc 15 (enemy02): Imaginary Brawler Lv 12, The Rift — HP 1326, CP 343, Bravery 202, Attack
+  38, Defense 23, Luck 16, Mythril Claw 1 of 1.
+* disc 33 (enemy00): Imaginary Brawler Lv 6, Old Chaos Shrine — HP 1303, CP 336, Bravery 124,
+  Attack 14, Defense 17, Luck 13, Cursed Ring.
+* disc 35 (enemy03): Fallacious Wanderer Lv 6, Old Chaos Shrine — HP 1303, CP 355, Bravery
+  124, Attack 16, Defense 17, Luck 13, Cursed Ring.
+* disc 54 (enemy05): Capricious Reaper Lv 6, The Rift — HP 1303, CP 336, Bravery 124, Attack
+  15, Defense 17, Luck 13, Cursed Ring.
+* disc 64 (step): ??? — Engage this piece to find its true form. Kuja Lv 17, The Rift — HP
+  2543, CP 349, Bravery 286, Attack 37, Defense 29, Luck 18, Healing Staff 1 of 4.
+* discs 24 (gimick_01) and 25 (gimick_03): Emblems.
+Kuja's victory plays the Kuja/Ultimecia scene ("Knew you were all talk." ... "You think I'm
+outsmarting myself?" / "I tire of your chirps, ignorant fool!" / "You guys having fun?" / "Let
+me in on it." / "I've lost interest." / "Surely you have others to spar with." / "―Just
+fulfill your mission. Everything starts from there." / "Ultimecia... Show yourself."). That
+scene contains a CUTSCENE MOVIE: in the headless core it hangs exactly like the Chapter 6
+ending (ctrl state 20, board mode 0x96cd100, black framebuffer, no input advances it); Skip
+Cutscene (Start, Down, Cross) resumed the dialogue and the field followed. The field returned
+at (247,-210): The Flowing Spring (37 on foot), Forgotten Trail (119), Northern Lufenia
+Gateway (161).
+
+D. THE FLOWING SPRING (kCh7Flow13Def; live 2026-12-29). 20 discs
+[2,3,11,13,14,20,21,22,23,24,25,31,33,34,41,42,43,51,52,53], entry 20 at (-18,-4), Stigma 25
+at (2,-4). Arrival line "Great...more manikins. Well, they're perfect training dummies for
+me." Panel "The Flowing Spring. KP Chance: Win within 90 seconds. Rules: Enabled. Skills:
+Enabled." Pieces:
+* disc 13 (enemy03): False Stalwart Lv 12, Order's Sanctuary — HP 1472, CP 343, Bravery 159,
+  Attack 45, Defense 22, Luck 16, Mythril Spear 1 of 1.
+* disc 33 (enemy05): Transient Witch Lv 12, Order's Sanctuary — HP 1667, CP 343, Bravery
+  137, Attack 45, Defense 19, Luck 16, Frying Pan 1 of 1.
+* disc 31 (enemy00): Fallacious Wanderer Lv 6, Pandaemonium - Top Floor — HP 1303, CP 355,
+  Bravery 124, Attack 16, Defense 17, Luck 13, Cursed Ring.
+* disc 51 (enemy04): Idle Sky Pirate Lv 6, Pandaemonium - Top Floor — HP 1303, CP 336,
+  Bravery 124, Attack 15, Defense 18, Luck 13, Cursed Ring.
+* disc 2 (tbox01): Treasure Chest — "Obtained 50 gil from chest!"
+* disc 42 (gimick_01): Emblem. disc 25: Stigma of Chaos ("Level finished." then the field).
+
+E. ADAPTER AND SUITE. kBoardPieces 306 -> 320 (14 piece entries); kKnownBoards 72 -> 75 with
+kCh7North13Def, kCh7East13Def, kCh7Flow13Def (no collisions with any existing def; each
+fingerprinted by piece models); coverage string 75 boards. Host tests: +22 checks for the
+three boards. Suite 3468 passed / 0 failed; test-strength 2669 sites (floor 2666 -> 2669);
+scripts/adapter-tests.sh PASS.
+
+F. STILL OPEN on t_71a479b0. Chapters 7's Forgotten Trail and Northern Lufenia Gateway (and
+anything after them), Chapters 8, 9, 10 and the Epilogue are NOT walked on this save. The
+Teleport Stone's Destination/Teleport? menu is still unread (addendum 165 B), and the ending
+movies still never finish headless — now seen twice (the Chapter 6 ending and the after-Kuja
+scene): any scene containing a movie hangs in ctrl state 20 until Skip Cutscene. Northern
+Mirage's chest on 43 and disc 25 remain unmeasured.

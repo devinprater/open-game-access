@@ -3689,6 +3689,94 @@ int main(){
     CHECK(said.back()=="Fleeting Flash \u2014 Lv 2. Battle stage: World of Darkness. KP chance: Win battle. Engage / Cancel","s13 ch6 enc falls through to 012 Encounters");
     leave();
   }
+  // Main Scenario 013 Chapter 7's Northern Mirage Gateway, Eastern Mirage Gateway and The
+  // Flowing Spring (live 2026-12-29): 23 discs entry 50 Stigma 6; 21 discs entry 30 with the
+  // ??? piece on 64 as the finish; 20 discs entry 20 Stigma 25.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    // Northern Mirage Gateway
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,5,6,10,11,12,14,20,21,23,25,31,32,34,41,43,50,51,52,53}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u); pos(3,0xC0C00000u,0xC1400000u);
+    pos(4,0xC0000000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u); pos(6,0x40C00000u,0xC1400000u);
+    pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u); pos(21,0xC1600000u,0xC0800000u);
+    pos(23,0xC0C00000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u); pos(31,0xC1600000u,0);
+    pos(32,0xC1200000u,0); pos(34,0xC0000000u,0); pos(41,0xC1600000u,0x40800000u);
+    pos(43,0xC0C00000u,0x40800000u); pos(50,0xC1900000u,0x41000000u); pos(51,0xC1600000u,0x41000000u);
+    pos(52,0xC1200000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u);
+    model(0,3,5,"enemy00"); model(1,7,6,"step"); model(2,3,12,"enemy03"); model(3,11,14,"gimick_01");
+    model(4,3,25,"enemy06"); model(5,3,32,"enemy02"); model(6,6,43,"tbox01"); model(7,11,52,"gimick_02");
+    model(8,3,53,"enemy01");
+    clear(9);
+    enter(50,"On disc 50, the entry disc. Left: nothing. Right: disc 51, empty. Up: nothing. Down: nothing.","s13 ch7 north entry");
+    prompt(5,"Ephemeral Summoner \u2014 Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north summoner6");
+    prompt(12,"Imitation Liegeman \u2014 Lv 12. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north liegeman12");
+    prompt(32,"Fallacious Tree \u2014 Lv 6. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north tree6");
+    prompt(53,"Transient Gunner \u2014 Lv 12. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 north gunner12");
+    prompt(6,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch7 north stigma");
+    prompt(43,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch7 north chest");
+    arrive(25,"On disc 25. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch7 north unreached piece on 25 a generic manikin");
+    // Eastern Mirage Gateway
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {11,13,15,21,22,23,24,25,26,27,30,31,33,34,35,36,45,53,54,55,64}) ram[0x08b82a30+8*g]=1;
+    pos(11,0xC1600000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u);
+    pos(21,0xC1600000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u); pos(26,0x40C00000u,0xC0800000u);
+    pos(27,0x41200000u,0xC0800000u); pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0); pos(45,0x40000000u,0x40800000u);
+    pos(53,0xC0C00000u,0x41000000u); pos(54,0xC0000000u,0x41000000u); pos(55,0x40000000u,0x41000000u);
+    pos(64,0xC0000000u,0x41400000u);
+    model(0,3,13,"enemy01"); model(1,3,15,"enemy02"); model(2,11,24,"gimick_01"); model(3,11,25,"gimick_03");
+    model(4,3,33,"enemy00"); model(5,3,35,"enemy03"); model(6,3,54,"enemy05"); model(7,4,64,"step");
+    clear(8);
+    enter(30,"On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 ch7 east entry");
+    prompt(13,"Transient Lion \u2014 Lv 12. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 east lion12");
+    prompt(15,"Imaginary Brawler \u2014 Lv 12. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 east brawler12");
+    prompt(33,"Imaginary Brawler \u2014 Lv 6. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 east brawler6");
+    prompt(35,"Fallacious Wanderer \u2014 Lv 6. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 east wanderer6");
+    prompt(54,"Capricious Reaper \u2014 Lv 6. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 east reaper6");
+    prompt(64,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch7 east finish");
+    // The Flowing Spring
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,3,11,13,14,20,21,22,23,24,25,31,33,34,41,42,43,51,52,53}) ram[0x08b82a30+8*g]=1;
+    pos(2,0xC1200000u,0xC1400000u); pos(3,0xC0C00000u,0xC1400000u); pos(11,0xC1600000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u);
+    pos(21,0xC1600000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u); pos(31,0xC1600000u,0);
+    pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(41,0xC1600000u,0x40800000u); pos(42,0xC1200000u,0x40800000u);
+    pos(43,0xC0C00000u,0x40800000u); pos(51,0xC1600000u,0x41000000u); pos(52,0xC1200000u,0x41000000u);
+    pos(53,0xC0C00000u,0x41000000u);
+    model(0,6,2,"tbox01"); model(1,3,13,"enemy03"); model(2,7,25,"step"); model(3,3,31,"enemy00");
+    model(4,3,33,"enemy05"); model(5,11,42,"gimick_01"); model(6,3,51,"enemy04");
+    clear(7);
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: nothing.","s13 ch7 flowing entry");
+    prompt(2,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch7 flowing chest");
+    prompt(13,"False Stalwart \u2014 Lv 12. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 flowing stalwart12");
+    prompt(33,"Transient Witch \u2014 Lv 12. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 flowing witch12");
+    prompt(31,"Fallacious Wanderer \u2014 Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 flowing wanderer6");
+    prompt(51,"Idle Sky Pirate \u2014 Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 flowing pirate6");
+    prompt(25,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch7 flowing stigma");
+    leave();
+  }
   // Main Scenario 013 Chapter 7's first board (live 2026-12-28): 19 discs, entry 20 at
   // (-18,-4), Stigma 25 at (2,-4); disc 0's battle piece is a generic manikin (unreached).
   {

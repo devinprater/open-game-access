@@ -2156,9 +2156,16 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C6GWwanderer18Os, kPiece13C6GWyouth18Os,
                         kPiece13C6WailsWanderer18Oc, kPiece13C6WailsWarlock18Oc,
                         kPiece13C6WailsStalwart18Pt, kPiece13C6WailsWarlock11Pt,
-                        kPiece13C6WailsEmperor22Pand };
+                        kPiece13C6WailsEmperor22Pand,
+                        kPiece13C7NMSummoner6Os, kPiece13C7NMLiegeman12Rift,
+                        kPiece13C7NMTree6Prima, kPiece13C7NMGunner12Prima,
+                        kPiece13C7EMLion12Old, kPiece13C7EMBrawler12Rift,
+                        kPiece13C7EMBrawler6Old, kPiece13C7EMWanderer6Old,
+                        kPiece13C7EMReaper6Rift, kPiece13C7EMKuja17Rift,
+                        kPiece13C7FSStalwart12Os, kPiece13C7FSWitch12Os,
+                        kPiece13C7FSWanderer6PandTop, kPiece13C7FSPirate6PandTop };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[306] = {
+static const BoardPieceInfo kBoardPieces[320] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3026,6 +3033,50 @@ static const BoardPieceInfo kBoardPieces[306] = {
       "Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
     { "The Emperor", "The Emperor", "Lv 22. Battle stage: Pandaemonium",
       "Lv 22. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 7's Northern Mirage Gateway, Eastern Mirage Gateway and
+    // The Flowing Spring (live 2026-12-29). Northern Mirage (kCh7North13Def): Ephemeral
+    // Summoner Lv 6 (Order's Sanctuary) on 5; Imitation Liegeman Lv 12 (The Rift) on 12;
+    // Fallacious Tree Lv 6 (M.S. Prima Vista) on 32; Transient Gunner Lv 12 (M.S. Prima
+    // Vista) on 53; Stigma of Chaos on 6; chest on 43; Emblems on 14 (gimick_01) and 52
+    // (gimick_02); disc 25 (model enemy06) is isolated and tabled as a generic manikin.
+    // Eastern Mirage (kCh7East13Def): Transient Lion Lv 12 (Old Chaos Shrine) on 13;
+    // Imaginary Brawler Lv 12 (The Rift) on 15; Imaginary Brawler Lv 6 (Old Chaos
+    // Shrine) on 33; Fallacious Wanderer Lv 6 (Old Chaos Shrine) on 35; Capricious
+    // Reaper Lv 6 (The Rift) on 54; the ??? piece on 64 is Kuja Lv 17 (The Rift), whose
+    // victory plays the Kuja/Ultimecia scene (with a movie the headless core cannot
+    // finish) and the chapter-7 field; Emblems on 24 (gimick_01) and 25 (gimick_03).
+    // The Flowing Spring (kCh7Flow13Def): False Stalwart Lv 12 (Order's Sanctuary) on
+    // 13; Transient Witch Lv 12 (Order's Sanctuary) on 33; Fallacious Wanderer Lv 6
+    // (Pandaemonium - Top Floor) on 31; Idle Sky Pirate Lv 6 (Pandaemonium - Top Floor)
+    // on 51; Stigma of Chaos on 25; chest on 2 (50 gil); Emblem on 42 (gimick_01).
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 6. Battle stage: Order's Sanctuary",
+      "Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 12. Battle stage: The Rift",
+      "Lv 12. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 6. Battle stage: M.S. Prima Vista",
+      "Lv 6. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 12. Battle stage: M.S. Prima Vista",
+      "Lv 12. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    { "Transient Lion", "Transient Lion", "Lv 12. Battle stage: Old Chaos Shrine",
+      "Lv 12. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 12. Battle stage: The Rift",
+      "Lv 12. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 6. Battle stage: Old Chaos Shrine",
+      "Lv 6. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 6. Battle stage: Old Chaos Shrine",
+      "Lv 6. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 6. Battle stage: The Rift",
+      "Lv 6. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Kuja", "Kuja", "Lv 17. Battle stage: The Rift",
+      "Lv 17. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 12. Battle stage: Order's Sanctuary",
+      "Lv 12. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 12. Battle stage: Order's Sanctuary",
+      "Lv 12. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 6. Battle stage: Pandaemonium - Top Floor",
+      "Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 6. Battle stage: Pandaemonium - Top Floor",
+      "Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -5037,7 +5088,97 @@ static const BoardPieceSig kCh6WailsSig[] = {
     { 40, "step" }, { 42, "enemy05" }, { 43, "tbox03" },
 };
 static const BoardDef kCh6Wails13Def = { kCh6Wails13Discs, 18, 17, -1, kCh6WailsSig, 8 };
-static const BoardDef* const kKnownBoards[72] = { &kCh7First13Def, &kCh6First13Def, &kCh6Lake13Def,
+// Main Scenario 013 Chapter 7's Northern Mirage Gateway (live 2026-12-29). 23 discs, entry
+// 50 at (-18,8), Stigma 6 at (-14,-12). No twin shares this disc set.
+static const BoardDisc kCh7North13Discs[23] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPiece13C7NMSummoner6Os },
+    { 6, nullptr, 6, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13C7NMLiegeman12Rift },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceManikin },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C7NMTree6Prima },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceChest },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPiece13C7NMGunner12Prima },
+};
+static const BoardPieceSig kCh7North13Sig[] = {
+    { 5, "enemy00" }, { 6, "step" }, { 12, "enemy03" }, { 32, "enemy02" }, { 43, "tbox01" }, { 53, "enemy01" },
+};
+static const BoardDef kCh7North13Def = { kCh7North13Discs, 23, 50, 6, kCh7North13Sig, 6 };
+// Main Scenario 013 Chapter 7's Eastern Mirage Gateway (live 2026-12-29). 21 discs, entry 30
+// at (-18,0), no Stigma: the ??? piece (type 4) on 64 at (-2,12) is Kuja Lv 17 and the finish.
+static const BoardDisc kCh7East13Discs[21] = {
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C7EMLion12Old },
+    { 15, nullptr, 2, -8, kPiece13C7EMBrawler12Rift },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 27, nullptr, 10, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPiece13C7EMBrawler6Old },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C7EMWanderer6Old },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPiece13C7EMReaper6Rift },
+    { 55, nullptr, 2, 8, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceUnknown },
+};
+static const BoardPieceSig kCh7East13Sig[] = {
+    { 13, "enemy01" }, { 15, "enemy02" }, { 33, "enemy00" }, { 35, "enemy03" }, { 54, "enemy05" }, { 64, "step" },
+};
+static const BoardDef kCh7East13Def = { kCh7East13Discs, 21, 30, -1, kCh7East13Sig, 6 };
+// Main Scenario 013 Chapter 7's The Flowing Spring (live 2026-12-29). 20 discs, entry 20 at
+// (-18,-4), Stigma 25 at (2,-4). No twin shares this disc set.
+static const BoardDisc kCh7Flow13Discs[20] = {
+    { 2, nullptr, -10, -12, kPieceChest },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C7FSStalwart12Os },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceStigma },
+    { 31, nullptr, -14, 0, kPiece13C7FSWanderer6PandTop },
+    { 33, nullptr, -6, 0, kPiece13C7FSWitch12Os },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPiece13C7FSPirate6PandTop },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+};
+static const BoardPieceSig kCh7Flow13Sig[] = {
+    { 2, "tbox01" }, { 13, "enemy03" }, { 25, "step" }, { 31, "enemy00" }, { 33, "enemy05" }, { 51, "enemy04" },
+};
+static const BoardDef kCh7Flow13Def = { kCh7Flow13Discs, 20, 20, 25, kCh7Flow13Sig, 6 };
+static const BoardDef* const kKnownBoards[75] = { &kCh7First13Def, &kCh7North13Def,
+    &kCh7East13Def, &kCh7Flow13Def,
+    &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
     &kCh6Hidden13Def, &kCh6Enc13Def, &kCh5First13Def, &kCh5Shore13Def,
     &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def, &kCh5Cres13Def,
@@ -13692,7 +13833,7 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 72 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 75 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and Main Scenario 013 through Chapter 6 with Chapter 7's first board. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
