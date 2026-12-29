@@ -22661,3 +22661,179 @@ HOST SUITE at this close: no adapter code changed in this close-out (only
 documentation). Last verified run from addendum 155 A: 3223 passed, 0
 failed; scripts/test-strength-check.py PASS. Later cards have since extended
 the suite (addendum 163 reports 3428 passed, 0 failed with baseline 2661).
+
+## Addendum 165: Main Scenario 013 Chapter 6 completed on foot — the land of discord island's quickmove line, the Teleport Stone, Gateway of the Great Will and The Gateway of Wails tabled; the ending movie under the headless core; Chapter 7 restarted (t_71a479b0 continuation, the t_4a3fa8d6 investigation)
+
+A. THE QUESTION AND THE ANSWER (sources first). t_4a3fa8d6 asked, on the reported collision-mesh
+gap at the land of discord field: how is the player meant to progress after the Ultimecia
+landing — on foot to Gateway of the Great Will (325.4,364.04), from another board or landing,
+or some other way? Published walkthroughs first:
+
+* Final Fantasy Wiki, "Light to All/Chapter 6" (finalfantasy.fandom.com): after Cloud returns
+  the wild rose, Firion "journeys beyond the gateway to find a teleport stone to the Land of
+  Discord"; the chapter's goal is the Teleport Stone, not an on-foot crossing to the island
+  the gateway sits on.
+* IGN's walkthrough and the GameFAQs story guide (Mogg's FAQ 62070, chapter list) put Chapter 6
+  "Seeds of Hope" before Chapter 7 "Resolve for Seclusion" and the Land of Discord at the
+  chapter's end.
+* GameFAQs board guide (Suih, FAQ 68428): "The Gateway of Wails" board on the Land of Discord
+  (five manikins plus The Emperor Lv 22 with Assist) is Chapter 6's last board.
+
+So both halves matter: the Gateway of the Great Will really is ON the island at the end of the
+starting landmass, and the chapter's exit is the Teleport Stone on the landing. In the game's
+own data the island is NOT reached through the walk mesh at all:
+
+1. The world mesh (0x2D ground faces, 0x09AEF8D8 world manager) has five walkable components:
+   the start landmass (10,214 cells, x -43..302, z 222..351), three small ones, and the
+   landing/island (622 cells, x 297..365, z 342..374). The island's western shore carries the
+   `POS_kaname_02` anchor (301.4,357.9); the start landmass carries `POS_kaname_01`
+   (300.44,338.65).
+2. That is the game's own quickmove line: walk to the boulder at kaname_01 (298.3,339.2), four
+   Circle presses break it, Triangle rides the line, and the party lands on the island at
+   (319.7,347.2) — live this session (d012_c6f_gw2.py) and the same anchor pair as the
+   previous session's measurement (addendum 162 noted the boulder but not the line's far end).
+   From there the walk mesh is connected: (322,352) -> (325.4,360) -> (325.4,362.3) gives the
+   gateway panel "Gateway of the Great Will. KP Chance: Win within 90 seconds. Rules: Enabled.
+   Skills: Enabled."
+3. The Teleport Stone is a pint record of kind 5, model 1430, at (357.5,361.0) on the island's
+   east end (the golden crystal seen from (345,370)): standing on it, the Cross icon at
+   0x08B833A0 floats over the object (model `r_sym600`) and Cross opens the map screen in
+   teleport mode rather than dashing.
+
+No separate chapter-clear trigger exists independent of the Teleport Stone: it lands on the
+Land of Discord (Map 07) where The Gateway of Wails finishes the chapter. The mesh read was
+truthful about what it measured (the 0x2D ground faces) and silent about the line the game
+uses to cross — a negative about one subsystem taken for a negative about the game.
+
+B. THE TELEPORT STONE AND THE MAP SCREEN, LIVE. Cross at the stone enters ctrl state 14 (the
+same map screen Select opens on the field) with a Destination list drawn over it: the header
+"Destination" (field pak table 7 line 0), the rows "Shinryu's Isle" (line 16) and "Land of
+Discord" (line 17), a hand cursor on the first row; Down moves it to Land of Discord; Cross
+opens "Teleport?" (line 2) as a Yes/No box defaulting to No; Left selects Yes; Cross loads and
+the field resumes on Map 07 at (-367.5,-270) — with The Gateway of Wails (gate 1, key 0x37,
+anchor `POS_gate07_01`, (-343.34,-288.43)), two "Gateway to Departure" entries (keys 0xee..)
+and 14 orbs. The chapter's second ending caption ran before the landing ("Through his battles,
+Firion finds a clue that may lead him to the enemy's stronghold." / "He can break through this
+gateway and pursue the enemy—but his heart lies elsewhere...").
+
+SCOPED NEGATIVE (the teleport menu is NOT read). The adapter says only "Map. Back. Circle."
+at the stone; the Destination rows, the cursor and the Teleport? Yes/No box are silent, so a
+blind player cannot choose Land of Discord without being told the controls. What was measured:
+with the list up the word at heap 0x09B1AB20 moved 0 -> 1 on Down and 0x09B1AB18 held
+0x08C15C50 (0 on Map 07's plain map screen, where 0x09B1AB20 had been left at 1). But a
+full-RAM scan for pointers to 0x09B1AB10 found none, and 0x09B1AB14 read 2 in BOTH the list and
+the plain-map dumps, so the row storage is unresolved and nothing was shipped against those
+addresses. The words exist in field pak table 7: lines 0, 2, 16, 17, 18 (Castle Cornelia ..
+Western Keep are the other destinations). The coverage notes now name this gap.
+
+C. THE GATEWAY OF THE GREAT WILL, TABLED (kCh6GW13Def; live 2026-12-29). 17 discs
+[4,12,13,14,20,22,24,30,31,32,34,40,42,44,45,50,51], entry 40 at (-18,4), Stigma of Chaos 4 at
+(-2,-12); no existing def shares the disc set, so no twin ordering was needed. Arrival line
+"There are things you can't discard or give up on...if they realize your dream." Panel "Gateway
+of the Great Will. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled." Pieces
+(live VS and Opponent Info; prompts "KP chance: Win within 90 seconds"):
+* disc 22 (enemy02): Delusory Dragoon Lv 11, Phantom Train — HP 1606, CP 342, Bravery 153,
+  Attack 21, Defense 22, Luck 15, Cursed Ring (Defense -50%).
+* disc 42 (enemy01): Capricious Reaper Lv 18, Phantom Train — HP 2115, CP 350, Bravery 193,
+  Attack 34, Defense 32, Luck 19, Dagger 1 of 2. (A first pass read Bravery 206, Defense 30,
+  Oak Staff — manikin loadouts vary between attempts; HP and CP did not.)
+* disc 24 (enemy04): Fallacious Wanderer Lv 18, Order's Sanctuary — HP 1, CP 367, Bravery 311,
+  Attack 28, Defense 23, Luck 19, Cracked Shield 1 of 3.
+* disc 44 (enemy05): Counterfeit Youth Lv 18, Order's Sanctuary — HP 2115, CP 367, Bravery 193,
+  Attack 32, Defense 32, Luck 19, Dagger 1 of 2. (First pass: Bravery 215, Defense 30, Oak
+  Staff.) The piece name is Counterfeit Youth as read live on Opponent Info.
+* disc 45 (tbox01): Treasure Chest — "Obtained 500 gil from chest!"
+* disc 4 (step): Stigma of Chaos — "Engaging this piece finishes the level."
+* disc 32 (gimick_01): Emblem. All other discs empty.
+The Cosmos scene before the board read 23 lines ending "My dream is a world filled with wild
+roses." The Stigma played the Firion/Cloud/party scene (23 lines, "Level finished."), the field
+returned at (324.7,362.8) with Cloud and Firion talk prompts; Cloud's post-board talk is
+"Firion, sorry about the wild rose."
+
+D. THE GATEWAY OF WAILS, TABLED (kCh6Wails13Def; live 2026-12-29). 18 discs
+[2,10,12,14,15,16,17,22,23,24,26,30,31,32,34,40,42,43], entry 17 at (10,-8), no Stigma: the ???
+piece (type 4) on 40 at (-18,4) is The Emperor Lv 22 and the finish. Arrival line "Everyone's
+waiting for me." Panel "The Gateway of Wails. KP Chance: Win within 90 seconds. Rules:
+Enabled. Skills: Enabled." Pieces (live VS and Opponent Info; prompts "KP chance: Win within 90
+seconds"):
+* disc 14 (enemy00): Fallacious Wanderer Lv 18, Orphan's Cradle — HP 1, CP 367, Bravery 341,
+  Attack 28, Defense 21, Luck 19, Cracked Shield 1 of 3.
+* disc 12 (enemy02): Delusory Warlock Lv 18, Orphan's Cradle — HP 2030, CP 350, Bravery 193,
+  Attack 39, Defense 31, Luck 19, Greatsword 1 of 2. (First pass: Attack 43, Defense 33,
+  Slasher.)
+* disc 30 (enemy06): False Stalwart Lv 18, Phantom Train — HP 1908, CP 350, Bravery 202,
+  Attack 42, Defense 29, Luck 19, Javelin 1 of 2.
+* disc 42 (enemy05): Delusory Warlock Lv 11, Phantom Train — HP 1606, CP 342, Bravery 153,
+  Attack 21, Defense 23, Luck 15, Cursed Ring (Defense -50%).
+* disc 40 (step): ??? — Engage this piece to find its true form. The Emperor Lv 22,
+  Pandaemonium — HP 3671, CP 355, Bravery 341, Attack 50, Defense 52, Luck 21, Mythril Rod
+  1 of 4. Victory: "Not on the field." ... the chapter ending (see E).
+* discs 2 and 43 (tbox01, tbox03): Treasure Chests — "Obtained 500 gil from chest!" each.
+* disc 32 (gimick_01): Emblem.
+* disc 10 (enemy03): an ISOLATED disc (no neighbour in the set) — never reached, tabled as a
+  generic manikin; the board guide lists a False Stalwart Lv 11 on this board, which is not
+  claimed here.
+
+E. THE CHAPTER 6 ENDING AND THE ENDING MOVIE. The Emperor's victory plays the ending: "This
+isn't over. Just you wait." / "Once you see how your dreams are crushed, you will be begging
+for my reign!" / "(Perhaps the battle has just begun.)" / "(In that case, let us keep
+dreaming.)" / "(A world full of wild roses—)" / "(Along with my friends, I'll make it come
+true.)" / "It will come true. Someday!" / narration "It was a humble dream." / "Too ambiguous
+to call a goal," / "it nevertheless was the dream that pulled him through his battles." /
+"His heart chose to believe in the future. His friends and his crystal answered his call." /
+"He will no doubt continue on his quest." / "Let's end this fight, here and now." / "No..." /
+"It has already been settled." / "Your fate is to fall..." / "into true darkness." / "Cosmos!"
+/ "Chaos..." / "For all your wandering, still you end up in purgatory." / "What a shame,
+Cosmos." / "This is not for you to decide." / "What they must know is true darkness..." /
+"Your wish shall be granted..." / "I will extinguish all light!" / "Cosmos!" / "The world is
+unchanging." / "Powerless beings... Fall into the shadows of despair..." / "and begone."
+
+After "and begone." the screen goes black and ctrl state stays 20: the chapter's ending movie
+runs in the game's own video module `FFSTJP` (an embedded module that imports sceMpeg,
+sceSasCore and sceAtrac3plus). Findings, in order:
+* On a firmware-less boot (no flash0) the fork leaves ALL 25 of FFSTJP's sceMpeg imports
+  unresolved ("storing for later resolving" in the PPSSPP debug log), so every sceMpeg call
+  was a missing stub. That was true on a fresh boot as well as from a state.
+* Fixed in Core/psp_core.cpp: `g_Config.iForceEnableHLE |= sceMpeg | scePsmf | scePsmfPlayer`
+  next to nandRootDirectory. A fresh boot then resolves all 25 imports (0 unresolved lines).
+* Even so the ending movie does NOT finish headless: the `ffst_thread` loops on
+  sceDisplayWaitVblankStart with the audio mixer running, the framebuffer stays fully black,
+  and the state never leaves 20 over 66,000 frames (~18 minutes of game time, both on the
+  old lineage and on a fresh-boot lineage). The movie's picture is not produced by this
+  headless software-GPU core; this is recorded as unresolved, NOT as "no ending exists".
+* Skip Cutscene (Start, Down, Cross) is the route past it: it returns straight to the board
+  at disc 30 (mode 0xa), Cross there gives "Exited the gateway.", then the chapter card
+  "Chapter 6 - Seeds of Hope, 7 of 12. Firion, Lv 100. Difficulty: 3 of 5", and the game
+  autosaved (DISSIDIA.BIN written at 11:56). A fresh boot loading that save read NO story in
+  progress, and Chapter 7's card opened with the plain play box — no "Do you wish to abandon
+  the current story in progress?" box — so the game treats Chapter 6 as finished. Whether a
+  SKIPPED ending sets the same clear record as a watched one is NOT verified.
+
+F. MODE 0xa: THE BOARD WAITING FOR CROSS. Measured three times this session: after Jecht's
+victory (Chapter 6 Legendary Lake Gateway, disc 34), after Ultimecia's (Encounters and
+Treason, disc 31) and after the Emperor's (The Gateway of Wails, disc 40). The board stays in
+board mode 0xa at the disc the fight ended on, the disc line is the last thing the adapter
+said, and nothing told the player that Cross leaves. Added: `BOARD_MODE_EXIT` 0xa speaks
+"Gateway cleared. Cross to exit." once per board; +2 host checks.
+
+G. CHAPTER 7 RESTARTED ON THE SAME SAVE (fresh-boot lineage, fixed core). From Chapter 6's
+chapter card: Right -> "Chapter 7 - Resolve for Seclusion, 8 of 12. Squall Leonhart, Lv 100.
+Difficulty: 3 of 5"; Cross -> "[Bonus Line: Lv 2] Play this story? Yes"; Cross -> opening
+caption "Squall walks alone in pursuit of his crystal and his archnemesis." (Chapter 7's card,
+opening, first board and field were tabled in addendum 163; its Northern Mirage Gateway board
+and everything after remain unwalked on this save.)
+
+H. HOST SUITE AND DOCS. Core/dissidia012_adapter.cpp: 9 piece entries (kBoardPieces 297 ->
+306, kKnownBoards 70 -> 72), kCh6GW13Def and kCh6Wails13Def with signatures, BOARD_MODE_EXIT.
+Core/dissidia012_adapter_test.cpp: +18 checks (16 for the two boards, 2 for mode 0xa).
+Suite 3446 passed / 0 failed; test-strength 2666 sites (floor 2661 -> 2666); adapter-tests.sh
+PASS (exit 0). Coverage/notes updated: 72 boards; not read yet now names the Teleport Stone's
+Destination list and Teleport? box and the chapter-ending movies.
+
+I. STILL OPEN on t_71a479b0. (1) The Teleport menu reader (section B) — needed for a blind
+player at the first teleport stone; (2) the ending movies (section E) — the core produces no
+picture and the game never leaves them; (3) Chapters 7-10 and the Epilogue were NOT walked on
+this save this session (Chapter 7 was restarted at its opening); (4) Encounters and Treason's
+disc 51 (Imitation Despot Lv 18) and chest 50 and disc 30 were not fought this pass either
+(the scripted path stepped onto Ultimecia first); (5) the Chapter 6 Hidden Darkness Gateway
+(optional blue gateway) was skipped this pass — already tabled in addendum 162.

@@ -5447,6 +5447,7 @@ static int g_boardGrid = -1;      // last announced current disc
 static int g_boardPrompt = -1;    // disc whose Engage prompt is announced-open
 static int g_boardScan = -2;      // disc under the scan cursor (-2 = not scanning)
 static bool g_boardStigmaSeen = false;  // the Stigma prompt was the last prompt announced
+static bool g_boardExitSaid = false;    // "Gateway cleared. Cross to exit." said once
 static bool g_boardWasLive = false;
 static int g_boardState = -1;           // ctrl state the board went live at (20 or 21)
 static const BoardDef* g_boardDef = nullptr;  // board identified for this visit
@@ -5458,6 +5459,12 @@ static int g_boardKP = -1, g_boardGil = -1;   // KP/Gil baselines (-1 = not yet 
 // while it is up, 0x21 in Scan Mode, 0x1C in Customization. The focus pointer keeps the
 // target after Cancel, so a prompt reopened on the same disc is told only by this word.
 static const uint32_t BOARD_MODE = 0x40u, BOARD_MODE_OPENING = 0x18u, BOARD_MODE_PROMPT = 0x19u;
+// The board waiting on Cross to leave after its finish piece (addendum 165): the ???
+// piece's victory leaves the board in mode 0xa at the disc the fight ended on until
+// Cross is pressed, and "Exited the gateway." follows the press. Measured live after
+// Jecht (Chapter 6's Legendary Lake Gateway, disc 34), Ultimecia (Encounters and
+// Treason, disc 31) and the Emperor (The Gateway of Wails, disc 40).
+static const uint32_t BOARD_MODE_EXIT = 0x0Au;
 static const uint32_t BOARD_MODE_CUSTOM = 0x1Cu;
 static bool g_boardPromptOpen = false;  // the prompt now up has been announced
 // A board met fresh (a loaded state, or one entered right after a fight) can find the focus
@@ -5487,7 +5494,7 @@ static void BoardReset(void)
 {
     g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
     g_boardState = -1; g_boardDef = nullptr; g_boardKP = -1; g_boardGil = -1;
-    g_boardEntry = -1;
+    g_boardEntry = -1; g_boardExitSaid = false;
 }
 
 // KP/Gil change announcements: change-triggered only, spoken at Normal priority.
@@ -5555,6 +5562,7 @@ static bool BoardFrame(void)
             g_boardDef = def;
             g_boardState = st;
             g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
+            g_boardExitSaid = false;
             g_boardEntry = (g_boardSeenOff && !g_boardFight) ? grid : -1;
             g_boardSettle = !g_boardSeenOff || g_boardFight;
             g_boardFreshAt = g_frameNo;
@@ -5573,6 +5581,14 @@ static bool BoardFrame(void)
         // the whole scene, the Emblem on disc 21 live only afterwards). Announcing then said
         // "disc 21, empty" for a disc that holds an Emblem. Wait for a real mode word.
         if (mode > 0x100) {
+            BoardMoneyWatch(fresh && !returning);
+            return true;
+        }
+        if (mode == (int) BOARD_MODE_EXIT) {
+            if (!g_boardExitSaid) {
+                g_boardExitSaid = true;
+                SayBoard("Gateway cleared. Cross to exit.", oga::Priority::Normal);
+            }
             BoardMoneyWatch(fresh && !returning);
             return true;
         }
@@ -13681,7 +13697,8 @@ const Adapter kDissidia012 = {
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapters 7-10, only Chapter 7's first board tabled, and the Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
+    "Untold Tale), the rest of Main Scenario 013 (Chapters 7-10, only Chapter 7's first board tabled, and the Epilogue; Gateway to the Shrine could not be entered), the Teleport Stone's "
+    "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
     "scenario unlock screens. Only an Android emulator and the host suite have run it: a physical phone, iOS, "

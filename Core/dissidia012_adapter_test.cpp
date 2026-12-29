@@ -3787,6 +3787,13 @@ int main(){
     prompt(2,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch6 wails chest 2");
     prompt(43,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch6 wails chest 43");
     arrive(10,"On disc 10. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch6 wails unreached piece on 10 a generic manikin");
+    // The board waits in mode 0xa for Cross after the finish piece's victory (live after
+    // Jecht, Ultimecia and the Emperor); the prompt is said once per board.
+    ram[0x095cd0c0]=0xA; a->on_frame();
+    CHECK(said.back()=="Gateway cleared. Cross to exit.","s13 ch6 exit prompt on mode 0xa");
+    size_t n0=said.size(); a->on_frame();
+    CHECK(said.size()==n0,"s13 ch6 exit prompt said once");
+    ram[0x095cd0c0]=6; a->on_frame();
     leave();
   }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
