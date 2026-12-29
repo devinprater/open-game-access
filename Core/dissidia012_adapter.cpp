@@ -954,10 +954,13 @@ static int g_lastCellX = INT32_MIN, g_lastCellY = INT32_MIN;
 // atan2(z, x)) is to the walker's left (measured on the disc by stick pushes at six camera
 // turns, addendum 81). So "ahead left" is the stick's up-left.
 static const uint32_t CTRL_GATES = 0x88u, WORLD_MGR = 0x09AEF8D8u, FIELD_CAM = 0x08BAEA90u;
-// The gate manager's count is bounded at 64: the Scenario 013 Prologue field's map (Forsaken
+// The gate manager's count is bounded at 128: the Scenario 013 Prologue field's map (Forsaken
 // Kingdom, addendum 152) holds 33 entries and the old bound of 32 dropped EVERY gateway on it,
-// so Guide named only orbs and the gateway panel never spoke.
-static const uint32_t GATE_MAX = 64u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
+// so Guide named only orbs and the gateway panel never spoke; and the manager APPENDS an entry
+// each time a gateway is spent (live 2026-12-28: Main Scenario 013 Chapter 6's Legendary Lake
+// field read n=64 on arrival and n=65 after the gateway was cleared, at which point a 64 bound
+// dropped every gateway again and Where Am I listed orbs only).
+static const uint32_t GATE_MAX = 128u, GATE_ENTRY = 0x14u, GATE_SPENT = 5u, POINT_SIZE = 0x3Cu, POINT_MAX = 256u;
 struct FieldGate { float dist, ang, x, z; int key; };
 static bool FieldPtr(uint32_t a) { return RamPtr(a) && !(a & 3u); }
 // The world object the manager's +0x210 picks; 0 when it picks neither.
@@ -2135,9 +2138,20 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C5G6Thief10Crystal,
                         kPiece13C5G7Stalwart19Kefka, kPiece13C5G7Brawler10Kefka,
                         kPiece13C5G7Stalwart10Crystal, kPiece13C5G7Liegeman10Crystal,
-                        kPiece13C5G7Vision19Crystal };
+                        kPiece13C5G7Vision19Crystal,
+                        kPiece13C6B1Liegeman12Pand, kPiece13C6B1Hero7PandTop,
+                        kPiece13C6B1Liegeman7Pand, kPiece13C6B1Flash7PandTop,
+                        kPiece13C6LakeWanderer12Crystal, kPiece13C6LakePhantom12Lunar,
+                        kPiece13C6LakeSummoner12Lunar, kPiece13C6LakeSoldier7Crystal,
+                        kPiece13C6LakeJecht14Lunar,
+                        kPiece13C6HDPirate12Crystal, kPiece13C6HDWitch12Lunar,
+                        kPiece13C6HDDespot12Kefka, kPiece13C6HDDragoon7Pand,
+                        kPiece13C6HDChampion21Crystal,
+                        kPiece13C6EncTree11Wod, kPiece13C6EncGirl18Crystal,
+                        kPiece13C6EncGirl11Crystal, kPiece13C6EncDespot18Crystal,
+                        kPiece13C6EncUltimecia20Wod };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[275] = {
+static const BoardPieceInfo kBoardPieces[294] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2873,6 +2887,93 @@ static const BoardPieceInfo kBoardPieces[275] = {
       "Lv 10. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
     { "Ephemeral Vision", "Ephemeral Vision", "Lv 19. Battle stage: Crystal Tower",
       "Lv 19. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 6 "Seeds of Hope" (Firion, live 2026-12-28). Four boards:
+    // the chapter's first board (opens on the board after the card, play box and opening
+    // scene), Legendary Lake Gateway, Hidden Darkness Gateway and Encounters and Treason.
+    // Every level, stage, HP, CP, Bravery, Attack, Defense, Luck and equipment line is from
+    // the live VS and Opponent Info screens; the KP chance is the board's own banner (first
+    // board: "KP Win within 90 seconds") or the field gateway panel (Hidden Darkness: Win
+    // within 90 seconds; Legendary Lake and Encounters and Treason: BRV Break within 60 sec).
+    // Chapter 6 first board (kCh6First13Def). 18 discs at entry, entry 12 (-10,-8), Stigma
+    // 53 at (-6,8); disc 42 (-10,4) gives way to disc 40 (-18,4) partway through the board
+    // (both late). Imitation Liegeman Lv 12 (Pandaemonium) on 3; False Hero Lv 7
+    // (Pandaemonium - Top Floor) on 23; Imitation Liegeman Lv 7 (Pandaemonium) on 30;
+    // Fleeting Flash Lv 7 (Pandaemonium - Top Floor) on 43; chest on 4 (500 gil); chest on
+    // 50 (never opened: no neighbour); Tidus assist on 33 (a talk piece that blocks its
+    // disc); Emblem on 22 (gimick_03); Stigma of Chaos on 53 (the ending captions and the
+    // field lines at (319,192)).
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 12. Battle stage: Pandaemonium",
+      "Lv 12. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "False Hero", "False Hero", "Lv 7. Battle stage: Pandaemonium - Top Floor",
+      "Lv 7. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 7. Battle stage: Pandaemonium",
+      "Lv 7. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 7. Battle stage: Pandaemonium - Top Floor",
+      "Lv 7. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    // Chapter 6 Legendary Lake Gateway (kCh6Lake13Def): the same 17-disc set, entry 32 and
+    // Stigma disc 34 as 012's kLegendaryDef, so this 013 def is identified by piece models
+    // and listed before it. Entry line "Tidus handled the other gateway, but this is another
+    // obstacle..." / "I must be cautious without reinforcements."; board banner "KP BRV Break
+    // within 60 sec". Fallacious Wanderer Lv 12 (Crystal World) on 4; Ephemeral Phantom Lv 12
+    // (Lunar Subterrane) on 13; Ephemeral Summoner Lv 12 (Lunar Subterrane) on 20; Imaginary
+    // Soldier Lv 7 (Crystal World) on 24; the ??? piece on 34 is Jecht Lv 14 (Lunar
+    // Subterrane), whose victory plays the Firion/Jecht/Tidus scene, "Exited the gateway."
+    // and the field scene at (268,222); chest on 5 (500 gil); Emblems on 14 (gimick_05) and
+    // 23 (gimick_04).
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 12. Battle stage: Crystal World",
+      "Lv 12. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 12. Battle stage: Lunar Subterrane",
+      "Lv 12. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 12. Battle stage: Lunar Subterrane",
+      "Lv 12. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 7. Battle stage: Crystal World",
+      "Lv 7. Battle stage: Crystal World. KP chance: BRV Break within 60 sec", true },
+    { "Jecht", "Jecht", "Lv 14. Battle stage: Lunar Subterrane",
+      "Lv 14. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    // Chapter 6 Hidden Darkness Gateway (kCh6Hidden13Def): the same 18-disc set, entry 23 and
+    // Stigma disc 14 as Chapter 5's Hidden Darkness and 012's; identified by piece models and
+    // listed before both. Entry lines "Another gateway in a place like this? I must purge it
+    // of Chaos's power." / "You're so uptight! If there're enemies, we beat 'em! ...Or that
+    // not good enough?" / "That is reason enough. This is a perfect opportunity to test my
+    // skills."; panel "Hidden Darkness Gateway. KP Chance: Win within 90 seconds. Rules:
+    // Enabled. Skills: Enabled." Idle Sky Pirate Lv 12 (Crystal World) on 3; Transient Witch
+    // Lv 12 (Lunar Subterrane) on 12; Imitation Despot Lv 12 (Kefka's Tower) on 21; Delusory
+    // Dragoon Lv 7 (Pandaemonium) on 32; Imaginary Champion Lv 21 (Crystal World) on 35;
+    // chest on 36 (50 gil); assist on 11 (a talk piece that blocks its disc); Emblems on 13
+    // (gimick_01), 22 (gimick_05) and 33 (gimick_02); Stigma on 14 read "Level finished."
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 12. Battle stage: Crystal World",
+      "Lv 12. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 12. Battle stage: Lunar Subterrane",
+      "Lv 12. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 12. Battle stage: Kefka's Tower",
+      "Lv 12. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 7. Battle stage: Pandaemonium",
+      "Lv 7. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 21. Battle stage: Crystal World",
+      "Lv 21. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    // Chapter 6 Encounters and Treason (kCh6Enc13Def): the same 24-disc set and entry 53 as
+    // 012's kEncountersDef and Chapter 5's Encounters and Treason; identified by piece models
+    // and listed before both. Panel "Encounters and Treason. KP Chance: BRV Break within 60
+    // sec. Rules: Enabled. Skills: Enabled." Entry line "Say, Firion, you said that creep
+    // worried you, right?" Fallacious Tree Lv 11 (World of Darkness) on 13; Phantasmal Girl
+    // Lv 18 (Crystal Tower) on 15; Phantasmal Girl Lv 11 (Crystal Tower) on 34; Imitation
+    // Despot Lv 18 (Crystal Tower) on 51 (its fight was lost by the scripted bot; VS and
+    // Opponent Info read live); the ??? piece on 31 is Ultimecia Lv 20 (World of Darkness),
+    // whose victory plays the Firion/Ultimecia scene, "Exited the gateway.", the ending
+    // captions ("Through his battles, Firion finds a clue...") and lands on the land of
+    // discord field at (268,329); disc 30's battle piece (model enemy04) was never reached
+    // and is tabled as a generic manikin; chest on 50; assist on 20; Emblem on 33
+    // (gimick_04); hidden switch pieces on 21 (gimick_05) and 40 (gimick_06).
+    { "Fallacious Tree", "Fallacious Tree", "Lv 11. Battle stage: World of Darkness",
+      "Lv 11. Battle stage: World of Darkness. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 18. Battle stage: Crystal Tower",
+      "Lv 18. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 11. Battle stage: Crystal Tower",
+      "Lv 11. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 18. Battle stage: Crystal Tower",
+      "Lv 18. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    { "Ultimecia", "Ultimecia", "Lv 20. Battle stage: World of Darkness",
+      "Lv 20. Battle stage: World of Darkness. KP chance: BRV Break within 60 sec", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4680,7 +4781,125 @@ static const BoardPieceSig kCh5Gulg13Sig[] = {
     { 33, "gimick_04" }, { 25, "step" },
 };
 static const BoardDef kCh5Gulg13Def = { kCh5Gulg13Discs, 20, 11, -1, kCh5Gulg13Sig, 2 };
-static const BoardDef* const kKnownBoards[65] = { &kCh5First13Def, &kCh5Shore13Def,
+// Main Scenario 013 Chapter 6's first board (live 2026-12-28). 18 discs at entry, entry 12
+// at (-10,-8), Stigma 53 at (-6,8); disc 42 (-10,4) is present on arrival and gone after the
+// battles, when disc 40 (-18,4) appears, so both are late discs (at grid 43 the arrival then
+// reads "Left: nothing").
+static const BoardDisc kCh6First13Discs[19] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13C6B1Liegeman12Pand },
+    { 4, nullptr, -2, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C6B1Hero7PandTop },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPiece13C6B1Liegeman7Pand },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone, true },
+    { 42, nullptr, -10, 4, kPieceNone, true },
+    { 43, nullptr, -6, 4, kPiece13C6B1Flash7PandTop },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceChest },
+    { 53, nullptr, -6, 8, kPieceStigma },
+};
+static const BoardPieceSig kCh6First13Sig[] = {
+    { 3, "enemy03" }, { 23, "enemy01" }, { 30, "enemy00" }, { 43, "enemy04" }, { 53, "step" },
+};
+static const BoardDef kCh6First13Def = { kCh6First13Discs, 19, 12, 53, kCh6First13Sig, 5 };
+// Main Scenario 013 Chapter 6's Legendary Lake Gateway (live 2026-12-28). 17 discs, entry 32
+// at (-10,0), Stigma 34 at (-2,0); the same disc set, entry and Stigma as 012's kLegendaryDef,
+// so this 013 def is identified by piece models and listed before it.
+static const BoardDisc kCh6Lake13Discs[17] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPiece13C6LakeWanderer12Crystal },
+    { 5, nullptr, 2, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C6LakePhantom12Lunar },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13C6LakeSummoner12Lunar },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C6LakeSoldier7Crystal },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceUnknown },
+};
+static const BoardPieceSig kCh6Lake13Sig[] = {
+    { 4, "enemy02" }, { 13, "enemy01" }, { 20, "enemy06" }, { 24, "enemy00" }, { 34, "step" },
+};
+static const BoardDef kCh6Lake13Def = { kCh6Lake13Discs, 17, 32, 34, kCh6Lake13Sig, 5 };
+// Main Scenario 013 Chapter 6's Hidden Darkness Gateway (live 2026-12-28). 18 discs, entry 23
+// at (-6,-4), Stigma 14 at (-2,-8); the same disc set, entry and Stigma as Chapter 5's
+// Hidden Darkness and 012's, so this 013 def is identified by piece models and listed first.
+static const BoardDisc kCh6Hidden13Discs[18] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13C6HDPirate12Crystal },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13C6HDWitch12Lunar },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceStigma },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPiece13C6HDDespot12Kefka },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C6HDDragoon7Pand },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C6HDChampion21Crystal },
+    { 36, nullptr, 6, 0, kPieceChest },
+};
+static const BoardPieceSig kCh6Hidden13Sig[] = {
+    { 3, "enemy03" }, { 12, "enemy02" }, { 21, "enemy00" }, { 32, "enemy04" }, { 35, "enemy05" },
+};
+static const BoardDef kCh6Hidden13Def = { kCh6Hidden13Discs, 18, 23, 14, kCh6Hidden13Sig, 5 };
+// Main Scenario 013 Chapter 6's Encounters and Treason (live 2026-12-28). 24 discs, entry 53
+// at (-6,8), no Stigma: the ??? piece (type 4) on 31 is the finish. The same disc set and
+// entry as 012's kEncountersDef and Chapter 5's Encounters and Treason, so this 013 def is
+// identified by piece models and listed before both. Disc 30's battle piece is tabled as a
+// generic manikin (never reached).
+static const BoardDisc kCh6Enc13Discs[24] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C6EncTree11Wod },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13C6EncGirl18Crystal },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceManikin },
+    { 31, nullptr, -14, 0, kPieceUnknown },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C6EncGirl11Crystal },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceChest },
+    { 51, nullptr, -14, 8, kPiece13C6EncDespot18Crystal },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 63, nullptr, -6, 12, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+};
+static const BoardPieceSig kCh6Enc13Sig[] = {
+    { 13, "enemy07" }, { 15, "enemy02" }, { 31, "step" }, { 34, "enemy00" }, { 51, "enemy01" },
+};
+static const BoardDef kCh6Enc13Def = { kCh6Enc13Discs, 24, 53, -1, kCh6Enc13Sig, 5 };
+static const BoardDef* const kKnownBoards[69] = { &kCh6First13Def, &kCh6Lake13Def,
+    &kCh6Hidden13Def, &kCh6Enc13Def, &kCh5First13Def, &kCh5Shore13Def,
     &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def, &kCh5Cres13Def,
     &kCh5Gulg13Def,
     &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
@@ -13317,12 +13536,12 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 65 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 5. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "pieces, Stigma finishes and banners, and 69 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 6. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapters 6-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
+    "Untold Tale), the rest of Main Scenario 013 (Chapters 7-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
     "scenario unlock screens. Only an Android emulator and the host suite have run it: a physical phone, iOS, "

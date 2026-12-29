@@ -22346,3 +22346,216 @@ board was finished without re-fighting them. (2) Jecht's equipment line on the O
 screen was cut by the capture tool ("Light..."); the full item name was not recorded. (3) The
 "Crescent Lake Gateway" panel's Stigma scene: none exists -- the finish went straight from
 "Level finished." to the field.
+
+## Addendum 162: Main Scenario 013 Chapter 6 "Seeds of Hope" (Firion) — first board, Legendary Lake, Hidden Darkness and Encounters and Treason tabled; the land of discord field unreachable (t_71a479b0)
+
+A. WHERE THIS PICKS UP. Chapter 5's clear card returned to the start menu; Story Mode's
+scenario select reads The Twelfth Cycle (1 of 4), The Final Battle (2 of 4), An Untold Tale
+(3 of 4) and Reports (4 of 4), and The Final Battle's chapter select lists the twelve rows
+(the Prologue, Chapters 1-10, the Epilogue). Chapter 6's card read live: "Chapter 6 - Seeds
+of Hope, 7 of 12. Firion, Lv 100. Difficulty: 3 of 5"; the play box "Chapter 6 - Seeds of
+Hope. Firion, Lv 100. [Bonus Line: Lv 2] Play this story? Yes". Chapter 6 opens on a board
+after two captions ("After Cloud and Cecil go their own ways, Firion continues on his
+journey with Tidus." / "He may impress Tidus with his strength, but Firion is not without
+his own struggles..."), the story scene ("What are you doing? It's the wild rose..." / "(Oh
+yeah. That's right...)" / "So, tell me all about the wild rose!" / "Break time's over. We
+should get going soon. Heh. All right, then." / "Once I deal with my old man and find my
+crystal," / "You're so nosy, Tidus." / "What do you mean?" / "Like Cloud and Cecil, a goal
+to strive for as you go down your own path." / "You gotta have one to make it through
+what we're facing." / "Right now, all I can think of is to end the conflict, no matter what
+it takes." / "Something wrong with that?" / "In times like these, you just gotta let
+yourself go!") and the narration ("Firion, the warrior with mastery over eight kinds of
+weapons―" / "His journey began alongside Cloud, Cecil, and Tidus," / "yet the paths to
+their individual goals led them to separate and reunite." / "Now, Firion and Tidus are at
+a crossroad" / "as each continues to search for his journey's end―"). All read correctly
+by the existing readers.
+
+B. A GATE-MANAGER COUNT THAT GROWS. Main Scenario 013 Chapter 6's field reads 64 gate
+entries on arrival and 65 after one gateway is cleared: the manager APPENDS an entry when
+a gateway is spent, so the 64 bound added by addendum 152 dropped EVERY gateway again at
+exactly that moment (Where Am I listed orbs only, Guide had no gateway, the gateway panel
+never spoke). GATE_MAX is 128 now; live-verified on the field at (267,205): "On the field.
+Position 267, 205. Gateways: Hidden Darkness Gateway, 28 units behind left; Encounters
+and Treason, 47 units left. Orbs: 4 units ahead left, 5 units behind, 12 units behind
+right." and Guide steps both gateways. Host checks: 128 allowed, 129 rejected, 65
+allowed.
+
+C. THE THREE CHAPTER 6 GATEWAYS ALL COLLIDED WITH EXISTING TABLES. Every one of the
+chapter's gateway boards shares its disc set, entry and Stigma with a tabled board and
+read that board's names, levels, stages and KP chance until its own 013 def existed:
+* Legendary Lake Gateway collided with 012's kLegendaryDef and prompted "Fleeting Flash —
+  Lv 3. Battle stage: Ultimecia's Castle" for a live Imaginary Soldier Lv 7 Crystal World,
+  and "Fleeting Flash — Lv 7. Battle stage: Crystal World" for an Ephemeral Phantom Lv 12
+  Lunar Subterrane (the live board banner reads "KP BRV Break within 60 sec", not the 012
+  table's "Win within 90 seconds").
+* Hidden Darkness Gateway collided with Chapter 5's Hidden Darkness (the same 18 discs,
+  entry 23 and Stigma 14; Chapter 5's piece models are not on this board and it falls
+  through once its models are gone).
+* Encounters and Treason collided with 012's kEncountersDef and prompted "Phantasmal Girl —
+  Lv 2. Order's Sanctuary. KP chance: Win battle" for a live Imitation Despot Lv 18 Crystal
+  Tower.
+All four boards are tabled with piece-model signatures and listed before their twins.
+
+D. CHAPTER 6's FIRST BOARD (kCh6First13Def; no field gate, the chapter opens on it). 18
+discs at entry [2,3,4,10,12,20,21,22,23,24,30,33,34,42,43,44,50,53], entry 12 at
+(-10,-8), Stigma 53 at (-6,8). THE BOARD'S DISC SET CHANGES MID-BOARD: disc 42 at (-10,4)
+is on the record table at entry and gone after the battles, when disc 40 at (-18,4) is
+there instead (at grid 43 the arrival then reads "Left: nothing"); both are tabled as late
+discs. Entry line "A goal in life... I've never thought about such matters." / "That's no
+excuse to ponder! You'll find one while fighting." Board banner (screenshot of the prompt
+at disc 23): "KP Win within 90 seconds", "Booster Accessory x5". Pieces, every stat line
+from the live VS and Opponent Info screens, every KP chance "Win within 90 seconds":
+* disc 3: Imitation Liegeman Lv 12, Pandaemonium — HP 1667, CP 343, Bravery 267, Attack
+  23, Defense 24, Luck 16, Wizard's Hat 1 of 1.
+* disc 23: False Hero Lv 7, Pandaemonium - Top Floor — HP 1364, CP 337, Bravery 130,
+  Attack 17, Defense 20, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* disc 30: Imitation Liegeman Lv 7, Pandaemonium — HP 1364, CP 337, Bravery 130, Attack
+  18, Defense 19, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* disc 43: Fleeting Flash Lv 7, Pandaemonium - Top Floor — HP 1364, CP 337, Bravery 130,
+  Attack 16, Defense 18, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* disc 4 chest 500 gil; disc 33 Tidus assist ("We're gonna end this, right? We gotta focus
+  on that task!" — a talk piece that blocks its disc; the walk round goes 23 -> 24 -> 34 ->
+  44 -> 43 -> 53); Emblem on disc 22 (gimick_03); Stigma of Chaos on disc 53 ("Engaging
+  this piece finishes the level"). The Stigma plays the captions "Having broken through a
+  gateway, Firion and Tidus head for their next destination." / "When Tidus volunteers to
+  \"take down\" the next gateway by himself, Firion moves ahead." / "Bolstered by his
+  comrade's confidence, Firion marches on, dreaming of an end to the conflict―", then
+  "Level finished." and the field lines at (319,192): "I came out first, but I don't want
+  to make it hard to regroup by straying too far..." / "Looks like Tidus hasn't come yet.
+  I should break the nearby gateways."
+Scoped negatives: disc 50's chest (tbox02) was never opened — at entry it has no neighbour
+in the disc set and disc 40, which would link 30-40-50, appears only after the battles are
+won; disc 30's battle was reached only through that late disc.
+
+E. LEGENDARY LAKE GATEWAY (kCh6Lake13Def; gateway key 52 at (268.42,220.73), entered by a
+dash (ab Cross, stick toward the anchor) from 2.33 units after a plain Cross at 1.9 was a
+dodge; the title card "Legendary Lake Gateway."). 17 discs [1,2,3,4,5,10,12,13,14,20,21,
+22,23,24,30,32,34], entry 32 at (-10,0), Stigma disc 34 at (-2,0) (the board banner reads
+"KP BRV Break within 60 sec": board prompts say "KP chance: BRV Break within 60 sec").
+Entry lines "Tidus handled the other gateway, but this is another obstacle..." / "I must
+be cautious without reinforcements." Pieces, live VS and Opponent Info:
+* disc 4: Fallacious Wanderer Lv 12, Crystal World — HP 1 (a Gambler's Spirit fight), CP
+  361, Bravery 312, Attack 22, Defense 15, Luck 16, Cracked Shield 1 of 3.
+* disc 13: Ephemeral Phantom Lv 12, Lunar Subterrane — HP 1667, CP 343, Bravery 267,
+  Attack 24, Defense 23, Luck 16, Toque Blanche 1 of 1.
+* disc 20: Ephemeral Summoner Lv 12, Lunar Subterrane — HP 1472, CP 343, Bravery 288,
+  Attack 22, Defense 22, Luck 16, Mythril Hairpin 1 of 1.
+* disc 24: Imaginary Soldier Lv 7, Crystal World — HP 1364, CP 337, Bravery 130, Attack
+  17, Defense 19, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* disc 34: the ??? piece (type 4, model step) — Jecht Lv 14, Lunar Subterrane — HP 2738,
+  CP 345, Bravery 207, Attack 39, Defense 33, Luck 17, Light Axe 1 of 4. His victory plays
+  the scene ("You're not half bad! Come on. We're not done yet!" / "I won't fight against
+  you." / "What? What's the matter?" / "I realized something as I fought you." / "The one
+  you really want to fight isn't me. It's Tidus!" / "Why use me as a substitute when you
+  know he's determined to face you?" / "Here's another kid who thinks he knows it all." /
+  "But you sure know how to hit a guy where it hurts." / "Where are you going?" / "I
+  finally see where I'm supposed to go, thanks to all your meddling." / "You know, when
+  you're having a bad day, you just gotta let yourself go!" / "Firion! Are you okay?" / "I
+  get it now. Like father, like son. What a resemblance."), "Exited the gateway.", the
+  field lines ("Jecht is up ahead of us. Let's go." / "..." / "Tidus?" / "Graaahhh!" /
+  "What!? Hey, Tidus! Wait!" / "―Finally caught up! Are you alright? Why did you go
+  running off all of a sudden?" / "Huh? Oh, sorry! I just...couldn't help it." / "...You
+  should at least tell me before you go running off. Then I can get prepared." / "I
+  understand your eagerness...but we would do our best to remain calm.") and the field at
+  (268,222).
+Chest on 5 (500 gil); Emblems on 14 (gimick_05) and 23 (gimick_04). Every disc was walked.
+The field after this gateway holds Hidden Darkness Gateway (28 units from (267,205)) and
+Encounters and Treason (47 units).
+
+F. HIDDEN DARKNESS GATEWAY (kCh6Hidden13Def; gateway key 56 at (253.93,181.66); panel
+"Hidden Darkness Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills:
+Enabled."). 18 discs [0,3,4,10,11,12,13,14,20,21,22,23,24,32,33,34,35,36], entry 23 at
+(-6,-4), Stigma 14 at (-2,-8). Entry lines "Another gateway in a place like this? I must
+purge it of Chaos's power." / "You're so uptight! If there're enemies, we beat 'em! ...Or
+that not good enough?" / "That is reason enough. This is a perfect opportunity to test my
+skills." Pieces (VS and Opponent Info; prompts "KP chance: Win within 90 seconds"):
+* disc 3: Idle Sky Pirate Lv 12, Crystal World — HP 1667, CP 343, Bravery 255, Attack 21,
+  Defense 26, Luck 16, Healing Helm 1 of 1.
+* disc 12: Transient Witch Lv 12, Lunar Subterrane — HP 1472, CP 343, Bravery 288, Attack
+  23, Defense 21, Luck 16, Mythril Hairpin 1 of 1.
+* disc 21: Imitation Despot Lv 12, Kefka's Tower — HP 1667, CP 343, Bravery 267, Attack
+  22, Defense 24, Luck 16, Toque Blanche 1 of 1.
+* disc 32: Delusory Dragoon Lv 7, Pandaemonium — HP 1364, CP 337, Bravery 130, Attack 17,
+  Defense 18, Luck 13, Cursed Ring 1 of 1, Defense -50%.
+* disc 35: Imaginary Champion Lv 21, Crystal World — HP 2822, CP 354, Bravery 307, Attack
+  47, Defense 40, Luck 20, Flamberge 1 of 4.
+* chest on 36 (50 gil); assist on 11 (a talk piece that blocks its disc); Emblems on 13
+  (gimick_01), 22 (gimick_05) and 33 (gimick_02). Stigma 14 read "Level finished." and
+  returned to the field at (253,183).
+Scoped negative: the assist on 11 was not engaged (its talk prompt was not read live; the
+table leaves it unnamed and the reader names it from the board pak).
+
+G. ENCOUNTERS AND TREASON (kCh6Enc13Def; gateway key 53 at (222.0,193.5), entered by a
+DASH at 2.33 units after a plain Cross at 1.9 was a dodge; panel "Encounters and Treason.
+KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."). 24 discs [0,11,
+12,13,14,15,20,21,25,30,31,33,34,35,36,37,40,43,50,51,52,53,63,64], entry 53 at (-6,8),
+no Stigma: the ??? piece (type 4, model step) on 31 at (-14,0) is the finish. Entry line
+"Say, Firion, you said that creep worried you, right?" Pieces (prompts "KP chance: BRV
+Break within 60 sec"):
+* disc 13: Fallacious Tree Lv 11, World of Darkness — HP 1606, CP 360, Bravery 153,
+  Attack 21, Defense 24, Luck 15, Cursed Ring 1 of 1, Defense -50%.
+* disc 15: Phantasmal Girl Lv 18, Crystal Tower — HP 2261, CP 350, Bravery 295, Attack 29,
+  Defense 28, Luck 19, Twisted Headband 1 of 1.
+* disc 34: Phantasmal Girl Lv 11, Crystal Tower — HP 1606, CP 342, Bravery 153, Attack
+  22, Defense 21, Luck 15, Cursed Ring 1 of 1, Defense -50%.
+* disc 51: Imitation Despot Lv 18, Crystal Tower — HP 2261, CP 350, Bravery 295, Attack
+  28, Defense 30, Luck 19, Twisted Headband 1 of 1 (VS and Opponent Info read live; the
+  scripted bot lost the fight after 200 rotations).
+* disc 31: Ultimecia Lv 20, World of Darkness — HP 2955, CP 353, Bravery 250, Attack 44,
+  Defense 41, Luck 20, Flame Rod 1 of 4. Her victory plays the scene ("Did I not say it
+  was futile?" / "What!?" / "You are in the midst of a battle that has been fought
+  between the gods for ages." / "What do you possibly think you could do?" / "How
+  pathetic. I'm afraid your dream of gaining the crystals will never become reality." /
+  "Even the efforts of your friends will all be for naught." / "I will not let their
+  struggles be wasted." / "I will obtain the crystal, and bring an end to this—" / "Is
+  that truly your will?" / "What do you mean?" / "That is why you are weak." / "You only
+  fight because you are told to. You are nothing but Cosmos's tool." / "Am I...just
+  Cosmos's tool?"), "Exited the gateway.", the ending captions ("Through his battles,
+  Firion finds a clue that may lead him to the enemy's stronghold." / "He can break
+  through this gateway and pursue the enemy―but his heart lies elsewhere..."), and lands
+  on the land of discord field at (268,329).
+Also on the board: chest on 50 (tbox01, unopened), Emblem on 33 (gimick_04), assist on 20,
+hidden switch pieces on 21 (gimick_05) and 40 (gimick_06), and one battle piece on 30
+(model enemy04) tabled as a generic manikin.
+Scoped negatives: the scripted walker's shortest path to disc 51 stepped onto the finish
+piece on 31, which ends the gateway, so discs 30, 40, 50 and 51 were not reached in that
+run; a second run from a saved board state (after disc 13) walked 52 -> 51 and read disc
+51's VS and Opponent Info, then lost that fight at the 200-rotation cap; disc 30 was never
+reached at all (its identity is unmeasured); the chest on 50 was never opened; the assist
+on 20 was not engaged.
+
+H. THE LAND OF DISCORD FIELD: CHAPTER 6 STOPS HERE (scoped negative). After Ultimecia the
+game lands on a new field at (268,329) with the story lines "The land of discord is up
+ahead. I finally made it this far." / "It's my will...to put an end to the fighting. I
+won't give up on my dream." / "I am no mere tool. I know that, but―". Where Am I:
+"On the field. Position 268, 329. Gateways: Gateway of the Great Will, 67 units behind,
+no way on foot; Gateway to Departure, 424 units ahead, no way on foot. Orbs: 8 units
+behind right, 17 units behind right, 17 units right." The gate manager holds key 54 at
+(325.4,364.04) (Gateway of the Great Will) and key 238 at (0,0) (Gateway to Departure).
+The Great Will's island is NOT connected to the landing landmass by the collision mesh:
+an offline BFS over the map's ground faces (0x2D) from (268,329) reaches 10,214 cells
+spanning x -42..302, z 222..351 and stops 34 units short of the anchor, with a ~20-unit
+gap (no ground, or cliff 0x0D faces) at x 294-313, z 342-356; a plain walk and Cross
+dashes toward the anchor moved the player around the island's rim without leaving it; the
+north finger of the island ends at z 285 with nothing beyond. Pause menu on this field:
+"Paused. Return to Game. Close the pause menu." / "Paused. Save and Quit. Save current
+progress and return to the Start Menu." / "Paused. Original Rule Settings. Configures
+Original Rule Settings." / "Paused. Help Manual. Display the help manual for the world
+map. Check here if you're confused about something."; Save and Quit asks "Paused. Save
+and return to the Start Menu? No." (Left = Yes), saves and returns to the main menu.
+From there Story Mode -> The Final Battle still reads "There is a story in progress.
+Continue", so CHAPTER 6 IS NOT CLEARED: the Gateway of the Great Will was not reached and
+no Chapter 6 card/clear was seen. This is the chapter's remaining gap.
+
+I. HOST TESTS. 30 new checks: the four Chapter 6 defs (entry lines, every battle prompt,
+chest, ??? and Stigma prompts), the first board's disc swap (42 off, 40 on with 43 reading
+"Left: nothing"), the Encounters unmeasured piece on 30 read as a generic manikin, and the
+Encounters fall-through to 012's kEncountersDef once its piece models are cleared, plus
+the two GATE_MAX checks. Suite 3421 passed, 0 failed; scripts/test-strength-baseline.txt
+2652 -> 2658 sites; scripts/test-strength-check.py PASS; scripts/adapter-tests.sh PASS.
+kKnownBoards 69, kBoardPieces 294. Coverage and notes strings now say 69 boards and "Main
+Scenario 013 through Chapter 6"; "Not read yet" now names Chapters 7-10 and the Epilogue.
+Remaining for the card t_71a479b0: the land-of-discord landing / Gateway of the Great
+Will entry (H), Chapters 7-10 and the Epilogue on this save (the Epilogue's boards,
+optional blue gateways and ending were tabled earlier from the 100% save in addenda
+149-151, and its Scenario 013 unlock screens remain unobserved).
