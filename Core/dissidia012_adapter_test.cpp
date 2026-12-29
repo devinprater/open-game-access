@@ -3528,6 +3528,60 @@ int main(){
     for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
     ram[0x08b83714+0x68]=2; a->on_frame();
   }
+  // Chapter 5's Crescent Lake Gateway (012's kLakeDef set plus disc 62, which the 012
+  // fingerprint does not scan; the piece models pick this 013 def) and Gulg Gateway
+  // (Chapter 4's Gulg shape: the emblem on 33 and the ??? on 25 pick this one).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,"s13 ch5 entry"); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    // Crescent Lake
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,12,16,20,22,23,25,26,30,31,32,33,34,35,36,42,45,52,55,62}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // entry 20 at (-18,-4)
+    ram[0x095cd570+0x40*55]=0x40000000u; ram[0x095cd570+0x40*55+8]=0x41000000u;   // Stigma 55 at (2,8)
+    model(0,7,55,"step"); model(1,3,12,"enemy01"); model(2,3,16,"enemy05"); model(3,3,23,"enemy10");
+    model(4,3,25,"enemy02"); model(5,3,52,"enemy07"); model(6,6,2,"tbox01"); model(7,11,22,"gimick_03");
+    model(8,11,26,"gimick_05"); model(9,11,34,"gimick_02");
+    clear(10);
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 30, empty.");
+    prompt(12,"Capricious Thief \u2014 Lv 16. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 cres thief16 crystal");
+    prompt(16,"Capricious Thief \u2014 Lv 16. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 cres thief16 pand");
+    prompt(23,"Idle Sky Pirate \u2014 Lv 16. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 cres pirate");
+    prompt(25,"Ephemeral Summoner \u2014 Lv 10. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 cres summoner");
+    prompt(52,"Capricious Thief \u2014 Lv 10. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 cres thief10");
+    prompt(2,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 cres chest");
+    prompt(55,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch5 cres stigma");
+    // Gulg
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*11]=0xC1600000u; ram[0x095cd570+0x40*11+8]=0xC1000000u;   // entry 11 at (-14,-8)
+    model(0,13,25,"step"); model(1,3,3,"enemy02"); model(2,3,13,"enemy00"); model(3,3,30,"enemy07");
+    model(4,3,34,"enemy08"); model(5,3,35,"pt1"); model(6,6,4,"tbox01"); model(7,11,33,"gimick_04");
+    clear(8);
+    enter(11,"On disc 11, the entry disc. Left: nothing. Right: disc 12, empty. Up: nothing. Down: disc 21, empty.");
+    prompt(3,"False Stalwart \u2014 Lv 19. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 gulg stalwart19");
+    prompt(13,"Imaginary Brawler \u2014 Lv 10. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 gulg brawler");
+    prompt(30,"False Stalwart \u2014 Lv 10. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 gulg stalwart10");
+    prompt(34,"Imitation Liegeman \u2014 Lv 10. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 gulg liegeman");
+    prompt(35,"Ephemeral Vision \u2014 Lv 19. Battle stage: Crystal Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch5 gulg vision19");
+    prompt(4,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch5 gulg chest");
+    prompt(25,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch5 gulg finish");
+    clear(0);
+    leave();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.

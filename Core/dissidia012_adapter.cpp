@@ -2129,9 +2129,15 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C5G4Brawler16Dreams, kPiece13C5G4Tree25Dreams,
                         kPiece13C5G4Knight16Core, kPiece13C5G4Wraith10Core,
                         kPiece13C5G5Phantom10Os, kPiece13C5G5Thief19Os,
-                        kPiece13C5G5Summoner10Dreams, kPiece13C5G5Wraith26Dreams };
+                        kPiece13C5G5Summoner10Dreams, kPiece13C5G5Wraith26Dreams,
+                        kPiece13C5G6Thief16Crystal, kPiece13C5G6Thief16Pand,
+                        kPiece13C5G6Pirate16Pand, kPiece13C5G6Summoner10Crystal,
+                        kPiece13C5G6Thief10Crystal,
+                        kPiece13C5G7Stalwart19Kefka, kPiece13C5G7Brawler10Kefka,
+                        kPiece13C5G7Stalwart10Crystal, kPiece13C5G7Liegeman10Crystal,
+                        kPiece13C5G7Vision19Crystal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[265] = {
+static const BoardPieceInfo kBoardPieces[275] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -2825,6 +2831,48 @@ static const BoardPieceInfo kBoardPieces[265] = {
       "Lv 10. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
     { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 26. Battle stage: Dream's End",
       "Lv 26. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    // Chapter 5, Crescent Lake Gateway (live 2026-12-28; gate panel "Crescent Lake Gateway.
+    // KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; entry line
+    // "There're plenty of enemies here; now's my chance for some training."). 20 discs;
+    // the same 19 discs, entry 20 and Stigma 55 as 012's Crescent Lake Gateway (kLakeDef)
+    // plus disc 62, which the 012 fingerprint does not scan (0-59), so this 013 def is
+    // identified by piece models and listed before kLakeDef. Capricious Thief Lv 16
+    // (Crystal World) on 12; Capricious Thief Lv 16 (Pandaemonium - Top Floor) on 16; Idle
+    // Sky Pirate Lv 16 (Pandaemonium - Top Floor) on 23; Ephemeral Summoner Lv 10 (Crystal
+    // World) on 25; Capricious Thief Lv 10 (Crystal World) on 52; chest on 2 (50 gil);
+    // Emblems on 22 (gimick_03), 26 (gimick_05) and 34 (gimick_02); Laguna assist on 36.
+    { "Capricious Thief", "Capricious Thief", "Lv 16. Battle stage: Crystal World",
+      "Lv 16. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 16. Battle stage: Pandaemonium - Top Floor",
+      "Lv 16. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 16. Battle stage: Pandaemonium - Top Floor",
+      "Lv 16. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 10. Battle stage: Crystal World",
+      "Lv 10. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 10. Battle stage: Crystal World",
+      "Lv 10. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    // Chapter 5, Gulg Gateway (live 2026-12-28; gate panel "Gulg Gateway. KP Chance: Win
+    // within 90 seconds. Rules: Enabled. Skills: Enabled."; entry line "I know you're this
+    // way, Dad."). 20 discs [0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51], entry
+    // 11 at (-14,-8), no Stigma: the ??? piece (type 13) on 25 at (2,-4) is the finish, a
+    // Tidus/Jecht scene then Jecht Lv 21 at Dream's End (HP 3489, CP 354, Bravery 256,
+    // Attack 46, Defense 36, Luck 20, equipment line "Light..." cut by the capture), the
+    // battle and the closing scene. The same disc set and entry as Chapter 4's Gulg Gateway,
+    // so this 013 def is identified by piece models (the emblem on 33 and the ??? on 25)
+    // and listed before it. False Stalwart Lv 19 (Kefka's Tower) on 3; Imaginary Brawler
+    // Lv 10 (Kefka's Tower) on 13; False Stalwart Lv 10 (Crystal Tower) on 30; Imitation
+    // Liegeman Lv 10 (Crystal Tower) on 34; Ephemeral Vision Lv 19 (Crystal Tower) on 35
+    // (piece model "pt1"); chest on 4 (500 gil); Emblem on 33 (gimick_04).
+    { "False Stalwart", "False Stalwart", "Lv 19. Battle stage: Kefka's Tower",
+      "Lv 19. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 10. Battle stage: Kefka's Tower",
+      "Lv 10. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 10. Battle stage: Crystal Tower",
+      "Lv 10. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 10. Battle stage: Crystal Tower",
+      "Lv 10. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Vision", "Ephemeral Vision", "Lv 19. Battle stage: Crystal Tower",
+      "Lv 19. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4572,8 +4620,69 @@ static const BoardPieceSig kCh5Enc13Sig[] = {
     { 13, "enemy07" }, { 34, "enemy00" }, { 36, "enemy03" }, { 51, "enemy01" },
 };
 static const BoardDef kCh5Enc13Def = { kCh5Enc13Discs, 24, 53, 31, kCh5Enc13Sig, 4 };
-static const BoardDef* const kKnownBoards[63] = { &kCh5First13Def, &kCh5Shore13Def,
-    &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def,
+// Main Scenario 013 Chapter 5's Crescent Lake Gateway (live 2026-12-28). 20 discs (012's
+// kLakeDef set of 19 plus disc 62 below 52, which the 012 fingerprint does not scan), entry
+// 20 at (-18,-4), Stigma 55 at (2,8). Identified by piece models, listed before kLakeDef.
+static const BoardDisc kCh5Cres13Discs[20] = {
+    { 2, nullptr, -10, -12, kPieceChest },
+    { 12, nullptr, -10, -8, kPiece13C5G6Thief16Crystal },
+    { 16, nullptr, 6, -8, kPiece13C5G6Thief16Pand },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C5G6Pirate16Pand },
+    { 25, nullptr, 2, -4, kPiece13C5G6Summoner10Crystal },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPiece13C5G6Thief10Crystal },
+    { 55, nullptr, 2, 8, kPieceStigma },
+    { 62, nullptr, -10, 12, kPieceNone },
+};
+static const BoardPieceSig kCh5Cres13Sig[] = {
+    { 12, "enemy01" }, { 16, "enemy05" }, { 23, "enemy10" }, { 25, "enemy02" }, { 52, "enemy07" },
+};
+static const BoardDef kCh5Cres13Def = { kCh5Cres13Discs, 20, 20, 55, kCh5Cres13Sig, 5 };
+// Main Scenario 013 Chapter 5's Gulg Gateway (live 2026-12-28). 20 discs, entry 11 at
+// (-14,-8), no Stigma: the ??? piece (type 13) on 25 at (2,-4) is the finish. The same disc
+// set and entry as Chapter 4's Gulg Gateway (kCh4Gulg13Def), so this def is identified by
+// the emblem on 33 (gimick_04; Chapter 4's 33 is the Delusory Knight enemy01) and the ???
+// on 25, both of which stay live until the board ends, and is listed before it.
+static const BoardDisc kCh5Gulg13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPiece13C5G7Stalwart19Kefka },
+    { 4, nullptr, -2, -12, kPieceChest },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C5G7Brawler10Kefka },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceUnknown },
+    { 30, nullptr, -18, 0, kPiece13C5G7Stalwart10Crystal },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C5G7Liegeman10Crystal },
+    { 35, nullptr, 2, 0, kPiece13C5G7Vision19Crystal },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardPieceSig kCh5Gulg13Sig[] = {
+    { 33, "gimick_04" }, { 25, "step" },
+};
+static const BoardDef kCh5Gulg13Def = { kCh5Gulg13Discs, 20, 11, -1, kCh5Gulg13Sig, 2 };
+static const BoardDef* const kKnownBoards[65] = { &kCh5First13Def, &kCh5Shore13Def,
+    &kCh5Sage13Def, &kCh5Lake13Def, &kCh5Hidden13Def, &kCh5Enc13Def, &kCh5Cres13Def,
+    &kCh5Gulg13Def,
     &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
     &kCh4EndIso13Def, &kCh4Fools13Def, &kCh4Sunken13Def, &kCh4Gulg13Def,
     &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
@@ -13185,7 +13294,7 @@ const Adapter kDissidia012 = {
     "story subtitles, narration, field dialogue, Player Select party order); gateway boards (discs and "
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 3, "
-    "Chapter 4 complete, and Chapter 5 through Encounters and Treason); the field (position, gateways with on-foot "
+    "and Chapters 4 and 5 complete); the field (position, gateways with on-foot "
     "routes, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -13208,14 +13317,12 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 63 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 3, Chapter 4 complete and Chapter 5 "
-    "through Encounters and Treason. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "pieces, Stigma finishes and banners, and 65 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 5. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapter 5 from Crescent Lake Gateway, "
-    "Chapters 6-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
+    "Untold Tale), the rest of Main Scenario 013 (Chapters 6-10 and its Epilogue; Gateway to the Shrine could not be entered), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
     "scenario unlock screens. Only an Android emulator and the host suite have run it: a physical phone, iOS, "

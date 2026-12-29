@@ -22219,3 +22219,126 @@ E. HOST TESTS. 41 new checks: the six Chapter 5 defs (entry lines, every battle 
    generic fall-back. Suite 3371 passed, 0 failed; scripts/test-strength-baseline.txt
    2640 -> 2650 sites (26 checks added); scripts/test-strength-check.py PASS. kKnownBoards
    63, kBoardPieces 265.
+
+## Addendum 161: Main Scenario 013 Chapter 5 completed — Crescent Lake Gateway, Gulg Gateway, the chapter ending (t_b35f3a95 continuation)
+
+A. WHERE THIS PICKS UP. Addendum 160 left Chapter 5 with Crescent Lake Gateway not walked. This
+addendum walks it, then Gulg Gateway (which turned out to be a Chapter 5 board of its own, not
+Chapter 4's), reaches the chapter ending and the chapter card, and tables both boards. Main
+Scenario 013 Chapter 5 "Entrusted Power" is now complete from its card to its chapter-clear
+card; the remaining Main Scenario 013 work is Chapters 6-10 and the Epilogue.
+
+B. THE CHAPTER 5 FIELD AND ITS GATEWAYS (live 2026-12-28). After Encounters and Treason's
+Stigma the field stood at (223,193) with three gateways: Hidden Darkness (47 units on foot,
+gate key 258 at (253.93,181.66)), Gulg Gateway (79 units, key 108 at (154.08,229.42)) and
+Crescent Lake Gateway (125 units on foot, key 257 at (315.09,270.4)). After Crescent Lake's
+Stigma the field at (314,268) listed only Crescent Lake (cleared), Hidden Darkness and Gulg.
+Gulg Gateway in Chapter 5 opens the Chapter 5 board (not Chapter 4's): "I know you're this
+way, Dad." -- and its finish is the Tidus/Jecht battle that clears the chapter.
+
+C. CHAPTER 5'S CRESCENT LAKE GATEWAY (kCh5Cres13Def; gate panel "Crescent Lake Gateway. KP
+Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; entry line "There're plenty
+of enemies here; now's my chance for some training."). 20 discs [2,12,16,20,22,23,25,26,30,
+31,32,33,34,35,36,42,45,52,55,62], entry 20 at (-18,-4), Stigma 55 at (2,8). IT IS A 012
+FINGERPRINT COLLISION: 012's Crescent Lake Gateway (kLakeDef) has the same 19 discs, entry 20
+and Stigma 55, and its fingerprint scan stops at disc 59, so the live board (which also holds
+disc 62) was read with 012's table -- the arrival said "Capricious Reaper here" on 22 (012's
+kPieceReaper) where the live piece is an Emblem (gimick_03), and named a Laguna assist on 36
+from 012's table. The 013 def carries piece models {12 enemy01, 16 enemy05, 23 enemy10,
+25 enemy02, 52 enemy07} and is listed before kLakeDef. Pieces (every stat line from the live
+VS and Opponent Info screens): Capricious Thief Lv 16 (Crystal World) on 12 -- HP 1, CP 348,
+Bravery 3822, Attack 24, Defense 26, Luck 18, Soul of the Destroyer 1 of 2, Effect: Initial
+BRV +2000% (won in 95 rotations on the first attempt, lost at rotation 191 on the second);
+Capricious Thief Lv 16 (Pandaemonium - Top Floor) on 16 -- same stats and gear; Idle Sky
+Pirate Lv 16 (Pandaemonium - Top Floor) on 23 -- HP 1909, CP 348, Bravery 195, Attack 32,
+Defense 31, Luck 18, Oak Staff 1 of 2 (won in 151 rotations); Ephemeral Summoner Lv 10
+(Crystal World) on 25 -- HP 1545, CP 341, Bravery 147, Attack 20, Defense 20, Luck 15, Cursed
+Ring 1 of 1, Defense -50% (won at rotation 90); Capricious Thief Lv 10 (Crystal World) on 52
+-- HP 1545, CP 341, Bravery 147, Attack 18, Defense 20, Luck 15, Cursed Ring 1 of 1, Defense
+-50% (won at rotation 9); chest on 2 (50 gil); Emblems on 22 (gimick_03), 26 (gimick_05) and
+34 (gimick_02); the assist prompt on 36 reads "Laguna" on this board. Stigma 55 read "Level
+finished." and returned to the field at (314,268) with no scene.
+
+D. WHAT THE THIEF FIGHTS TAUGHT THE HARNESS (measured while finishing this board).
+1. THE "HP 1" MANIKIN IS REAL, AND ITS HP CLIMBS: the OI screen really prints HP 1 for
+Capricious Thief Lv 16, the battle HUD opens at Foe HP 1 and then reads 62, 122, 183, 243,
+304, 364 -- +60-61 every time its Bravery is broken -- while our Bravery attacks keep knocking
+its Bravery to 0 and our HP attacks whiff. A screenshot at Foe HP 364 showed the enemy's HP
+bar nearly empty and Tidus mid-"Grand Lethal", so the HUD value is the foe's real HP; the manikin
+heals on each break. The fight is winnable (won at rotation 95 once) but the manikin dodges
+most HP attacks; the assist HP attack (L+Square at one bar, 50% Assist gauge) is what finished
+Jecht (Victory at rotation 59, ten rotations after the assist strike).
+2. RETRY AND FLEE: on Defeat the game gives "Received 10 PP." then "Retry or Flee. Retry. Start
+over from status at beginning of battle. Resets Summonstone status and EXP." -- Down selects
+"Flee. Quit battle and return to gateway. Start over from status at beginning of battle except
+KO." and Cross flees. Fleeing returns to the BOARD (not the field), at the disc you stood on,
+with the battle's starting status. Pressing Cross on the Retry prompt restarts the same fight,
+so a lost fight loops unless Down is pressed.
+3. EXIT GATEWAY (board pause menu): Start on a board pauses with "Paused. Return to Game.":
+Down steps "Quicksave. Save current progress and return to the title screen. Load save data
+to resume play.", "Exit Gateway. Save EXP/rewards gained and escape gateway. *KP gained in
+gateway will be lost.", "Original Rule Settings. Configuring Original Rule Settings.", "Help
+Manual. Display the help manual for gateways." Exit Gateway raises a confirm box "Exit
+gateway? *KP gained in gateway will be lost. No." -- LEFT selects "Yes" (Up and Right do not),
+then Cross reads "Exited the gateway." and returns to the field beside the gate. RE-ENTERING
+RESETS THE BOARD: every piece cleared on the previous visit stood live again (chest 2, the
+two thieves, the pirate all back), and the party's HP is restored on leaving the gateway
+(Tidus's HP was 10972 at the start of the next battle after the exit).
+4. CHAINING ASSIST HP ATTACKS: the fight that finally beat Jecht ran on a variant of the
+clear_board loop that watches the status line for the Assist gauge and fires L+Square as soon
+as one bar (50%) is ready while within 7 units; it fired once and won.
+
+E. CHAPTER 5'S GULG GATEWAY (kCh5Gulg13Def; gate panel "Gulg Gateway. KP Chance: Win within
+90 seconds. Rules: Enabled. Skills: Enabled."; entry line "I know you're this way, Dad."). 20
+discs [0,2,3,4,11,12,13,20,21,23,25,30,31,32,33,34,35,41,43,51], entry 11 at (-14,-8), no
+Stigma: the ??? piece (type 13) on 25 at (2,-4) is the finish. THE SAME DISC SET AND ENTRY AS
+CHAPTER 4'S GULG GATEWAY (kCh4Gulg13Def), so this def is identified by the emblem on 33
+(gimick_04; Chapter 4's 33 is the Delusory Knight enemy01) and the ??? on 25, both live until
+the board ends, and listed before it. Pieces: False Stalwart Lv 19 (Kefka's Tower) on 3 --
+HP 1429, CP 351, Bravery 199, Attack 30, Defense 31, Luck 19, Rusted Armor 1 of 1 (won at
+rotation 101); Imaginary Brawler Lv 10 (Kefka's Tower) on 13 -- HP 1545, CP 341, Bravery 147,
+Attack 18, Defense 21, Luck 15, Cursed Ring 1 of 1, Defense -50% (rotation 5); False Stalwart
+Lv 10 (Crystal Tower) on 30 -- HP 1545, CP 341, Bravery 147, Attack 21, Defense 22, Luck 15,
+Cursed Ring 1 of 1, Defense -50% (rotation 67); Imitation Liegeman Lv 10 (Crystal Tower) on
+34 -- HP 1545, CP 341, Bravery 147, Attack 21, Defense 22, Luck 15, Cursed Ring 1 of 1,
+Defense -50% (rotation 64); Ephemeral Vision Lv 19 (Crystal Tower) on 35 (piece model "pt1")
+-- HP 1429, CP 351, Bravery 199, Attack 29, Defense 30, Luck 19, Rusted Armor 1 of 1
+(rotation 179); chest on 4 (500 gil); Emblem on 33 (gimick_04). THE FINISH (??? on 25): a
+Tidus/Jecht scene ("You're finished!" ... "You've got limitless potential running through
+your veins." / "Where are you going?" / "This isn't over yet. There's no tomorrow for me...
+unless I beat you today!" / "Pesky little runt." / "Who do you take after?" / "Go ask
+yourself!"), then the VS and Opponent Info for JECHT, Lv 21 at Dream's End (HP 3489, CP 354,
+Bravery 256, Attack 46, Defense 36, Luck 20; the equipment line was cut in the capture as
+"Light..."), his battle (Assist Yuna in this fight; Victory at rotation 59 with the assist HP
+attack), then the closing scene: "Boy, that stings..." / "Dad!" / "Oh, come on..." / "You're
+fading already?" / "Looks like it." / "I hate you." / "I hated you so much..." / "I've always
+wished you'd be gone." / "But deep down... what I really wanted was just... your approval...
+for you to... tell me that I've grown strong—" / "Looks like the kid will never grow up." /
+"That's not my fault." / "I can't help it. I'm your son, after all." / "Hey, cry-baby..." /
+"You've grown strong." / "Don't worry." / "I'll take good care of this."; then the narration
+"He hurries on, with the shining crystal in his hands—" / "and the true feelings that were
+buried in hatred now in his heart—" / "And remembering a dream he had pursued since his
+youth—" / "about watching his father's back in the setting sun."; then the Cosmos/Chaos closing
+("Let's end this fight, here and now." / "No..." / "It has already been settled." / "Your fate
+is to fall..." / "into true darkness." / "Cosmos!" / "Chaos..." / "For all your wandering,
+still you end up in purgatory." / "What a shame, Cosmos." / "This is not for you to decide."
+/ "What they must know is true darkness..." / "Your wish shall be granted..." / "I will
+extinguish all light!" / "Cosmos!" / "The world is unchanging." / "Powerless beings... Fall
+into the shadows of despair..." / "and begone."), and the chapter card "Chapter 5 - Entrusted
+Power, 6 of 12. Tidus, Lv 100. Difficulty: 3 of 5" (ctrl state 0x8, card mode 0x8b830e0).
+Pressing Cross on the card showed the autosave notice ("This game has an autosave function...
+OK"), then the Load screen and the start menu (Story Mode, then "The Twelfth Cycle, 1 of 4"),
+exactly as Chapter 4's clear did.
+
+F. HOST TESTS. 16 new checks: Crescent Lake's entry line, five battle prompts, chest and
+Stigma; Gulg's entry, five battle prompts, chest and ??? finish. Suite 3387 passed, 0 failed;
+scripts/test-strength-baseline.txt 2650 -> 2652 sites; scripts/test-strength-check.py PASS.
+kKnownBoards 65, kBoardPieces 275.
+
+G. SCOPED NEGATIVES. (1) On Crescent Lake the two Capricious Thief Lv 16 battles could not be
+won reliably by the scripted bot (one win, then losses; the fight was left by Exit Gateway,
+which reset the board). Their prompts and Opponent Info screens were read live (both), and the
+board was finished without re-fighting them. (2) Jecht's equipment line on the Opponent Info
+screen was cut by the capture tool ("Light..."); the full item name was not recorded. (3) The
+"Crescent Lake Gateway" panel's Stigma scene: none exists -- the finish went straight from
+"Level finished." to the field.
