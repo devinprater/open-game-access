@@ -23509,3 +23509,66 @@ logged, battle pieces not named yet), names Chapters 9-10 as locked and unwalked
 the post-Epilogue unlocks (Main Scenario 013 completion, Reports, PP Catalog "Confessions of
 the Creator") under not read yet. No behaviour changed. scripts/dissidia012-adapter-test.sh:
 3591 passed, 0 failed. scripts/adapter-tests.sh: PASS.
+
+## Addendum 174 — Chapter 8's post-Garland exit is a region gate, and the Ryukahn Gateway board is tabled (live 2026-12-30)
+
+Main Scenario 013 Chapter 8 "Trust" was recorded as STUCK on its post-Garland field (Addendum 168: every gate entry key -1, no Teleport Stone). The exit exists and is now walked.
+
+1. THE EXIT IS A REGION GATE, NOT A KEYED GATEWAY (live, reproduced three times).
+   Field (the 18-point pocket): gate manager n=78, points 0x095E61C0 (18 records), anchors
+   POS_gate02_00..10 and POS_gate03_00 at (292.5,312.0) -- the name table (Addendum 54) calls
+   that anchor "True Intent". Walk onto it, face south (heading 1.54) and push the stick south
+   2-4 units: the arch's jump volume (OBB_jump_gate03_00 at (292.65,316.44)) fires, ctrl
+   state 2 -> 6 at (293.2,316.5) -> 20 -> 0 -> 1 -> 2, landing at (297.7,324.9) on a new map.
+   The gate record of manager entry 0: A+4 key -1; u32(A+8) & 4 != 0; s16(A+0x10) = 79 >= 0;
+   B+0x0E = 3. That is the gate tester FUN_08B43ED4's phase 3 (Addendum 54): a keyless gate is
+   entered by stepping into the B jump volume when (A+8)&4 and A+0x10 >= 0. The map's other
+   three jump-tag gateways (gate02_00/05/06, B+0x0E 0/1/2) have (A+8)&4 = 0: inert, not exits
+   (scoped negative, same dump). No panel, banner or prompt is shown for a region gate.
+   Adapter: FieldGates now lists a keyless region gate (key < 0, u32(A+8)&4, s16(A+0x10) >= 0,
+   s16(B+0x0E) >= 0); GateName refuses key < 0, so it speaks as an unnamed "Gateway" in
+   Where Am I and the Guide (the existing fallback). Host tests added.
+
+2. THE MAP BEHIND IT (live): 27 points at 0x095E46C0 (POS_kaname_01 (300.44,338.65),
+   POS_kaname_02 (301.4,357.9), POS_gate03_00..09, POS_gate03_08 at (325.4,364.0)); gate
+   manager 0x095D5C20 (n reads 79) with two open gateways -- key 101 at point 8 = gate03_01
+   (280.7,327.6) Ryukahn Gateway, and key 99 at point 15 = gate03_09 (325.4,364.0) Gateway of
+   the Great Will -- plus the region gate back (entry 1, key -1, (A+8)&4, A+0x10 = 78,
+   B+0x0E = 4, point 7 gate03_00 (292.5,312)). This is Chapter 6's Land of Discord map. From
+   the landing (297,324): "Ryukahn Gateway, 45 units on foot: behind right 15 units, then bear
+   left; Gateway of the Great Will, 48 units behind, no way on foot."
+
+3. RYUKAHN GATEWAY BOARD WALKED AND CLEARED (live). Panel "Ryukahn Gateway. KP Chance: BRV
+   Break within 60 sec. Rules: Enabled. Skills: Enabled.". 21 discs {2,10,11,12,13,14,15,16,21,
+   23,30,31,32,33,34,35,36,40,42,44,50}, entry 42 at (-10,4), Stigma 2 at (-10,-12). Pieces
+   (model/type/grid): step 7/2; enemy07 3/14 Fleeting Flash Lv 14 Pandaemonium (HP 1, CP 345,
+   Bravery 894, ATK 23, DEF 17, LUK 17; Cracked Shield 1 of 3); tbox01 6/16 chest 50 gil;
+   enemy06 3/21 Delusory Knight Lv 9 Kefka's Tower (HP 1485, CP 339, Bravery 141, ATK 18,
+   DEF 19, LUK 14; Cursed Ring 1 of 1, Defense -50%); enemy08 3/34 Capricious Thief Lv 9
+   Ultimecia's Castle (HP 1485, CP 339, Bravery 141, ATK 17, DEF 19, LUK 14; Cursed Ring 1 of
+   1); asist2 9/36 Squall; enemy09 3/50 Counterfeit Youth Lv 14 Old Chaos Shrine (HP 1, CP
+   363, Bravery 894, ATK 21, DEF 17, LUK 17; Cracked Shield 1 of 3). Won: 14 (round 10),
+   21 (round 15), 34 (round 13; Thief's Desire x1, 1 AP, 126 gil, 10 PP, KP 3); chest 50 gil;
+   Squall engaged; Stigma -> "Level finished.", field state 2. Scoped negative: disc 50's
+   Counterfeit Youth fight was not won (foe HP read 1 -> 183 -> 569 over 200 bot rotations).
+   New board table kCh8Ryu13Def (kKnownBoards 86, kBoardPieces 362) with a model signature
+   (14 enemy07, 21 enemy06, 34 enemy08, 50 enemy09, 36 asist2, disc 30 empty) because the
+   fingerprint had been matching Chapter 3's 22-disc Ryukahn table (disc 20 optional there,
+   disc 30 empty here, entry 42 and Stigma 2 identical) and speaking Chapter 3's names.
+
+4. GATEWAY OF THE GREAT WILL NOT REACHED (scoped negative). Key 99 at (325.4,364.0) is armed
+   but its island is disconnected in the walk mesh (Guide: "no way on foot"), as in Chapter 6,
+   where the crossing was the kaname_01 quickmove line. The kaname_01 crystal at (300.44,
+   338.65) is a ring of kind-13 faces (x 299.1..301.6, z 337.4..339.9) whose collider stops
+   the player 2.2 units out. On this save it never broke: Square x8 at the collider facing it
+   (state-4 attacks, each lunging 0.6 forward), Circle x6 (a ~0.9-unit backward dash), Square
+   with the stick held toward it, and Triangle at the collider (opens Customization, state 11).
+   The Chapter 6 state rides on the first Triangle press at the same spot (its crystal is
+   already broken), so the boulder-break input for Chapter 8 is still unmeasured. The Great
+   Will board, the chapter clear, Inherited Memories and Chapters 9-10 stay unwalked; 9 and 10
+   remain locked.
+
+5. TOOLING: do not savestate during a cs=20 gateway banner -- loading such a state resumes to
+   the autosave notice and the title, not the board.
+
+Tests: dissidia012-adapter-test.sh 3609 passed, 0 failed (region gates + Ryukahn board).

@@ -986,14 +986,27 @@ static int FieldGates(float px, float pz, FieldGate* out, int cap)
     for (uint32_t k = 0; k < n; k++) {
         uint32_t e = gm + 4u + GATE_ENTRY * k, a = u32(e), b = u32(e + 4u);
         if (!FieldPtr(a) || !FieldPtr(b) || u32(e + 0x0Cu) == GATE_SPENT) continue;
-        if ((int16_t) g_host->read16(g_host->ctx, a + 4u) < 0) continue;
+        int key = (int16_t) g_host->read16(g_host->ctx, a + 4u);
+        // Addendum 174: a region gate -- the story's way from one field map to the next
+        // (Main Scenario 013 Chapter 8's post-Garland pocket, live 2026-12-30: the gate at
+        // (292.5,312) whose walk-in loads the next map) carries NO entry key (key -1) and so
+        // was never listed: the blind player had nothing to walk to. The gate tester
+        // (FUN_08B43ED4) enters it by its phase 3, not by the key: the A word at +8 has bit
+        // 2, the A s16 at +0x10 is 0 or more, and the B s16 at +0x0E names a jump-tag volume;
+        // stepping into that volume runs the handler's state-6 branch (live: ctrl state 6,
+        // then the neighbouring map loads). Such a gate has no panel and no name text, so it
+        // is listed and named "Gateway" (the fallback for a missing GateName).
+        bool open = key >= 0;
+        if (!open)
+            open = (u32(a + 8u) & 4u) != 0u && (int16_t) g_host->read16(g_host->ctx, a + 0x10u) >= 0 &&
+                   (int16_t) g_host->read16(g_host->ctx, b + 0x0Eu) >= 0;
+        if (!open) continue;
         int pt = (int16_t) g_host->read16(g_host->ctx, b + 2u);
         if (pt < 0 || (uint32_t) pt >= count) continue;
         uint32_t q = pts + POINT_SIZE * (uint32_t) pt;
         float gx = f32at(q + 0x24u), gz = f32at(q + 0x2Cu);
         if (!(gx == gx && gz == gz) || fabsf(gx) > 20000.0f || fabsf(gz) > 20000.0f) continue;
-        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px), gx, gz,
-                        (int16_t) g_host->read16(g_host->ctx, a + 4u) };
+        FieldGate g = { sqrtf((gx - px) * (gx - px) + (gz - pz) * (gz - pz)), atan2f(gz - pz, gx - px), gx, gz, key };
         if (got == cap && g.dist >= out[cap - 1].dist) continue;
         int i = got < cap ? got++ : cap - 1;
         out[i] = g;
@@ -1685,9 +1698,10 @@ static uint32_t GateRecord(int key)
 }
 static bool GateName(int key, char* out, size_t cap)
 {
-    uint32_t r = GateRecord(key);
     size_t shown;
     out[0] = 0;
+    if (key < 0) return false;   // a region gate (addendum 174) has no name record
+    uint32_t r = GateRecord(key);
     return r && MsgLine(PakTable(u32(FIELD_PAK), PAK_GATES), (int16_t) g_host->read16(g_host->ctx, r + 8u), out, cap, &shown);
 }
 // The panel as a line: "Gateway to Departure. KP Chance: Win battle. Rules: Disabled.
@@ -2197,9 +2211,15 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C8GTReaper12Os, kPiece13C8GTKnight6Os, kPiece13C8GTWanderer6Os,
                         kPiece13C8SLThief9Uc, kPiece13C8SLDespot9Pand,
                         kPiece13C8SLReaper14PandTop, kPiece13C8SLLion14PandTop,
-                        kPiece13C8SLWanderer14Old };
+                        kPiece13C8SLWanderer14Old,
+                        // Main Scenario 013 Chapter 8 "Trust": Ryukahn Gateway (live 2026-12-30;
+                        // the optional blue gateway on the map the post-Garland pocket's region
+                        // gate leads to). The board's prompt panel read "Ryukahn Gateway. KP
+                        // Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."
+                        kPiece13C8RyuFlash14Pand, kPiece13C8RyuKnight9Kefka, kPiece13C8RyuThief9Uc,
+                        kPiece13C8RyuYouth14Old, kPiece13C8RyuSquall };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[357] = {
+static const BoardPieceInfo kBoardPieces[362] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3210,6 +3230,20 @@ static const BoardPieceInfo kBoardPieces[357] = {
       "Lv 14. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec", true },
     { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 14. Battle stage: Old Chaos Shrine",
       "Lv 14. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    // Main Scenario 013 Chapter 8's Ryukahn Gateway (live 2026-12-30): Fleeting Flash Lv 14
+    // (Pandaemonium) on 14, Delusory Knight Lv 9 (Kefka's Tower) on 21, Counterfeit Youth
+    // Lv 14 (Old Chaos Shrine) on 50, Capricious Thief Lv 9 (Ultimecia's Castle) on 34,
+    // Squall assist on 36, chest (50 gil) on 16, Stigma on 2; every prompt takes the board
+    // panel's KP chance, BRV Break within 60 sec.
+    { "Fleeting Flash", "Fleeting Flash", "Lv 14. Battle stage: Pandaemonium",
+      "Lv 14. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 9. Battle stage: Kefka's Tower",
+      "Lv 9. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 sec", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 9. Battle stage: Ultimecia's Castle",
+      "Lv 9. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 14. Battle stage: Old Chaos Shrine",
+      "Lv 14. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "Squall", "Squall", "Assist Character", nullptr, true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4659,6 +4693,41 @@ static const BoardDef kCh3Melting13Def = { kCh3Melting13Discs, 20, 20, -1, nullp
 // on (as 24 and 25 did on Gateway of Melting Snows). Disc 10's enemy04 piece identity is
 // not yet measured and it is tabled kPieceNone. KP chance Win within 90 seconds (gate
 // panel).
+// Main Scenario 013 Chapter 8 "Trust": Ryukahn Gateway (live 2026-12-30; field gate key 101
+// at (280.7,327.6) on the map the post-Garland pocket's region gate leads to; the panel read
+// "Ryukahn Gateway. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled.").
+// 21 discs, entry 42 at (-10,4), Stigma on 2 at (-10,-12). Its fingerprint matches Chapter
+// 3's 22-disc Ryukahn board exactly except that disc 20 is absent and disc 30 is empty (the
+// Chapter 3 board has a piece on 30), so the signature names the piece models measured live
+// on this board (14 enemy07, 21 enemy06, 34 enemy08, 50 enemy09, 36 asist2) and leaves 30
+// empty; without it Chapter 3's names were spoken over this board.
+static const BoardDisc kCh8Ryu13Discs[21] = {
+    { 2, nullptr, -10, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C8RyuFlash14Pand },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceChest },
+    { 21, nullptr, -14, -4, kPiece13C8RyuKnight9Kefka },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C8RyuThief9Uc },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPiece13C8RyuSquall },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPiece13C8RyuYouth14Old },
+};
+static const BoardPieceSig kCh8Ryu13Sig[] = {
+    { 14, "enemy07" }, { 21, "enemy06" }, { 34, "enemy08" }, { 50, "enemy09" }, { 36, "asist2" }, { 30, "-" },
+};
+static const BoardDef kCh8Ryu13Def = { kCh8Ryu13Discs, 21, 42, 2, kCh8Ryu13Sig, 6 };
 static const BoardDisc kCh3Ryukahn13Discs[22] = {
     { 2, nullptr, -10, -12, kPieceStigma },
     { 10, nullptr, -18, -8, kPieceNone },
@@ -5621,7 +5690,7 @@ static const BoardPieceSig kCh8SLSig[] = {
     { 2, "-" }, { 11, "-" }, { 12, "-" },
 };
 static const BoardDef kCh8Sl13Def = { kCh8SL13Discs, 19, 42, -1, kCh8SLSig, 3 };
-static const BoardDef* const kKnownBoards[85] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[86] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -14422,8 +14491,8 @@ const Adapter kDissidia012 = {
     "story subtitles, narration, field dialogue, Player Select party order); gateway boards (discs and "
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 7 "
-    "complete, Chapter 8's three boards, and the Epilogue's first four boards); the field (position, gateways with on-foot "
-    "routes, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall and cliff warnings); battle "
+    "complete, Chapter 8's four boards, and the Epilogue's first four boards); the field (position, gateways with on-foot "
+    "routes, region gates listed as an unnamed Gateway, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall ""and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
     "distance, way and height, voiced pre-fight line, VS screen, Opponent Info with stats, gear, effects and "
@@ -14445,18 +14514,21 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 85 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 7, three Chapter 8 boards "
-    "(Gateway to a Micro Desert, Gateway of Trials and the Chapter 8 Southern Lufenia Gateway), and the "
+    "pieces, Stigma finishes and banners, and 86 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 7, four Chapter 8 boards "
+    "(Gateway to a Micro Desert, Gateway of Trials, the Chapter 8 Southern Lufenia Gateway and Ryukahn "
+    "Gateway), and the "
     "Epilogue's first four boards (To a Foreign World, Gateway of Artificial Life, Inherited Memories, "
     "Confinement and Flight). Gateway of Infernos is not tabled yet: its discs, Emblems, Squall assist and "
     "Golbez boss are walked live and logged, but its battle pieces are not named yet. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is tabled through its post-Garland field, where "
-    "the game exposes no gateway or Teleport Stone and the chapter does not clear; Chapters 9-10 are locked and "
-    "unwalked; Gateway of Infernos is walked but has no board table, so its battle pieces are not named; the "
+    "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is tabled through its post-Garland pocket and the "
+    "Ryukahn Gateway board its region gate leads to; the red Gateway of the Great Will stands on the island there "
+    "and its kaname_01 crystal would not break with the Square, Circle and Triangle inputs tried, so the Gateway "
+    "of the Great Will board, the chapter clear and Chapter 9 and 10 (locked) are unwalked; Gateway of Infernos "
+    "is walked but has no board table, so its battle pieces are not named; the "
     "Epilogue's last three gateways - Pervasive Sorrow, Solitary Salvation and Edge of Discord, on the floating "
     "islands - and the Epilogue ending, its credits, and the post-Epilogue unlocks (Main Scenario 013 completion, "
     "Reports and the PP Catalog's Confessions of the Creator) were not observed (the floating-island gateways are "

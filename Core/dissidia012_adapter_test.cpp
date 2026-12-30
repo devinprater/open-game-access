@@ -1554,6 +1554,32 @@ int main(){
     ram[GM+4]=0x07000000u; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 40 units left.","bad record A skipped");
     ram[GM+4]=0x09601000u; ram[GM+8]=0x09601102u; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20. Gateway: 40 units left.","bad record B skipped");
     ram[GM+8]=0x09601100u;
+    { // Addendum 174: a region gate -- the map-to-map exit (Main Scenario 013 Chapter 8's
+      // post-Garland pocket) -- has no entry key (key -1) yet the gate tester enters it by its
+      // phase 3: the A word at +8 has bit 2, the A s16 at +0x10 is 0 or more, and the B s16 at
+      // +0x0E names a jump-tag volume. Listed it speaks as an unnamed "Gateway".
+      pt(2,58,40);                                   // 20 units ahead
+      auto rg=[&](uint32_t a8,uint16_t w10,uint16_t be,uint32_t st){
+        gate(1,0x09601010u,-1,0x09601110u,2,st);
+        ram[0x09601010u+8]=a8; ram[0x09601010u+0x10]=w10; ram[0x09601110u+0x0E]=be; };
+      ram[0x09601010u+0x12]=0; ram[0x09601010u+0x0E]=0;
+      rg(5u,79u,3u,0);
+      a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="On the field. Position 58, 20. Gateways: 20 units ahead, 40 units left, 60 units ahead.","region gate listed with the keyed ones");
+      ram[0x09601004]=0xFFFF; ram[0x09601024]=0xFFFF;   // the keyed gates closed: the region gate alone
+      a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="On the field. Position 58, 20. Gateway: 20 units ahead.","region gate alone, unnamed");
+      rg(1u,79u,3u,0); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="On the field. Position 58, 20.","region gate needs the bit in the A word at +8");
+      rg(5u,0xFFFFu,3u,0); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="On the field. Position 58, 20.","region gate needs the A s16 at +0x10 at least 0");
+      rg(5u,79u,0xFFFFu,0); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="On the field. Position 58, 20.","region gate needs a jump-tag volume");
+      rg(5u,79u,3u,5); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="On the field. Position 58, 20.","spent region gate skipped");
+      rg(5u,79u,3u,0);
+      ram[0x09601010u+8]=0; ram[0x09601010u+0x10]=0; ram[0x09601110u+0x0E]=0; ram[0x09601004]=0; ram[0x09601024]=0; pt(2,59,21);
+    }
     ram[WM+0x58]=CP+2; ram[CP+2]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","bad count pointer");
     ram[WM+0x58]=CP; ram[WM+0x6c]=0; a->command(oga::Command::WhereAmI); CHECK(said.back()=="On the field. Position 58, 20.","no point table");
     ram[WM+0x6c]=PT;
@@ -4023,6 +4049,63 @@ int main(){
     leave();
     enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch7 south lufenia still identified with its models");
     prompt(13,"Imitation Liegeman \u2014 Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia liegeman19 after the Chapter 8 def");
+    leave();
+  }
+  // Main Scenario 013 Chapter 8's Ryukahn Gateway (live 2026-12-30; the optional blue
+  // gateway on the map the post-Garland pocket's region gate opens): 21 discs, entry 42 at
+  // (-10,4), Stigma on 2 at (-10,-12). Chapter 3's 22-disc Ryukahn board has the same entry
+  // and Stigma and leaves disc 20 optional, so the piece models are the signature
+  // (14 enemy07, 21 enemy06, 34 enemy08, 50 enemy09, 36 asist2) with disc 30 left empty.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    const char* entrySay="On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.";
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,10,11,12,13,14,15,16,21,23,30,31,32,33,34,35,36,40,42,44,50}) ram[0x08b82a30+8*g]=1;
+    pos(2,0xC1200000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u);
+    pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u);
+    pos(15,0x40000000u,0xC1000000u); pos(16,0x40C00000u,0xC1000000u); pos(21,0xC1600000u,0xC0800000u);
+    pos(23,0xC0C00000u,0xC0800000u); pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0);
+    pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0);
+    pos(40,0xC1900000u,0x40800000u); pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    pos(50,0xC1900000u,0x41000000u);
+    model(0,7,2,"step"); model(1,3,14,"enemy07"); model(2,6,16,"tbox01"); model(3,3,21,"enemy06");
+    model(4,3,34,"enemy08"); model(5,9,36,"asist2"); model(6,3,50,"enemy09");
+    clear(7);
+    enter(42,entrySay,"s13 ch8 ryukahn entry");
+    prompt(14,"Fleeting Flash \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 ryukahn flash14");
+    prompt(21,"Delusory Knight \u2014 Lv 9. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 ryukahn knight9");
+    prompt(34,"Capricious Thief \u2014 Lv 9. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 ryukahn thief9");
+    prompt(50,"Counterfeit Youth \u2014 Lv 14. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 ryukahn youth14");
+    prompt(36,"Squall \u2014 Assist Character. Engage / Cancel","s13 ch8 ryukahn squall assist");
+    prompt(16,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch8 ryukahn chest");
+    prompt(2,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch8 ryukahn stigma");
+    // After the pieces are used the empty-grid part of the signature still holds (disc 30 is
+    // empty on this board, where Chapter 3's has a piece), so it stays the Chapter 8 table.
+    for (int i : {1,2,3,4,6}) { ram[PL0+0x24*i+2]=3; ram[PL0+0x24*i+4]=1; }
+    leave();
+    enter(42,entrySay,"s13 ch8 ryukahn re-entry after pieces used");
+    prompt(36,"Squall \u2014 Assist Character. Engage / Cancel","s13 ch8 ryukahn still the Chapter 8 def after the pieces are used");
+    // A piece on disc 30 is Chapter 3's layout: the Chapter 8 signature does not match and
+    // Chapter 3's table (no signature) names the pieces instead.
+    for (int i=0;i<7;i++) { ram[PL0+0x24*i+2]=1; ram[PL0+0x24*i+4]=2; }
+    model(7,3,30,"enemy00"); clear(8);
+    leave();
+    enter(42,entrySay,"s13 ch8 ryukahn with a piece on 30 falls through to Chapter 3's table");
+    prompt(14,"Imaginary Brawler \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 ryukahn ch3 table when 30 is not empty");
     leave();
   }
   // Main Scenario 013 Chapter 6's Gateway of the Great Will and The Gateway of Wails
