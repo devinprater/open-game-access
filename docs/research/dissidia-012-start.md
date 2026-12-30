@@ -23124,3 +23124,99 @@ the mainland component. Therefore the last four gateways (Golbez Lv 39, The Empe
 Garland Lv 48, Chaos Lv 44 x3 floors), the Epilogue ending scenes, the credits, the 013
 completion state, any Reports unlock and the PP Catalog "Confessions of the Creator" unlock
 were NOT observed; the adapter help text now lists them as not read yet.
+
+## Addendum 170: Main Scenario 013 Chapter 8 boards tabled (Gateway to a Micro Desert, Gateway of Trials, Chapter 8 Southern Lufenia Gateway); Gateway of Trials panel re-checked; Teleport Stone partial measurements (t_bbbadbaf)
+
+Date: 2026-12-29. Findings logs: docs/research/dissidia012-scenario013-ch6-7-findings.md,
+dissidia012-scenario013-ch8-10-findings.md and
+dissidia012-scenario013-epilogue-findings.md. The Chapter 8 walk found three boards untabled or
+colliding with an existing table; this pass tables them from the observed VS/OI screens and
+board data in the ch8-10 log and live-verifies them on the saved states with the rebuilt
+adapter driver (adapter-drv-flex).
+
+A. BOARDS TABLED (kKnownBoards 82 -> 85; kBoardPieces 344 -> 357; coverage/notes say 85
+boards and Main Scenario 013 through Chapter 8).
+
+1. Gateway to a Micro Desert (kCh8First13Def): 20 discs [0,2,3,4,11,13,20,21,22,23,24,25,30,
+33,40,41,42,43,44,52], entry 20 at (-18,-4), Stigma 25 at (2,-4). Fallacious Wanderer Lv 12
+(Lunar Subterrane) on 42; Idle Sky Pirate Lv 6 (Pandaemonium) on 23; Capricious Thief Lv 6
+(Pandaemonium) on 24; Bartz assist on 11; chests on 13 (tbox02) and 52 (tbox03), 500 gil
+each; Emblem on 22 (gimick_01); step 25 is Stigma of Chaos, finishing the level; disc 0
+(enemy07) has no neighbour and is tabled as a generic manikin. The board's top-left banner
+(live screenshot of b_prompt_42.state) read "KP Win within 90 seconds". No twin shares this
+disc fingerprint, so no piece-model signature is used: a signature over live pieces dropped
+the table as soon as chest 52 was opened (caught live on b_prompt_23.state, which had read
+"disc 23, empty" before the signature was removed).
+
+2. Gateway of Trials (kCh8GT13Def): 22 discs [0,1,2,3,4,5,6,7,11,12,13,14,17,22,24,25,26,27,
+34,35,36,37], entry 35 at (2,0), no Stigma; the step piece (type 4) on 22 is the finish
+(Kefka Lv 12, Kefka's Tower). Capricious Thief Lv 6 (Pandaemonium - Top Floor) on 7;
+Fallacious Wanderer Lv 12 (Pandaemonium - Top Floor) on 6; Capricious Reaper Lv 12 (Order's
+Sanctuary) on 1; Delusory Knight Lv 6 (Order's Sanctuary) on 14; Fallacious Wanderer Lv 6
+(Order's Sanctuary) on 26; chest on 0 (tbox01, 500 gil); Bartz assist on 24; Emblems on 11
+(gimick_03), 17 (gimick_02) and 27 (gimick_01). The top-left banner (b_prompt_7.state) read
+"KP Win within 90 seconds". No twin shares this disc fingerprint.
+
+3. Chapter 8's Southern Lufenia Gateway (kCh8Sl13Def): 19 discs [0,1,2,10,11,12,13,15,20,22,
+24,30,32,33,34,35,36,42,44], entry 42 at (-10,4), no Stigma — the same fingerprint as
+Chapter 7's kCh7Sl13Def, whose table had been applied by mistake. Chapter 8's pieces:
+Capricious Thief Lv 9 (Ultimecia's Castle) on 44; Imitation Despot Lv 9 (Pandaemonium) on 24;
+Capricious Reaper Lv 14 (Pandaemonium - Top Floor) on 35; Transient Lion Lv 14 (Pandaemonium
+- Top Floor) on 20; Fallacious Wanderer Lv 14 (Old Chaos Shrine) on 0; Emblem on 34
+(gimick_05); step 30 is the finish (Garland Lv 17, Ultimecia's Castle). The field panel read
+live: "Southern Lufenia Gateway. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills:
+Enabled."; the banner on b_prompt_20.state read "KP BRV Break within 60 sec". The Chapter 8
+board leaves discs 2, 11 and 12 empty where Chapter 7's has enemy01 and the two Emblems, so
+its signature is three empty-grid entries ("-" in a BoardPieceSig, checked by PieceAbsentOn)
+and stays matched after every piece is used up; kCh8Sl13Def is listed before kCh7Sl13Def.
+
+B. LIVE-VERIFIED on the saved states with adapter-drv-flex rebuilt from this change:
+- b_prompt_42.state: "On disc 41. Left: disc 40, empty. Right: Fallacious Wanderer on disc 42.
+  Up: nothing. Down: nothing." then "Fallacious Wanderer — Lv 12. Battle stage: Lunar
+  Subterrane. KP chance: Win within 90 seconds. Engage / Cancel".
+- b_prompt_23.state: "On disc 33. Left: nothing. Right: nothing. Up: Idle Sky Pirate on disc
+  23. Down: disc 43, empty." then "Idle Sky Pirate — Lv 6. Battle stage: Pandaemonium. KP
+  chance: Win within 90 seconds. Engage / Cancel".
+- b_prompt_7.state: "On disc 17. Emblem here. Left: nothing. Right: nothing. Up: Capricious
+  Thief on disc 7. Down: Emblem on disc 27." then "Capricious Thief — Lv 6. Battle stage:
+  Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel".
+- b_prompt_20.state: "On disc 10. Left: nothing. Right: disc 11, empty. Up: Fallacious
+  Wanderer on disc 0. Down: Transient Lion on disc 20." then "Transient Lion — Lv 14. Battle
+  stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec. Engage / Cancel".
+- ch8_sl30_prompt.state: "On disc 20. Left: nothing. Right: nothing. Up: disc 10, empty. Down:
+  ??? on disc 30." then "??? — Engage this piece to find its true form. Engage / Cancel".
+- ch8_gw1_prompt22.state: "On disc 12. Left: Emblem on disc 11. Right: disc 13, empty. Up:
+  disc 2, empty. Down: ??? on disc 22." then the ??? prompt.
+- ch8_gw1_board.state and ch8_sl_board.state read their own disc sets (entry 35 and 42).
+
+C. GATEWAY OF TRIALS PANEL RE-CHECKED (not a defect). The ch8-10 finding recorded the arrival
+as the name alone ("Gateway of Trials.") with no KP/Rules/Skills clause. That line is the
+board's title card (TitleCardFrame). Loading ch8_gw1_at.state on the field with the current
+adapter speaks the full field panel: "Gateway of Trials. KP Chance: Win within 90 seconds.
+Rules: Enabled. Skills: Enabled." So the panel reader already covers it; no change was needed.
+
+D. TELEPORT STONE DESTINATION LIST AND TELEPORT? BOX — STILL SCOPED NEGATIVE, more fields
+measured. Live on tp_menu.state (ctrl state 14, map screen with Destination list and Teleport?
+box): the map widget at 0x09B1A650 holds the list pointer 0x09B1A6AC == 0x08C15C50 (also at
+0x09B1AB18; 0 on a plain map), the count 0x09B1AB14 = 2 (word at 0x09B1A688 also 2 while the
+box is open, 1 closed), row cursor 0x09B1AB20 (0 Shinryu's Isle, 1 Land of Discord; Up/Down),
+box state 0x09B1A6B0 (0 open / 3 closed) and Yes/No selection 0x09B1A6B8 (0 No, 1 Yes;
+Left/Right). The field pak (0x08B834F4 -> handle 0x099FB5C0) table 7 has 19 lines: 0
+"Destination", 1 "Back", 2 "Teleport?", and destination names 3..18 including 16 "Shinryu's
+Isle" and 17 "Land of Discord". What is still unresolved is the per-row name index: the row
+cursor change alters only 0x09B1AB20, 0x09B1AB18 points at overlay data (0x08C15C50) with no
+readable per-row line index, and no RAM word points to the list object 0x09B1AB10. Hardcoding
+lines 16/17 for rows 0/1 would misname any other teleport stone's list, so nothing is shipped;
+the map screen still reads only "Map. Back. Circle." (fail closed).
+
+E. REMAINING SCOPED NEGATIVES (unchanged). Chapter 8's post-Garland field does not expose a
+gateway or Teleport Stone and Chapter 8 does not clear (addendum 168); Chapters 9 and 10
+remain locked and unwalked; the Epilogue's last four gateways, its ending, credits and the
+013 completion/Reports/PP Catalog "Confessions of the Creator" unlocks remain unreached
+(addendum 169); the chapter-ending and cutscene movies remain stuck in the headless FFSTJP
+module (ctrl state 20), with Skip Cutscene the working route.
+
+F. TESTS. +29 host checks for the three Chapter 8 boards, the empty-grid signature, the
+Chapter 8 / Chapter 7 collision in both directions and the generic fallback when the
+signature does not match. Suite: 3547 passed, 0 failed; scripts/test-strength-check.py
+PASS with the floor updated to 2697; scripts/adapter-tests.sh PASS.

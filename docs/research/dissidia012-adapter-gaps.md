@@ -26,10 +26,11 @@ claim of completeness. Companion records:
   1-7, the Epilogue, its optional blue gateways and the ending. One scoped negative: a fresh
   Scenario 013 unlock notice was never observed (the 100% save already had 013 unlocked).
 - **Main Scenario 013 (The Final Battle / "Light to All")**: PARTLY DONE and live-verified through
-  Prologue, Chapters 1, 2 and 3 and the whole of Chapter 3's ending. Chapter 4 is tabled only
-  through its first board and Gateway to the Shore's first four pieces; the rest of Chapter 4,
-  Chapters 5-10 and 013's Epilogue are OPEN. Gateway to the Shrine (Chapter 2) could not be
-  entered.
+  Prologue and Chapters 1-8 (Chapters 6, 7 and 8 walked with their boards tabled; Chapter 8 does
+  not clear on its post-Garland field) and the Epilogue's party creation, opening scene and first
+  four boards. Chapters 9-10, the Epilogue's last four gateways, ending, credits and unlocks, the
+  Teleport Stone Destination list and Teleport? box, and the chapter-ending movies remain OPEN
+  with scoped negatives in addenda 168-170. Gateway to the Shrine (Chapter 2) could not be entered.
 - **Scenario 000 (An Untold Tale)**: OPEN. Its scenario-select row is read; no field, board or
   screen inside it has been entered or tabled.
 - **Reports**: live-verified in the story flow (page, aqua terms, story box, the story it opens);
@@ -107,8 +108,12 @@ PARTLY DONE. Live-verified through Prologue, Chapter 1, Chapter 2 and Chapter 3 
   not complete. Every other Chapter 4 board, its Stigma scene from Gateway to the Shore's disc 1,
   the rest of its field and its chapter ending are OPEN.
 - Chapter 5 — Entrusted Power was not started; its card was read from the chapter select only.
-  Chapters 6-10 and 013's Epilogue were read as cards only; none of their boards, fields or scenes
-  has been entered or tabled.
+  Chapters 6, 7 and 8 are tabled and walked; Chapter 8's post-Garland field does not clear and
+  Chapters 9-10 remain locked and unwalked. The Epilogue's party-creation screen, opening scene
+  and first four boards are tabled and walked; its last four gateways, ending, credits and
+  unlocks are unreached (addenda 168-170). The Teleport Stone's Destination list and Teleport?
+  Yes/No box are not read (map screen says only "Map. Back. Circle."); the chapter-ending and
+  cutscene movies never finish under the headless core (Skip Cutscene is the route).
 - Gateway to the Shrine (Chapter 2 field gate, key 254) is named and its panel reads, but no entry
   was found: plain Cross and dashes from eight bearings at 1.2-5 units and walking in all left the
   player outside the arch. It is most likely a later chapter's gate present in the same field map.

@@ -3927,6 +3927,104 @@ int main(){
     arrive(0,"On disc 0. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch7 b1 unreached piece on 0 a generic manikin");
     leave();
   }
+  // Main Scenario 013 Chapter 8 "Trust" (live 2026-12-29): the first board (Gateway to a
+  // Micro Desert: 20 discs, entry 20, Stigma 25), Gateway of Trials (22 discs, entry 35, the
+  // ??? piece on 22 as the finish) and Chapter 8's Southern Lufenia Gateway (the same
+  // 19-disc fingerprint as Chapter 7's, identified by its empty grids 2, 11 and 12).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    // Gateway to a Micro Desert: entry 20 at (-18,-4), Stigma 25 at (2,-4).
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,11,13,20,21,22,23,24,25,30,33,40,41,42,43,44,52}) ram[0x08b82a30+8*g]=1;
+    pos(20,0xC1900000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u);
+    model(0,3,0,"enemy07"); model(1,9,11,"asist"); model(2,6,13,"tbox02"); model(3,11,22,"gimick_01");
+    model(4,3,23,"enemy06"); model(5,3,24,"enemy03"); model(6,7,25,"step"); model(7,3,42,"enemy05");
+    model(8,6,52,"tbox03");
+    clear(9);
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: nothing. Down: disc 30, empty.","s13 ch8 b1 entry");
+    prompt(42,"Fallacious Wanderer \u2014 Lv 12. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 b1 wanderer12");
+    prompt(23,"Idle Sky Pirate \u2014 Lv 6. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 b1 pirate6");
+    prompt(24,"Capricious Thief \u2014 Lv 6. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 b1 thief6");
+    prompt(13,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch8 b1 chest 13");
+    prompt(52,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch8 b1 chest 52");
+    prompt(25,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch8 b1 stigma");
+    arrive(0,"On disc 0. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch8 b1 unreached piece on 0 a generic manikin");
+    // Gateway of Trials: entry 35 at (2,0), no Stigma, the ??? piece on 22 as the finish.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,3,4,5,6,7,11,12,13,14,17,22,24,25,26,27,34,35,36,37}) ram[0x08b82a30+8*g]=1;
+    pos(35,0x40000000u,0);
+    model(0,6,0,"tbox01"); model(1,3,1,"enemy05"); model(2,3,6,"enemy03"); model(3,3,7,"enemy02");
+    model(4,11,11,"gimick_03"); model(5,3,14,"enemy06"); model(6,11,17,"gimick_02");
+    model(7,4,22,"step"); model(8,9,24,"asist"); model(9,3,26,"enemy00"); model(10,11,27,"gimick_01");
+    clear(11);
+    enter(35,"On disc 35, the entry disc. Left: disc 34, empty. Right: disc 36, empty. Up: disc 25, empty. Down: nothing.","s13 ch8 gw1 entry");
+    prompt(7,"Capricious Thief \u2014 Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 gw1 thief6");
+    prompt(6,"Fallacious Wanderer \u2014 Lv 12. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 gw1 wanderer12");
+    prompt(1,"Capricious Reaper \u2014 Lv 12. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 gw1 reaper12");
+    prompt(14,"Delusory Knight \u2014 Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 gw1 knight6");
+    prompt(26,"Fallacious Wanderer \u2014 Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 gw1 wanderer6");
+    prompt(0,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch8 gw1 chest");
+    prompt(22,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch8 gw1 finish");
+    // Chapter 8's Southern Lufenia Gateway: entry 42 at (-10,4), no Stigma; the Chapter 7
+    // table has the same fingerprint and must not be picked.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,10,11,12,13,15,20,22,24,30,32,33,34,35,36,42,44}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(1,0xC1600000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u);
+    pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u);
+    pos(22,0xC1200000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u); pos(30,0xC1900000u,0);
+    pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(35,0x40000000u,0);
+    pos(36,0x40C00000u,0); pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    model(0,3,0,"enemy07"); model(1,3,20,"enemy05"); model(2,3,24,"enemy03"); model(3,13,30,"step");
+    model(4,11,34,"gimick_05"); model(5,3,35,"enemy04"); model(6,3,44,"enemy09"); model(7,6,-1,"Item00");
+    clear(8);
+    enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch8 south lufenia entry");
+    prompt(44,"Capricious Thief \u2014 Lv 9. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 south lufenia thief9");
+    prompt(24,"Imitation Despot \u2014 Lv 9. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 south lufenia despot9");
+    prompt(35,"Capricious Reaper \u2014 Lv 14. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 south lufenia reaper14");
+    prompt(20,"Transient Lion \u2014 Lv 14. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 south lufenia lion14");
+    prompt(0,"Fallacious Wanderer \u2014 Lv 14. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 south lufenia wanderer14");
+    prompt(30,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch8 south lufenia finish");
+    // After disc 44 is fought and the emblem on 34 collected, the empty-grid signature still
+    // picks the Chapter 8 def (a live-piece signature would have fallen back to Chapter 7).
+    ram[PL0+0x24*6+2]=3; ram[PL0+0x24*6+4]=1;
+    ram[PL0+0x24*4+2]=3; ram[PL0+0x24*4+4]=1;
+    leave();
+    enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch8 south lufenia re-entry after pieces used");
+    prompt(24,"Imitation Despot \u2014 Lv 9. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch8 south lufenia still the Chapter 8 def after 44 and 34 are used");
+    // One piece on disc 2 breaks the Chapter 8 signature (and Chapter 7's signature does not
+    // match), so the board falls back to the generic reader: no invented piece names.
+    model(7,3,2,"enemy01"); clear(8);
+    leave();
+    enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch8 south lufenia falls back to generic when the signature does not match");
+    { size_t n0=said.size(); ram[0x095cd410]=0x08b82a30u+8u*44u; a->on_frame(); CHECK(said.size()==n0,"s13 ch8 south lufenia generic board names no piece"); }
+    // With Chapter 7's piece models the same fingerprint still identifies kCh7Sl13Def.
+    model(0,3,0,"enemy07"); model(1,3,2,"enemy01"); model(2,11,11,"gimick_03"); model(3,11,12,"gimick_01");
+    model(4,3,13,"enemy02"); model(5,3,20,"enemy05"); model(6,13,30,"step"); model(7,3,35,"enemy04");
+    clear(8);
+    leave();
+    enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch7 south lufenia still identified with its models");
+    prompt(13,"Imitation Liegeman \u2014 Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch7 south lufenia liegeman19 after the Chapter 8 def");
+    leave();
+  }
   // Main Scenario 013 Chapter 6's Gateway of the Great Will and The Gateway of Wails
   // (live 2026-12-29): 17 discs with entry 40 and Stigma 4; and 18 discs with entry 17 and
   // the ??? piece on 40 as the finish (disc 10 an isolated piece tabled as a manikin).

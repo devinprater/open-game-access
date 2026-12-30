@@ -2188,9 +2188,18 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceEpi13B2Reaper24, kPieceEpi13B2Witch28,
                         kPieceEpi13B3Pt1, kPieceEpi13B3Summoner28, kPieceEpi13B3Wraith38,
                         kPieceEpi13B4Wraith31, kPieceEpi13B4Girl37, kPieceEpi13B4Wanderer37,
-                        kPieceEpi13B4Warlock41 };
+                        kPieceEpi13B4Warlock41,
+                        // Main Scenario 013 Chapter 8 "Trust" (live 2026-12-29): Gateway to a
+                        // Micro Desert, Gateway of Trials, and the Chapter 8 Southern Lufenia
+                        // Gateway.
+                        kPiece13C8B1Wanderer12Lunar, kPiece13C8B1Pirate6Pand, kPiece13C8B1Thief6Pand,
+                        kPiece13C8GTThief6PandTop, kPiece13C8GTWanderer12PandTop,
+                        kPiece13C8GTReaper12Os, kPiece13C8GTKnight6Os, kPiece13C8GTWanderer6Os,
+                        kPiece13C8SLThief9Uc, kPiece13C8SLDespot9Pand,
+                        kPiece13C8SLReaper14PandTop, kPiece13C8SLLion14PandTop,
+                        kPiece13C8SLWanderer14Old };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[344] = {
+static const BoardPieceInfo kBoardPieces[357] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3171,6 +3180,36 @@ static const BoardPieceInfo kBoardPieces[344] = {
       "Lv 37. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
     { "Delusory Warlock", "Delusory Warlock", "Lv 41. Battle stage: Kefka's Tower",
       "Lv 41. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 8 "Trust" (live 2026-12-29). Levels and stages are the live
+    // VS and Opponent Info screens; the KP chance is the board's own top-left banner
+    // ("KP Win within 90 seconds" on Gateway to a Micro Desert and Gateway of Trials; "KP BRV
+    // Break within 60 sec" on Chapter 8's Southern Lufenia Gateway, also its field panel).
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 12. Battle stage: Lunar Subterrane",
+      "Lv 12. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 6. Battle stage: Pandaemonium",
+      "Lv 6. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 6. Battle stage: Pandaemonium",
+      "Lv 6. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 6. Battle stage: Pandaemonium - Top Floor",
+      "Lv 6. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 12. Battle stage: Pandaemonium - Top Floor",
+      "Lv 12. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 12. Battle stage: Order's Sanctuary",
+      "Lv 12. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 6. Battle stage: Order's Sanctuary",
+      "Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 6. Battle stage: Order's Sanctuary",
+      "Lv 6. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 9. Battle stage: Ultimecia's Castle",
+      "Lv 9. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 9. Battle stage: Pandaemonium",
+      "Lv 9. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 14. Battle stage: Pandaemonium - Top Floor",
+      "Lv 14. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec", true },
+    { "Transient Lion", "Transient Lion", "Lv 14. Battle stage: Pandaemonium - Top Floor",
+      "Lv 14. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 14. Battle stage: Old Chaos Shrine",
+      "Lv 14. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -5479,7 +5518,110 @@ static const BoardPieceSig kCh7SLSig[] = {
     { 13, "enemy02" }, { 20, "enemy05" }, { 30, "step" }, { 35, "enemy04" },
 };
 static const BoardDef kCh7Sl13Def = { kCh7SL13Discs, 19, 42, -1, kCh7SLSig, 8 };
-static const BoardDef* const kKnownBoards[82] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kCh7First13Def, &kCh7North13Def,
+// Main Scenario 013 Chapter 8's first board, Gateway to a Micro Desert (live 2026-12-29).
+// 20 discs, entry 20 at (-18,-4), Stigma 25 at (2,-4). Fallacious Wanderer Lv 12 (Lunar
+// Subterrane) on 42; Idle Sky Pirate Lv 6 (Pandaemonium) on 23; Capricious Thief Lv 6
+// (Pandaemonium) on 24; Bartz assist on 11; chests on 13 (tbox02) and 52 (tbox03), 500 gil
+// each; Emblem on 22 (gimick_01); step 25 is Stigma of Chaos, finishing the level. Disc 0
+// (enemy07) has no neighbour in the disc set and is tabled as a generic manikin. The
+// top-left banner read "KP Win within 90 seconds". No twin shares this disc set, so no
+// piece-model signature is needed (a signature would also drop the table as soon as a
+// chest or battle piece is used up).
+static const BoardDisc kCh8First13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceManikin },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceChest },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C8B1Pirate6Pand },
+    { 24, nullptr, -2, -4, kPiece13C8B1Thief6Pand },
+    { 25, nullptr, 2, -4, kPieceStigma },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C8B1Wanderer12Lunar },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceChest },
+};
+static const BoardDef kCh8First13Def = { kCh8First13Discs, 20, 20, 25 };
+// Main Scenario 013 Chapter 8's Gateway of Trials (live 2026-12-29). 22 discs, entry 35 at
+// (2,0), no Stigma: the step piece (type 4) on 22 is the finish (Kefka Lv 12, Kefka's Tower).
+// Capricious Thief Lv 6 (Pandaemonium - Top Floor) on 7; Fallacious Wanderer Lv 12
+// (Pandaemonium - Top Floor) on 6; Capricious Reaper Lv 12 (Order's Sanctuary) on 1;
+// Delusory Knight Lv 6 (Order's Sanctuary) on 14; Fallacious Wanderer Lv 6 (Order's
+// Sanctuary) on 26; chest on 0 (tbox01, 500 gil); Bartz assist on 24; Emblems on 11
+// (gimick_03), 17 (gimick_02) and 27 (gimick_01). The top-left banner read "KP Win within
+// 90 seconds". The field panel was read live in full: "Gateway of Trials. KP Chance: Win
+// within 90 seconds. Rules: Enabled. Skills: Enabled." No twin shares this disc set, so no
+// piece-model signature is needed.
+static const BoardDisc kCh8GT13Discs[22] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 1, nullptr, -14, -12, kPiece13C8GTReaper12Os },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 6, nullptr, 6, -12, kPiece13C8GTWanderer12PandTop },
+    { 7, nullptr, 10, -12, kPiece13C8GTThief6PandTop },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPiece13C8GTKnight6Os },
+    { 17, nullptr, 10, -8, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceUnknown },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPiece13C8GTWanderer6Os },
+    { 27, nullptr, 10, -4, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+};
+static const BoardDef kCh8GT13Def = { kCh8GT13Discs, 22, 35, -1 };
+// Main Scenario 013 Chapter 8's Southern Lufenia Gateway (live 2026-12-29). Its 19-disc set,
+// entry 42 at (-10,4) and no Stigma match Chapter 7's kCh7Sl13Def exactly, but the pieces are
+// Chapter 8's: Capricious Thief Lv 9 (Ultimecia's Castle) on 44; Imitation Despot Lv 9
+// (Pandaemonium) on 24; Capricious Reaper Lv 14 (Pandaemonium - Top Floor) on 35; Transient
+// Lion Lv 14 (Pandaemonium - Top Floor) on 20; Fallacious Wanderer Lv 14 (Old Chaos Shrine)
+// on 0; Emblem on 34 (gimick_05); step 30 is the finish (Garland Lv 17, Ultimecia's Castle).
+// The field panel read "Southern Lufenia Gateway. KP Chance: BRV Break within 60 sec. Rules:
+// Enabled. Skills: Enabled." Discs 2, 11 and 12 hold no piece in Chapter 8 (Chapter 7's
+// board has enemy01 on 2 and Emblems on 11/12), so the signature names those empty grids
+// ("-"): it distinguishes the two boards and stays matched after every piece is used up.
+// Listed before kCh7Sl13Def.
+static const BoardDisc kCh8SL13Discs[19] = {
+    { 0, nullptr, -18, -12, kPiece13C8SLWanderer14Old },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13C8SLLion14PandTop },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13C8SLDespot9Pand },
+    { 30, nullptr, -18, 0, kPieceUnknown },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C8SLReaper14PandTop },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPiece13C8SLThief9Uc },
+};
+static const BoardPieceSig kCh8SLSig[] = {
+    { 2, "-" }, { 11, "-" }, { 12, "-" },
+};
+static const BoardDef kCh8Sl13Def = { kCh8SL13Discs, 19, 42, -1, kCh8SLSig, 3 };
+static const BoardDef* const kKnownBoards[85] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -5495,6 +5637,7 @@ static const BoardDef* const kKnownBoards[82] = { &kEpi13ForDef, &kEpi13ArtDef, 
 static const BoardDef kGenericDef = { nullptr, 0, -1, -1 };
 
 static bool DiscExists(int grid);
+static bool PieceAbsentOn(int grid);
 // A late disc counts only once its record is on.
 static bool DiscHere(const BoardDisc& d) { return !d.late || DiscExists(d.grid); }
 static const BoardDisc* DiscForGrid(const BoardDef* def, int grid)
@@ -5569,8 +5712,13 @@ static const BoardDef* IdentifyBoard(void)
         }
         if (def->sig && def->nSig) {
             bool sigOk = true;
-            for (int i = 0; i < def->nSig && sigOk; i++)
-                if (!PieceModelAt(def->sig[i].grid, def->sig[i].model)) sigOk = false;
+            for (int i = 0; i < def->nSig && sigOk; i++) {
+                const char* m = def->sig[i].model;
+                bool one = (m && m[0] == '-' && m[1] == 0)
+                               ? PieceAbsentOn(def->sig[i].grid)
+                               : PieceModelAt(def->sig[i].grid, m);
+                if (!one) sigOk = false;
+            }
             if (!sigOk) continue;
         }
         return def;
@@ -5718,6 +5866,18 @@ static bool PieceModelAt(int grid, const char* model)
         return true;
     }
     return false;
+}
+// True when no piece record stands on `grid`: the grid is empty on this board (used by a
+// signature entry whose model is "-", to tell two boards apart by a grid one of them leaves
+// empty; Chapter 8's Southern Lufenia leaves 2, 11 and 12 empty where Chapter 7's has pieces).
+static bool PieceAbsentOn(int grid)
+{
+    if (!g_host) return false;
+    for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
+        uint32_t rec;
+        if (PieceDef(i, grid, &rec)) return false;
+    }
+    return true;
 }
 // True when the game shows the piece on `grid` used up and nothing live there.
 static bool BoardPieceUsed(int grid)
@@ -14256,7 +14416,7 @@ const Adapter kDissidia012 = {
     "story subtitles, narration, field dialogue, Player Select party order); gateway boards (discs and "
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 3, "
-    "and Chapters 4 and 5 complete); the field (position, gateways with on-foot "
+    "and Chapters 4 through 8 complete); the field (position, gateways with on-foot "
     "routes, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -14279,13 +14439,14 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 82 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 7, plus the Epilogue's first four boards "
+    "pieces, Stigma finishes and banners, and 85 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 8, plus the Epilogue's first four boards "
     "(To a Foreign World, Gateway of Artificial Life, Inherited Memories, Confinement and Flight). Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapters 8-10, and the Epilogue's last four gateways - Gateway of Infernos, Pervasive Sorrow, Solitary Salvation and Edge of Discord, on islands the field ground mesh cannot reach - and the Epilogue ending, its credits and the post-Epilogue unlock screens; Gateway to the Shrine could not be entered), the Teleport Stone's "
+    "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is tabled through its post-Garland field, where "
+    "the game exposes no gateway or Teleport Stone and the chapter does not clear; Chapters 9-10 are locked, and the Epilogue's last four gateways - Gateway of Infernos, Pervasive Sorrow, Solitary Salvation and Edge of Discord, on islands the field ground mesh cannot reach - and the Epilogue ending, its credits and the post-Epilogue unlock screens; Gateway to the Shrine could not be entered), the Teleport Stone's "
     "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
