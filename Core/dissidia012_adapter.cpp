@@ -2176,9 +2176,21 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C7NLWitch19Prima, kPiece13C7NLHero19Prima,
                         kPiece13C7SLGunner19Prima, kPiece13C7SLWitch13Prima,
                         kPiece13C7SLWanderer13Uc, kPiece13C7SLHarlequin13Uc,
-                        kPiece13C7SLLiegeman19Prima };
+                        kPiece13C7SLLiegeman19Prima,
+                        // Scenario 013 Epilogue "Conclusion of the Cycle" (live 2026-12-29):
+                        // To a Foreign World, Gateway of Artificial Life, Inherited Memories and
+                        // Confinement and Flight. The first three share a disc fingerprint with
+                        // the 012 Epilogue's boards (the 012 table's piece prompts were spoken on
+                        // them: e.g. "Fleeting Flash" on the 013 Artificial Life board's chest
+                        // disc 35), so these defs are identified by piece model too and listed
+                        // before the 012 ones.
+                        kPieceEpi13B1Tree18, kPieceEpi13B1Wraith23,
+                        kPieceEpi13B2Reaper24, kPieceEpi13B2Witch28,
+                        kPieceEpi13B3Pt1, kPieceEpi13B3Summoner28, kPieceEpi13B3Wraith38,
+                        kPieceEpi13B4Wraith31, kPieceEpi13B4Girl37, kPieceEpi13B4Wanderer37,
+                        kPieceEpi13B4Warlock41 };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[333] = {
+static const BoardPieceInfo kBoardPieces[344] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3134,6 +3146,31 @@ static const BoardPieceInfo kBoardPieces[333] = {
       "Lv 13. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
     { "Imitation Liegeman", "Imitation Liegeman", "Lv 19. Battle stage: M.S. Prima Vista",
       "Lv 19. Battle stage: M.S. Prima Vista. KP chance: Win within 90 seconds", true },
+    // Scenario 013 Epilogue boards (live 2026-12-29): names, levels and stages are the live
+    // "versus" lines; the KP chance is the gateway panel's ("BRV Break within 60 sec." on
+    // Gateway of Artificial Life, "Win within 90 seconds" on Confinement and Flight).
+    { "Fallacious Tree", "Fallacious Tree", "Lv 18. Battle stage: World of Darkness",
+      "Lv 18. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 23. Battle stage: Empyreal Paradox",
+      "Lv 23. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 24. Battle stage: World of Darkness",
+      "Lv 24. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 28. Battle stage: World of Darkness",
+      "Lv 28. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 24. Battle stage: Crystal World",
+      "Lv 24. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 28. Battle stage: The Rift",
+      "Lv 28. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 38. Battle stage: Ultimecia's Castle",
+      "Lv 38. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 31. Battle stage: Planet's Core",
+      "Lv 31. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 37. Battle stage: Kefka's Tower",
+      "Lv 37. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 37. Battle stage: Old Chaos Shrine",
+      "Lv 37. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 41. Battle stage: Kefka's Tower",
+      "Lv 41. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3819,6 +3856,122 @@ static const BoardDisc kInheritedDiscs[20] = {
     { 55, nullptr, 2, 8, kPieceNone },
 };
 static const BoardDef kInheritedDef = { kInheritedDiscs, 20, 43, 0 };
+// Scenario 013 Epilogue, "Conclusion of the Cycle" (live 2026-12-29, the 100% save's
+// Epilogue card through the party-creation screen). The 013 boards reuse the 012 Epilogue's
+// discs for Gateway of Artificial Life and Inherited Memories with a different piece
+// population, so these four defs match on piece model as well and sit before the 012 ones.
+// 1) To a Foreign World: 18 discs, entry 30 at (-18,0), Stigma 38 at (14,0). Fallacious Tree
+// Lv 18 (World of Darkness) on 33; Counterfeit Wraith Lv23 (Empyreal Paradox) on 46; a third
+// battle piece on 55 was not engaged (kPieceNone); chest on 24; Cloud assist on 26 (a talk
+// piece that blocked its disc); Emblem on 32 (gimick_03); disc 34's piece goes live partway
+// through the board (late). KP chance Win within 90 seconds (guide 2.11.1).
+static const BoardPieceSig kEpi13ForSig[2] = { { 33, "enemy00" }, { 46, "enemy05" } };
+static const BoardDisc kEpi13ForDiscs[18] = {
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceChest },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceEpi13B1Tree18 },
+    { 34, nullptr, -2, 0, kPieceNone, true },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 38, nullptr, 14, 0, kPieceStigma },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 46, nullptr, 6, 4, kPieceEpi13B1Wraith23 },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+};
+static const BoardDef kEpi13ForDef = { kEpi13ForDiscs, 18, 30, 38, kEpi13ForSig, 2 };
+// 2) Gateway of Artificial Life (field gateway panel read live: "Gateway of Artificial Life.
+// KP Chance: BRV Break within 60 sec."): 20 discs, entry 30, Stigma 36. Capricious Reaper
+// Lv24 (World of Darkness; round two Transient Witch Lv24) on 34; Transient Witch Lv28
+// (World of Darkness; round two Phantasmal Harlequin Lv28) on 53; chest on 35 and 52 (500
+// gil each); Emblem on 33 (gimick_04); Kain assist on 44.
+static const BoardPieceSig kEpi13ArtSig[2] = { { 34, "enemy09" }, { 53, "enemy08" } };
+static const BoardDisc kEpi13ArtDiscs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceEpi13B2Reaper24 },
+    { 35, nullptr, 2, 0, kPieceChest },
+    { 36, nullptr, 6, 0, kPieceStigma },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceKain },
+    { 52, nullptr, -10, 8, kPieceChest },
+    { 53, nullptr, -6, 8, kPieceEpi13B2Witch28 },
+    { 61, nullptr, -14, 12, kPieceNone },
+};
+static const BoardDef kEpi13ArtDef = { kEpi13ArtDiscs, 20, 30, 36, kEpi13ArtSig, 2 };
+// 3) Inherited Memories: 20 discs, entry 43 at (-6,4), Stigma 0 at (-18,-12). Party battle
+// (piece pt1) on 1: Phantasmal Harlequin Lv24 (Crystal World) then Imitation Despot Lv24
+// (Pandaemonium); Ephemeral Summoner Lv28 (The Rift) on 13; Counterfeit Wraith Lv38
+// (Ultimecia's Castle) on 35; chest 25 (500 gil); Phoenix Down item on 36 (Item02); Emblems
+// on 2 (gimick_07) and 34 (gimick_01); Kain assist on 44. KP chance Win within 90 seconds.
+static const BoardPieceSig kEpi13InhSig[2] = { { 35, "enemy07" }, { 34, "gimick_01" } };
+static const BoardDisc kEpi13InhDiscs[20] = {
+    { 0, nullptr, -18, -12, kPieceStigma },
+    { 1, nullptr, -14, -12, kPieceEpi13B3Pt1 },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceEpi13B3Summoner28 },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceChest },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceEpi13B3Wraith38 },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceKain },
+    { 55, nullptr, 2, 8, kPieceNone },
+};
+static const BoardDef kEpi13InhDef = { kEpi13InhDiscs, 20, 43, 0, kEpi13InhSig, 2 };
+// 4) Confinement and Flight (field gateway panel read live: "Confinement and Flight. KP
+// Chance: Win within 90 seconds."): 17 discs, entry 30 at (-18,0), Stigma 35 at (2,0).
+// Counterfeit Wraith Lv31 (Planet's Core) on 12 (piece pt1; round two Transient Witch Lv37
+// at Old Chaos Shrine was the lost attempt's opponent); Phantasmal Girl Lv37 (Kefka's Tower)
+// on 32; Fallacious Wanderer Lv37 (Old Chaos Shrine) on 34; Delusory Warlock Lv41 (Kefka's
+// Tower) on 52; chests 24 and 62 (500 gil each); revive item on 2 (Item00); Emblems on 22
+// (gimick_01) and 42 (gimick_02); assist on 14.
+static const BoardDisc kEpi13ConfDiscs[17] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceEpi13B4Wraith31 },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceChest },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceEpi13B4Girl37 },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceEpi13B4Wanderer37 },
+    { 35, nullptr, 2, 0, kPieceStigma },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceEpi13B4Warlock41 },
+    { 62, nullptr, -10, 12, kPieceChest },
+};
+static const BoardDef kEpi13ConfDef = { kEpi13ConfDiscs, 17, 30, 35 };
 // Chapter 7's Gateway of Melting Snows (live 2026-12-26 from the 100% save's Chapter 7
 // replay, which opens directly on this board). 19 discs, entry 20 at (-18,-4), Stigma 35 at
 // (2,0). Imaginary Brawler Lv 4 (Old Chaos Shrine) on 12; Imaginary Brawler Lv 1 (Order's
@@ -5326,7 +5479,7 @@ static const BoardPieceSig kCh7SLSig[] = {
     { 13, "enemy02" }, { 20, "enemy05" }, { 30, "step" }, { 35, "enemy04" },
 };
 static const BoardDef kCh7Sl13Def = { kCh7SL13Discs, 19, 42, -1, kCh7SLSig, 8 };
-static const BoardDef* const kKnownBoards[78] = { &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[82] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -14126,12 +14279,13 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 78 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and Main Scenario 013 through Chapter 7. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "pieces, Stigma finishes and banners, and 82 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and Main Scenario 013 through Chapter 7, plus the Epilogue's first four boards "
+    "(To a Foreign World, Gateway of Artificial Life, Inherited Memories, Confinement and Flight). Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapters 8-10 and the Epilogue; Gateway to the Shrine could not be entered), the Teleport Stone's "
+    "Untold Tale), the rest of Main Scenario 013 (Chapters 8-10, and the Epilogue's last four gateways - Gateway of Infernos, Pervasive Sorrow, Solitary Salvation and Edge of Discord, on islands the field ground mesh cannot reach - and the Epilogue ending, its credits and the post-Epilogue unlock screens; Gateway to the Shrine could not be entered), the Teleport Stone's "
     "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "
     "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
     "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "

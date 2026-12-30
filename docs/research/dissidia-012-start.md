@@ -23075,3 +23075,52 @@ is a story in progress. Continue" with "Continue this story? Chapter 8 - Trust, 
 Volcano Ring - Gulg. Yes". Chapters 9 and 10 are therefore still locked and were not
 walked; their findings-log sections are explicit scoped negatives, and no labels were
 invented.
+
+## Addendum 169: Main Scenario 013 Epilogue "Conclusion of the Cycle" - party creation, opening scene and the first four boards walked live (To a Foreign World, Gateway of Artificial Life, Inherited Memories, Confinement and Flight); last four gateways, ending and unlocks NOT reached (scoped negative) (t_bdf00a4b)
+
+Date: 2026-12-29. Full log: docs/research/dissidia012-scenario013-epilogue-findings.md.
+
+A. WALKED LIVE from the 100% save (Story Mode -> The Final Battle 2 of 4 -> Epilogue card ->
+Player Select): the 013 party-creation screen (state 0x131 with an empty roster: phase word
+block+0x3404 2 slot list / 3-4 character grid, cursor +0x3A78 = slot or 5 OK, grid cursor
++0x434C row and +0x4348 column+2, mode +0x3A80/+0x3A98 4 on the empty screen and while the
+grid is open; tiles 0-9 are character ids 1,3,...,19; tiles 10/11 are "One slot random" and
+"Reset highlighted slot"; help is pak table 10 line 104); the 33-line opening scene; and boards
+1) To a Foreign World (18 discs, entry 30, Stigma 38, Exdeath Lv 26), 2) Gateway of Artificial
+Life (20 discs, entry 30, Stigma 36, Kefka Lv 32), 3) Inherited Memories (20 discs, entry 43,
+Stigma 0, Kuja Lv 33, with the post-Kuja chapter-ending scene), 4) Confinement and Flight
+(17 discs, entry 30, Stigma 35, Jecht Lv 38, with the Tidus/Jecht scenes), each through every
+piece, battle (incl. the party piece pt1 on b3 and b4, a defeat/Retry on b4 disc 34), chest,
+item, Emblem, assist, boss pre/post scenes, gateway exit and field dialogue.
+
+B. DEFECTS FIXED (commit on main, host suite 3518 passed, live-verified on the four saved
+boards): (1) the 012 Epilogue board tables share the disc fingerprint of 013 Gateway of
+Artificial Life (kArtLifeDef) and 013 Inherited Memories (kInheritedDef) and spoke 012 piece
+prompts on the 013 boards (e.g. "Fleeting Flash" on the 013 chest disc 35, "Idle Sky Pirate
+and Phantasmal Harlequin and Delusory Dragoon" where the 013 piece is Counterfeit Wraith
+Lv 38) - four 013 defs (kEpi13ForDef, kEpi13ArtDef, kEpi13InhDef, kEpi13ConfDef, the middle
+two matched by piece-model sigs) now sit before the 012 defs, 78 -> 82 boards; (2) the board
+mode word passes through 0xa for one frame when a battle piece is engaged on the 013 Epilogue
+boards, so "Gateway cleared. Cross to exit." was spoken at every battle - now requires 0xa
+for 12 frames; (3) the party-creation screen was silent - now spoken (section 1 above).
+
+C. NOT REACHED - SCOPED NEGATIVE. After Confinement and Flight the gate manager (0x095D7410)
+holds eight open gateways: keys 115-118 at point indices 9-12 (the main path: Gateway of
+Infernos, Pervasive Sorrow, Solitary Salvation, Edge of Discord, at (-180.889,-150.49),
+(-182.811,-182.071), (-166.444,-213.077), (-168.1,-237.237)) and keys 119-122 at 3,4,5,1 (the
+blue optional Recurring Tragedy, Lost Innocence, Wails, Sullen Eyes). The four main-path
+points are on four separate 0x2D ground components east of the mainland (201 and 79 cells for
+points 9 and 12; nearest mainland cells 23.7/10.7/22.3/12.4 away). Searched and negative:
+the gap has no ground faces or bridge (only kinds 13/12); walking stops at "Wall ahead./Cliff
+ahead." at every nearest approach and no drop/jump crosses; the only jump pair
+POS/OBB_jump_gate07_06 (0x095E7744/0x095E7780) does nothing at either end (Cross dashes,
+Triangle opens Customization, exact-anchor and 5-unit ring tested); the only crystals
+P_kaname_01/02 (0x092270C0/0x092273C0) would not break under 30+ Circle presses and dash
+attacks at 8 headings (frame diff shows animation only; instance bytes unchanged); no
+Teleport Stone (kind 5 model 1430) exists on the map (models 1435/1427 only: moogles); an
+east-coast interactive scan found only talk prompts. The red-arc quickmove visible from the
+Confinement archway is the kaname_01 <-> kaname_02 line on the west side, both anchors inside
+the mainland component. Therefore the last four gateways (Golbez Lv 39, The Emperor Lv 45,
+Garland Lv 48, Chaos Lv 44 x3 floors), the Epilogue ending scenes, the credits, the 013
+completion state, any Reports unlock and the PP Catalog "Confessions of the Creator" unlock
+were NOT observed; the adapter help text now lists them as not read yet.
