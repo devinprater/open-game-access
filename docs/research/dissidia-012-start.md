@@ -23752,3 +23752,143 @@ Scoped negatives: Gateway of Sullen Eyes (key 102) panel read but its board not 
 Chapter 9's first board not tabled; the rest of Chapter 9 and all of Chapter 10 not walked.
 The 9-spot fan and the west-side probes are negatives for the kaname_01 boulder only with
 Zidane at those spots (addendum 174's west-side probes measured the same thing).
+
+## Addendum 177 — Main Scenario 013 Chapter 9 "A Treasure Hunt" walked live: the opening board, Confinement and Flight, Gateway of Sullen Eyes (repeatable), Inherited Memories and Golbez; the Teleport Stone after the boss is not found (live 2026-12-30, t_71a479b0)
+
+A. CHAPTER 9 OPENING (fresh boot -> Story Mode -> The Final Battle -> Chapter 9 row). Card
+"Chapter 9 - A Treasure Hunt, 10 of 12. Bartz Klauser, Lv 100. Difficulty: 4 of 5."; play box
+"Chapter 9 - A Treasure Hunt. Bartz Klauser, Lv 100. [Bonus Line: Lv 2] Play this story? Yes";
+opening captions ("After giving Squall his good-luck charm, Bartz was traveling together with
+Zidane." / "But he is caught in an enemy trap and transported deep inside their lair." / "What
+is happening to Bartz is a tale woven by a feather of fortune..."), the opening dialogue ("Let's
+see... Where am I?" / "Maybe I'll figure that out once I get outta this gateway."), the tips
+("Bartz combines the skills of other characters to create his own attacks." / "His attacks have
+additional effects. Remember this while setting his items and abilities." / "The character in
+your control has changed. Check equipment in the customization menu."), and the narration
+("Bartz, the adventurer, travels the world like a free-spirited wind." / "He was in the midst of
+a friendly race with Zidane to see who could get his crystal first―" / "but he was caught in a
+trap and transported alone to an enemy stronghold." / "A new adventure begins for the mimic
+warrior...") plus the tip "Everyone's skills are gonna come in handy!".
+
+B. CHAPTER 9's OPENING BOARD (tabled kCh9First13Def; the GameFAQs/Fandom guides name it Gateway
+of Infernos). Live from the chapter opening: 17 discs [3,4,5,10,11,12,13,14,15,16,23,24,32,33,34,
+35,45], entry 4 at (-2,-12), Stigma-finish 10 at (-18,-8) (type 7 "step"). Pieces: Ephemeral
+Summoner Lv 13 Kefka's Tower (11, enemy02; HP 1296, CP 344, Bravery 113, Attack 45, Defense 17,
+Luck 16, Ice Rod 1 of 3); Fleeting Flash Lv 7 Orphan's Cradle (13, enemy01; HP 1364, CP 337,
+Bravery 130, Attack 16, Defense 18, Luck 13, Cursed Ring 1/1 Defense -50%); Fallacious Wanderer
+Lv 7 Kefka's Tower (15, enemy00; HP 1364, CP 356, Bravery 130, Attack 17, Defense 18, Luck 13,
+Cursed Ring 1/1 Defense -50%); Emblems on 12 (gimick_01) and 23 (gimick_02), named live. The
+board has no gateway panel: its top-left banner reads "KP Win within 90 seconds" (screenshot of
+an Engaged prompt and the board, KP counter showing), and on entry the Bonus Line banner
+"Bonus Line applied: Initial KP is now -98 KP!" appears. Before the table the board fell to the
+generic fallback ("On disc 4. Left: disc 3, empty...", prompts silent). The Stigma on 10 plays
+the Chaos-side scene (Kefka, Sephiroth and Exdeath; Bartz hides: "No doubt paradise is within
+our grasp. What matters is afterwards." .. "I'll tell one of the destroyers where the insect
+went in exchange for the crystal." / "Exdeath would be the most suitable choice."), "Level
+finished." and Bartz's field lines ("Whew! That was close! Looks like they're not coming after
+me." / "But, man, what a sight. So this is where Chaos lives, huh..." / "―This isn't the time
+for sightseeing! I've gotta find a gateway I can enter."), landing on the Chaos Shrine field
+(map 07) at (-179, -150).
+
+C. THE CHAOS SHRINE FIELD, Chapter 9's gate set (live). Gate manager 0x095D7410, n=81, points
+0x095E46C0 (16: POS_gate07_00..12, POS_kaname_01 (-341.5,-271.5), POS_kaname_02 (-341.4,-219.9),
+POS_jump_gate07_06 (-199.5,-270.7)). CHAPTER 9 USES DIFFERENT KEYS FROM CHAPTER 8 ON THE SAME
+ANCHORS: key 70 = POS_gate07_07 (-222.0,-193.5) "Confinement and Flight"; key 71 = POS_gate07_00
+(-301.47,-322.51) "Inherited Memories"; key 74 = POS_gate07_05 (-249.10,-256.75) "Gateway of
+Sullen Eyes" (listed TWICE, entries 4 and 8, hence two identical Guide rows). The rails are the
+same CUR_grind network: island 8's west slope (-194.9,-154.4) Triangle -> mainland
+(-210.5,-153.6); on foot the mesh reaches all three gateways. On foot to a gateway: the walk
+stalls at ("Wall ahead.") ~2-14 units short and a Cross dash covers the rest; the gateway panel
+speaks when the trigger zone is entered ("Gateway of Sullen Eyes. KP Chance: Win within 90
+seconds. Rules: Enabled. Skills: Enabled."), and Cross inside the zone enters the board.
+
+D. CONFINEMENT AND FLIGHT (tabled kCh9Conf13Def). Field panel "Confinement and Flight. KP Chance:
+BRV Break within 60 sec. Rules: Enabled. Skills: Enabled.". 16 discs [2,12,13,21,22,24,30,31,32,
+33,34,35,41,42,52,62], entry 30 at (-18,0), Stigma 35 at (2,0) — the Epilogue's board of the
+same name (kEpi13ConfDef) has 17 discs (it also carries 14), so the two are told apart by the
+disc set alone; kCh9Conf13Def is listed first. Pieces: Imaginary Champion Lv 13 Crystal Tower
+(12, pt1; HP 1065, CP 344, Bravery 190, Attack 46, Defense 14, Luck 16, Uchigatana 1 of 3) —
+round two Fallacious Tree Lv 13 Dream's End (HP 1065, CP 362, Bravery 165, Attack 47, Defense
+16, Luck 16, Claymore 1 of 3); Imaginary Brawler Lv 7 Kefka's Tower (32, enemy00; HP 1364, CP
+337, Bravery 130, Attack 15, Defense 18, Luck 13, Cursed Ring 1/1 Defense -50%); Fallacious
+Tree Lv 7 Dream's End (34, enemy01; HP 1364, CP 356, Bravery 130, Attack 17, Defense 20, Luck
+13, Cursed Ring 1/1 Defense -50%); Delusory Knight Lv 13 Orphan's Cradle (52, enemy02; HP 53,
+CP 344, Bravery 801, Attack 22, Defense 17, Luck 16, Cracked Shield 1 of 3 — the status line
+switches "Foe Dark Knight form" / "Foe Paladin form", one attempt lost before a win); chests 13
+and 24 (500 gil each); Emblems on 22 (gimick_01) and 42 (gimick_02); the Stigma on 35 plays
+Exdeath's scene ("Mwa-hahahaha! It seems the worm has finally slunk in." / "Exdeath! Sorry, but
+I haven't got time to deal with you now." .. "Here's a nice souvenir..." / "My! You're the
+consummate actor." .. "With this, we should both be on the way to getting what we want.",
+"Level finished.", "One mouse tricked by a piece of acting not even worthy of an entracte..." ..
+"The heart that believes that to be real is one to be cherished, perhaps―" / "But things cannot
+be left as is...") and Bartz's field lines ("Yes! My crystal! I didn't think I could get it so
+fast." / "I'd better get a move on. Can't wait to show this off to Zidane!"). Scoped negative:
+chest 62 (past disc 52, before the Stigma) was reached but not opened (the walker does not open
+a chest it only stands on).
+
+E. GATEWAY OF SULLEN EYES (tabled kCh9Sl13Def; the guides mark it Repeatable). Field panel
+"Gateway of Sullen Eyes. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled.".
+21 discs [1,3,6,11,12,13,15,16,20,21,22,23,24,25,31,32,33,35,36,43,46], entry 20 at (-18,-4),
+Stigma 1 at (-14,-12). Pieces: Fallacious Tree Lv 7 Planet's Core (13, enemy03; HP 1364, CP 356,
+Bravery 130, Attack 17, Defense 20, Luck 13, Cursed Ring 1/1 Defense -50%); Phantasmal Girl Lv
+13 Crystal Tower (25, enemy04; HP 1065, CP 344, Bravery 139, Attack 46, Defense 17, Luck 16,
+Diamond Bell 1 of 3); Delusory Warlock Lv 7 Pandaemonium (31, enemy01; HP 1364, CP 337, Bravery
+130, Attack 17, Defense 19, Luck 13, Cursed Ring 1/1 Defense -50%); Imaginary Soldier Lv 13
+Pandaemonium (33, pt1; HP 53, CP 344, Bravery 879, Attack 23, Defense 17, Luck 16, Cracked
+Shield 1 of 3) — round two Imitation Liegeman Lv 13 Crystal Tower (HP 53, CP 344, Bravery 879,
+Attack 24, Defense 17, Luck 16, Cracked Shield 1 of 3; "Physical Shield activated!" and EX Mode;
+SIX attempts lost in a row to it: the walker's HP attacks are blocked by the shield and it never
+wins that round); Emblems on 12 (gimick_01), 23 (gimick_03), 24 (gimick_04) and 32 (gimick_02);
+chest 43 (behind the un-won disc 33, not opened). The Stigma on 1 finished the level and returned
+to the field at the gateway, which stays open ("Repeatable"). Because this board was walked
+before its table existed, its prompts were generic; the table is live-verified from the board's
+records. SCOPE of that: the piece records, disc set and geometry are the live reads; the
+synthesized prompts were not replayed before the commit.
+
+F. INHERITED MEMORIES (tabled kCh9IM13Def). Field panel "Inherited Memories. KP Chance: Win
+within 90 seconds. Rules: Enabled. Skills: Enabled."; pre-gateway scene ("I've got a crystal, so
+now all I have to do is get out of here." inside the arrival line). 20 discs [0,1,2,4,12,13,14,
+21,22,23,25,31,32,33,34,35,36,43,44,55], entry 43 at (-6,4), finish piece 0 (type 4 "step",
+the "???" piece) at (-18,-12) — the same disc set and geometry as Chapter 8's Inherited Memories
+(kCh8IM13Def) and the Epilogue's (kEpi13InhDef); its model signature (pt1 on 1, enemy05 on 12,
+Item01 on 13, enemy09 on 21, gimick_04 on 22, gimick_03 on 23, enemy06 on 32) separates it and
+the defs are ordered kCh9IM13Def, kCh8IM13Def, kEpi13InhDef. Pieces: Capricious Reaper Lv 12
+Lunar Subterrane (1, pt1; HP 1667, CP 343, Bravery 159, Attack 21, Defense 23, Luck 16, Cursed
+Ring 1/1 Defense -50%) — round two Fallacious Tree Lv 17 Sky Fortress Bahamut (HP 1308, CP 366,
+Bravery 217, Attack 52, Defense 22, Luck 18, Golden Staff 1 of 3); Capricious Thief Lv 12
+Pandaemonium - Top Floor (12, enemy05; HP 1667, CP 343, Bravery 159, Attack 20, Defense 22, Luck
+16, Cursed Ring 1/1 Defense -50%); Fallacious Wanderer Lv 17 Pandaemonium - Top Floor (21,
+enemy09; HP 1040, CP 366, Bravery 247, Attack 52, Defense 20, Luck 18, Musk Stick 1 of 3);
+Imitation Liegeman Lv 17 Sky Fortress Bahamut (32, enemy06; HP 1308, CP 349, Bravery 217, Attack
+53, Defense 21, Luck 18, Golden Staff 1 of 3); item on 13 (picked up on stepping, text not read);
+Emblems on 22 (gimick_04) and 23 (gimick_03); Kain assist on 44. The finish piece on 0 is the
+boss: pre-battle scene ("The purity of a heart that only sees things as they are on the surface"
+/ "can also turn poisonous!" .. "How can you not see through false radiance?" / "I'm not givin'
+this to you no matter what you say!"), "Bartz, level 100, versus Golbez, level 20. Stage: Lunar
+Subterrane." / Opponent Info Golbez Lv 20, HP 3101, CP 353, Bravery 257, Attack 39, Defense 34,
+Luck 20, Iron Sword 1 of 3 — beaten (with a retry offer after one lost attempt); then the
+post-battle scene ("Do not look outward for the light." / "Who are you, anyway?" / "A light
+approaches." / "I'm outta here!" .. "My ambition exceeds your petty plots. What I desire is...a
+true ending."), "Gateway cleared. Cross to exit." / "Exited the gateway.", and Bartz on the field
+at (-301,-321): "I don't know why, but I must be lucky. I still have my crystal with me." /
+"Time to head on back to where everyone's waiting! Where's the Teleport Stone?".
+
+G. THE TELEPORT STONE AFTER THE BOSS: NOT FOUND (scoped negative, investigation in progress).
+The published story says Bartz finds the Teleport Stone back to the mainland and warps to a
+gateway where Zidane and Squall wait, then returns to the Land of Discord for the Exdeath fight
+and his Crystal. On this field the gate manager now holds gate 71 spent (state 5), gate 70 spent
+(key -1) and gate 74 still open (the repeatable Sullen Eyes gateway, listed twice), and the pint
+list (146 records) holds NO kind-5 model 1430 record (the Chapter 6 stone's model) — only model
+1427 at (-210,-102) and model 1435 at (-232,-174), (-284,-146), (-262,-175). No kind-5 record
+carries the stone's +0x1a = 0 pattern (Chapter 6's stone at (360,361) reads +0x1a 0, +0x20 404).
+Whether the stone is one of the 1427/1435 records, spawns under a condition, or lives in another
+structure was not settled this session; the chapter ending stays unwalked behind it.
+
+H. ADAPTER AND TESTS (commit on main). kCh9First13Def, kCh9Conf13Def, kCh9Sl13Def, kCh9IM13Def
+added with 15 new pieces (kPiece13C9B1*, kPiece13C9Conf*, kPiece13C9Sl*, kPiece13C9IM*);
+kKnownBoards 95 -> 98, kBoardPieces 399 -> 414. Host tests: each board's entry line, its prompts
+(stigma, chests, pt1 two-round names, finish "???" piece), used-piece re-entry and a fall-through
+for the shared-set boards (Confinement with 14 present -> kEpi13ConfDef; Inherited Memories with
+Chapter 8's layout -> kCh8IM13Def; Sullen Eyes with a changed model -> generic refusal).
+dissidia012 adapter test 3724 passed, 0 failed; test-strength floor 2737 -> 2743; coverage and
+notes strings updated (98 boards, Chapter 9 walked through Inherited Memories, stone not found).

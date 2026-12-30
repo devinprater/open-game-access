@@ -2242,9 +2242,25 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C8GWWitch24Wod,
                         kPiece13C8IMWraith18Empyreal, kPiece13C8IMReaper14Empyreal,
                         kPiece13C8IMTree18Empyreal, kPiece13C8IMKnight14Crystal,
-                        kPiece13C8IMFlash18Crystal };
+                        kPiece13C8IMFlash18Crystal,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt" first board (live
+                        // 2026-12-30, from the chapter opening).
+                        kPiece13C9B1Summoner13Kefka, kPiece13C9B1Flash7Orphan,
+                        kPiece13C9B1Wanderer7Kefka,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt": Confinement and Flight
+                        // (live 2026-12-30).
+                        kPiece13C9ConfChampion13Crystal, kPiece13C9ConfBrawler7Kefka,
+                        kPiece13C9ConfTree7Dreams, kPiece13C9ConfKnight13Orphan,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of Sullen Eyes
+                        // (live 2026-12-30).
+                        kPiece13C9SlTree7Planet, kPiece13C9SlGirl13Crystal,
+                        kPiece13C9SlWarlock7Pand, kPiece13C9SlSoldier13Pand,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt": Inherited Memories
+                        // (live 2026-12-30).
+                        kPiece13C9IMReaper12Lunar, kPiece13C9IMThief12PandTop,
+                        kPiece13C9IMWanderer17PandTop, kPiece13C9IMLiegeman17Bahamut };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[399] = {
+static const BoardPieceInfo kBoardPieces[414] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3371,6 +3387,54 @@ static const BoardPieceInfo kBoardPieces[399] = {
       "Lv 14. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
     { "Fleeting Flash", "Fleeting Flash", "Lv 18. Battle stage: Crystal World",
       "Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt" first board (live 2026-12-30): the board
+    // entered from the chapter opening has no gateway panel; its top-left banner reads "KP Win
+    // within 90 seconds" and on entry a Bonus Line banner ("Bonus Line applied: Initial KP is
+    // now -98 KP!"). Ephemeral Summoner Lv 13 (Kefka's Tower) on 11, Fleeting Flash Lv 7
+    // (Orphan's Cradle) on 13, Fallacious Wanderer Lv 7 (Kefka's Tower) on 15.
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 13. Battle stage: Kefka's Tower",
+      "Lv 13. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 7. Battle stage: Orphan's Cradle",
+      "Lv 7. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 7. Battle stage: Kefka's Tower",
+      "Lv 7. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt": Confinement and Flight (live 2026-12-30,
+    // field panel "Confinement and Flight. KP Chance: BRV Break within 60 sec."). The piece on
+    // 12 is a two-round party battle (pt1): Imaginary Champion Lv 13 (Crystal Tower), then
+    // Fallacious Tree Lv 13 (Dream's End); the prompt names the first form, as the game does.
+    { "Imaginary Champion", "Imaginary Champion", "Lv 13. Battle stage: Crystal Tower",
+      "Lv 13. Battle stage: Crystal Tower. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 7. Battle stage: Kefka's Tower",
+      "Lv 7. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 sec", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 7. Battle stage: Dream's End",
+      "Lv 7. Battle stage: Dream's End. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 13. Battle stage: Orphan's Cradle",
+      "Lv 13. Battle stage: Orphan's Cradle. KP chance: BRV Break within 60 sec", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of Sullen Eyes (live 2026-12-30,
+    // field panel "Gateway of Sullen Eyes. KP Chance: Win within 90 seconds."). The piece on 33
+    // is a two-round party battle (pt1): Imaginary Soldier Lv 13 (Pandaemonium), then Imitation
+    // Liegeman Lv 13 (Crystal Tower; HP 53, CP 344, Bravery 879, Attack 24, Defense 17, Luck 16,
+    // Cracked Shield 1 of 3 — not won in the walk, scoped negative).
+    { "Fallacious Tree", "Fallacious Tree", "Lv 7. Battle stage: Planet's Core",
+      "Lv 7. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 13. Battle stage: Crystal Tower",
+      "Lv 13. Battle stage: Crystal Tower. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 7. Battle stage: Pandaemonium",
+      "Lv 7. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 13. Battle stage: Pandaemonium",
+      "Lv 13. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt": Inherited Memories (live 2026-12-30, field
+    // panel "Inherited Memories. KP Chance: Win within 90 seconds."). The piece on 1 is a
+    // two-round party battle (pt1): Capricious Reaper Lv 12 (Lunar Subterrane), then Fallacious
+    // Tree Lv 17 (Sky Fortress Bahamut).
+    { "Capricious Reaper", "Capricious Reaper", "Lv 12. Battle stage: Lunar Subterrane",
+      "Lv 12. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 12. Battle stage: Pandaemonium - Top Floor",
+      "Lv 12. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 17. Battle stage: Pandaemonium - Top Floor",
+      "Lv 17. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 17. Battle stage: Sky Fortress Bahamut",
+      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -6156,7 +6220,157 @@ static const BoardPieceSig kCh8IM13Sig[] = {
     { 23, "enemy10" }, { 32, "enemy06" }, { 33, "gimick_02" },
 };
 static const BoardDef kCh8IM13Def = { kCh8IM13Discs, 20, 43, 0, kCh8IM13Sig, 7 };
-static const BoardDef* const kKnownBoards[94] = { &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+// Main Scenario 013 Chapter 9 "A Treasure Hunt" first board (live 2026-12-30, from the chapter
+// opening): 17 discs, entry 4 at (-2,-12), Stigma 10 at (-18,-8). Ephemeral Summoner Lv 13
+// (Kefka's Tower) on 11; Fleeting Flash Lv 7 (Orphan's Cradle) on 13; Fallacious Wanderer Lv 7
+// (Kefka's Tower) on 15; Emblems on 12 (gimick_01) and 23 (gimick_02), named live; the Stigma
+// on 10 plays the Chaos-side scene (Kefka, Sephiroth and Exdeath; Bartz hides) and drops Bartz
+// on the Chaos Shrine field. No known table matched it before: arrival read "disc 3, empty"
+// and the piece prompts were silent. The banner "KP Win within 90 seconds" is from the live
+// board screenshot (the top-left panel shows KP count plus that line).
+static const BoardDisc kCh9First13Discs[17] = {
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceStigma },
+    { 11, nullptr, -14, -8, kPiece13C9B1Summoner13Kefka },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C9B1Flash7Orphan },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13C9B1Wanderer7Kefka },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+};
+static const BoardPieceSig kCh9First13Sig[] = {
+    { 11, "enemy02" }, { 12, "gimick_01" }, { 13, "enemy01" }, { 15, "enemy00" },
+    { 23, "gimick_02" },
+};
+static const BoardDef kCh9First13Def = { kCh9First13Discs, 17, 4, 10, kCh9First13Sig, 5 };
+// Main Scenario 013 Chapter 9 "A Treasure Hunt": Confinement and Flight (live 2026-12-30, the
+// field gateway panel read "Confinement and Flight. KP Chance: BRV Break within 60 sec. Rules:
+// Enabled. Skills: Enabled."). 16 discs, entry 30 at (-18,0), Stigma 35 at (2,0). The Epilogue's
+// Confinement and Flight (kEpi13ConfDef) has 17 discs (it also carries 14), so this one is a
+// distinct board by disc set and is listed before it. Imaginary Champion Lv 13 (Crystal Tower)
+// on 12 (piece pt1, two rounds: round two Fallacious Tree Lv 13, Dream's End); Imaginary
+// Brawler Lv 7 (Kefka's Tower) on 32; Fallacious Tree Lv 7 (Dream's End) on 34; Delusory Knight
+// Lv 13 (Orphan's Cradle; HP 53, CP 344, Bravery 801, Attack 22, Defense 17, Luck 16, Cracked
+// Shield 1 of 3; the status line switches between "Foe Dark Knight form" and "Foe Paladin
+// form", and one attempt was lost before a win) on 52; chests 13 and 24 (500 gil each) and 62
+// (ahead of the Stigma, not opened in the walk — scoped negative); Emblems on 22 (gimick_01)
+// and 42 (gimick_02), named live. The Stigma on 35 plays Exdeath's scene ("Mwa-hahahaha! It
+// seems the worm has finally slunk in." .. "One mouse tricked by a piece of acting not even
+// worthy of an entracte...") and drops Bartz back on the field ("Yes! My crystal! I didn't
+// think I could get it so fast." / "I'd better get a move on. Can't wait to show this off to
+// Zidane!").
+static const BoardDisc kCh9Conf13Discs[16] = {
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13C9ConfChampion13Crystal },
+    { 13, nullptr, -6, -8, kPieceChest },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceChest },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C9ConfBrawler7Kefka },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13C9ConfTree7Dreams },
+    { 35, nullptr, 2, 0, kPieceStigma },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPiece13C9ConfKnight13Orphan },
+    { 62, nullptr, -10, 12, kPieceChest },
+};
+static const BoardPieceSig kCh9Conf13Sig[] = {
+    { 12, "pt1" }, { 13, "tbox02" }, { 22, "gimick_01" }, { 32, "enemy00" },
+    { 34, "enemy01" }, { 42, "gimick_02" }, { 52, "enemy02" },
+};
+static const BoardDef kCh9Conf13Def = { kCh9Conf13Discs, 16, 30, 35, kCh9Conf13Sig, 7 };
+// Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of Sullen Eyes (live 2026-12-30, the
+// field panel read "Gateway of Sullen Eyes. KP Chance: Win within 90 seconds. Rules: Enabled.
+// Skills: Enabled."). 21 discs, entry 20 at (-18,-4), Stigma 1 at (-14,-12). Fallacious Tree
+// Lv 7 (Planet's Core) on 13; Phantasmal Girl Lv 13 (Crystal Tower) on 25; Delusory Warlock Lv
+// 7 (Pandaemonium) on 31; Imaginary Soldier Lv 13 (Pandaemonium) on 33 (piece pt1, two rounds:
+// round two Imitation Liegeman Lv 13, Crystal Tower — lost in the walk, scoped negative);
+// Emblems on 12 (gimick_01), 23 (gimick_03), 24 (gimick_04) and 32 (gimick_02), named live;
+// chest 43 (behind the un-won disc 33, not opened — scoped negative); the Stigma on 1 finishes
+// the level. This board was walked before the table existed, so its prompts were generic then;
+// the table is live-verified from the board's records, not from replayed spoken prompts.
+static const BoardDisc kCh9Sl13Discs[21] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 6, nullptr, 6, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C9SlTree7Planet },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPiece13C9SlGirl13Crystal },
+    { 31, nullptr, -14, 0, kPiece13C9SlWarlock7Pand },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPiece13C9SlSoldier13Pand },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceChest },
+    { 46, nullptr, 6, 4, kPieceNone },
+};
+static const BoardPieceSig kCh9Sl13Sig[] = {
+    { 1, "step" }, { 12, "gimick_01" }, { 13, "enemy03" }, { 23, "gimick_03" },
+    { 24, "gimick_04" }, { 25, "enemy04" }, { 31, "enemy01" }, { 32, "gimick_02" },
+    { 33, "enemy02" }, { 43, "tbox01" },
+};
+static const BoardDef kCh9Sl13Def = { kCh9Sl13Discs, 21, 20, 1, kCh9Sl13Sig, 10 };
+// Main Scenario 013 Chapter 9 "A Treasure Hunt": Inherited Memories (live 2026-12-30, field
+// panel "Inherited Memories. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled.";
+// the finish piece on 0 is the "???" party's boss, engaged as an unnamed finish). 20 discs,
+// entry 43 at (-6,4), finish piece 0 (type 4, "step") at (-18,-12) — the same disc set and
+// geometry as Chapter 8's Inherited Memories (kCh8IM13Def) and the Epilogue's (kEpi13InhDef),
+// so this def sits before both and its signature separates the three: Chapter 9's has a party
+// battle (pt1) on 1, enemies on 12, 21 and 32, and an item on 13, where Chapter 8's has its
+// enemies on 4, 12, 21, 23 and 32. Capricious Reaper Lv 12 (Lunar Subterrane) on 1 (piece pt1;
+// round two Fallacious Tree Lv 17, Sky Fortress Bahamut); Capricious Thief Lv 12 (Pandaemonium
+// - Top Floor) on 12; Fallacious Wanderer Lv 17 (Pandaemonium - Top Floor) on 21; Imitation
+// Liegeman Lv 17 (Sky Fortress Bahamut) on 32; item on 13 (picked up on stepping; its text was
+// not spoken by the generic walk — scoped negative); Emblems on 22 (gimick_04) and 23
+// (gimick_03), named live; Kain assist on 44.
+static const BoardDisc kCh9IM13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceUnknown },
+    { 1, nullptr, -14, -12, kPiece13C9IMReaper12Lunar },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 12, nullptr, -10, -8, kPiece13C9IMThief12PandTop },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPiece13C9IMWanderer17PandTop },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C9IMLiegeman17Bahamut },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceKain },
+    { 55, nullptr, 2, 8, kPieceNone },
+};
+static const BoardPieceSig kCh9IM13Sig[] = {
+    { 1, "pt1" }, { 12, "enemy05" }, { 13, "Item01" }, { 21, "enemy09" },
+    { 22, "gimick_04" }, { 23, "gimick_03" }, { 32, "enemy06" },
+};
+static const BoardDef kCh9IM13Def = { kCh9IM13Discs, 20, 43, 0, kCh9IM13Sig, 7 };
+static const BoardDef* const kKnownBoards[98] = { &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -14980,10 +15194,11 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 94 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 98 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 8 (Chapter 8's Gateway to "
     "a Micro Desert, Gateway of Trials, the Chapter 8 Southern Lufenia Gateway, Ryukahn Gateway, Gateway of "
-    "the Great Will and Inherited Memories), and the Epilogue's ten boards (To a Foreign World, Gateway of Artificial Life, Inherited "
+    "the Great Will and Inherited Memories), Chapter 9's opening gateway board and its Confinement and "
+    "Flight, Gateway of Sullen Eyes (repeatable) and Inherited Memories, and the Epilogue's ten boards (To a Foreign World, Gateway of Artificial Life, Inherited "
     "Memories, Confinement and Flight, Gateway of Infernos, Pervasive Sorrow, Solitary Salvation, and Edge of "
     "Discord's three floors). The Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
@@ -14994,9 +15209,10 @@ const Adapter kDissidia012 = {
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
     "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
-    "and clear, and a fresh boot lists Chapter 9 - A Treasure Hunt unlocked; Chapter 9 is started through its "
-    "chapter card, play box, opening captions and narration to its first board, which is not tabled yet, and "
-    "Chapter 10 is still locked; the chapter's Gateway of Sullen Eyes is not walked; the Epilogue's "
+    "and clear, and a fresh boot lists Chapter 9 - A Treasure Hunt unlocked; Chapter 9 is walked through its "
+    "opening board, Confinement and Flight and Gateway of Sullen Eyes to its Inherited Memories board and the "
+    "Golbez boss, and after the boss the field line says Bartz still needs the Teleport Stone, which was not "
+    "found; Chapter 10 is still locked; the Epilogue's "
     "credits read only the ending's last subtitle (the credits text itself is not read; Start then Skip Cutscene "
     "leaves them), no cleared marker is read for the Epilogue card after the clear, re-entering the completed "
     "Epilogue card from the save was not walked, and the PP Catalog's Confessions of the Creator auto-unlock "
