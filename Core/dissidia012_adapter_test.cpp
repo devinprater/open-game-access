@@ -4106,6 +4106,139 @@ int main(){
     ram[0x095cd0c0]=6; a->on_frame();
     leave();
   }
+  // Main Scenario 013 Epilogue "Conclusion of the Cycle" boards (live 2026-12-29; addendum
+  // 169): To a Foreign World (18 discs, entry 30, Stigma 38, late disc 34), Gateway of
+  // Artificial Life and Inherited Memories (same disc fingerprints as the 012 Epilogue's
+  // boards, so identified by piece models and listed before them) and Confinement and Flight
+  // (17 discs, entry 30, Stigma 35, no twin).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto quiet=[&](int g,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; size_t n0=said.size(); a->on_frame(); CHECK(said.size()==n0,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    // To a Foreign World: entry 30 at (-18,0), Stigma 38 at (14,0), disc 34 late.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {4,24,26,30,31,32,33,35,36,37,38,43,46,52,53,55,64}) ram[0x08b82a30+8*g]=1;
+    pos(4,0xC0000000u,0xC1400000u); pos(24,0xC0000000u,0xC0800000u); pos(26,0x40C00000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0); pos(37,0x41200000u,0);
+    pos(38,0x41600000u,0); pos(43,0xC0C00000u,0x40800000u); pos(46,0x40C00000u,0x40800000u);
+    pos(52,0xC1200000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u); pos(55,0x40000000u,0x41000000u);
+    pos(64,0xC0000000u,0x41400000u);
+    model(0,3,33,"enemy00"); model(1,3,46,"enemy05"); model(2,6,24,"tbox03"); model(3,7,38,"step");
+    clear(4);
+    enter(30,"On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 epi foreign entry");
+    prompt(33,"Fallacious Tree \u2014 Lv 18. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi foreign tree18");
+    prompt(46,"Counterfeit Wraith \u2014 Lv 23. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi foreign wraith23");
+    prompt(24,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi foreign chest");
+    prompt(38,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 epi foreign stigma");
+    // Disc 34 is late: not on the board until its record turns on.
+    arrive(35,"On disc 35. Left: nothing. Right: disc 36, empty. Up: nothing. Down: nothing.","s13 epi foreign late disc off");
+    ram[0x08b82a30+8*34]=1;
+    arrive(31,"On disc 31. Left: disc 30, the entry disc. Right: disc 32, empty. Up: nothing. Down: nothing.","s13 epi foreign late disc on: back to 31");
+    arrive(35,"On disc 35. Left: disc 34, empty. Right: disc 36, empty. Up: nothing. Down: nothing.","s13 epi foreign late disc on");
+    // Gateway of Artificial Life: entry 30 at (-18,0), Stigma 36 at (6,0). Shares the 012
+    // board's discs; the signature (34 enemy09, 53 enemy08) picks this table.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,5,11,12,14,15,22,24,30,31,32,33,34,35,36,43,44,52,53,61}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u);
+    pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u);
+    pos(15,0x40000000u,0xC1000000u); pos(22,0xC1200000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0);
+    pos(43,0xC0C00000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    pos(52,0xC1200000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u); pos(61,0xC1600000u,0x41400000u);
+    model(0,11,33,"gimick_04"); model(1,3,34,"enemy09"); model(2,6,35,"tbox05");
+    model(3,9,44,"asist"); model(4,6,52,"tbox02"); model(5,3,53,"enemy08");
+    clear(6);
+    enter(30,"On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 epi artlife entry");
+    prompt(34,"Capricious Reaper \u2014 Lv 24. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi artlife reaper24");
+    prompt(53,"Transient Witch \u2014 Lv 28. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi artlife witch28");
+    prompt(35,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi artlife chest 35 not the 012 party prompt");
+    prompt(52,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi artlife chest 52 not the 012 piece");
+    prompt(44,"Kain \u2014 Assist Character. Engage / Cancel","s13 epi artlife kain");
+    prompt(36,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 epi artlife stigma");
+    arrive(43,"On disc 43. Left: nothing. Right: Kain on disc 44. Up: disc 33, empty. Down: Transient Witch on disc 53.","s13 epi artlife names come from the 013 table, not 012");
+    // Boundary: a piece the game marks used up keeps its model record, so the board is still
+    // the 013 def (the 012 twin must never speak on it) and the used piece holds no prompt.
+    ram[PL0+0x24*1+2]=3; ram[PL0+0x24*1+4]=1;   // disc 34 fought
+    quiet(34,"s13 epi artlife fought piece holds no prompt");
+    prompt(53,"Transient Witch \u2014 Lv 28. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi artlife still the 013 def after 34 is used");
+    ram[PL0+0x24*5+2]=3; ram[PL0+0x24*5+4]=1;   // disc 53 fought
+    prompt(35,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi artlife still the 013 def with both sig pieces used");
+    // Inherited Memories: entry 43 at (-6,4), Stigma 0 at (-18,-12). Shares the 012 board's
+    // discs; the signature (35 enemy07, 34 gimick_01) picks this table.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,4,12,13,14,21,22,23,25,31,32,33,34,35,36,43,44,55}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(1,0xC1600000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u);
+    pos(4,0xC0000000u,0xC1400000u); pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(21,0xC1600000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u);
+    pos(23,0xC0C00000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u);
+    pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0);
+    pos(35,0x40000000u,0); pos(36,0x40C00000u,0);
+    pos(43,0xC0C00000u,0x40800000u); pos(44,0xC0000000u,0x40800000u); pos(55,0x40000000u,0x41000000u);
+    model(0,7,0,"step"); model(1,3,1,"pt1"); model(2,11,2,"gimick_07"); model(3,3,13,"enemy00");
+    model(4,6,25,"tbox01"); model(5,11,34,"gimick_01"); model(6,3,35,"enemy07"); model(7,6,36,"Item02");
+    model(8,9,44,"asist");
+    clear(9);
+    enter(43,"On disc 43, the entry disc. Left: nothing. Right: Kain on disc 44. Up: disc 33, empty. Down: nothing.","s13 epi inherited entry");
+    prompt(0,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 epi inherited stigma");
+    prompt(1,"Phantasmal Harlequin \u2014 Lv 24. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi inherited party24 not the 012 Lv 13 prompt");
+    prompt(13,"Ephemeral Summoner \u2014 Lv 28. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi inherited summoner28 not the 012 Lv 13 prompt");
+    prompt(35,"Counterfeit Wraith \u2014 Lv 38. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi inherited wraith38 not the 012 party prompt");
+    prompt(25,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi inherited chest");
+    arrive(12,"On disc 12. Left: nothing. Right: Ephemeral Summoner on disc 13. Up: disc 2, empty. Down: disc 22, empty.","s13 epi inherited 012 piece on 12 not named");
+    ram[PL0+0x24*6+2]=3; ram[PL0+0x24*6+4]=1;   // disc 35 fought
+    ram[PL0+0x24*5+2]=3; ram[PL0+0x24*5+4]=1;   // Emblem on 34 collected
+    prompt(13,"Ephemeral Summoner \u2014 Lv 28. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi inherited still the 013 def after 35 and 34 are used");
+    // Confinement and Flight: entry 30 at (-18,0), Stigma 35 at (2,0); no twin.
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,12,13,14,21,22,24,30,31,32,33,34,35,41,42,52,62}) ram[0x08b82a30+8*g]=1;
+    pos(2,0xC1200000u,0xC1400000u); pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(21,0xC1600000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0);
+    pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(35,0x40000000u,0);
+    pos(41,0xC1600000u,0x40800000u); pos(42,0xC1200000u,0x40800000u);
+    pos(52,0xC1200000u,0x41000000u); pos(62,0xC1200000u,0x41400000u);
+    model(0,11,2,"Item00"); model(1,3,12,"pt1"); model(2,9,14,"asist"); model(3,11,22,"gimick_01");
+    model(4,6,24,"tbox03"); model(5,3,32,"enemy00"); model(6,3,34,"enemy01"); model(7,11,42,"gimick_02");
+    model(8,3,52,"enemy02"); model(9,6,62,"tbox01");
+    clear(10);
+    enter(30,"On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s13 epi confinement entry");
+    prompt(12,"Counterfeit Wraith \u2014 Lv 31. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi confinement wraith31");
+    prompt(32,"Phantasmal Girl \u2014 Lv 37. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi confinement girl37");
+    prompt(34,"Fallacious Wanderer \u2014 Lv 37. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi confinement wanderer37");
+    prompt(52,"Delusory Warlock \u2014 Lv 41. Battle stage: Kefka's Tower. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi confinement warlock41");
+    prompt(24,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi confinement chest 24");
+    prompt(62,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi confinement chest 62");
+    prompt(35,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 epi confinement stigma");
+    // Refusal: with the entry off its measured spot the board is not the tabled one; the
+    // generic reader speaks the discs and names no table piece (32's prompt is silent), so
+    // no label is invented on a board whose identity did not match.
+    leave();
+    pos(30,0x40000000u,0);   // entry where the table does not place it
+    enter(30,"On disc 30, the entry disc. Left: disc 34, empty. Right: nothing. Up: nothing. Down: nothing.","s13 epi confinement identity mismatch falls back to generic");
+    quiet(32,"s13 epi confinement generic board names no piece at 32");
+    arrive(12,"On disc 12. Left: nothing. Right: disc 13, empty. Up: disc 2, empty. Down: disc 22, empty.","s13 epi confinement generic arrival invents no piece");
+    leave();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.
@@ -5648,6 +5781,20 @@ int main(){
     ram[BLK+0x3A78]=2; ram[BLK+0x3404]=3; ram[BLK+0x3A80]=4; ram[BLK+0x3A98]=4; ram[BLK+0x434C]=1; ram[BLK+0x4348]=6; a->on_frame();
     CHECK(said.back()=="Choosing 3rd: One slot random","party create: the random tile uses the game's banner words");
     ram[BLK+0x4348]=7; a->on_frame(); CHECK(said.back()=="Choosing 3rd: Reset highlighted slot","party create: the reset tile uses the game's banner words");
+    // Boundary guards on the 013 grid cursor: the second row reads a tile, a row past the
+    // grid and a column before or past the tiles all refuse the screen (silent); the slot
+    // list reads again once the cursor is back in the slot-list state.
+    ram[BLK+0x434C]=1; ram[BLK+0x4348]=2; a->on_frame();
+    CHECK(said.back()=="Choosing 3rd: Cloud Strife, Lv 100","party create: second grid row tile");
+    ram[BLK+0x434C]=2; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="Not on the field.","party create: grid row out of range, silent");
+    ram[BLK+0x434C]=1; ram[BLK+0x4348]=1; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="Not on the field.","party create: grid column before the tiles, silent");
+    ram[BLK+0x4348]=8; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI);
+    CHECK(said.back()=="Not on the field.","party create: grid column past the tiles, silent");
+    ram[BLK+0x4348]=2; ram[BLK+0x3404]=2; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5; ram[BLK+0x3A78]=0;
+    a->on_frame(); CHECK(said.back()=="Player Select. "+createHelp+" 1st empty. 2nd Firion, Lv 100. 3rd empty. 4th empty. 5th empty. OK. On 1st empty.","party create: the slot list reads again after the grid guards");
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"party create: slot list after the guards no repeat");
     ram[BLK+0x3404]=2; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5;
     ram[BLK+0x3404]=5; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Not on the field.","party create: an unknown phase falls back to the fixed-roster rules, silent");
     ram[BLK+0x3404]=2; ram[BLK+0x3A4C]=33; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Not on the field.","party create: party id out of range, silent");

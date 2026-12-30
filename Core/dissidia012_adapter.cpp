@@ -5857,7 +5857,13 @@ static bool PieceModelAt(int grid, const char* model)
     if (!g_host || !model) return false;
     for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
         uint32_t rec, def = PieceDef(i, grid, &rec);
-        if (!def || !PieceLive(rec)) continue;
+        if (!def) continue;
+        // A piece the game marks used up (record +2 == 3) still belongs to the board its
+        // definition names: its model record stays in the slot, so a signature that matched
+        // before a fight must not drop the board's table afterwards (the 013 Epilogue boards
+        // would otherwise fall through to the 012 tables that share their fingerprint).
+        bool used = g_host->read16(g_host->ctx, rec + 2u) == 3u;
+        if (!used && !PieceLive(rec)) continue;
         size_t k = 0;
         for (; model[k]; k++)
             if (g_host->read8(g_host->ctx, def + (uint32_t) k) != (uint8_t) model[k]) break;

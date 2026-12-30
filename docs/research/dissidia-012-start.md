@@ -23285,3 +23285,35 @@ already has it, so the 013-completion auto-unlock is a scoped negative here.
 
 F. ADAPTER CHANGE: help/coverage text only (the "Not read yet" list and the board summary in
 Core/dissidia012_adapter.cpp); no behaviour change. Host suite unchanged.
+
+## Addendum 172: Scenario 013 Epilogue board host tests, used-piece signature fix, strength baseline (t_34b8ee7d)
+
+Date: 2026-12-30. Host tests for the four Scenario 013 Epilogue boards tabled by addendum 169
+(kEpi13ForDef, kEpi13ArtDef, kEpi13InhDef, kEpi13ConfDef) and their refusal paths
+(Core/dissidia012_adapter_test.cpp). +44 checks.
+
+A. TESTS. To a Foreign World (entry 30, Stigma 38, Fallacious Tree Lv 18, Counterfeit Wraith
+Lv 23, chest, Stigma; late disc 34 off then on); Gateway of Artificial Life (Capricious Reaper
+Lv 24, Transient Witch Lv 28, chests 35 and 52, Kain, Stigma; disc 43 arrival names the 013
+piece, not the 012 table's Fleeting Flash); Inherited Memories (Stigma, party piece Lv 24,
+Ephemeral Summoner Lv 28, Counterfeit Wraith Lv 38, chest; disc 12 names the 013 piece on 13,
+not the 012 Brawler); Confinement and Flight (Counterfeit Wraith Lv 31, Phantasmal Girl Lv 37,
+Fallacious Wanderer Lv 37, Delusory Warlock Lv 41, chests, Stigma). Refusals/boundaries: an
+entry coordinate off the table drops the board to the generic reader, which speaks the discs
+and invents no piece name or prompt; a fought piece holds no prompt; the 013 party-creation
+grid refuses a row past 1 and a column before or past the tiles (silent) and reads again in
+range; the slot list reads again after the grid guards.
+
+B. ADAPTER FIX (found by the boundary test). PieceModelAt (Core/dissidia012_adapter.cpp) now
+accepts a piece record the game marks used up (+2 == 3), not only a live one (1/2): the
+definition and its model string stay in the slot, so the 013 Epilogue signatures
+(Artificial Life 34 enemy09 / 53 enemy08; Inherited Memories 35 enemy07 / 34 gimick_01) stay
+matched after a piece is fought or an Emblem collected. Before this, the board fell through
+to the 012 Epilogue tables that share its fingerprint and would have spoken 012 prompts
+(Fleeting Flash, the 012 party prompt) for the rest of the visit. The signature check remains
+fail-closed: a wrong or absent model still refuses the 013 def.
+
+C. RESULTS. scripts/dissidia012-adapter-test.sh: 3591 passed, 0 failed. scripts/
+test-strength-check.py: PASS, Core/dissidia012_adapter_test.cpp floor 2697 -> 2707, all 20
+host tests at or above floor. scripts/adapter-tests.sh: PASS (all suites, every rule proved
+by mutation).
