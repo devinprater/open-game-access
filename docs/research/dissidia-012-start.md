@@ -23627,3 +23627,128 @@ kPieceEpi13StigmaNext for floor-move Stigmas; kPieceUnknown for Chaos on floor 3
 Scoped negatives / open items: the credits text itself is not read (last line repeats); no cleared marker for
 the Epilogue card; no flag-level cause for section 10.3's map-entry state (the normal exit never goes there);
 the PP Catalog 013 auto-unlock stays unobservable (already bought); re-entering the completed Epilogue card was not walked.
+
+## Addendum 176 — Main Scenario 013 Chapter 8 completed live: the kaname_01 boulder broken from the south, Gateway of the Great Will and Inherited Memories tabled, Kuja, the chapter clear, Chapter 9 unlocked (live 2026-12-30, t_71a479b0)
+
+A. THE BOULDER BREAK THAT BLOCKED CHAPTER 8 (addendum 174's scoped negative reopened and
+solved). The kaname_01 crystal on the post-Garland Land of Discord map is breakable by
+Zidane; his world-map Circle attack is a backflip that carries him ~0.85 units AWAY from the
+target on the first press, so the west/south-west standing spot that worked for Firion in
+Chapter 6 (298.4, 339.5) whiffs after press one. Standing SOUTH of the crystal at
+(299.6, 341.0) — walk there with the camera turned to it — two Circle presses break it
+(first press moves him 2.29 -> 2.75 units from the anchor, second press lands), the boulder
+and its line vanish and Triangle at once rides the quickmove line from (299.6, 340.7) to
+(319.42, 346.7) on the island. A 9-spot fan around the ring (every 4-unit step at the
+collider) showed only the south spot breaking it; west, south-west, north and east do not.
+
+B. GATEWAY OF THE GREAT WILL (Chapter 8's board, live). Field panel "Gateway of the Great
+Will. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled.". 18 discs
+[4,12,13,14,20,22,24,30,31,32,33,34,40,42,44,45,50,51], entry 40 at (-18,4), Stigma 4 at
+(-2,-12) — Chapter 6's 17-disc board of the same name plus disc 33, and different pieces.
+Fallacious Tree Lv 9 Dream's End (13, enemy03; HP 1485, CP 358, Bravery 141, Attack 19,
+Defense 22, Luck 14, Cursed Ring 1/1 Defense -50%); Transient Gunner Lv 14 Empyreal Paradox
+(20, enemy00; HP 1788, CP 345, Bravery 142, Attack 43, Defense 25, Luck 17, Saber 1/2);
+Capricious Reaper Lv 14 World of Darkness (22, enemy02; HP 1982, CP 345, Bravery 98, Attack
+41, Defense 28, Luck 17, Mythril Rod 1/2); Imaginary Brawler Lv 14 Empyreal Paradox (42,
+enemy01; HP 1982, CP 345, Bravery 98, Attack 40, Defense 28, Luck 17, Mythril Rod 1/2);
+Transient Witch Lv 24 World of Darkness (44, enemy05; HP 3271, CP 358, Bravery 338, Attack
+48, Defense 39, Luck 22, Healing Rod 1/4); Squall assist (33); Emblem on 34 (gimick_02);
+chest 45 (500 gil). Before this table the board did not match Chapter 6's 17-disc def and fell to
+the generic fallback (arrival read "disc 30, empty", piece prompts silent). The Stigma on 4 plays the Bartz reunion and Kuja's trap scene (24
+lines, "Bartz! Where've you been?" .. "I'll be looking forward to your solo performance.",
+"Guys...", "Level finished.") and the closing narration ("Zidane is transported to enemy
+territory, but he laments not being able to help his friends." / "Can he escape and join
+his friends again? In despair, he nevertheless starts to walk..."), then Zidane alone on
+the Chaos Shrine field at (-153, -186) with the field line "Where in the hell am I? Did I
+wind up in Chaos's lair?" / "I can't do anyone any good just wandering around aimlessly."
+/ "I've gotta find an exit.". New def kCh8GW13Def (pieces kPiece13C8GWTree9Dreams,
+kPiece13C8GWGunner14Empyreal, kPiece13C8GWReaper14Wod, kPiece13C8GWBrawler14Empyreal,
+kPiece13C8GWWitch24Wod; Squall reuses kPiece13C8RyuSquall).
+
+C. THE CHAOS SHRINE FIELD (map 07 anchors, 16 points, live). Gate manager 0x095D7410 n=80
+with 9 open gateways: key 100 gate07_00 (-301.47,-322.51) = Inherited Memories; key 102
+gate07_05 (-249.10,-256.75) = Gateway of Sullen Eyes; keys 238-244 = gate07_01..04, 08, 11,
+12, all "Gateway to Departure". The rails are the same CUR_grind_03..07 network the Epilogue
+walked: island 7's north endpoint (-157.5,-159.4) Triangle -> island 8 at (-171.6,-145.2);
+walked the island 8 west slope (the mesh BFS splits this island into two components the game
+walks across) to (-194.9,-154.4) and Triangle -> mainland at (-210.5,-153.6). From the
+mainland a plain camera-relative walk reaches Gateway of Sullen Eyes: panel "Gateway of
+Sullen Eyes. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled." at
+(-248.6,-255.6); the board was NOT entered (optional blue gateway, scoped negative below).
+A wandering manikin attacked Zidane on the way: "Zidane, level 100, versus Counterfeit
+Wraith, level 12. Stage: Crystal Tower." / Opponent Info HP 1861, CP 361, Bravery 87, Attack
+39, Defense 26, Luck 16, Mythril Rod 1 of 2, voiced line "Don't overdo it!" (won; 1 AP, 204
+gil, 10 PP). Then the walk reached Inherited Memories' panel at (-301.5,-322.5).
+
+D. INHERITED MEMORIES (Chapter 8's last board, live). Field panel "Inherited Memories. KP
+Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled."; pre-gateway scene from
+"You are growing reckless, Kuja." through "I've no need to cling to vague memories. I
+shall emerge the victor in the finale!" and Cosmos's encouragement ("Zidane, don't be
+afraid." .. "Your gentleness is also your strength..."), then the board. 20 discs
+[0,1,2,4,12,13,14,21,22,23,25,31,32,33,34,35,36,43,44,55], entry 43 at (-6,4), Stigma 0 at
+(-18,-12) — the same disc set and geometry as the Epilogue's Inherited Memories and 012's
+of the same name. Pieces: Counterfeit Wraith Lv 18 Empyreal Paradox (4, enemy04; HP 2261, CP
+367, Bravery 113, Attack 49, Defense 32, Luck 19, Rod of Wisdom 1/2); Capricious Reaper Lv
+14 Empyreal Paradox (12, enemy05; HP 1788, CP 345, Bravery 170, Attack 23, Defense 25, Luck
+17, Cursed Ring 1/1 Defense -50%); Fallacious Tree Lv 18 Empyreal Paradox (21, enemy09; HP
+2030, CP 367, Bravery 190, Attack 48, Defense 32, Luck 19, Snowscepter 1/2); Delusory
+Knight Lv 14 Crystal World (23, enemy10; HP 1788, CP 345, Bravery 170, Attack 23, Defense
+24, Luck 17, Cursed Ring 1/1 Defense -50%); Fleeting Flash Lv 18 Crystal World (32,
+enemy06; HP 1, CP 350, Bravery 933, Attack 27, Defense 23, Luck 19, Cracked Shield 1/3);
+Emblems on 22 (gimick_04) and 33 (gimick_02); Kain assist on 44. Before this table the
+board matched the 012 Inherited Memories table and spoke its pieces ("Imaginary Brawler Lv
+13" over disc 12, "Phantasmal Harlequin here" on disc 22's Emblem). The Stigma on 0 is the
+boss: scene "Kuja, get out of my way." / "As if you have any place to go." .. "You call
+that music?" / "Just playing the overture!" / "Of course you are. Now I'm playing..." / "the
+finale!", then "Zidane, level 100, versus Kuja, level 22. Stage: Crystal World." / Opponent
+Info Kuja Lv 22, HP 2882, CP 355, Bravery 374, Attack 42, Defense 39, Luck 21, Flamescepter
+1 of 4; voiced lines "This is a tragedy, you know?" / "Then I'm gonna rewrite the script!".
+After the victory: "Unwavering trust in his friends turned his fear into courage." / "No
+matter how deep the world's despair, the shining light of trust will never fade." / "With
+the pursuit for his crystal at an end, he calls out to his dear friends..." .. "The world is
+unchanging." / "Powerless beings... Fall into the shadows of despair..." / "and begone.",
+"Level finished.", the chapter's clear card "Chapter 8 - Trust, 9 of 12. Zidane Tribal, Lv
+100. Difficulty: 4 of 5", and the game's replay prompt "Chapter 8 - Trust. Zidane Tribal, Lv
+100. [Bonus Line: Lv 2] Play this story? Yes" (Cross there restarts Chapter 8 — the
+chapter-replay flow, not a defect; the replay was left by Quicksave to the title). New def
+kCh8IM13Def, listed BEFORE kEpi13InhDef, with a piece-model signature (4 enemy04, 12
+enemy05, 21 enemy09, 22 gimick_04, 23 enemy10, 32 enemy06, 33 gimick_02); pieces
+kPiece13C8IMWraith18Empyreal, kPiece13C8IMReaper14Empyreal, kPiece13C8IMTree18Empyreal,
+kPiece13C8IMKnight14Crystal, kPiece13C8IMFlash18Crystal (Kain reuses kPieceKain, the
+Stigma kPieceStigma).
+
+E. CHAPTER 8 CLEAR AND CHAPTER 9 UNLOCKED, fresh-boot verified. A fresh boot (title ->
+Story Mode -> The Final Battle) lists twelve rows; Chapter 8's row reads "Chapter 8 - Trust,
+9 of 12. Zidane Tribal, Lv 100. Difficulty: 4 of 5" and Chapter 9's row, previously locked,
+reads "Chapter 9 - A Treasure Hunt, 10 of 12. Bartz Klauser, Lv 100. Difficulty: 4 of 5".
+Chapter 9 entered: card, play box "Chapter 9 - A Treasure Hunt. Bartz Klauser, Lv 100.
+[Bonus Line: Lv 2] Play this story? Yes", three opening captions ("After giving Squall his
+good-luck charm, Bartz was traveling together with Zidane." / "But he is caught in an enemy
+trap and transported deep inside their lair." / "What is happening to Bartz is a tale woven
+by a feather of fortune..."), the scene ("Where am I?" .. "Might as well take a look around.
+With any luck, I just might find my crystal!"), the closing narration ("Bartz, the
+adventurer, travels the world like a free-spirited wind." / "He was in the midst of a
+friendly race with Zidane to see who could get his crystal first―" / "but he was caught in
+a trap and transported alone to an enemy stronghold." / "A new adventure begins for the
+mimic warrior...") and the tip "Everyone's skills are gonna come in handy!".
+
+F. CHAPTER 9'S FIRST BOARD (NOT TABLED YET). The opening lands on a 17-disc board
+[3,4,5,10,11,12,13,14,15,16,23,24,32,33,34,35,45], entry 4, pieces live on 10 (step, type 7,
+the Stigma), 11 (enemy02), 12 (gimick_01), 13 (enemy01), 15 (enemy00), 23 (gimick_02). No
+known table matches it: the arrival line spoke the generic "On disc 4. Left: disc 3, empty.
+Right: disc 5, empty. Up: nothing. Down: disc 14, empty." — a tabled board for Chapter 9
+comes next.
+
+G. ADAPTER AND TESTS (commits on main). kCh8GW13Def and kCh8IM13Def added (kKnownBoards
+92 -> 94, kBoardPieces 389 -> 399, ten new pieces), both listed before the defs they share a
+disc set with. Host tests: Ch8 Great Will entry, eight prompts, used-piece re-entry, and
+the 17-disc fall-through to Chapter 6's table; Ch8 Inherited Memories entry, seven prompts,
+used-piece re-entry, and the Epilogue-layout fall-through to kEpi13InhDef. dissidia012
+adapter test 3689 passed, 0 failed; test-strength floor 2731 -> 2735; scripts/adapter-tests.sh
+PASS. Coverage and notes strings: 94 boards, Chapter 8 complete, Chapter 9 started, Chapter
+10 locked.
+
+Scoped negatives: Gateway of Sullen Eyes (key 102) panel read but its board not entered;
+Chapter 9's first board not tabled; the rest of Chapter 9 and all of Chapter 10 not walked.
+The 9-spot fan and the west-side probes are negatives for the kaname_01 boulder only with
+Zidane at those spots (addendum 174's west-side probes measured the same thing).

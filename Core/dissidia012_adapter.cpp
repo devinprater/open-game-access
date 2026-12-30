@@ -2232,9 +2232,19 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceEpi13Ed1Hero41, kPieceEpi13Ed1Summoner40, kPieceEpi13Ed1Liegeman41,
                         kPieceEpi13Ed1Flash39, kPieceEpi13StigmaNext,
                         kPieceEpi13Ed2Lion43, kPieceEpi13Ed2Thief43, kPieceEpi13Ed2Liegeman41,
-                        kPieceEpi13Ed2Soldier43, kPieceEpi13Ed2Knight42, kPieceEpi13Ed2Dragoon39 };
+                        kPieceEpi13Ed2Soldier43, kPieceEpi13Ed2Knight42, kPieceEpi13Ed2Dragoon39,
+                        // Main Scenario 013 Chapter 8 "Trust" after the post-Garland Land of
+                        // Discord field (live 2026-12-30): Gateway of the Great Will (18 discs,
+                        // entry 40, Stigma 4) and Inherited Memories (20 discs, entry 43,
+                        // Stigma 0, Kuja Lv 22 boss on the Stigma).
+                        kPiece13C8GWTree9Dreams, kPiece13C8GWGunner14Empyreal,
+                        kPiece13C8GWReaper14Wod, kPiece13C8GWBrawler14Empyreal,
+                        kPiece13C8GWWitch24Wod,
+                        kPiece13C8IMWraith18Empyreal, kPiece13C8IMReaper14Empyreal,
+                        kPiece13C8IMTree18Empyreal, kPiece13C8IMKnight14Crystal,
+                        kPiece13C8IMFlash18Crystal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[389] = {
+static const BoardPieceInfo kBoardPieces[399] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3325,6 +3335,42 @@ static const BoardPieceInfo kBoardPieces[389] = {
       "Lv 42. Battle stage: Lunar Subterrane. KP chance: Win battle", true },
     { "Delusory Dragoon", "Delusory Dragoon", "Lv 39. Battle stage: Lunar Subterrane",
       "Lv 39. Battle stage: Lunar Subterrane. KP chance: Win battle", true },
+    // Main Scenario 013 Chapter 8 "Trust", the post-Garland Land of Discord maps (live
+    // 2026-12-30). VS and Opponent Info screens read every level and stage; the prompt's KP
+    // chance is the gateway panel's own "Win within 90 seconds" on both gateways
+    // ("Gateway of the Great Will. KP Chance: Win within 90 seconds." / "Inherited Memories.
+    // KP Chance: Win within 90 seconds.").
+    // Gateway of the Great Will (18 discs, entry 40, Stigma 4): Fallacious Tree Lv 9
+    // (Dream's End) on 13, Transient Gunner Lv 14 (Empyreal Paradox) on 20, Capricious Reaper
+    // Lv 14 (World of Darkness) on 22, Imaginary Brawler Lv 14 (Empyreal Paradox) on 42,
+    // Transient Witch Lv 24 (World of Darkness) on 44, chest on 45 (500 gil), Emblem on 34,
+    // Squall assist on 33.
+    { "Fallacious Tree", "Fallacious Tree", "Lv 9. Battle stage: Dream's End",
+      "Lv 9. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 14. Battle stage: Empyreal Paradox",
+      "Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 14. Battle stage: World of Darkness",
+      "Lv 14. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 14. Battle stage: Empyreal Paradox",
+      "Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 24. Battle stage: World of Darkness",
+      "Lv 24. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    // Inherited Memories (20 discs, entry 43, Stigma 0 — the Stigma engages Kuja Lv 22,
+    // Crystal World, HP 2882, CP 355, Bravery 374, Attack 42, Defense 39, Luck 21, Flamescepter
+    // 1 of 4): Counterfeit Wraith Lv 18 (Empyreal Paradox) on 4, Capricious Reaper Lv 14
+    // (Empyreal Paradox) on 12, Fallacious Tree Lv 18 (Empyreal Paradox) on 21, Delusory
+    // Knight Lv 14 (Crystal World) on 23, Fleeting Flash Lv 18 (Crystal World) on 32,
+    // Emblems on 22 and 33, Kain assist on 44.
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 18. Battle stage: Empyreal Paradox",
+      "Lv 18. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 14. Battle stage: Empyreal Paradox",
+      "Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 18. Battle stage: Empyreal Paradox",
+      "Lv 18. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 14. Battle stage: Crystal World",
+      "Lv 14. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 18. Battle stage: Crystal World",
+      "Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -6034,7 +6080,83 @@ static const BoardPieceSig kCh8SLSig[] = {
     { 2, "-" }, { 11, "-" }, { 12, "-" },
 };
 static const BoardDef kCh8Sl13Def = { kCh8SL13Discs, 19, 42, -1, kCh8SLSig, 3 };
-static const BoardDef* const kKnownBoards[92] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+// Main Scenario 013 Chapter 8 "Trust": Gateway of the Great Will (live 2026-12-30, after the
+// post-Garland pocket's region gate, the Ryukahn Gateway board and the kaname_01 quickmove
+// line crossed by breaking the boulder from the south at (299.6,341)). Field panel
+// "Gateway of the Great Will. KP Chance: Win within 90 seconds. Rules: Enabled. Skills:
+// Enabled.". 18 discs, entry 40 at (-18,4), Stigma 4 at (-2,-12). Fallacious Tree Lv 9
+// (Dream's End) on 13; Transient Gunner Lv 14 (Empyreal Paradox) on 20; Capricious Reaper
+// Lv 14 (World of Darkness) on 22; Imaginary Brawler Lv 14 (Empyreal Paradox) on 42; Tran-
+// sient Witch Lv 24 (World of Darkness) on 44; chest 45 (500 gil); Emblem on 34 (gimick_02,
+// named live from the pak); Squall assist on 33. The disc set differs from Chapter 6's
+// Gateway of the Great Will (17 discs, no 33) and from it in piece placement too, and the
+// signature pins it: before it Chapter 6's table spoke Delusory Dragoon Lv 11 etc. on it.
+static const BoardDisc kCh8GW13Discs[18] = {
+    { 4, nullptr, -2, -12, kPieceStigma },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13C8GWTree9Dreams },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13C8GWGunner14Empyreal },
+    { 22, nullptr, -10, -4, kPiece13C8GWReaper14Wod },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPiece13C8RyuSquall },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C8GWBrawler14Empyreal },
+    { 44, nullptr, -2, 4, kPiece13C8GWWitch24Wod },
+    { 45, nullptr, 2, 4, kPieceChest },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardPieceSig kCh8GW13Sig[] = {
+    { 13, "enemy03" }, { 20, "enemy00" }, { 22, "enemy02" }, { 33, "asist" },
+    { 34, "gimick_02" }, { 42, "enemy01" }, { 44, "enemy05" }, { 45, "tbox01" },
+};
+static const BoardDef kCh8GW13Def = { kCh8GW13Discs, 18, 40, 4, kCh8GW13Sig, 8 };
+// Main Scenario 013 Chapter 8 "Trust": Inherited Memories (live 2026-12-30, the last board of
+// Chapter 8: field panel "Inherited Memories. KP Chance: Win within 90 seconds. Rules:
+// Enabled. Skills: Enabled."; the Stigma of Chaos on 0 opens the Kuja scene and fight).
+// 20 discs, entry 43 at (-6,4), Stigma 0 at (-18,-12). Its disc set and geometry are the same
+// as the Epilogue's Inherited Memories (kEpi13InhDef) and the 012 board of the same name, so
+// this def sits BEFORE them and its piece-model signature separates the three (Chapter 8's
+// has enemies on 4, 12, 21, 23 and 32; the Epilogue's has a party battle on 1, a summoner on
+// 13 and a wraith on 35). Counterfeit Wraith Lv 18 (Empyreal Paradox) on 4; Capricious Reaper
+// Lv 14 (Empyreal Paradox) on 12; Fallacious Tree Lv 18 (Empyreal Paradox) on 21; Delusory
+// Knight Lv 14 (Crystal World) on 23; Fleeting Flash Lv 18 (Crystal World) on 32; Emblems on
+// 22 (gimick_04) and 33 (gimick_02), named live; Kain assist on 44. The Stigma is the boss:
+// Kuja Lv 22, Crystal World, HP 2882, CP 355, Bravery 374, Attack 42, Defense 39, Luck 21,
+// Flamescepter 1 of 4.
+static const BoardDisc kCh8IM13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceStigma },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPiece13C8IMWraith18Empyreal },
+    { 12, nullptr, -10, -8, kPiece13C8IMReaper14Empyreal },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPiece13C8IMTree18Empyreal },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPiece13C8IMKnight14Crystal },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C8IMFlash18Crystal },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceKain },
+    { 55, nullptr, 2, 8, kPieceNone },
+};
+static const BoardPieceSig kCh8IM13Sig[] = {
+    { 4, "enemy04" }, { 12, "enemy05" }, { 21, "enemy09" }, { 22, "gimick_04" },
+    { 23, "enemy10" }, { 32, "enemy06" }, { 33, "gimick_02" },
+};
+static const BoardDef kCh8IM13Def = { kCh8IM13Discs, 20, 43, 0, kCh8IM13Sig, 7 };
+static const BoardDef* const kKnownBoards[94] = { &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -14858,10 +14980,10 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 92 boards are tabled for Main Scenario 012 (with the Epilogue "
-    "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 7, four Chapter 8 boards "
-    "(Gateway to a Micro Desert, Gateway of Trials, the Chapter 8 Southern Lufenia Gateway and Ryukahn "
-    "Gateway), and the Epilogue's ten boards (To a Foreign World, Gateway of Artificial Life, Inherited "
+    "pieces, Stigma finishes and banners, and 94 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 8 (Chapter 8's Gateway to "
+    "a Micro Desert, Gateway of Trials, the Chapter 8 Southern Lufenia Gateway, Ryukahn Gateway, Gateway of "
+    "the Great Will and Inherited Memories), and the Epilogue's ten boards (To a Foreign World, Gateway of Artificial Life, Inherited "
     "Memories, Confinement and Flight, Gateway of Infernos, Pervasive Sorrow, Solitary Salvation, and Edge of "
     "Discord's three floors). The Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
@@ -14871,10 +14993,10 @@ const Adapter kDissidia012 = {
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is tabled through its post-Garland pocket and the "
-    "Ryukahn Gateway board its region gate leads to; the red Gateway of the Great Will stands on the island there "
-    "and its kaname_01 crystal would not break with the Square, Circle and Triangle inputs tried, so the Gateway "
-    "of the Great Will board, the chapter clear and Chapter 9 and 10 (locked) are unwalked; the Epilogue's "
+    "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
+    "and clear, and a fresh boot lists Chapter 9 - A Treasure Hunt unlocked; Chapter 9 is started through its "
+    "chapter card, play box, opening captions and narration to its first board, which is not tabled yet, and "
+    "Chapter 10 is still locked; the chapter's Gateway of Sullen Eyes is not walked; the Epilogue's "
     "credits read only the ending's last subtitle (the credits text itself is not read; Start then Skip Cutscene "
     "leaves them), no cleared marker is read for the Epilogue card after the clear, re-entering the completed "
     "Epilogue card from the save was not walked, and the PP Catalog's Confessions of the Creator auto-unlock "

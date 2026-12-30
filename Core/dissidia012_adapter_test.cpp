@@ -4108,6 +4108,126 @@ int main(){
     prompt(14,"Imaginary Brawler \u2014 Lv 14. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 ryukahn ch3 table when 30 is not empty");
     leave();
   }
+  // Main Scenario 013 Chapter 8's Gateway of the Great Will (live 2026-12-30, after the
+  // post-Garland region gate, the Ryukahn Gateway board and the kaname_01 quickmove line):
+  // 18 discs, entry 40 at (-18,4), Stigma 4 at (-2,-12). Its disc set adds 33 (Squall
+  // assist) to Chapter 6's 17-disc board of the same name, and its piece models are the
+  // signature (13 enemy03, 20 enemy00, 22 enemy02, 33 asist, 34 gimick_02, 42 enemy01,
+  // 44 enemy05, 45 tbox01). Field panel "Gateway of the Great Will. KP Chance: Win within
+  // 90 seconds."; every prompt takes that chance.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    const char* entrySay="On disc 40, the entry disc. Left: nothing. Right: nothing. Up: disc 30, empty. Down: disc 50, empty.";
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {4,12,13,14,20,22,24,30,31,32,33,34,40,42,44,45,50,51}) ram[0x08b82a30+8*g]=1;
+    pos(4,0xC0000000u,0xC1400000u); pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0);
+    pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(40,0xC1900000u,0x40800000u); pos(42,0xC1200000u,0x40800000u);
+    pos(44,0xC0000000u,0x40800000u); pos(45,0x40000000u,0x40800000u); pos(50,0xC1900000u,0x41000000u);
+    pos(51,0xC1600000u,0x41000000u);
+    model(0,7,4,"step"); model(1,3,13,"enemy03"); model(2,3,20,"enemy00"); model(3,3,22,"enemy02");
+    model(4,9,33,"asist"); model(5,11,34,"gimick_02"); model(6,3,42,"enemy01"); model(7,3,44,"enemy05");
+    model(8,6,45,"tbox01");
+    clear(9);
+    leave();
+    enter(40,entrySay,"s13 ch8 great will entry");
+    prompt(13,"Fallacious Tree \u2014 Lv 9. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 great will tree9");
+    prompt(20,"Transient Gunner \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 great will gunner14");
+    prompt(22,"Capricious Reaper \u2014 Lv 14. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 great will reaper14");
+    prompt(42,"Imaginary Brawler \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 great will brawler14");
+    prompt(44,"Transient Witch \u2014 Lv 24. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 great will witch24");
+    prompt(33,"Squall \u2014 Assist Character. Engage / Cancel","s13 ch8 great will squall assist");
+    prompt(45,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch8 great will chest");
+    prompt(4,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch8 great will stigma");
+    // After the pieces are used the signature still holds (used records: +2==3), so it stays
+    // the Chapter 8 table.
+    for (int i : {1,2,3,4,6,7}) { ram[PL0+0x24*i+2]=3; ram[PL0+0x24*i+4]=1; }
+    leave();
+    enter(40,entrySay,"s13 ch8 great will re-entry after pieces used");
+    prompt(45,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch8 great will still the Chapter 8 def after the pieces are used");
+    // Without disc 33 the disc set is Chapter 6's 17-disc board of the same name: the Chapter 8
+    // def does not match and Chapter 6's table names the pieces (Delusory Dragoon Lv 11 on 22).
+    for (int i=0;i<9;i++) { ram[PL0+0x24*i+2]=1; ram[PL0+0x24*i+4]=2; }
+    ram[0x08b82a30+8*33]=0;
+    model(0,7,4,"step"); model(1,3,22,"enemy02"); model(2,3,24,"enemy04"); model(3,3,42,"enemy01");
+    model(4,3,44,"enemy05"); model(5,6,45,"tbox01");
+    clear(6);
+    leave();
+    enter(40,entrySay,"s13 ch8 great will without 33 falls through to Chapter 6's table");
+    prompt(22,"Delusory Dragoon \u2014 Lv 11. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 great will ch6 table when 33 is absent");
+    leave();
+  }
+  // Main Scenario 013 Chapter 8's Inherited Memories (live 2026-12-30; the chapter's last board,
+  // Stigma 0 opens the Kuja Lv 22 scene and fight): 20 discs, entry 43 at (-6,4), Stigma 0 at
+  // (-18,-12). The disc set and geometry are the Epilogue's Inherited Memories (and 012's), so
+  // the def sits before them and its signature (4 enemy04, 12 enemy05, 21 enemy09, 22
+  // gimick_04, 23 enemy10, 32 enemy06, 33 gimick_02) picks it; field panel "Inherited
+  // Memories. KP Chance: Win within 90 seconds.".
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    const char* entrySay="On disc 43, the entry disc. Left: nothing. Right: Kain on disc 44. Up: disc 33, empty. Down: nothing.";
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,4,12,13,14,21,22,23,25,31,32,33,34,35,36,43,44,55}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(1,0xC1600000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u);
+    pos(4,0xC0000000u,0xC1400000u); pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(21,0xC1600000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u);
+    pos(23,0xC0C00000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0);
+    pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0);
+    pos(43,0xC0C00000u,0x40800000u); pos(44,0xC0000000u,0x40800000u); pos(55,0x40000000u,0x41000000u);
+    model(0,13,0,"step"); model(1,3,4,"enemy04"); model(2,3,12,"enemy05"); model(3,3,21,"enemy09");
+    model(4,11,22,"gimick_04"); model(5,3,23,"enemy10"); model(6,3,32,"enemy06"); model(7,11,33,"gimick_02");
+    clear(8);
+    leave();
+    enter(43,entrySay,"s13 ch8 inherited memories entry");
+    prompt(4,"Counterfeit Wraith \u2014 Lv 18. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 im wraith18");
+    prompt(12,"Capricious Reaper \u2014 Lv 14. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 im reaper14");
+    prompt(21,"Fallacious Tree \u2014 Lv 18. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 im tree18");
+    prompt(23,"Delusory Knight \u2014 Lv 14. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 im knight14");
+    prompt(32,"Fleeting Flash \u2014 Lv 18. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 im flash18");
+    prompt(44,"Kain \u2014 Assist Character. Engage / Cancel","s13 ch8 im kain assist");
+    prompt(0,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch8 im stigma (Kuja boss)");
+    // With Chapter 8's pieces spent the signature still answers (used records).
+    for (int i : {1,2,3,5,6}) { ram[PL0+0x24*i+2]=3; ram[PL0+0x24*i+4]=1; }
+    leave();
+    enter(43,entrySay,"s13 ch8 im re-entry after pieces used");
+    prompt(44,"Kain \u2014 Assist Character. Engage / Cancel","s13 ch8 im still the Chapter 8 def after the pieces are used");
+    // The Epilogue's piece layout (enemy07 on 35, gimick_01 on 34) is not Chapter 8's: the
+    // Chapter 8 signature fails and the Epilogue's Inherited Memories table applies instead.
+    for (int i=0;i<8;i++) { ram[PL0+0x24*i+2]=1; ram[PL0+0x24*i+4]=2; }
+    model(0,13,0,"step"); model(1,3,35,"enemy07"); model(2,11,34,"gimick_01");
+    clear(3);
+    leave();
+    enter(43,entrySay,"s13 ch8 im falls through to the Epilogue table");
+    prompt(35,"Counterfeit Wraith \u2014 Lv 38. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch8 im epilogue table on the Epilogue layout");
+    leave();
+  }
   // Main Scenario 013 Chapter 6's Gateway of the Great Will and The Gateway of Wails
   // (live 2026-12-29): 17 discs with entry 40 and Stigma 4; and 18 discs with entry 17 and
   // the ??? piece on 40 as the finish (disc 10 an isolated piece tabled as a manikin).
