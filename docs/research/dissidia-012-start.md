@@ -23028,3 +23028,50 @@ wrong before the table).
 G. STILL OPEN on t_71a479b0. Chapters 8, 9, 10 and the Epilogue are NOT walked on this save.
 The Teleport Stone Destination/Teleport? box is still unread; the ending movies still never
 finish headless (now seen three times: Chapter 6 ending, after-Kuja scene, Chapter 7 ending).
+
+## Addendum 168: Main Scenario 013 Chapter 8 "Trust" walked to the post-Garland exterior; the next gateway was not found; Chapters 9-10 not reached (t_233a8a5a)
+
+A. WHERE THIS PASS ENDS. On the Scenario 013 save (Zidane lineage) Chapter 8 was walked
+from its play box through the opening captions, scene and narration; Gateway to a Micro
+Desert (20 discs, entry 20; battles Fallacious Wanderer Lv 12 Lunar Subterrane, Idle Sky
+Pirate Lv 6 Pandaemonium, Capricious Thief Lv 6 Pandaemonium; chests 500 gil on 52 and 13;
+Bartz assist; Emblem 22; step 25 "Stigma of Chaos" finishing the level); the first field
+(Gateway of Trials key 97 at (15,-277.5), Gateway to Departure key 238 at (-6,-196.5));
+Gateway of Trials (22 discs, entry 35; Capricious Thief Lv 6, Fallacious Wanderer Lv 12,
+Capricious Reaper Lv 12, Delusory Knight Lv 6, Fallacious Wanderer Lv 6; chest 500 gil;
+assist Bartz; Emblems 11/17/27; step 22 story battle Kefka Lv 12 Kefka's Tower); the second
+field (Southern Lufenia Gateway key 98 at (307.5,-9)); Southern Lufenia Gateway (19 discs,
+entry 42; panel "KP Chance: BRV Break within 60 sec"; battles Capricious Thief Lv 9
+Ultimecia's Castle, Imitation Despot Lv 9 Pandaemonium, Capricious Reaper Lv 14, Transient
+Lion Lv 14, Fallacious Wanderer Lv 14; Emblem 34 gimick_05; step 30 story battle Garland
+Lv 17 Ultimecia's Castle, Knight Helm and materials); and the post-Garland exterior field
+at (253,288) with Squall, 12 orbs, no gateways, and the two field manikins (Phantasmal
+Harlequin Lv 6 Old Chaos Shrine; Imitation Despot Lv 10 Ultimecia's Castle at
+POS_gate02_10 (315.1,270.4)). The full per-screen findings log is
+docs/research/dissidia012-scenario013-ch8-10-findings.md.
+
+B. ADAPTER GAPS FOUND (not fixed in this pass). The first board (Gateway to a Micro Desert)
+and Gateway of Trials are untabled, so their board names/panels never speak and every
+battle-piece and story-step Engage prompt is silent (BoardPromptLine falls through for piece
+types below 6 not in a board table). Southern Lufenia Gateway (Chapter 8) shares its exact
+19-disc set and entry 42 with kCh7Sl13Def, so the Chapter 7 table is applied: arrival says
+"the entry disc" and the battle/story prompts stay silent, while the panel text is read
+live and is correct. The Gateway of Trials arrival panel spoke only the name (no KP Chance /
+Rules / Skills clause). Board RAM: 0x08B82A30 cells, 0x08B82A24 grid, 0x095CD0C0 mode,
+0x095CD410 focus, 0x08B82C60 piece records, 0x095CD570 disc coords, 0x08B41CC0 UI holder;
+Ghidra OVL_BATTLE_APP.ELF FUN_08B41BDC, and 0x08B82C60 has no static reference in any
+project program (scoped negative).
+
+C. WHY CHAPTER 8 DID NOT CLEAR. On the post-Garland field (stage line "Ancient Volcano
+Ring - Gulg", autosave DISSIDIA.BIN 18:24) the gate manager has 12 key -1 entries (at the
+POS_gate02_00..10 spawn anchors) and no key >= 0 gateway; Guide lists orbs and Squall only.
+The two POS_gate03_00 anchors at (292.7,301.0) (dark cracked monolith, orange fissures) and
+(292.5,312.0) did not respond to Cross/Circle/Square/walking onto them; POS_kaname_02
+(304.8,296.5) did not break with Circle (Triangle opens Customization); the pint list has
+no kind-5 record with the Teleport Stone model 1430 (r_sym600) — the 17 kind-5 records use
+models 1431/1427/1342 and all sit outside the walk component reachable from (253,288) (the
+0x2C/0x2D wall faces split the map at the cliff z~221.5). A fresh boot still reads "There
+is a story in progress. Continue" with "Continue this story? Chapter 8 - Trust, Ancient
+Volcano Ring - Gulg. Yes". Chapters 9 and 10 are therefore still locked and were not
+walked; their findings-log sections are explicit scoped negatives, and no labels were
+invented.
