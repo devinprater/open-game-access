@@ -23317,3 +23317,195 @@ C. RESULTS. scripts/dissidia012-adapter-test.sh: 3591 passed, 0 failed. scripts/
 test-strength-check.py: PASS, Core/dissidia012_adapter_test.cpp floor 2697 -> 2707, all 20
 host tests at or above floor. scripts/adapter-tests.sh: PASS (all suites, every rule proved
 by mutation).
+
+## Addendum 173: Main Scenario 013 Chapters 6-10 and the Epilogue — consolidated live-verified address map (cards, captions, scenes, boards, clears, Epilogue party setup; endings and post-Epilogue unlocks scoped negatives) (t_f9ab9e70)
+
+Date: 2026-12-30. Sources: docs/research/dissidia012-scenario013-ch6-7-findings.md,
+dissidia012-scenario013-ch8-10-findings.md and dissidia012-scenario013-epilogue-findings.md,
+plus addenda 162-172. Every address below was read live in the headless PPSSPP run (RAM =
+0x08804040 + ELF address) or is named under a scoped negative; no address is inferred from
+public walkthroughs. Ghidra function names come from the D012 project (EBOOT.dec,
+OVL_MENU_APP.ELF, OVL_BATTLE_APP.ELF, OVL_EXTRA_APP.ELF). Walk state: Chapter 6 cleared;
+Chapter 7 cleared and Chapter 8 unlocked; Chapter 8 walked to its post-Garland exterior but
+did not clear; Chapters 9 and 10 stayed locked and unwalked; the Epilogue's party creation,
+opening scene, first four boards and Gateway of Infernos board were walked, while Pervasive
+Sorrow, Solitary Salvation, Edge of Discord, the Epilogue ending, the credits and the
+post-Epilogue unlocks were not reached.
+
+A. CHAPTER CARDS, PLAY BOX AND ABANDON BOX (Chapters 6-8 live). Story Mode block
+*(0x08B41CC0) + 0x4F8 -> object + 0x80: state +0x2AC, highlighted scenario +0x2B4, scenario
+count +0x2B8, cursor/row +0x2C4, chapter list +0x628 (count +0x30); chapter row tables
+0x08A93A7A (scenario 1) and 0x08A93A32 (scenario 0); progress +0x6E, continue flag +0x73,
+chapter count +0xCD; play-box state +0xD2 (SM_PLAY), abandon-box state +0xD7 (SM_ABANDON);
+in-progress stage line at +0x20 + 20*scenario (+0x2A stage line, +0x2C chapter). Ghidra:
+OVL_MENU_APP.ELF FUN_08A8D2BC, FUN_08A8DA6C, FUN_08A91FD4 and FUN_08A8CD90 reference the
+row tables; the UI holder 0x08B41CC0 is read by FUN_08B43CB0 and FUN_08B520C8. Live: "Chapter
+6 - Seeds of Hope, 7 of 12. Firion, Lv 100. Difficulty: 3 of 5"; "Chapter 7 - Resolve for
+Seclusion, 8 of 12. Squall Leonhart, Lv 100. Difficulty: 3 of 5"; "Chapter 8 - Trust, 9 of
+12. Zidane Tribal, Lv 100. Difficulty: 4 of 5"; each play box with Bonus Line Lv 2; the
+abandon box for Chapter 6 in progress from Chapter 7 ("Do you wish to abandon... Chapter 6 -
+Seeds of Hope, Elven Snowfields. Yes") and the Return row; the fresh-boot twelve-row select
+(Prologue, Chapters 1-8 read, Chapter 8 unlocked after Chapter 7 cleared). Scoped negative:
+Chapters 9 and 10 cards were never opened, and no Chapter 9 or 10 row, count or state was
+measured live on this save.
+
+B. CAPTIONS, NARRATION, SCENES AND SUBTITLES (Chapters 6-8 and Epilogue live). Story runner
+TALK_VM 0x08B851A0: track states +0x14 (+0x2C per track; s16 command index at +0x10); world-
+map caption commands 0xD9/0xDA with wait 0xDB; narration commands 0xD6/0xD7 (message word at
+command +8); message text through runner context +0x5BC -> +0x390 {count, table}. Subtitle
+object SUB_ROOT 0x08B8575C: count +0x680, shown index +0x67C, keys +0x524, text objects
++0x394, first sprite +0x5EC, subtitle table +0x66C; show command 0x088E4580. Ghidra:
+EBOOT.dec FUN_089170B8 and FUN_089170E0 read the controller holder 0x089D83D8; 0x088E4580 is
+the subtitle key lookup/store address (scoped negative: no separate named function or
+caller symbol is resolved in the D012 project; it is called from the scene script runner).
+Live: Chapter 6 two opening captions, 15-line Firion/Tidus scene, 5 narration lines; Chapter
+7 two captions, 15-line Squall/Bartz/Zidane scene, 4 narration lines; Chapter 8 two captions,
+9-line Zidane/Bartz scene, 2 narration lines; the Epilogue 33-line opening scene; the 33-line
+Squall/Ultimecia pre-board scene at Southern Lufenia Gateway and the 37-line boss scene on
+disc 30; every chapter victory and ending scene line in addenda 165-167. All read line for
+line with no duplication.
+
+C. FIELD, GATEWAY MANAGER, RAILS AND TELEPORT STONE (Chapters 6-8 and Epilogue live).
+Controller holder 0x089D83D8: ctrl state +0x68, player +0x6D0 (+0x30 x, +0x38 z), gate
+manager ctrl+0x88 (0x095D7410), field talk runner ctrl+0x744; world manager 0x09AEF8D8;
+field camera 0x08BAEA90; talk icon 0x08B833A0, talk target 0x08B833A4, NPC model at object
++0x4CC; gate points at world object +0x6C (0x3C-byte records; X +0x24, Z +0x2C, anchor name
+at +0); pint list 0x089D83B0 (0x2C-byte records; id +0, set +4, kind +6, X +0x10, Z +0x14,
+model word +0x1E; the Teleport Stone is kind 5 model 1430, r_sym600). Ghidra: EBOOT.dec
+FUN_089170B8/FUN_089170E0 (controller) and FUN_088992B0 (world manager). Live: the gate
+manager held 64 entries on Chapter 6 arrival and 65 after one gateway was spent, so GATE_MAX
+was raised to 128 (addendum 162 B); Chapter 8 field gate keys 97 at (15,-277.5) and 238 at
+(-6,-196.5), second field key 98 at (307.5,-9); Chapter 6 land-of-discord quickmove line
+kaname_01 (300.44,338.65) -> kaname_02 (301.4,357.9), four Circle presses then Triangle lands
+at (319.7,347.2); the Epilogue gate manager held eight open gateways after Confinement and
+Flight (keys 115-118 at point indices 9-12, main path at (-180.889,-150.49),
+(-182.811,-182.071), (-166.444,-213.077), (-168.1,-237.237); keys 119-122 at 3,4,5,1, blue
+optional). Epilogue rail network: CUR_grind_01..07 record table 0x095E7A20 (stride 0x2C;
++0x20 = 0x0004<<16|idx, +0x24 = 0x0008<<16|idx) and 4-point float polylines at 0x095E7B54
+(12 bytes a point): 03 mainland (-207.0,-153.8) -> island 8, 04 island 8 -> 7, 05 7 -> 6,
+06 6 -> 5, 07 5 -> 3, 01/02 the west kaname lines. Boarding is Triangle at a curve endpoint
+on the ground; live player at (-205.2,-154.3) landed (-191.9,-155.3) on island 8 at field
+state 2 (addendum 171). The map's only jump pair is POS/OBB_jump_gate07_06
+(0x095E7744/0x095E7780, mes 0x095E77E0); the only crystals are P_kaname_01/02 (instances
+0x092270C0/0x092273C0). Scoped negatives: the gate tester FUN_08B43A3C and the rail/jump
+logic are not in project D012 (EBOOT.dec only, 0x08804040-0x089C51DB; the field logic is in
+the runtime FFSTJP overlay, "ffst_thread" at 0x089D8598), and EBOOT.dec has no strings
+kaname, jump, quickmove, grind, CUR_, Q_grind, POS_ or OBB_ (D12Q/D12Q2/D12Q3 reports).
+Chapter 8's post-Garland field has no gateway in the gate manager (12 key -1 entries at the
+POS_gate02 anchors), the POS_gate03_00 monoliths at (292.7,301.0)/(292.5,312.0) do not
+respond to Cross/Circle/Square or walking on, POS_kaname_02 does not break with Circle, and
+no kind-5 pint record carries Teleport Stone model 1430. After the Gateway of Infernos board
+the re-activated Gateway of Artificial Life arch at (-312,-259.5) blocks every on-foot route
+from the re-entry (-274,-123) to the east coast (stop at (-310.2,-259/-260) with "Wall
+ahead." in all 16 headings; four-connected BFS from the entry to (-207,-154) is 566 cells
+through the arch; the same point is passable in the cleared epi_g2_done.state). The
+Teleport Stone map widget (addendum 170 D): widget 0x09B1A650, list pointer 0x09B1A6AC ==
+0x08C15C50 (also 0x09B1AB18), count 0x09B1AB14, row cursor 0x09B1AB20, box state 0x09B1A6B0,
+Yes/No 0x09B1A6B8, field pak 0x08B834F4 -> 0x099FB5C0 table 7 lines 0/2/16/17; scoped
+negative: the per-row name index is unresolved (no pointer to 0x09B1AB10 in a full-RAM
+scan; no static reference to 0x09B1AB20 in any project program), so the map screen still
+says only "Map. Back. Circle.".
+
+D. GATEWAY BOARDS AND BOARD STATES (Chapters 6-8 and the Epilogue). Board cells 0x08B82A30
+(record + 8*grid), current grid 0x08B82A24, focus cell 0x095CD410, board mode word 0x095CD0C0
+(object mode at board object +0x40), piece records 0x08B82C60 (+0x24*slot; u16 +2 live=1 /
+used=3, u16 +4 = 2 live, def pointer +0x20; def s16 +0x12 type, s16 +0x18 grid, s16 +0x3A
+description line, s16 +0x3C name line), disc coordinates 0x095CD570 + 0x40*grid, UI holder
+0x08B41CC0. Ghidra: OVL_BATTLE_APP.ELF FUN_08B41BDC reads 0x08B41CC0; the piece-record table
+0x08B82C60 has no static reference in EBOOT.dec or any project overlay (computed/indexed
+base; scoped negative). Mode values observed live: 0x19 prompt focus, an engage passes
+0x20 -> 0xc -> 0x8 -> 0xa (one frame) -> 0x2; the real board exit holds 0xa until Cross, so
+"Gateway cleared. Cross to exit." now requires 0xa for 12 frames (addendum 169 B). Live board
+tables: Chapter 6 six defs (kCh6First13Def, kCh6Lake13Def, kCh6Hidden13Def, kCh6Enc13Def,
+kCh6GW13Def, kCh6Wails13Def), Chapter 7 seven (kCh7First13Def, kCh7North13Def, kCh7East13Def,
+kCh7Flow13Def, kCh7Ft13Def, kCh7Nl13Def, kCh7Sl13Def), Chapter 8 three (kCh8First13Def,
+kCh8GT13Def, kCh8Sl13Def), Epilogue four (kEpi13ForDef, kEpi13ArtDef, kEpi13InhDef,
+kEpi13ConfDef; the two board twins matched by piece-model signatures and kept matched after a
+piece is used up, addendum 172). kKnownBoards is 85, kBoardPieces 357. Gateway of Infernos
+was walked (18 discs, entry 4, finish disc 10 Golbez Lv 39, Squall assist 21, Emblems
+12/23/34) but has NO board table: its live battle pieces read "empty" in the disc line,
+engage/boss prompts are silent, and Emblems and the assist are named from type; its data is
+in the epilogue findings log section 10.2 (scoped negative: board not tabled, battle pieces
+not named yet). Other scoped negatives recorded on the boards: isolated discs tabled as
+generic manikins with unmeasured identity (Ch6 Encounters disc 30 enemy04, Ch6 Wails disc 10
+enemy03, Ch7 Forgotten Trail disc 40 enemy01, Ch7 Northern Mirage disc 25 enemy06, Ch8
+Gateway to a Micro Desert disc 0 enemy07); chests reached but unopened (Ch6 Encounters 50,
+Ch7 Northern Mirage 43); Epilogue Gateway of Infernos chest 45 behind the uncleared optional
+disc 35, and the two HP-1 optional pieces on discs 32 and 35 not cleared.
+
+E. BATTLE RESULTS AND RETRY. No new battle-result address is claimed here; the existing
+result/level-up readers (earlier addenda) were exercised live through every listed fight in
+the three findings logs: Victory and Defeat banners, the winner's line, AP, gil, PP, KP,
+accessory creation ranks, Battlegen items, drops and level ups all read. Retry after a defeat
+restarts the fight at full HP with the foe's HP restored/1 (Confinement and Flight disc 34;
+Gateway of Infernos Golbez lost once then won via Defeat/Retry). Scoped negatives: Chapter 6
+Encounters and Treason disc 51 (Imitation Despot Lv 18) was read to VS/Opponent Info but lost
+at the 200-rotation cap, so its Victory screen was not observed; a scripted loss leaves the
+Victory path unexercised for that piece; manikin Bravery/Defense/equipment values vary
+between attempts while HP and CP did not (recorded, not a defect).
+
+F. CHAPTER CLEAR AND UNLOCK. Live: Chapter 6's ending scene and narration read through "and
+begone."; the ending movie then holds ctrl state 20 until Skip Cutscene; after Skip Cutscene
+the board returns at mode 0xa, Cross gives "Exited the gateway.", the Chapter 6 card reads
+again, and the game autosaves DISSIDIA.BIN. A fresh boot of that save reads no story in
+progress and Chapter 7's play box opens plain. Chapter 7's ending scene and narration read,
+the movie again holds state 20, Skip Cutscene returns to Chapter 7's card (ctrl state 21,
+board mode 0x8), the game autosaves, and a fresh boot opens the twelve-row chapter select
+directly with Chapter 8 unlocked. Story Mode addresses as section A (progress +0x6E,
+continue +0x73, chapters +0xCD, play +0xD2, row +0x2C4, rows 0x08A93A7A/0x08A93A32); autosave
+DISSIDIA.BIN in PSP/SAVEDATA/ULUS10566GameData00/. Scoped negatives: whether a SKIPPED ending
+sets the same clear record as a watched ending is not verified beyond the observed autosave
+and fresh-boot state; Chapter 8 did NOT clear — its post-Garland autosave (18:24) still
+reads "There is a story in progress. Continue" and "Continue this story? Chapter 8 - Trust,
+Ancient Volcano Ring - Gulg. Yes", and Chapters 9-10 remained locked and unwalked.
+
+G. EPILOGUE PARTY SETUP (state 0x131, live). Controller holder 0x089D83D8 -> block
+0x096C8800: state 0x131 at block+0x2AC; phase word block+0x3404 (2 slot list, 3/4 character
+grid); cursor block+0x3A78 (0..4 slots, 5 OK); mode/mirror block+0x3A80/+0x3A98 (5 after a
+member is set, 4 on the empty screen and while the grid is open; the phase word separates
+the two 0x131 screens); pick slot block+0x3AA0; party list block+0x3A4C (five id/job pairs,
+id 0 empty); grid cursor block+0x434C row (0/1), block+0x4348 column+2 (0..5). Help is pak
+table 10 line 104. Live: empty five-slot builder, the ten hero tiles at Lv 100, utility
+tiles 10/11, assign stores the character id, OK starts the episode at state 0x136 with
+"Epilogue - Conclusion of the Cycle. Warrior of Light, Lv 100. [Bonus Line: Lv 23] Play this
+story? Yes". The screen was silent before addendum 169's fix because the 012 roster gate
+requires ids 1..32 and mode 5; now spoken and host-tested (also refusal paths for a grid row
+or column out of range, addendum 172).
+
+H. ENDING SCENES, CREDITS AND MOVIES. Live: every Chapter 6 and Chapter 7 ending scene and
+narration line read in full (addenda 165 E, 167 E). The ending movies never finish under the
+headless core: ctrl state 0x089D83D8 + 0x68 = 20, board mode 0x96cd880 (Chapter 7 ending) or
+0x96cd100 (after-Kuja scene), framebuffer black; the game's FFSTJP module imports sceMpeg,
+sceSasCore and sceAtrac3plus and its ffst_thread loops on sceDisplayWaitVblankStart;
+Core/psp_core.cpp forces HLE for sceMpeg/scePsmf/scePsmfPlayer, resolving all 25 imports, but
+the software-GPU core produces no picture and the state never leaves 20 over 66,000 frames.
+Skip Cutscene (Start, Down, Cross) is the working route. Scoped negative: the Epilogue's
+ending scenes and the credits were NOT observed — Gateway of Infernos played its Golbez scenes
+and returned to the shell, but Pervasive Sorrow, Solitary Salvation and Edge of Discord (guide
+bosses The Emperor Lv 45, Garland Lv 48 and Chaos Lv 44 over three floors) were never entered
+because of the re-activated Artificial Life gateway block described in section C.
+
+I. POST-EPILOGUE UNLOCKS AND PP CATALOG. Live measured on the 100% save: the main menu after
+the Infernos board reads Story Mode, Battle Mode, Communications Mode, PP Catalog, Collection,
+Data Config, Options; the adapter reads all five PP Catalog tabs (Characters, System, Calendar,
+Icons, Etc.; R cycles), e.g. "PP Catalog, Characters, 64358 PP. Garland, bought. ..."; the
+System list holds "Main Scenario: An Untold Tale [Unlocked], bought. Unlocks option to
+challenge the ultimate foe earlier in Story Mode."; the catalog RAM holds "Main Scenario: An
+Untold Tale" at UTF-16LE 0x096B11DA and 0x096FD7B2, and a UTF-16LE and ASCII scan of a full
+PP Catalog RAM dump found no "Confessions" string. Scoped negatives: the Main Scenario 013
+completion state, any Reports unlock and the PP Catalog "Confessions of the Creator" unlock
+were NOT observed because the Epilogue was not finished; the save already has "An Untold
+Tale" bought/unlocked, so the 013-completion auto-unlock cannot be newly observed here; the
+Reports screen (Story Mode, 4 of 4) and the Epilogue card's post-clear state were not checked
+after the Epilogue. The gate manager record at 0x095D7410 moves one state-5 record from rec 2
+(gid 659) pre-Infernos to rec 3 (gid 636) after; why Artificial Life re-opens on the fresh map
+load is open.
+
+J. ADAPTER STRINGS AND TESTS. Core/dissidia012_adapter.cpp coverage now says the tables run
+through Main Scenario 013 Chapters 1-7 complete, Chapter 8's three boards and the Epilogue's
+first four boards; the notes string states 85 boards the same way, states explicitly that
+Gateway of Infernos is not tabled (its discs, Emblems, Squall assist and Golbez boss are
+logged, battle pieces not named yet), names Chapters 9-10 as locked and unwalked, and names
+the post-Epilogue unlocks (Main Scenario 013 completion, Reports, PP Catalog "Confessions of
+the Creator") under not read yet. No behaviour changed. scripts/dissidia012-adapter-test.sh:
+3591 passed, 0 failed. scripts/adapter-tests.sh: PASS.
