@@ -23892,3 +23892,87 @@ for the shared-set boards (Confinement with 14 present -> kEpi13ConfDef; Inherit
 Chapter 8's layout -> kCh8IM13Def; Sullen Eyes with a changed model -> generic refusal).
 dissidia012 adapter test 3724 passed, 0 failed; test-strength floor 2737 -> 2743; coverage and
 notes strings updated (98 boards, Chapter 9 walked through Inherited Memories, stone not found).
+
+## Addendum 178 — Main Scenario 013 Chapter 9: the game's own gate-key table read live, the map-07 arch barrier decoded, and the Teleport Stone at (-210,-102) shown unreachable from the Chapter 9 post-Inherited-Memories save (live 2026-12-30, t_71a479b0)
+
+A. CHAPTER 9'S GATEWAY KEYS, FROM THE GAME'S OWN TABLE (live, no board driving). The
+gate-record table the adapter's GateName reads (GW_CTX 0x08B82520, +0x0C pointer to the
+0x975F200 table: count at +0, key records at +0x90, stride 0x14; key s16 at +0, KP-chance line
+s16 at +6, name line s16 at +8) holds 157 records for every chapter. Resolving the name lines
+through the field mess pak (0x9756990 on this save, 10 tables; PAK_GATES = table 4 at
+0x97585D0, 63 lines) gives Chapter 9's keys: 69 Gateway of Infernos (opening board), 70
+Confinement and Flight, 71 Inherited Memories, 72 Gateway of the Great Will, 73 Gateway of
+Artificial Life, 74 Gateway of Sullen Eyes, 75 Ryukahn Gateway. Chapter 10's: 76 Snow of
+Sorrow, 77 Frozen Continent, 78 Gateway of Melting Snows, 79 Gateway of True Intent, 80
+Crescent Lake Gateway, 81 Solitude and Treachery, 82 Ryukahn Gateway. Also live in the table:
+Chapter 8's 99-102 (Great Will, Inherited Memories, Ryukahn, Sullen Eyes), the Epilogue's
+111-122 (To a Foreign World .. Edge of Discord), and 238-246 Gateway to Departure. So in
+Chapter 9 the two gateways not yet reached are key 72 (Great Will) and key 75 (Ryukahn), then
+key 73 (Artificial Life) for the finale — and on this save's map-07 field NONE of 72, 73, 75
+is armed at any measured point: chapter start (t_c9f.ram), after key 70 (t_ch9_f8), after key
+71 (t_c9f10), and after a fresh Save and Quit -> Continue (t_c9_fresh_field.ram) the armed
+list reads only key 74 (Sullen Eyes, repeatable).
+
+B. THE MAP-07 ARCH AT POS_gate07_02 IS A GIMMICK-COLLISION BARRIER, DECODED LIVE. The arch
+(the gateway anchor at (-312.0,-259.5)) carries two collision face groups in the field mesh:
+kind 0x0D with low byte 0x0E and 0x10, each a 1.6 x 5.2 unit box spanning x -312.8..-311.2,
+z -262.1..-256.9, floor to ceiling: the only wall across the corridor. The low byte is the
+GIMMICK id: the field object's gimmick list (field object 0x09AEF8D8 +0x74 -> 0x09686D40) holds
+N_gate07XX_YY records (stride 0x4C; name at +0, id word at +0x20, state word at +0x24 =
+(id<<4) | flags). Each gateway has up to four variants; flags & 3 == 3 marks the ACTIVE
+variant. Live state words on gate07_02: N_gate0702_01 (id 0x0E, the 0x0D0E faces) and
+N_gate0702_03 (id 0x10, the 0x0D10 faces):
+- Chapter 9, every measured state (start, after 70, after 71, after a fresh Continue):
+  0xE0 / 0x103 -> the _03 "locked" variant is active -> the arch BLOCKS. Measured in-game:
+  the player stops at (-313.83,-259.49) against the door with "Wall ahead." in the walk.
+- Epilogue epi_g1 (Artificial Life armed, key 112): 0xE3 / 0x100 -> the _01 "armed" variant
+  is active -> the arch blocks (matches addendum 171's block).
+- Epilogue epi_g2_done (key 112 spent, st=5, A+8=5): 0xE0 / 0x100 -> NO variant active -> the
+  arch is open (the party walked through it west to (-324.4,-266.5)).
+- Chapter 8 (t_f8.ram, gate07_02 armed as blue key 239): 0xE3 / 0x100.
+The gate manager entry's A+8 flags pick the variant: 1 (locked) -> _03, 3 (armed) -> _01,
+5 (spent) -> none. PROOF (diagnostic only, never shipped): writing 0x100 to 0x095E8188
+(N_gate0702_03 +0x24) on the live field at the arch opened the door and the player walked
+from (-313.83,-259.0) to (-310.47,-259.0); writing 5 to the gate entry's A+8 (+0x8) did NOT
+open it (the collision set is chosen when the field loads).
+
+C. THE ARCH IS THE ONLY ON-FOOT LINK TO THE NORTH REGION. Ground-face A*/BFS on the live
+dump: the south region (Inherited Memories exit (-301,-321), Sullen Eyes, the east coast, the
+rail start (-207,-154)) connects to the north region (POS_gate07_08 (-274.45,-125.97), the
+(-210,-102) object, the kaname_02 rim at (-341.4,-219.9)) ONLY through the arch: the west rim
+is broken by a 10-unit void at z=-243..-233 (x -355..-320) and the north shore is separated
+from the east coast by sea at x -250..-210, z -110..-145. Inside the north region everything
+connects: (-341.4,-219.9) -> around the top of the map -> (-274,-123) -> east -> (-210,-102)
+(A* 164 cells). So the guide's "the chest is at the boulder, then head on around to the
+Teleport Stone" route runs through the arch, and in Chapter 9 the arch stays locked.
+
+D. THE (-210,-102) OBJECT IS NOT AN ACTIVE TELEPORT STONE IN THE STATES WE CAN REACH. Pint
+kind 5 model 1427 (two records, +0x1A = 0, +0x20 479/480) at (-210,-102) — on map 07 the only
+non-moogle kind-5 record (the 1435 records at (-232,-174), (-284,-146), (-262,-175) are the
+moogles, confirmed by talking to the one at (-232,-174)). In the Epilogue state epi_g1 the
+north region is reachable from the arch's north side; the player walked (-310.2,-259.1) ->
+(-211.3,-102.2) and Cross at the object says only "Wall ahead. / Cliff ahead." with no
+prompt. Kind-6 pint records on map 07 (8 of them) sit at (-198,-189) and (-368,-273), the two
+teleport arrival points (Chapter 6's stone landed at (-367.5,-270)). Chapter 6's working
+stone was kind 5 model 1430 at (360,361); the 1427 model is a different object and gave no
+menu here. Whether Chapter 9's Stone is this object lit by a story flag or another spawn was
+not settled.
+
+E. TELEPORT STONE MENU (still a scoped negative, more measured). From the saved menu state
+tp_a.ram (tp_choice.ppm: "Destination / Shinryu's Isle / Land of Discord / Teleport? / YES /
+NO / Back"): the menu's text table is the field mess pak's table 7 (19 lines: 0 Destination,
+1 Back, 2 Teleport?, 3-18 the sixteen world-map names Castle Cornelia .. Western Keep). The
+list widget sits at 0x09B1AAF0..: +0x14 mode 2, +0x18 a pointer (0x08C15C50), +0x1C 8, +0x20
+the ROW INDEX (0 on rows 1, 1 after Down), +0x28 1, +0x40 1; the Yes/No box cursor is
+0x09B1A6B8 (0 after Enter, 1 after Left). The row list itself is not stored as name-index
+words in RAM (searched u16/u32 pairs 16,17 and 13,14 across the heap: no hits), so the
+destination names stay unread; the menu still speaks only "Map. Back."
+
+F. WHAT REMAINS (scoped negatives). On this save the Chapter 9 arch never leaves the locked
+variant and key 72 is never armed, so the Teleport Stone cannot be reached, and the rest of
+Chapter 9 (the Zidane/Squall scene's gateway, Ryukahn, the Artificial Life board, the Exdeath
+fight and the chapter clear), Chapter 10 and the Scenario 000/Reports work remain unwalked.
+Next step to try: replay Chapter 9 from its chapter card (Story Mode -> The Final Battle ->
+Chapter 9 row -> Play this story? Yes) and clear 69 -> 70 -> 71 in that order, watching
+N_gate0702_03's word after each clear (it should read 0x100 if the story opens the corridor),
+and if it stays 0x103, treat the arch as a story barrier the save's progress did not clear.
