@@ -23976,3 +23976,79 @@ Next step to try: replay Chapter 9 from its chapter card (Story Mode -> The Fina
 Chapter 9 row -> Play this story? Yes) and clear 69 -> 70 -> 71 in that order, watching
 N_gate0702_03's word after each clear (it should read 0x100 if the story opens the corridor),
 and if it stays 0x103, treat the arch as a story barrier the save's progress did not clear.
+
+
+## Addendum 179 — Main Scenario 013 Chapter 9 after Inherited Memories: the boulder/quickmove state oracle measured, the arch proved to be the only on-foot link, the east-island rails walked from the post-71 save, and the warp Teleport Stone the guide names is not in the reachable region's data (live 2026-12-30, t_71a479b0)
+
+A. THE BOULDER AND QUICKMOVE STATE ORACLE (live, from the game's own gimmick records). The field
+object's gimmick list (0x09AEF8D8 +0x74 -> pointer list) holds P_kaname_XX and Q_grind_XX records
+(stride 0x4C; name at +0; state word at +0x24 = (id<<4)|flags; flags & 3 == 3 = active variant).
+Measured on the Chapter 6 map before and after its boulder broke (c6f_field.state -> c6f_island.state,
+Firion, four Circle presses):
+- P_kaname_01 0x00000233 (intact) -> 0x00000230 (broken: flags 3 -> 0);
+- Q_grind_01 0x01000200 (line off) -> 0x01000203 (line active: flags 0 -> 3).
+So an intact breakable boulder reads flags 3 and its line flags 0, and a break flips both. On
+map 07 in the Chapter 9 post-Golbez save (t_c9_fresh_field.ram) the same pair reads
+P_kaname_01 0x00000023 and Q_grind_01 0x02000040: the crystal is intact and CUR_grind_01 is OFF.
+This replaces the earlier frame-diff negatives with a single-word oracle.
+
+B. THE ARCH AT POS_gate07_02 IS THE ONLY ON-FOOT LINK BETWEEN THE LANDING AREA AND THE SOUTH
+LANDMASS (mesh proof). Removing a 2-unit disk of 0x2D ground cells at the arch (-312.0,-259.5)
+makes t_path.astar from the landing (-301,-321) to the (-210,-102) object return NO (a 2.0, 4.0,
+8.0 and 12.0-unit disk all do); the 1.6-wide neck is the only crossing. The east spur from the
+landing reaches (-231.7,-175.3) (the (-232,-174) moogle, which has NO talk prompt in this state)
+and the rail start (-207,-154) but does not connect to the south landmass. The two west islets
+are their own mesh components (64 cells at (-362.9,-257.6) and 96 cells at (-356.4,-218.6));
+CUR_grind_01 bridges the landing side's west rim (-343.97,-270.05) to the first islet and
+CUR_grind_02 bridges the second islet to the south rim (-343.28,-218.43) - they do not link to
+each other or to either rim on foot.
+
+C. BARTZ CANNOT BREAK THE MAP-07 BOULDER IN THIS STATE (8 headings, every input tried; the
+oracle word never moves). The crystal has a walk collider (walking into it from the north stops
+at (-340.8,-273.13), 1.7 from the anchor (-341.47,-271.45)). With Bartz (Lv 100) facing it
+(heading verified against the vector to the anchor at eight 45-degree spots at 2.6 units):
+six Circle presses and six Square presses at each spot (Circle carries him THROUGH the collider
+to the far side, Square enters attack state 4), rapid Circle mashing at 10/22/45-frame gaps,
+Circle and Square with the stick held toward the crystal, a 60-frame hold, and a Cross-then-Circle
+dash all left P_kaname_01 at 0x23 and Q_grind_01 at 0x02000040. Triangle at the CUR_grind_01
+ground endpoint (-343.97,-270.05) - and on a ring of 32 spots at 1.2/2.0/2.8/3.6 units around it
+- opens Customization (state 11) and never rides. Cross at the endpoint dashes only.
+
+D. THE EAST-ISLAND RAIL NETWORK WORKS FROM THE POST-71 SAVE (live). From the landing, on foot
+via the east spur to the mainland endpoint (-207.0,-153.8): Triangle rides CUR_grind_03 to island
+8 at (-191.9,-155.3); from island 8's (-168.9,-147.4) Triangle rides CUR_grind_04 to island 7 at
+(-156.0,-163.7) and back. The islands hold no gateway in this state (whereami on island 8 lists
+only Sullen Eyes, 116 units, "no way on foot"), only field-talk targets ("Talk to Bartz:
+Cross." on island 7; Cross does nothing and the prompt persists), light orbs and a kind-1 record
+at (-156,-176). No Teleport Stone prompt, and Cross never opened the teleport map screen (ctrl
+state 14).
+
+E. NO WARP STONE IN THE REACHABLE REGION'S DATA. The pint list is byte-identical between the
+chapter-9 start dump (t_c9f.ram), the post-Golbez dump (t_c9_fresh_field.ram) and the Epilogue
+(epi_g1.ram): 146 records. In the landing area the only kind-5 records are the moogles (model
+1435, 6 records at (-232,-174)); the sole stone-like record (model 1427, two records) is at
+(-210,-102), in the south landmass beyond the barred arch. The gimmick list carries no teleport
+object. Walking to each of the six kind-1 records in the landing area - (-334.2,-273.0),
+(-345.0,-282.0), (-329.0,-305.0), (-307.0,-307.0), (-244.0,-270.0), (-219.0,-274.0) - and
+pressing Cross three times at each produced no prompt, no dialogue and no teleport map. Standing
+0.18 units from the chest record (-345.0,-282.0) by walk contact also produced no prompt and no
+change in any gimmick word. The Golbez-clear state therefore leaves the chapter with no
+reachable next step on this save, matching addendum 178: the gate manager holds only key 74
+(Sullen Eyes) open, and the gimmick variants at gate07_02 and gate07_08 both stay on the barred
+_03 variant (0x103 / 0x213).
+
+F. STEER APPLIED AND WHAT IT CHANGED. Published walkthrough ground truth (GameFAQs link3895
+2.9.1-2.9.5; FF Wiki Light to All/Chapter 9) has the post-Golbez step as a WARP: the Maser Eye
+chest at the boulder, "then head on around to the Teleport Stone and go to Shinryu's Isle";
+Gateway of the Great Will (key 72) and Ryukahn (key 75) live on the far side (the Shinryu's Isle
+27-point map used by Chapters 6 and 8), and Gateway of Artificial Life (key 73) is reached on
+map 07 by warp arrival at (-198,-189), which puts gate07_08 (-274.45,-125.97) in reach. That
+reading is consistent with every measurement above: key 72 never arms on map 07, the arch is not
+the route, and the 1427 object is the return stone lit only in the post-warp state. What stays
+unresolved is the FIRST stone's trigger in the landing area: it is not any pint/gimmick record,
+it does not answer at the boulder, the west rail endpoint, any kind-1 point or by walk contact
+with the chest record, and the only quickmove line in reach (CUR_grind_01) is inactive. Next
+probe for a fresh run: diff the landing-area interactive-prompt tables (0x08B833A0 prompt
+pointer, pint kind-0/-1 sets) against a state saved right after Golbez's board exit before the
+field line plays, and read the field script/overlay that spawns the chapter-9 stone (the field
+logic is not in the Ghidra project, addendum 171).
