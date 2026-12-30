@@ -218,3 +218,195 @@ read. No wrong speech found on the field.
   (three floors), the Chaos Lv 44 battles, the ending scenes, the credits, and record the
   post-Epilogue unlock wording (013 completion, Reports, PP Catalog "Confessions of the
   Creator") and the scenario screen count.
+
+## 10. Part 2 (2026-12-30): the rail unlock, Island 8 and Gateway of Infernos walked live; the remaining three gateways, ending, credits and unlocks blocked by a field gateway at the map re-entry (scoped negative)
+
+### 10.1 The floating-island rail network (the unlock the part-1 negative missed) — LIVE, verified
+
+The map's field data carries SEVEN quickmove curves, `CUR_grind_01..07`: name records at RAM
+`0x095E7A20` (stride 0x2C; words at +0x20 `0x0004<<16 | idx` and +0x24 `0x0008<<16 | idx`), the
+4-point polylines at RAM `0x095E7B54` (7 x 4 points, 12 bytes each, float x,y,z). Read from a live
+Epilogue field RAM dump (`~/d12s/g4f.ram`). Each curve sits between walkable components:
+
+- `CUR_grind_03`: mainland (-202.5,-154.2) -> (-199.5,-154.4) -> (-195.05,-154.8) island 8
+  (curve start on the mainland at **(-207.0,-153.8)**).
+- `CUR_grind_04`: island 8 (-168.87,-147.4) -> island 7 (-157.46,-160.0).
+- `CUR_grind_05`: island 7 (-161.3,-183.38) -> island 6 (-177.5,-178.44).
+- `CUR_grind_06`: island 6 (-182.14,-204.36) -> island 5 (-174.14,-212.41).
+- `CUR_grind_07`: island 5 (-165.64,-219.45) -> island 3 (-167.85,-230.61).
+- `CUR_grind_01` / `_02`: the west kaname lines from the P_kaname_01/02 crystals to the two small
+  west islets (components 2 and 4).
+
+Boarding is the kaname-line gesture: **stand at the curve endpoint on the ground and press
+Triangle**. Live: player at (-205.2,-154.3), Triangle -> landed (-191.9,-155.3) on island 8
+(13+ units east), field state stayed 2, adapter said nothing about the rail (the field speech there
+is only "Wall ahead. / Cliff ahead."; after landing "Talk to Warrior of Light: Cross."). The part-1
+negative missed this because the east-coast scan stopped at z=-170 and the endpoint at
+(-207,-154) was never tried with Triangle. Guide (R3) still reports the island gateways as
+"no way on foot" (its on-foot grid has no rails).
+
+Ghidra scoped negative for this question: project D012 holds EBOOT.dec only (exec blocks
+0x08804040-0x089C51DB and 0x089C5770-0x089C60AF). The field logic runs in the runtime-loaded
+overlay (FFSTJP; "ffst_thread" at 0x089D8598, "FFSTJP" at 0x089C6234), so the gate tester
+FUN_08B43A3C (0x08B43A3C) and the rail/jump code are NOT in the project, and the strings
+`kaname`, `jump`, `quickmove`, `grind`, `CUR_`, `Q_grind`, `POS_`, `OBB_` are all absent from
+EBOOT.dec (scripts D12Q/D12Q2/D12Q3, reports d12q-report.txt, d12q2-report.txt, d12q3-report.txt).
+The rail condition was settled live from the data above instead.
+
+### 10.2 Gateway of Infernos (gate07_09, island 8) — walked live, board untabled
+
+- Field panel: "Gateway of Infernos. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."
+- Pre-gateway scene (adapter-read; Golbez/Cosmos/Chaos): "I finally see... You were tied to Cosmos
+  all along." / "Everything I did was to save him...but I'm afraid I was oblivious to your scheme."
+  / "Using crystals possessing the power of darkness...to escape ruination..." / "Do you not see,
+  Golbez? Would you rather accept the end of the world with despair?" / "No, not despair." /
+  "What?" / "This world is formed of shards brought from different realms by the two gods." / "As
+  long as Chaos reigns, the shards are fated to sink into endless darkness." / "But if Chaos
+  perishes, the shards would be released, returning to where they once were." / "What I seek is
+  hope. They have the strength to defeat Chaos!" / "What foolishness. How could the god of
+  destruction ever be ruined himself?" / "There are no flaws to my plan. Someday, even the gods
+  shall bow down to me!"
+- Board "Gateway of Infernos" (live RAM: entry grid 0x08B82A24 = 4; discs 0x08B82A30 + 8*g;
+  piece records 0x08B82C60 + 0x24*i): 18 discs [3,4,5,10,11,12,13,14,15,16,21,23,24,32,33,34,35,45],
+  finish (step, type 4) on 10, assist (Squall) on 21. Pieces as engaged (VS/OI lines):
+  - 11 enemy02 Ephemeral Phantom Lv37, Ultimecia's Castle; HP 2776, CP 373, BRV 354, ATK 71, DEF 67,
+    LUK 28, Darksteel Claws 1 of 2. Won (rot 65).
+  - 13 enemy01 Capricious Reaper Lv31, Lunar Subterrane; HP 2818, CP 366, BRV 268, ATK 40, DEF 42,
+    LUK 25, Cursed Ring 1 of 1 (Defense -50%). Won (rot 5).
+  - 15 enemy00 Fallacious Tree Lv42, Pandaemonium; HP 5137, CP 391, BRV 406, ATK 79, DEF 78, LUK 31,
+    Faerie Rod 1 of 4. Lost once (Defeat -> Retry), won (rot 194).
+  - 32 enemy04 Counterfeit Youth Lv37, World of Darkness; HP 1, CP 386, BRV 6363, ATK 44, DEF 48,
+    LUK 28, Soul of the Destroyer 1 of 2 (Initial BRV +2000%). NOT cleared (optional dead-end; two
+    attempts lost, Defeat -> Retry returns the same foe).
+  - 35 enemy05 Delusory Knight Lv37, Old Chaos Shrine; HP 1, CP 373, BRV 1410, ATK 46, DEF 41,
+    LUK 28, Cracked Shield 1 of 3, Paladin (Back to the Wall / Physical Shield). NOT cleared
+    (optional branch to chest 45; three Defeat -> Retry attempts).
+  - 12 gimick_01, 23 gimick_02, 34 gimick_03: Emblems ("Emblem on disc 12/23/34").
+  - 16 tbox01 chest: "Obtained 500 gil from chest!". 45 tbox02 chest behind 35: unreached.
+  - Finish disc 10 — Golbez Lv39: pre-battle scene "Brother, why do you do this?" / "In this world
+    ruled by chaos, I care only that my wish be fulfilled." / "And what is your wish?" / "The answer
+    must be obtained by your own hands..." / "if you seek it!" / "I understand." / "The vow with my
+    friends gives me strength!"; VS "Warrior of Light, level 100, versus Golbez, level 39. Stage:
+    Lunar Subterrane (Ω)."; OI HP 5791, CP 376, BRV 416, ATK 80, DEF 78, LUK 29, Wizard's Rod 1 of 4.
+    Lost once -> Defeat/Retry (foe HP 5791 again) -> won rot 54. Drops: Ghost Rag material, 1 AP,
+    1716 gil, 10 PP.
+  - Post-battle scene (Cecil/Golbez): "The strength of your vow is impressive indeed." / "Brother...
+    Why do this?" / "You've no chance against Chaos's forces..." / "if, at this point, you lose
+    the bond with your friends you so cherish." / "You tested me?" / "And your strength was
+    impressive." / "You and your comrades should be able to overcome any despair." / "I will be
+    waiting for that time to come." / "Where will you—" / "I was summoned by Chaos. That alone is a
+    sign of my heart's weakness." / "I've no right to be near you." / "Please wait..." / "Brother!"
+    / "Do you not care what I believe?" / "Because I believe in you." / "You can fight and win
+    against yourself. I know you can!" / "Cecil..." / "And you and I, we also have a bond between
+    us!" / "I swear that I will never lose. So please, when the time comes..." / "Please join me
+    and my friends—" / "My brother," / "you are too kind-hearted to be a knight." / "But maybe,
+    someday..." / "If the light should smile upon me..."
+  - Then the board returns (grid 11; the adapter reads "On disc 11. Left: disc 10, empty. Right:
+    Emblem on disc 12. Up: nothing. Down: Squall on disc 21."), then the autosave notice ("This
+    game has an autosave function... OK"), the title, and the Story Mode shell.
+- Adapter output on this board (FAIL-CLOSED but silent, verdict FAIL until tabled): no board table,
+  so every live battle piece reads "empty" in the disc line (e.g. "On disc 33. Left: disc 32,
+  empty. Right: Emblem on disc 34. Up: Emblem on disc 23. Down: nothing.") and the engage prompt is
+  silent (the adapter repeats the On-disc line). Emblems are still named from the piece type and the
+  assist is named after the finish ("Squall on disc 21."). The Stigma/boss prompt is silent too.
+  RAM: mode word 0x095CD0C0 (0x19 prompt), prompt focus 0x095CD410, pieces 0x08B82C60, discs
+  0x08B82A30. Ghidra: no board-table code in project D012 (see 10.1) — this is a missing adapter
+  table entry, not a decompile gap.
+
+### 10.3 After the board: shell, resume and four more field scenes — LIVE
+
+- Shell: title -> Load (the save row reads "Story Mode. Unlock gateways around the world map to
+  progress through the story.") -> Story Mode scenario select "The Twelfth Cycle, 1 of 4"; Right ->
+  "The Final Battle, 2 of 4"; Cross -> "There is a story in progress. Continue"; Cross ->
+  "Continue this story? Epilogue - Conclusion of the Cycle, Land of Discord. Yes"; Cross -> scene
+  "It's not only Chaos who waits ahead. Not all of his warriors have been defeated." / "But some we
+  have felled...and we are all still here." / "And we have the crystals. And Cosmos... She's with
+  us, too." / "Right. We won't let her wishes die in vain!" -> field at (-274.0,-123.0) (near
+  POS_gate07_08; the map entry).
+- All spoken lines read correctly by the adapter; nothing in this flow says the story or a chapter
+  is complete (no completion line exists to read; see 10.5).
+- Field scenes triggered while walking (adapter-read, all lines logged):
+  - near (-308,-259) (gateway 02): "That bit about the brutal truth? Maybe, Terra, but—" / "We
+    can't find all the answers. But we have to keep moving forward." / "I know. I'm fine. I have
+    all of you with me." / "I just want to tell Kefka what I'm feeling—and he's in here..."
+  - near (-288,-202) (Recurring Tragedy gateway): "—Is it him?" / "Is something wrong, Cloud?" /
+    "Inside this gateway...I think it's Sephiroth. You guys can go ahead of me. I have to—" / "You
+    may be the only one able to talk to him, but we can still join forces in your fight." / "That's
+    right, Cloud. No more fighting alone! We're all in this together."
+- Guide (cmd 41) from the re-entry: 11 gateways — The Gateway of Wails, Gateway of Lost Innocence,
+  Recurring Tragedy, Inherited Memories, Edge of Discord (no way on foot), Pervasive Sorrow (no way
+  on foot), Solitary Salvation (no way on foot), Gateway of Infernos (no way on foot), Gateway of
+  Sullen Eyes, Confinement and Flight, plus Gateway of Artificial Life (re-listed; it was absent
+  from the 10-gateway list measured in the pre-Infernos save state epi_g2_done.state).
+
+### 10.4 The remaining three gateways, ending, credits and unlocks — NOT REACHED (scoped negative)
+
+What blocks: after the Gateway of Infernos board the story re-enters at the map entry
+(-274,-123). From there every on-foot route to the east coast (the rail start at (-207,-154)) or
+to the south/west goes through the Gateway of Artificial Life arch at (-312,-259.5), and that
+gateway is ACTIVE again in this story state: the player stops at (-310.2,-259.0/-260.0) with "Wall
+ahead." in all 16 headings (only east/northeast moves), and the adapter's own Guide route to
+Inherited Memories (163 units, "behind right 45 units, then bear right") stalls at the same
+coordinates. Cross at the panel re-enters the Artificial Life board (pre-gateway scene "How
+wonderful to see you all again." ...; the board was cleared again — its piece prompts are named
+correctly by kEpi13ArtDef, e.g. "Capricious Reaper — Lv 24. Battle stage: World of Darkness. KP
+chance: BRV Break within 60 seconds. Engage / Cancel" — and its finish (Kefka Lv32, HP 4858) plays
+the full Kefka scene and returns to the title again; the gateway stays active after the replay).
+Measured routes:
+- Ground mesh (0x09AEF8D8, 0x2D faces): the north band (-212..-204, z -96..-106) the player can
+  reach from the entry is isolated; the east region starts at z=-144; the south route passes the
+  arch; 4-connected BFS from the entry to (-207,-154) is 566 cells and every variant passes
+  (-310.5,-258.5) -> (-314.5,-260.5). No jump or rail endpoint lies in the reachable region.
+- Control: the same spot is passable in the pre-Infernos savestate epi_g2_done.state (player at
+  (-310.0,-259.0), walked west to (-324.4,-266.5)) and in epi_g4_done.state, where the Guide list
+  had 10 gateways without Artificial Life. So the block is the re-activated gateway's trigger, not
+  geometry.
+- Not claimed as fact: why the game re-opens Gateway of Artificial Life after the Infernos board
+  (the gate manager record at 0x095D7410 holds one state-5 record that moves from rec 2 (gid 659)
+  in the pre-Infernos dump to rec 3 (gid 636) after Infernos; the adapter's gateway list is the
+  observable difference). This needs a follow-up (see Open items).
+Consequence: Pervasive Sorrow (gate07_10, island 6), Solitary Salvation (gate07_11, island 5) and
+Edge of Discord (gate07_12, island 3) — and therefore the Epilogue ending scenes, the credits, the
+013 completion state, any Reports unlock and the PP Catalog "Confessions of the Creator" unlock —
+were NOT observed. Not claimed.
+
+### 10.5 PP Catalog and post-Epilogue unlocks — what was measured (scoped negative for the unlock)
+
+- Main menu (after the board's title/load): Story Mode, Battle Mode, Communications Mode, PP
+  Catalog, Collection, Data Config, Options — all read by the adapter.
+- PP Catalog (adapter reads all five tabs, R cycles them): "PP Catalog, Characters, 64358 PP.
+  Garland, bought. ...". Tabs: Characters / System / Calendar / Icons / Etc. The System list
+  contains "Main Scenario: An Untold Tale [Unlocked], bought. Unlocks option to challenge the
+  ultimate foe earlier in Story Mode." among the CPU Level Cap, Preset, Arcade, Stage, Online and
+  Ruleset entries. The catalog screen's RAM holds "Main Scenario: An Untold Tale" (UTF-16LE at
+  0x096B11DA and 0x096FD7B2) and no "Confessions" string (UTF-16LE and ASCII scan of a full PP
+  Catalog RAM dump: 0 hits).
+- The game's own names: Main Scenario 000 is "An Untold Tale" in the catalog and "Confessions of
+  the Creator" in the guides; it is bought for 2000 PP after Main Scenario 012 or auto-unlocked by
+  completing Main Scenario 013. This 100% save already has it bought/unlocked ("[Unlocked],
+  bought"), so the 013-completion auto-unlock cannot be newly observed here — scoped negative for
+  the unlock notice, the same one recorded for the Twelfth Cycle's ending.
+- Reports (Story Mode, 4 of 4) and the Epilogue chapter card's post-clear state were not checked
+  after the Epilogue because the Epilogue itself is not finished on this save.
+
+### 10.6 Adapter change this part
+
+Help/coverage text only (Core/dissidia012_adapter.cpp): the "Not read yet" list now names the last
+three gateways (Pervasive Sorrow, Solitary Salvation, Edge of Discord), the ending, credits and
+post-Epilogue screens, and says the floating-island gateways are reached by the quickmove rails
+(Triangle at a rail endpoint) which the Guide still reports as no way on foot; the board summary
+adds Gateway of Infernos for its discs, Emblems and boss with its battle pieces not named yet.
+No behaviour change; the board table for Gateway of Infernos and the other three is filed as a
+follow-up.
+
+### 10.7 Open items for the next run
+
+1. Find why the field re-entry after a final-board finish leaves Gateway of Artificial Life
+   active (gateway-cleared flags on a fresh map load; compare the adapter's gateway list and the
+   0x095D7410 records across a save/reload). If the gateway can be cleared for the reload, the
+   east coast and the rails are reachable again from the entry.
+2. Table Gateway of Infernos from section 10.2 (discs, entry 4, finish 10, the boss prompt, the
+   five battles incl. the two HP-1 optional pieces, Emblems, chest, Squall assist).
+3. Then walk the island chain (CUR_grind_04..07) to Pervasive Sorrow (gate07_10), Solitary
+   Salvation (gate07_11) and Edge of Discord (gate07_12), each board, their bosses and scenes, the
+   ending, credits, 013 completion, Reports and the catalog.

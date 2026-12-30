@@ -23220,3 +23220,68 @@ F. TESTS. +29 host checks for the three Chapter 8 boards, the empty-grid signatu
 Chapter 8 / Chapter 7 collision in both directions and the generic fallback when the
 signature does not match. Suite: 3547 passed, 0 failed; scripts/test-strength-check.py
 PASS with the floor updated to 2697; scripts/adapter-tests.sh PASS.
+
+## Addendum 171: Main Scenario 013 Epilogue part 2 — the floating-island rails found (CUR_grind curves, Triangle at the mainland endpoint), Gateway of Infernos walked live; the other three gateways, ending, credits and unlocks blocked by the re-activated Artificial Life gateway at the map re-entry (t_bdf00a4b continuation)
+
+Date: 2026-12-30. Full log: docs/research/dissidia012-scenario013-epilogue-findings.md section 10.
+
+A. THE RAIL UNLOCK (live-verified). The map's data carries 7 quickmove curves, CUR_grind_01..07:
+record table RAM 0x095E7A20 (stride 0x2C; +0x20 = 0x0004<<16|idx, +0x24 = 0x0008<<16|idx) and
+4-point float polylines at RAM 0x095E7B54 (12 bytes a point). CUR_grind_03 runs mainland
+(-207.0,-153.8) -> island 8; 04 island 8 -> island 7; 05 island 7 -> island 6; 06 island 6 ->
+island 5; 07 island 5 -> island 3; 01/02 are the west kaname lines. Boarding is the kaname-line
+gesture: stand at the curve endpoint on the ground and press Triangle. Live: player at
+(-205.2,-154.3), Triangle -> landed (-191.9,-155.3) on island 8, field state 2 throughout; the
+adapter says nothing about the rail and its Guide still marks the island gateways "no way on
+foot" (its on-foot grid has no rails). Ghidra scoped negative: project D012 is EBOOT.dec only
+(code 0x08804040-0x089C51DB); the field logic runs in the runtime overlay (FFSTJP, "ffst_thread"
+at 0x089D8598), FUN_08B43A3C is not in the project and EBOOT.dec has no kaname/jump/quickmove/
+grind/CUR_/POS_/OBB_ strings (D12Q/D12Q2/D12Q3 reports in the project dir).
+
+B. GATEWAY OF INFERNOS (gate07_09, island 8) LIVE. Field panel "Gateway of Infernos. KP Chance:
+BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; 21-line Golbez/Cosmos/Chaos
+pre-gateway scene read in full; board 18 discs [3,4,5,10,11,12,13,14,15,16,21,23,24,32,33,34,35,45],
+entry 4, finish (step type 4) disc 10, Squall assist disc 21; Ephemeral Phantom Lv37 (11),
+Capricious Reaper Lv31 (13), Fallacious Tree Lv42 (15) beaten; Counterfeit Youth Lv37 HP 1 BRV
+6363 (32) and Delusory Knight Lv37 HP 1 BRV 1410 (35) are optional and lost every attempt
+(Defeat -> Retry); Emblems on 12/23/34; chest 16 500 gil; chest 45 behind 35 unreached; finish
+Golbez Lv39 (HP 5791, Wizard's Rod) lost once then won via Defeat/Retry, Ghost Rag, 1 AP, 1716
+gil, 10 PP; 22-line Cecil/Golbez post-battle scene read in full; board returns at grid 11, then
+autosave notice, title, shell. Adapter on this board (no table): live pieces read "empty" in the
+disc line, engage/boss prompts silent, Emblems and the assist named — FAIL-CLOSED, board data in
+section 10.2 of the findings log for tabling.
+
+C. AFTER THE BOARD. Shell: title -> Load (save row "Story Mode. Unlock gateways around the world
+map to progress through the story.") -> Story Mode "The Twelfth Cycle, 1 of 4" -> Right "The Final
+Battle, 2 of 4" -> "There is a story in progress. Continue" -> "Continue this story? Epilogue -
+Conclusion of the Cycle, Land of Discord. Yes" -> 4-line scene ("It's not only Chaos who waits
+ahead...") -> field at (-274.0,-123.0), the map entry. Field scenes on the way, all read live: the
+Terra/Kefka scene near gateway 02 ("That bit about the brutal truth? Maybe, Terra, but—" ...) and
+the Cloud/Sephiroth scene near Recurring Tragedy ("—Is it him?" ... "We're all in this together.").
+Guide from the re-entry lists 11 gateways (Artificial Life is listed again; the pre-Infernos
+epi_g2_done.state had 10).
+
+D. BLOCKED - SCOPED NEGATIVE. Every on-foot route from the re-entry to the east coast rail start
+(-207,-154) or to the south/west passes the Gateway of Artificial Life arch at (-312,-259.5), and
+that gateway is active in this story state: the player stops at (-310.2,-259/-260) with "Wall
+ahead." in all 16 headings, the adapter's own Guide route to Inherited Memories stalls there,
+and Cross re-enters the Artificial Life board (cleared again; prompts now named by kEpi13ArtDef;
+Kefka Lv32 HP 4858 beaten; gateway still active afterwards). The ground mesh confirms the north
+band (-212..-204, z -96..-106) is isolated and 4-connected BFS from the entry to (-207,-154) is
+566 cells through the arch. Control: the same point is passable in epi_g2_done.state (walked west
+to (-324.4,-266.5) with the gateway cleared), so the block is the re-activated gateway trigger.
+Therefore Pervasive Sorrow, Solitary Salvation, Edge of Discord, the Epilogue ending, the credits,
+the 013 completion state, any Reports unlock and the catalog unlock were NOT observed. The gate
+manager at 0x095D7410 holds one state-5 record that moves from rec 2 (gid 659) pre-Infernos to
+rec 3 (gid 636) after; why the game re-opens Artificial Life on the fresh map load is open.
+
+E. PP CATALOG (measured on the 100% save). All five tabs read by the adapter (Characters, System,
+Calendar, Icons, Etc.; R cycles; "PP Catalog, Characters, 64358 PP. Garland, bought. ..."). System
+holds "Main Scenario: An Untold Tale [Unlocked], bought. Unlocks option to challenge the ultimate
+foe earlier in Story Mode." (Main Scenario 000 / Confessions of the Creator in the guides; bought
+for 2000 PP or auto-unlocked by finishing 013); the catalog RAM has "Main Scenario: An Untold
+Tale" (UTF-16LE 0x096B11DA, 0x096FD7B2) and no "Confessions" string in either encoding. The save
+already has it, so the 013-completion auto-unlock is a scoped negative here.
+
+F. ADAPTER CHANGE: help/coverage text only (the "Not read yet" list and the board summary in
+Core/dissidia012_adapter.cpp); no behaviour change. Host suite unchanged.
