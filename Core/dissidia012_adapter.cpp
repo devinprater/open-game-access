@@ -2217,9 +2217,24 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         // gate leads to). The board's prompt panel read "Ryukahn Gateway. KP
                         // Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."
                         kPiece13C8RyuFlash14Pand, kPiece13C8RyuKnight9Kefka, kPiece13C8RyuThief9Uc,
-                        kPiece13C8RyuYouth14Old, kPiece13C8RyuSquall };
+                        kPiece13C8RyuYouth14Old, kPiece13C8RyuSquall,
+                        // Scenario 013 Epilogue, the final four gateways (live 2026-12-30):
+                        // Gateway of Infernos (island 8), Pervasive Sorrow (island 6),
+                        // Solitary Salvation (island 5) and Edge of Discord (island 3).
+                        kPieceEpi13InfPhantom37, kPieceEpi13InfReaper31, kPieceEpi13InfTree42,
+                        kPieceEpi13InfYouth37, kPieceEpi13InfKnight37, kPieceEpi13InfGolbez39,
+                        kPieceEpi13PsWitch31, kPieceEpi13PsLiegeman37, kPieceEpi13PsHarlequin44,
+                        kPieceEpi13PsHero37, kPieceEpi13PsEmperor45,
+                        kPieceEpi13SsDespot37, kPieceEpi13SsPhantom46, kPieceEpi13SsChampion46,
+                        kPieceEpi13SsReaper46, kPieceEpi13SsGarland48,
+                        // Edge of Discord (island 3), three floors: floor 1 and 2 end on a
+                        // Stigma of Chaos that moves to the next floor; floor 3 is Chaos.
+                        kPieceEpi13Ed1Hero41, kPieceEpi13Ed1Summoner40, kPieceEpi13Ed1Liegeman41,
+                        kPieceEpi13Ed1Flash39, kPieceEpi13StigmaNext,
+                        kPieceEpi13Ed2Lion43, kPieceEpi13Ed2Thief43, kPieceEpi13Ed2Liegeman41,
+                        kPieceEpi13Ed2Soldier43, kPieceEpi13Ed2Knight42, kPieceEpi13Ed2Dragoon39 };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[362] = {
+static const BoardPieceInfo kBoardPieces[389] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3244,6 +3259,72 @@ static const BoardPieceInfo kBoardPieces[362] = {
     { "Counterfeit Youth", "Counterfeit Youth", "Lv 14. Battle stage: Old Chaos Shrine",
       "Lv 14. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
     { "Squall", "Squall", "Assist Character", nullptr, true },
+    // Scenario 013 Epilogue final four (live 2026-12-30): the Gateway of Infernos board.
+    // Field panel: "Gateway of Infernos. KP Chance: BRV Break within 60 sec. Rules:
+    // Enabled. Skills: Enabled." All prompts take that KP chance.
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 37. Battle stage: Ultimecia's Castle",
+      "Lv 37. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 31. Battle stage: Lunar Subterrane",
+      "Lv 31. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 42. Battle stage: Pandaemonium",
+      "Lv 42. Battle stage: Pandaemonium. KP chance: BRV Break within 60 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 37. Battle stage: World of Darkness",
+      "Lv 37. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 37. Battle stage: Old Chaos Shrine",
+      "Lv 37. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 seconds", true },
+    { "Golbez", "Golbez", "Lv 39. Battle stage: Lunar Subterrane",
+      "Lv 39. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 seconds", true },
+    // The assist is randomly assigned on each entry of the Epilogue gateways (guide 2.11.0),
+    // so the assist discs on these boards are kPieceNone and the game's own name is read live.
+    // Pervasive Sorrow (island 6; field panel: "Pervasive Sorrow. KP Chance: Win within
+    // 90 seconds. Rules: Enabled. Skills: Enabled.").
+    { "Transient Witch", "Transient Witch", "Lv 31. Battle stage: Old Chaos Shrine",
+      "Lv 31. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 37. Battle stage: Crystal World",
+      "Lv 37. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 44. Battle stage: Planet's Core",
+      "Lv 44. Battle stage: Planet's Core. KP chance: Win within 90 seconds", true },
+    { "False Hero", "False Hero", "Lv 37. Battle stage: Lunar Subterrane",
+      "Lv 37. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds", true },
+    { "The Emperor", "The Emperor", "Lv 45. Battle stage: Pandaemonium",
+      "Lv 45. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    // Solitary Salvation (island 5; field panel: "Solitary Salvation. KP Chance: Win within
+    // 90 seconds. Rules: Enabled. Skills: Enabled.").
+    { "Imitation Despot", "Imitation Despot", "Lv 37. Battle stage: Pandaemonium",
+      "Lv 37. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 46. Battle stage: World of Darkness",
+      "Lv 46. Battle stage: World of Darkness. KP chance: Win within 90 seconds", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 46. Battle stage: Old Chaos Shrine",
+      "Lv 46. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 46. Battle stage: The Rift",
+      "Lv 46. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Garland", "Garland", "Lv 48. Battle stage: Old Chaos Shrine",
+      "Lv 48. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    // Edge of Discord (island 3; field panel: "Edge of Discord. KP Chance: Win battle. Rules:
+    // Disabled. Skills: Disabled."). Floors 1 and 2 end on a Stigma of Chaos that moves to
+    // the next floor ("Engaging this piece moves to the next floor").
+    { "False Hero", "False Hero", "Lv 41. Battle stage: Old Chaos Shrine",
+      "Lv 41. Battle stage: Old Chaos Shrine. KP chance: Win battle", true },
+    { "Ephemeral Summoner", "Ephemeral Summoner", "Lv 40. Battle stage: Dream's End",
+      "Lv 40. Battle stage: Dream's End. KP chance: Win battle", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 41. Battle stage: Pandaemonium",
+      "Lv 41. Battle stage: Pandaemonium. KP chance: Win battle", true },
+    { "Fleeting Flash", "Fleeting Flash", "Lv 39. Battle stage: Orphan's Cradle",
+      "Lv 39. Battle stage: Orphan's Cradle. KP chance: Win battle", true },
+    { "Stigma of Chaos", "Stigma of Chaos", "Engaging this piece moves to the next floor",
+      nullptr, true },
+    { "Transient Lion", "Transient Lion", "Lv 43. Battle stage: Ultimecia's Castle",
+      "Lv 43. Battle stage: Ultimecia's Castle. KP chance: Win battle", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 43. Battle stage: M.S. Prima Vista",
+      "Lv 43. Battle stage: M.S. Prima Vista. KP chance: Win battle", true },
+    { "Imitation Liegeman", "Imitation Liegeman", "Lv 41. Battle stage: Pandaemonium",
+      "Lv 41. Battle stage: Pandaemonium. KP chance: Win battle", true },
+    { "Imaginary Soldier", "Imaginary Soldier", "Lv 43. Battle stage: Planet's Core",
+      "Lv 43. Battle stage: Planet's Core. KP chance: Win battle", true },
+    { "Delusory Knight", "Delusory Knight", "Lv 42. Battle stage: Lunar Subterrane",
+      "Lv 42. Battle stage: Lunar Subterrane. KP chance: Win battle", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 39. Battle stage: Lunar Subterrane",
+      "Lv 39. Battle stage: Lunar Subterrane. KP chance: Win battle", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -4045,6 +4126,269 @@ static const BoardDisc kEpi13ConfDiscs[17] = {
     { 62, nullptr, -10, 12, kPieceChest },
 };
 static const BoardDef kEpi13ConfDef = { kEpi13ConfDiscs, 17, 30, 35 };
+// 5) Gateway of Infernos (field panel read live: "Gateway of Infernos. KP Chance: BRV Break
+// within 60 sec. Rules: Enabled. Skills: Enabled."): 18 discs, entry 4 at (-2,-12), finish
+// (step, type 4) on 10 at (-18,-8). Ephemeral Phantom Lv37 (Ultimecia's Castle) on 11;
+// Capricious Reaper Lv31 (Lunar Subterrane) on 13; Fallacious Tree Lv42 (Pandaemonium) on 15;
+// Counterfeit Youth Lv37 (World of Darkness; HP 1, Bravery 6363, Initial BRV +2000%) on 32;
+// Delusory Knight Lv37 (Old Chaos Shrine; HP 1, Bravery 1410, Paladin: Back to the Wall /
+// Physical Shield) on 35; chest on 16 (500 gil); chest on 45 (behind 35); Emblems on 12
+// (gimick_01), 23 (gimick_02) and 34 (gimick_03); Squall assist on 21; finish Golbez Lv39
+// (Lunar Subterrane; HP 5791, Wizard's Rod 1 of 4). No twin shares this disc set.
+static const BoardDisc kEpi13InfDiscs[18] = {
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceEpi13InfGolbez39 },
+    { 11, nullptr, -14, -8, kPieceEpi13InfPhantom37 },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceEpi13InfReaper31 },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceEpi13InfTree42 },
+    { 16, nullptr, 6, -8, kPieceChest },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceEpi13InfYouth37 },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceEpi13InfKnight37 },
+    { 45, nullptr, 2, 4, kPieceChest },
+};
+static const BoardDef kEpi13InfDef = { kEpi13InfDiscs, 18, 4, 10 };
+// 6) Pervasive Sorrow (island 6; panel read live 2026-12-30): 25 discs, entry 54 at
+// (-2,8), finish (boss, type 4) on 0 at (-18,-12). Party battle (pt01) on 4: Transient
+// Witch Lv31 (Old Chaos Shrine) then False Stalwart Lv37 (Empyreal Paradox) then Fallacious
+// Tree Lv31 (World of Darkness), three rounds then "Victory set! Remainder of battles
+// canceled."; Imitation Liegeman Lv37 (Crystal World; HP 125, Bravery 1410, Cracked Shield)
+// on 23 (optional dead end); Phantasmal Harlequin Lv44 (Planet's Core) on 41; False Hero
+// Lv37 (Lunar Subterrane; HP 1, Bravery 0, Cracked Shield) on 47; chests on 3, 42 and 57
+// (500 gil each); Emblems on 14 (gimick_03) and 45 (gimick_02); Cloud assist on 20; finish
+// The Emperor Lv45 (Pandaemonium; HP 6227, Crown Scepter 1 of 4).
+static const BoardDisc kEpi13PsDiscs[25] = {
+    { 0, nullptr, -18, -12, kPieceEpi13PsEmperor45 },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceChest },
+    { 4, nullptr, -2, -12, kPieceEpi13PsWitch31 },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceEpi13PsLiegeman37 },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 27, nullptr, 10, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceEpi13PsHarlequin44 },
+    { 42, nullptr, -10, 4, kPieceChest },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 47, nullptr, 10, 4, kPieceEpi13PsHero37 },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 57, nullptr, 10, 8, kPieceChest },
+};
+static const BoardDef kEpi13PsDef = { kEpi13PsDiscs, 25, 54, 0 };
+// 7) Solitary Salvation (island 5; panel read live 2026-12-30): 39 discs, entry 30 at
+// (-18,0), finish (step, type 4) on 39 at (18,0). Party battle (pt01) on 34: Imitation
+// Despot Lv37 (Pandaemonium) then Imaginary Champion Lv37 (The Rift) then Counterfeit
+// Wraith Lv37 (Empyreal Paradox), three rounds then "Victory set! Remainder of battles
+// canceled."; Ephemeral Phantom Lv46 (World of Darkness; HP 5513, Nail Bat 1 of 4) on 6;
+// Imaginary Champion Lv46 (Old Chaos Shrine; HP 5246, Warblade 1 of 4) on 22;
+// Capricious Reaper Lv46 (The Rift; HP 5172, Zephyr Pole 1 of 4) on 60; chests on 4, 12,
+// 20, 31, 40 and 54 (500 gil each where opened live); revive item (Item02) on 65; Emblem on
+// 33 (gimick_02); Zidane assist on 23; finish Garland Lv48 (Old Chaos Shrine; HP 5730,
+// Coral Sword 1 of 4).
+static const BoardDisc kEpi13SsDiscs[39] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceChest },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 6, nullptr, 6, -12, kPieceEpi13SsPhantom46 },
+    { 8, nullptr, 14, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceChest },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 17, nullptr, 10, -8, kPieceNone },
+    { 18, nullptr, 14, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceChest },
+    { 22, nullptr, -10, -4, kPieceEpi13SsChampion46 },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 28, nullptr, 14, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceChest },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceEpi13SsDespot37 },
+    { 38, nullptr, 14, 0, kPieceNone },
+    { 39, nullptr, 18, 0, kPieceEpi13SsGarland48 },
+    { 40, nullptr, -18, 4, kPieceChest },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 48, nullptr, 14, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceChest },
+    { 60, nullptr, -18, 12, kPieceEpi13SsReaper46 },
+    { 61, nullptr, -14, 12, kPieceNone },
+    { 62, nullptr, -10, 12, kPieceNone },
+    { 63, nullptr, -6, 12, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+    { 65, nullptr, 2, 12, kPieceNone },
+    { 67, nullptr, 10, 12, kPieceNone },
+    { 68, nullptr, 14, 12, kPieceNone },
+};
+static const BoardDef kEpi13SsDef = { kEpi13SsDiscs, 39, 30, 39 };
+// 8) Edge of Discord, floor 1 (island 3; panel read live 2026-12-30): 36 discs, entry 54 at
+// (-2,8), Stigma (type 7, step) on 14 at (-2,-8) moving to the next floor. False Hero Lv41
+// (Old Chaos Shrine; HP 4579, Triton's Dagger 1 of 4) on 13; Ephemeral Summoner Lv40
+// (Dream's End; HP 4481, Battle Bamboo 1 of 4) on 15; chest on 24 (opened before this save);
+// Imitation Liegeman Lv41 (Pandaemonium; HP 4348, Rapier 1 of 4) on 32; Fleeting Flash Lv39
+// (Orphan's Cradle; HP 4530, Sirius 1 of 4) on 36; assist on 45 (random per entry).
+static const BoardDisc kEpi13Ed1Discs[36] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 7, nullptr, 10, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceEpi13Ed1Hero41 },
+    { 14, nullptr, -2, -8, kPieceEpi13StigmaNext },
+    { 15, nullptr, 2, -8, kPieceEpi13Ed1Summoner40 },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 19, nullptr, 18, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceChest },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 27, nullptr, 10, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceEpi13Ed1Liegeman41 },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceEpi13Ed1Flash39 },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 38, nullptr, 14, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 47, nullptr, 10, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceNone },
+    { 56, nullptr, 6, 8, kPieceNone },
+    { 58, nullptr, 14, 8, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+};
+static const BoardDef kEpi13Ed1Def = { kEpi13Ed1Discs, 36, 54, 14 };
+// 9) Edge of Discord, floor 2: 45 discs, entry 64 at (-2,12), Stigma on 14 at (-2,-8).
+// Phoenix Down (Item01) on 7; Potion (Item00, "Restores HP and EX Gauge to 100%") on 11;
+// Transient Lion Lv43 (Ultimecia's Castle; HP 4845, Sun Blade 1 of 4) on 25; Emblem on 26
+// (gimick_02); Capricious Thief Lv43 (M.S. Prima Vista; HP 4808, Estoc 1 of 4) on 27;
+// Imitation Liegeman Lv41 (Pandaemonium; HP 4579, Gold Sword 1 of 4) on 31; Emblem on 32
+// (gimick_01); Imaginary Soldier Lv43 (Planet's Core; HP 4614, Sexy Cologne 1 of 4) on 33;
+// Delusory Knight Lv42 (Lunar Subterrane; HP 4870, Claymore 1 of 4) on 45; Delusory Dragoon
+// Lv39 (Lunar Subterrane; HP 4421, Scorpion 1 of 4) on 53; assist on 23.
+static const BoardDisc kEpi13Ed2Discs[45] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 6, nullptr, 6, -12, kPieceNone },
+    { 7, nullptr, 10, -12, kPieceNone },
+    { 8, nullptr, 14, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceEpi13StigmaNext },
+    { 17, nullptr, 10, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceEpi13Ed2Lion43 },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 27, nullptr, 10, -4, kPieceEpi13Ed2Thief43 },
+    { 28, nullptr, 14, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceEpi13Ed2Liegeman41 },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceEpi13Ed2Soldier43 },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceEpi13Ed2Knight42 },
+    { 48, nullptr, 14, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceEpi13Ed2Dragoon39 },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceNone },
+    { 57, nullptr, 10, 8, kPieceNone },
+    { 58, nullptr, 14, 8, kPieceNone },
+    { 60, nullptr, -18, 12, kPieceNone },
+    { 61, nullptr, -14, 12, kPieceNone },
+    { 62, nullptr, -10, 12, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+    { 66, nullptr, 6, 12, kPieceNone },
+    { 67, nullptr, 10, 12, kPieceNone },
+    { 68, nullptr, 14, 12, kPieceNone },
+};
+static const BoardDef kEpi13Ed2Def = { kEpi13Ed2Discs, 45, 64, 14 };
+// 10) Edge of Discord, floor 3: 35 discs, entry 54 at (-2,8), the ??? piece (type 13, boss)
+// on 24 at (-2,-4) is Chaos Lv44 (Edge of Madness; HP 5150, CP 382, Bravery 514, Attack 88,
+// Defense 92, Luck 32, Chaosbringer 1 of 4), three consecutive battles then the Epilogue
+// ending. Emblems on 23 (gimick_02), 25 (gimick_04) and 34 (gimick_01); Potion (Item00) on
+// 52 ("HP recovered 100%!"); Phoenix Down (Item01) on 56; assist on 35.
+static const BoardDisc kEpi13Ed3Discs[35] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 7, nullptr, 10, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 19, nullptr, 18, -8, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceUnknown },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 27, nullptr, 10, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 38, nullptr, 14, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 47, nullptr, 10, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 55, nullptr, 2, 8, kPieceNone },
+    { 56, nullptr, 6, 8, kPieceNone },
+    { 58, nullptr, 14, 8, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+};
+static const BoardDef kEpi13Ed3Def = { kEpi13Ed3Discs, 35, 54, 24 };
 // Chapter 7's Gateway of Melting Snows (live 2026-12-26 from the 100% save's Chapter 7
 // replay, which opens directly on this board). 19 discs, entry 20 at (-18,-4), Stigma 35 at
 // (2,0). Imaginary Brawler Lv 4 (Old Chaos Shrine) on 12; Imaginary Brawler Lv 1 (Order's
@@ -5690,7 +6034,7 @@ static const BoardPieceSig kCh8SLSig[] = {
     { 2, "-" }, { 11, "-" }, { 12, "-" },
 };
 static const BoardDef kCh8Sl13Def = { kCh8SL13Discs, 19, 42, -1, kCh8SLSig, 3 };
-static const BoardDef* const kKnownBoards[86] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[92] = { &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -14491,7 +14835,7 @@ const Adapter kDissidia012 = {
     "story subtitles, narration, field dialogue, Player Select party order); gateway boards (discs and "
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 7 "
-    "complete, Chapter 8's four boards, and the Epilogue's first four boards); the field (position, gateways with on-foot "
+    "complete, Chapter 8's four boards, and the Epilogue's ten boards); the field (position, gateways with on-foot "
     "routes, region gates listed as an unnamed Gateway, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall ""and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -14514,24 +14858,27 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 86 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 92 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 7, four Chapter 8 boards "
     "(Gateway to a Micro Desert, Gateway of Trials, the Chapter 8 Southern Lufenia Gateway and Ryukahn "
-    "Gateway), and the "
-    "Epilogue's first four boards (To a Foreign World, Gateway of Artificial Life, Inherited Memories, "
-    "Confinement and Flight). Gateway of Infernos is not tabled yet: its discs, Emblems, Squall assist and "
-    "Golbez boss are walked live and logged, but its battle pieces are not named yet. Customization reads its banners, list, Abilities' slots and lists, Equipment and "
+    "Gateway), and the Epilogue's ten boards (To a Foreign World, Gateway of Artificial Life, Inherited "
+    "Memories, Confinement and Flight, Gateway of Infernos, Pervasive Sorrow, Solitary Salvation, and Edge of "
+    "Discord's three floors). The Epilogue was walked to its ending, the credits and the post-clear shell: "
+    "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
+    "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
+    "discs on the Epilogue gateway boards are named live from the game's pak (the assist is random per entry). "
+    "Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
     "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is tabled through its post-Garland pocket and the "
     "Ryukahn Gateway board its region gate leads to; the red Gateway of the Great Will stands on the island there "
     "and its kaname_01 crystal would not break with the Square, Circle and Triangle inputs tried, so the Gateway "
-    "of the Great Will board, the chapter clear and Chapter 9 and 10 (locked) are unwalked; Gateway of Infernos "
-    "is walked but has no board table, so its battle pieces are not named; the "
-    "Epilogue's last three gateways - Pervasive Sorrow, Solitary Salvation and Edge of Discord, on the floating "
-    "islands - and the Epilogue ending, its credits, and the post-Epilogue unlocks (Main Scenario 013 completion, "
-    "Reports and the PP Catalog's Confessions of the Creator) were not observed (the floating-island gateways are "
+    "of the Great Will board, the chapter clear and Chapter 9 and 10 (locked) are unwalked; the Epilogue's "
+    "credits read only the ending's last subtitle (the credits text itself is not read; Start then Skip Cutscene "
+    "leaves them), no cleared marker is read for the Epilogue card after the clear, re-entering the completed "
+    "Epilogue card from the save was not walked, and the PP Catalog's Confessions of the Creator auto-unlock "
+    "cannot be observed here because the 100% save already has it bought; the floating-island gateways are "
     "reached by the quickmove rails - stand at a rail endpoint on the ground and press Triangle - which the Guide "
     "still reports as no way on foot; Gateway to the Shrine could not be entered), the Teleport Stone's "
     "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "

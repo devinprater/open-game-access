@@ -4322,6 +4322,272 @@ int main(){
     arrive(12,"On disc 12. Left: nothing. Right: disc 13, empty. Up: disc 2, empty. Down: disc 22, empty.","s13 epi confinement generic arrival invents no piece");
     leave();
   }
+  // Scenario 013 Epilogue final four (live 2026-12-30): Gateway of Infernos (18 discs,
+  // entry 4 at (-2,-12), finish Golbez Lv 39 on 10 at (-18,-8); no twin).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto quiet=[&](int g,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; size_t n0=said.size(); a->on_frame(); CHECK(said.size()==n0,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {3,4,5,10,11,12,13,14,15,16,21,23,24,32,33,34,35,45}) ram[0x08b82a30+8*g]=1;
+    pos(3,0xC0C00000u,0xC1400000u); pos(4,0xC0000000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u);
+    pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u);
+    pos(16,0x40C00000u,0xC1000000u);
+    pos(21,0xC1600000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0); pos(35,0x40000000u,0);
+    pos(45,0x40000000u,0x40800000u);
+    model(0,3,11,"enemy02"); model(1,11,12,"gimick_01"); model(2,3,13,"enemy01");
+    model(3,3,15,"enemy00"); model(4,6,16,"tbox01"); model(5,9,21,"asist");
+    model(6,11,23,"gimick_02"); model(7,3,32,"enemy04"); model(8,11,34,"gimick_03");
+    model(9,3,35,"enemy05"); model(10,4,10,"step"); model(11,6,45,"tbox02");
+    clear(12);
+    enter(4,"On disc 4, the entry disc. Left: disc 3, empty. Right: disc 5, empty. Up: nothing. Down: disc 14, empty.","s13 epi infernos entry");
+    prompt(11,"Ephemeral Phantom \u2014 Lv 37. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos phantom37");
+    prompt(13,"Capricious Reaper \u2014 Lv 31. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos reaper31");
+    prompt(15,"Fallacious Tree \u2014 Lv 42. Battle stage: Pandaemonium. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos tree42");
+    prompt(32,"Counterfeit Youth \u2014 Lv 37. Battle stage: World of Darkness. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos youth37");
+    prompt(35,"Delusory Knight \u2014 Lv 37. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos knight37");
+    prompt(10,"Golbez \u2014 Lv 39. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos golbez39 finish");
+    prompt(16,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi infernos chest 16");
+    prompt(45,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi infernos chest 45");
+    quiet(21,"s13 epi infernos assist disc is named live, silent without the pak");
+    arrive(14,"On disc 14. Left: Capricious Reaper on disc 13. Right: Fallacious Tree on disc 15. Up: disc 4, the entry disc. Down: disc 24, empty.","s13 epi infernos names the neighbours");
+    ram[PL0+0x24*0+2]=3; ram[PL0+0x24*0+4]=1;   // Ephemeral Phantom on 11 fought
+    quiet(11,"s13 epi infernos fought piece holds no prompt");
+    prompt(13,"Capricious Reaper \u2014 Lv 31. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 epi infernos table holds after a fight");
+    leave();
+    pos(4,0x40000000u,0);
+    enter(4,"On disc 4, the entry disc. Left: disc 34, empty. Right: nothing. Up: nothing. Down: disc 45, empty.","s13 epi infernos identity mismatch falls back to generic");
+    quiet(13,"s13 epi infernos generic board names no piece");
+    leave();
+  }
+  // Scenario 013 Epilogue: Pervasive Sorrow (live 2026-12-30; 25 discs, entry 54 at
+  // (-2,8), finish The Emperor Lv 45 on 0 at (-18,-12); no twin).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto quiet=[&](int g,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; size_t n0=said.size(); a->on_frame(); CHECK(said.size()==n0,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,10,11,12,14,20,21,23,24,25,26,27,31,35,37,41,42,44,45,47,54,57}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u); pos(3,0xC0C00000u,0xC1400000u);
+    pos(4,0xC0000000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u);
+    pos(12,0xC1200000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u);
+    pos(20,0xC1900000u,0xC0800000u); pos(21,0xC1600000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u); pos(26,0x40C00000u,0xC0800000u);
+    pos(27,0x41200000u,0xC0800000u);
+    pos(31,0xC1600000u,0); pos(35,0x40000000u,0); pos(37,0x41200000u,0);
+    pos(41,0xC1600000u,0x40800000u); pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    pos(45,0x40000000u,0x40800000u); pos(47,0x41200000u,0x40800000u);
+    pos(54,0xC0000000u,0x41000000u); pos(57,0x41200000u,0x41000000u);
+    model(0,4,0,"boss"); model(1,6,3,"tbox03"); model(2,5,4,"pt01"); model(3,11,14,"gimick_03");
+    model(4,9,20,"asist"); model(5,3,23,"enemy04"); model(6,3,41,"enemy03"); model(7,6,42,"tbox01");
+    model(8,11,45,"gimick_02"); model(9,3,47,"enemy02"); model(10,6,57,"tbox02");
+    clear(11);
+    enter(54,"On disc 54, the entry disc. Left: nothing. Right: nothing. Up: disc 44, empty. Down: nothing.","s13 epi pervasive entry");
+    prompt(0,"The Emperor \u2014 Lv 45. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi pervasive emperor45 finish");
+    prompt(4,"Transient Witch \u2014 Lv 31. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi pervasive party first foe witch31");
+    prompt(23,"Imitation Liegeman \u2014 Lv 37. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi pervasive liegeman37");
+    prompt(41,"Phantasmal Harlequin \u2014 Lv 44. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi pervasive harlequin44");
+    prompt(47,"False Hero \u2014 Lv 37. Battle stage: Lunar Subterrane. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi pervasive hero37");
+    prompt(3,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi pervasive chest 3");
+    arrive(24,"On disc 24. Left: Imitation Liegeman on disc 23. Right: disc 25, empty. Up: disc 14, empty. Down: nothing.","s13 epi pervasive names the neighbours");
+    ram[PL0+0x24*5+2]=3; ram[PL0+0x24*5+4]=1;   // Liegeman on 23 fought
+    quiet(23,"s13 epi pervasive fought piece holds no prompt");
+    prompt(41,"Phantasmal Harlequin \u2014 Lv 44. Battle stage: Planet's Core. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi pervasive table holds after a fight");
+    leave();
+  }
+  // Scenario 013 Epilogue: Solitary Salvation (live 2026-12-30; 39 discs, entry 30 at
+  // (-18,0), finish Garland Lv 48 on 39 at (18,0); no twin).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto quiet=[&](int g,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; size_t n0=said.size(); a->on_frame(); CHECK(said.size()==n0,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,4,5,6,8,11,12,16,17,18,20,22,23,24,25,26,28,30,31,32,33,34,38,39,40,42,48,50,54,60,61,62,63,64,65,67,68}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(1,0xC1600000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u);
+    pos(4,0xC0000000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u); pos(6,0x40C00000u,0xC1400000u);
+    pos(8,0x41600000u,0xC1400000u);
+    pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(16,0x40C00000u,0xC1000000u); pos(17,0x41200000u,0xC1000000u); pos(18,0x41600000u,0xC1000000u);
+    pos(20,0xC1900000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(25,0x40000000u,0xC0800000u); pos(26,0x40C00000u,0xC0800000u);
+    pos(28,0x41600000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(38,0x41600000u,0); pos(39,0x41900000u,0);
+    pos(40,0xC1900000u,0x40800000u); pos(42,0xC1200000u,0x40800000u); pos(48,0x41600000u,0x40800000u);
+    pos(50,0xC1900000u,0x41000000u); pos(54,0xC0000000u,0x41000000u);
+    pos(60,0xC1900000u,0x41400000u); pos(61,0xC1600000u,0x41400000u); pos(62,0xC1200000u,0x41400000u);
+    pos(63,0xC0C00000u,0x41400000u); pos(64,0xC0000000u,0x41400000u); pos(65,0x40000000u,0x41400000u);
+    pos(67,0x41200000u,0x41400000u); pos(68,0x41600000u,0x41400000u);
+    model(0,6,4,"tbox02"); model(1,3,6,"enemy09"); model(2,6,12,"tbox05"); model(3,6,20,"tbox06");
+    model(4,3,22,"enemy08"); model(5,9,23,"asist"); model(6,6,31,"tbox07"); model(7,11,33,"gimick_02");
+    model(8,5,34,"pt01"); model(9,4,39,"step"); model(10,6,40,"tbox08"); model(11,6,54,"tbox04");
+    model(12,3,60,"enemy07"); model(13,6,65,"Item02");
+    clear(14);
+    enter(30,"On disc 30, the entry disc. Left: nothing. Right: chest on disc 31. Up: chest on disc 20. Down: chest on disc 40.","s13 epi solitary entry");
+    prompt(39,"Garland \u2014 Lv 48. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi solitary garland48 finish");
+    prompt(34,"Imitation Despot \u2014 Lv 37. Battle stage: Pandaemonium. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi solitary party first foe despot37");
+    prompt(6,"Ephemeral Phantom \u2014 Lv 46. Battle stage: World of Darkness. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi solitary phantom46");
+    prompt(22,"Imaginary Champion \u2014 Lv 46. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi solitary champion46");
+    prompt(60,"Capricious Reaper \u2014 Lv 46. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi solitary reaper46");
+    quiet(23,"s13 epi solitary assist disc is named live, silent without the pak");
+    prompt(4,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi solitary chest 4");
+    arrive(33,"On disc 33. Left: disc 32, empty. Right: Imitation Despot on disc 34. Up: disc 23, empty. Down: nothing.","s13 epi solitary names the neighbours");
+    ram[PL0+0x24*1+2]=3; ram[PL0+0x24*1+4]=1;   // Ephemeral Phantom on 6 fought
+    quiet(6,"s13 epi solitary fought piece holds no prompt");
+    prompt(22,"Imaginary Champion \u2014 Lv 46. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 epi solitary table holds after a fight");
+    leave();
+  }
+  // Scenario 013 Epilogue: Edge of Discord floors 1-3 (live 2026-12-30). Floor 1: 36 discs,
+  // entry 54 at (-2,8), Stigma on 14 at (-2,-8) moves to the next floor. Floor 2: 45 discs,
+  // entry 64 at (-2,12), Stigma 14. Floor 3: 35 discs, entry 54, the ??? piece on 24 is Chaos.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto quiet=[&](int g,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; size_t n0=said.size(); a->on_frame(); CHECK(said.size()==n0,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    leave();
+    // Floor 1
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,3,5,7,10,12,13,14,15,16,19,21,23,24,25,27,30,31,32,33,34,35,36,37,38,41,44,45,47,52,53,54,55,56,58,64}) ram[0x08b82a30+8*g]=1;
+    pos(1,0xC1600000u,0xC1400000u); pos(3,0xC0C00000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u);
+    pos(7,0x41200000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u);
+    pos(16,0x40C00000u,0xC1000000u); pos(19,0x41900000u,0xC1000000u);
+    pos(21,0xC1600000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(25,0x40000000u,0xC0800000u); pos(27,0x41200000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0); pos(37,0x41200000u,0); pos(38,0x41600000u,0);
+    pos(41,0xC1600000u,0x40800000u); pos(44,0xC0000000u,0x40800000u); pos(45,0x40000000u,0x40800000u);
+    pos(47,0x41200000u,0x40800000u); pos(52,0xC1200000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u);
+    pos(54,0xC0000000u,0x41000000u); pos(55,0x40000000u,0x41000000u); pos(56,0x40C00000u,0x41000000u);
+    pos(58,0x41600000u,0x41000000u); pos(64,0xC0000000u,0x41400000u);
+    model(0,3,13,"enemy02"); model(1,7,14,"step"); model(2,3,15,"enemy03"); model(3,6,24,"tbox01");
+    model(4,3,32,"enemy00"); model(5,3,36,"enemy01"); model(6,9,45,"asist");
+    clear(7);
+    enter(54,"On disc 54, the entry disc. Left: disc 53, empty. Right: disc 55, empty. Up: disc 44, empty. Down: disc 64, empty.","s13 epi edge f1 entry");
+    prompt(13,"False Hero \u2014 Lv 41. Battle stage: Old Chaos Shrine. KP chance: Win battle. Engage / Cancel","s13 epi edge f1 hero41");
+    prompt(15,"Ephemeral Summoner \u2014 Lv 40. Battle stage: Dream's End. KP chance: Win battle. Engage / Cancel","s13 epi edge f1 summoner40");
+    prompt(32,"Imitation Liegeman \u2014 Lv 41. Battle stage: Pandaemonium. KP chance: Win battle. Engage / Cancel","s13 epi edge f1 liegeman41");
+    prompt(36,"Fleeting Flash \u2014 Lv 39. Battle stage: Orphan's Cradle. KP chance: Win battle. Engage / Cancel","s13 epi edge f1 flash39");
+    prompt(14,"Stigma of Chaos \u2014 Engaging this piece moves to the next floor. Engage / Cancel","s13 epi edge f1 stigma moves to the next floor");
+    prompt(24,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 epi edge f1 chest");
+    arrive(34,"On disc 34. Left: disc 33, empty. Right: disc 35, empty. Up: chest on disc 24. Down: disc 44, empty.","s13 epi edge f1 names the neighbours");
+    leave();
+    // Floor 2
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,3,5,6,7,8,10,11,12,14,17,21,23,24,25,26,27,28,30,31,32,33,34,35,37,41,43,44,45,48,50,53,54,55,57,58,60,61,62,64,66,67,68}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(1,0xC1600000u,0xC1400000u); pos(2,0xC1200000u,0xC1400000u);
+    pos(3,0xC0C00000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u); pos(6,0x40C00000u,0xC1400000u);
+    pos(7,0x41200000u,0xC1400000u); pos(8,0x41600000u,0xC1400000u);
+    pos(10,0xC1900000u,0xC1000000u); pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(17,0x41200000u,0xC1000000u);
+    pos(21,0xC1600000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(25,0x40000000u,0xC0800000u); pos(26,0x40C00000u,0xC0800000u); pos(27,0x41200000u,0xC0800000u);
+    pos(28,0x41600000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(37,0x41200000u,0);
+    pos(41,0xC1600000u,0x40800000u); pos(43,0xC0C00000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    pos(45,0x40000000u,0x40800000u); pos(48,0x41600000u,0x40800000u);
+    pos(50,0xC1900000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u); pos(54,0xC0000000u,0x41000000u);
+    pos(55,0x40000000u,0x41000000u); pos(57,0x41200000u,0x41000000u); pos(58,0x41600000u,0x41000000u);
+    pos(60,0xC1900000u,0x41400000u); pos(61,0xC1600000u,0x41400000u); pos(62,0xC1200000u,0x41400000u);
+    pos(64,0xC0000000u,0x41400000u); pos(66,0x40C00000u,0x41400000u); pos(67,0x41200000u,0x41400000u); pos(68,0x41600000u,0x41400000u);
+    model(0,6,7,"Item01"); model(1,6,11,"Item00"); model(2,7,14,"step"); model(3,9,23,"asist");
+    model(4,3,25,"enemy03"); model(5,11,26,"gimick_02"); model(6,3,27,"enemy05"); model(7,3,31,"enemy04");
+    model(8,11,32,"gimick_01"); model(9,3,33,"enemy02"); model(10,3,45,"enemy01"); model(11,3,53,"enemy00");
+    clear(12);
+    enter(64,"On disc 64, the entry disc. Left: nothing. Right: nothing. Up: disc 54, empty. Down: nothing.","s13 epi edge f2 entry");
+    prompt(25,"Transient Lion \u2014 Lv 43. Battle stage: Ultimecia's Castle. KP chance: Win battle. Engage / Cancel","s13 epi edge f2 lion43");
+    prompt(27,"Capricious Thief \u2014 Lv 43. Battle stage: M.S. Prima Vista. KP chance: Win battle. Engage / Cancel","s13 epi edge f2 thief43");
+    prompt(31,"Imitation Liegeman \u2014 Lv 41. Battle stage: Pandaemonium. KP chance: Win battle. Engage / Cancel","s13 epi edge f2 liegeman41");
+    prompt(33,"Imaginary Soldier \u2014 Lv 43. Battle stage: Planet's Core. KP chance: Win battle. Engage / Cancel","s13 epi edge f2 soldier43");
+    prompt(45,"Delusory Knight \u2014 Lv 42. Battle stage: Lunar Subterrane. KP chance: Win battle. Engage / Cancel","s13 epi edge f2 knight42");
+    prompt(53,"Delusory Dragoon \u2014 Lv 39. Battle stage: Lunar Subterrane. KP chance: Win battle. Engage / Cancel","s13 epi edge f2 dragoon39");
+    prompt(14,"Stigma of Chaos \u2014 Engaging this piece moves to the next floor. Engage / Cancel","s13 epi edge f2 stigma moves to the next floor");
+    leave();
+    // Floor 3
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,3,5,7,10,12,13,14,15,16,19,21,23,24,25,27,30,31,32,33,34,35,36,37,38,41,44,47,52,53,54,55,56,58,64}) ram[0x08b82a30+8*g]=1;
+    pos(1,0xC1600000u,0xC1400000u); pos(3,0xC0C00000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u);
+    pos(7,0x41200000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u);
+    pos(16,0x40C00000u,0xC1000000u); pos(19,0x41900000u,0xC1000000u);
+    pos(21,0xC1600000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(25,0x40000000u,0xC0800000u); pos(27,0x41200000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0); pos(37,0x41200000u,0); pos(38,0x41600000u,0);
+    pos(41,0xC1600000u,0x40800000u); pos(44,0xC0000000u,0x40800000u); pos(47,0x41200000u,0x40800000u);
+    pos(52,0xC1200000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u); pos(54,0xC0000000u,0x41000000u);
+    pos(55,0x40000000u,0x41000000u); pos(56,0x40C00000u,0x41000000u); pos(58,0x41600000u,0x41000000u);
+    pos(64,0xC0000000u,0x41400000u);
+    model(0,11,23,"gimick_02"); model(1,13,24,"boss"); model(2,11,25,"gimick_04"); model(3,11,34,"gimick_01");
+    model(4,9,35,"asist"); model(5,6,52,"Item00"); model(6,6,56,"Item01");
+    clear(7);
+    enter(54,"On disc 54, the entry disc. Left: disc 53, empty. Right: disc 55, empty. Up: disc 44, empty. Down: disc 64, empty.","s13 epi edge f3 entry");
+    prompt(24,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 epi edge f3 chaos is the ??? piece");
+    arrive(34,"On disc 34. Left: disc 33, empty. Right: disc 35, empty. Up: ??? on disc 24. Down: disc 44, empty.","s13 epi edge f3 arrival names the ??? piece");
+    leave();
+  }
   // Session 46: Hidden Darkness is NOT tabled -- its Chapter 6 instance
   // shares this fingerprint with different pieces, so the board must be
   // announced generically, pieces never named.

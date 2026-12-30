@@ -23572,3 +23572,58 @@ Main Scenario 013 Chapter 8 "Trust" was recorded as STUCK on its post-Garland fi
    the autosave notice and the title, not the board.
 
 Tests: dissidia012-adapter-test.sh 3609 passed, 0 failed (region gates + Ryukahn board).
+
+## Addendum 175 — Main Scenario 013 Epilogue finished live: Pervasive Sorrow, Solitary Salvation, Edge of Discord (three floors), the ending, credits, Reports and post-clear screens; all ten Epilogue boards tabled (t_81697e9e)
+
+Part 2 (Addendum 171 / findings section 10) stopped at the Gateway of Infernos board return because the
+board scene that follows was not played. Replaying it from grid 11 shows the real exit: 24 Cross presses
+through the board's closing scene, "Exited the gateway.", a 4-line field scene, and the player on island 8
+at (-183.0,-151.0) — never the map entry. The "Gateway of Artificial Life re-activated at (-274,-123)" state
+of section 10.3 was a save loaded before that exit. Every gateway exit now lands on the island of the
+gateway just finished; the next gateway's key goes 0x0b in the gate manager (0x095D7410).
+
+Live-verified this run (details in findings section 11):
+- Rails: CUR_grind_05 island 7 (-161.3,-183.38) → island 6 (-181.4,-178.2); _06 island 6 (-182.14,-204.36) →
+  island 5 (-171.6,-212.1); _07 island 5 (-165.64,-219.45) → island 3 (-168.5,-234.0). Triangle at the endpoint.
+- Pervasive Sorrow (gate07_10, key 116): panel "KP Chance: Win within 90 seconds. Rules: Enabled. Skills:
+  Enabled.", 25 discs, entry 54, finish The Emperor Lv45 on 0 (Pandaemonium, HP 6227, Crown Scepter 1/4);
+  party battle on 4 (Transient Witch Lv31 / False Stalwart Lv37 / Fallacious Tree Lv31); cleared and exited
+  to island 6 (-182,-180).
+- Solitary Salvation (gate07_11, key 117): panel same KP, 39 discs, entry 30, finish Garland Lv48 on 39 (Old
+  Chaos Shrine, HP 5730, CP 387, Bravery 674, Attack 93, Defense 88, Luck 34, Coral Sword 1/4; Back to the Wall,
+  Physical Shield, Magic Shield); party battle on 34 draws three Lv37 manikins at random per visit
+  (Imitation Despot / Imaginary Champion / Counterfeit Wraith first visit); disc 65 is a Phoenix Down.
+- **HP persists across the board and across gateways; Start → Exit Gateway → Yes resets the board and
+  re-entering restores the party to full HP** (10299 on Warrior of Light). With the board cleared on the way,
+  Garland was met at 466 HP and won 8 straight retries; exiting, re-entering and walking 30→34→39 at full HP
+  won both fights first try (Garland at rot 18). The shortest-path-plus-re-entry route is the way to any boss.
+- Edge of Discord (gate07_12, key 118): panel "KP Chance: Win battle. Rules: Disabled. Skills: Disabled.", three
+  floors, each floor board loads fresh after the previous floor's Stigma of Chaos ("Engaging this piece moves
+  to the next floor"): floor 1 36 discs entry 54 (False Hero Lv41, Ephemeral Summoner Lv40, Imitation Liegeman
+  Lv41, Fleeting Flash Lv39, chest 24, assist 45); floor 2 45 discs entry 64 (Transient Lion Lv43, Capricious
+  Thief Lv43, Imitation Liegeman Lv41, Imaginary Soldier Lv43, Delusory Knight Lv42, Delusory Dragoon Lv39;
+  Phoenix Down 7, Potion 11, Emblems 26/32, assist 23); floor 3 35 discs entry 54 (Potion 52, Phoenix Down 56,
+  Emblems 23/25/34, assist 35, ??? piece on 24 = Chaos Lv44, Edge of Madness, HP 5150, Chaosbringer 1/4).
+- Chaos is three consecutive battles with no VS card between (party Warrior of Light 10299 → 8423, then 9096,
+  then 2568; Chaos 5150 HP at each round; openings "Do not atone, just perish!" then "All will sink into
+  discord..."; third round Back to the Wall / Magic Shield / Gambler's Spirit). Rewards Discord's Dream x1,
+  1 AP, 2156 gil, 10 PP, A rank accessory.
+- Ending: 22 story-scene lines from "Cosmos..." to "May the light forever shine upon us." Then the ending movie
+  and credits are a silent screen: subtitle object 0x08B8575C (+0x680 count 22, +0x67C index 21) stays on the
+  last line; Where Am I repeats "Story scene. May the light forever shine upon us."; Start gives "Paused.
+  Resume / Skip Cutscene" and Skip Cutscene lands on the Story Mode shell.
+- Post-clear shell (cs 0x15): scenario select rows The Twelfth Cycle 1 of 4, The Final Battle 2 of 4, An Untold
+  Tale 3 of 4, **Reports 4 of 4**; the Final Battle list's last card "Epilogue - Conclusion of the Cycle, 12 of
+  12. Warrior of Light, Lv 100. Difficulty: 6 of 6" (replayable, no cleared marker read). Reports: 18 reports,
+  pages, world/place/title, aqua-term line. PP Catalog: Characters 117 / Etc 41 / Icons 93 / Calendar 31 /
+  System 44, all System bought including "Main Scenario: An Untold Tale [Unlocked], bought" (no new notice).
+  "Save and return to the title screen?" wrote the completion save to save100 DISSIDIA.BIN (257240 bytes).
+
+Adapter (Core/dissidia012_adapter.cpp): 27 new pieces and six boards — kEpi13InfDef, kEpi13PsDef, kEpi13SsDef,
+kEpi13Ed1Def, kEpi13Ed2Def, kEpi13Ed3Def; kKnownBoards 92. Assist, emblem and item discs on these boards are
+kPieceNone (assists are random per entry; potions/Phoenix Downs/emblems are named live by the game's pak);
+kPieceEpi13StigmaNext for floor-move Stigmas; kPieceUnknown for Chaos on floor 3. Tests: six new blocks.
+
+Scoped negatives / open items: the credits text itself is not read (last line repeats); no cleared marker for
+the Epilogue card; no flag-level cause for section 10.3's map-entry state (the normal exit never goes there);
+the PP Catalog 013 auto-unlock stays unobservable (already bought); re-entering the completed Epilogue card was not walked.
