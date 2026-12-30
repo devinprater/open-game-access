@@ -2132,6 +2132,37 @@ int main(){
         { oga::CueSnapshot cs; CHECK(!a->cue_snapshot(&cs) || !cs.field,"guide reset: after the pause menu no selection remains"); }
         a->command(oga::Command::Guide);
         CHECK(said.back()=="Gateway 1 of 2, 6 units ahead.","guide reset: after the pause the cycle starts at the gateway");
+        // Every open gateway is in the cycle, not only the nearest three (the Scenario 013
+        // Epilogue field holds ten open gateways at once, live 2026-12-29): four more gates.
+        { const uint32_t A2=0x09673d00u,B2=0x09673e00u,A3=0x09673d10u,B3=0x09673e10u,A4=0x09673d20u,B4=0x09673e20u,A5=0x09673d30u,B5=0x09673e30u;
+          ram[G3]=6;
+          ram[G3+4+0x14*2]=A2; ram[G3+8+0x14*2]=B2; ram[A2+4]=8; ram[B2+2]=2;
+          ram[G3+4+0x14*3]=A3; ram[G3+8+0x14*3]=B3; ram[A3+4]=9; ram[B3+2]=3;
+          ram[G3+4+0x14*4]=A4; ram[G3+8+0x14*4]=B4; ram[A4+4]=10; ram[B4+2]=4;
+          ram[G3+4+0x14*5]=A5; ram[G3+8+0x14*5]=B5; ram[A5+4]=11; ram[B5+2]=5;
+          ram[CP3]=6;
+          ram[PT3+0x3c*2+0x24]=F(58); ram[PT3+0x3c*2+0x2c]=F(60);
+          ram[PT3+0x3c*3+0x24]=F(58); ram[PT3+0x3c*3+0x2c]=F(70);
+          ram[PT3+0x3c*4+0x24]=F(58); ram[PT3+0x3c*4+0x2c]=F(80);
+          ram[PT3+0x3c*5+0x24]=F(58); ram[PT3+0x3c*5+0x2c]=F(90);
+          a->on_frame();
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Gateway 1 of 6, 6 units ahead.","guide covers every gateway: first of six");
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Gateway 2 of 6, 10 units ahead.","guide covers every gateway: second of six");
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Gateway 3 of 6, 40 units ahead.","guide covers every gateway: third of six");
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Gateway 4 of 6, 50 units ahead.","guide covers every gateway: fourth of six");
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Gateway 5 of 6, 60 units ahead.","guide covers every gateway: fifth of six");
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Gateway 6 of 6, 70 units ahead.","guide covers every gateway: sixth of six");
+          a->command(oga::Command::Guide);
+          CHECK(said.back()=="Orb 1 of 2, 4 units behind.","guide covers every gateway: after the last gateway come the orbs");
+          ram[G3]=2; ram[CP3]=2;
+          ram[0x08b833a0]=0; ram[0x08b833a4]=0;
+        }
         ram[FC+0xc]=0; ram[FC+0x14]=0; ram[FC+0x1c]=0;
         ram[FC+0x3c+0xc]=0; ram[FC+0x3c+0x18]=0; ram[FC+0x3c+0x1c]=0; ram[FC+0x3c+0x30]=0; ram[FC+0x3c+0x38]=0;
         ram[PH]=0; ram[P+0x10]=0; ram[P+0x14]=0; ram[PT]=0; ram[FH]=0; ram[FH+4]=0; ram[FT]=0; }
@@ -3960,9 +3991,18 @@ int main(){
     prompt(43,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch6 wails chest 43");
     arrive(10,"On disc 10. Enemy manikin here. Left: nothing. Right: nothing. Up: nothing. Down: nothing.","s13 ch6 wails unreached piece on 10 a generic manikin");
     // The board waits in mode 0xa for Cross after the finish piece's victory (live after
-    // Jecht, Ultimecia and the Emperor); the prompt is said once per board.
-    ram[0x095cd0c0]=0xA; a->on_frame();
-    CHECK(said.back()=="Gateway cleared. Cross to exit.","s13 ch6 exit prompt on mode 0xa");
+    // Jecht, Ultimecia and the Emperor); the prompt is said once per board, and only after
+    // 0xa has held for BOARD_EXIT_STABLE frames: entering a battle piece passes the mode
+    // word through 0xa for a frame or two on the Scenario 013 Epilogue boards (live
+    // 2026-12-29) and must not announce the exit then.
+    ram[0x095cd0c0]=0xA;
+    for (uint32_t f=0; f<8; f++) { a->on_frame(); CHECK(said.back()!="Gateway cleared. Cross to exit.","s13 exit prompt waits for a stable mode 0xa"); }
+    ram[0x095cd0c0]=6; a->on_frame();   // transient: back to a normal mode
+    ram[0x095cd0c0]=0xA;
+    for (uint32_t f=0; f<11; f++) a->on_frame();
+    CHECK(said.back()!="Gateway cleared. Cross to exit.","s13 exit prompt not said before the stability bound");
+    a->on_frame(); a->on_frame();
+    CHECK(said.back()=="Gateway cleared. Cross to exit.","s13 ch6 exit prompt on a stable mode 0xa");
     size_t n0=said.size(); a->on_frame();
     CHECK(said.size()==n0,"s13 ch6 exit prompt said once");
     ram[0x095cd0c0]=6; a->on_frame();
@@ -5465,6 +5505,56 @@ int main(){
     ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","play box 0x136: No");
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u) || (f>=QB && f<QB+12u*32u)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: cleared, silent"); }
+  // Scenario 013 Epilogue party creation (live 2026-12-29): state 0x131 with an empty roster
+  // filled from a 2x6 character grid. Phase word block+0x3404: 2 slot list, 3/4 grid; the
+  // grid cursor is +0x434C row and +0x4348 column + 2; tiles 0..9 are ids 1,3,...,19; tiles
+  // 10 and 11 are "One slot random" and "Reset highlighted slot"; the help is table 10 line
+  // 104. The 012 roster-order screen (phase 0, fixed five ids) must still read as before.
+  { const uint32_t HD=0x08b41cc0, H0=0x09ae3d2c, OBJ=0x096c8780, BLK=OBJ+0x80, PH=0x099fb5c0, P=0x096b5080,
+      TB2=P+0x2000, TB10=P+0x4000, TO=0x08bf0000, R0=0x08a93a32, R1=0x08a93a7a, CP=0x089d712c, QB=0x08a864d0;
+    auto put=[&](uint32_t tb,uint32_t& o,int m,std::vector<uint32_t> u){ ram[tb+2+2*m]=o; uint32_t ad=tb+2*o; ram[ad]=2*(uint32_t)(u.size()+1);
+      for(size_t i=0;i<u.size();i++) ram[ad+2+2*(uint32_t)i]=u[i]; ram[ad+2+2*(uint32_t)u.size()]=0; o+=(uint32_t)u.size()+2; };
+    auto txt=[](std::vector<uint32_t> u,const char* t){ for(;*t;t++) u.push_back((uint8_t)*t); return u; };
+    ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13;
+    ram[P+0x10+16]=0x2000; ram[P+0x10+80]=0x4000;
+    ram[TB2]=90; ram[TB10]=122;
+    uint32_t o2=0x80, o10=0x80;
+    put(TB10,o10,103,txt({},"Cannot change party roster.\n*Party can be repositioned at any time."));
+    put(TB10,o10,104,txt({},"Please create a party.\n*Party roster cannot be changed in a gateway."));
+    const char* names[10]={"Warrior of Light","Firion","Onion Knight","Cecil Harvey","Bartz Klauser","Terra Branford","Cloud Strife","Squall Leonhart","Zidane Tribal","Tidus"};
+    for(int i=0;i<10;i++) put(TB10,o10,7+i,txt({},names[i]));
+    ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
+    ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
+    ram[BLK+0x2b8]=1; ram[BLK+0x2b4]=0; ram[BLK+0x308]=0;
+    ram[BLK+0x628]=3; ram[BLK+0x628+0x30]=1; ram[BLK+0x2bc]=0; ram[BLK+0x2c4]=0;
+    const uint32_t base=0x08baed38u+0xf58u;
+    ram[CP]=0x08baed38u;
+    for(int i=0;i<10;i++){ uint32_t r=base+(uint32_t)i*0x778u; ram[r]=(uint32_t)(2*i+1); ram[r+1]=100; ram[r+0x773]=0; ram[r+0xd5]=100;
+      ram[QB+12*i+6]=(uint32_t)(i+1); ram[QB+12*i+8]=(uint32_t)(2*i+1); }
+    for(int i=0;i<5;i++){ ram[BLK+0x3A4C+8*i]=0; ram[BLK+0x3A4C+8*i+4]=0; }
+    ram[BLK+0x3A78]=0; ram[BLK+0x3A80]=4; ram[BLK+0x3A98]=4; ram[BLK+0x3AA0]=0;   // live on the empty screen: mode 4/4
+    ram[BLK+0x3404]=2; ram[BLK+0x434C]=0; ram[BLK+0x4348]=2;
+    ram[BLK+0x2ac]=0x131;
+    const std::string createHelp="Please create a party. Party roster cannot be changed in a gateway.";
+    const std::string emptyOrder="1st empty. 2nd empty. 3rd empty. 4th empty. 5th empty.";
+    size_t k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Player Select. "+createHelp+" "+emptyOrder+" OK. On 1st empty.","party create: arrival reads the empty party and the create help");
+    a->on_frame(); CHECK(said.size()==k+1,"party create: no repeat");
+    ram[BLK+0x3A78]=1; a->on_frame(); CHECK(said.back()=="2nd empty","party create: slot row when empty");
+    ram[BLK+0x3404]=4; ram[BLK+0x3A80]=4; ram[BLK+0x3A98]=4; a->on_frame();
+    CHECK(said.back()=="Choosing 2nd: Warrior of Light, Lv 100","party create: grid opens on the held character");
+    ram[BLK+0x4348]=3; a->on_frame(); CHECK(said.back()=="Choosing 2nd: Firion, Lv 100","party create: grid cursor moves");
+    ram[BLK+0x3A4C+8]=3; ram[BLK+0x3404]=2; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5; a->on_frame();
+    CHECK(said.back()=="Player Select. "+createHelp+" 1st empty. 2nd Firion, Lv 100. 3rd empty. 4th empty. 5th empty. OK. On 2nd Firion, Lv 100.","party create: assigning a member re-reads the party");
+    ram[BLK+0x3A78]=5; a->on_frame(); CHECK(said.back()=="OK","party create: OK row");
+    ram[BLK+0x3A78]=2; ram[BLK+0x3404]=3; ram[BLK+0x3A80]=4; ram[BLK+0x3A98]=4; ram[BLK+0x434C]=1; ram[BLK+0x4348]=6; a->on_frame();
+    CHECK(said.back()=="Choosing 3rd: One slot random","party create: the random tile uses the game's banner words");
+    ram[BLK+0x4348]=7; a->on_frame(); CHECK(said.back()=="Choosing 3rd: Reset highlighted slot","party create: the reset tile uses the game's banner words");
+    ram[BLK+0x3404]=2; ram[BLK+0x3A80]=5; ram[BLK+0x3A98]=5;
+    ram[BLK+0x3404]=5; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Not on the field.","party create: an unknown phase falls back to the fixed-roster rules, silent");
+    ram[BLK+0x3404]=2; ram[BLK+0x3A4C]=33; k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.back()=="Not on the field.","party create: party id out of range, silent");
+    for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u) || (f>=QB && f<QB+12u*32u)) it=ram.erase(it); else ++it; }
+    k=said.size(); a->on_frame(); CHECK(said.size()==k,"party create: cleared, silent"); }
   // Story Mode's Report pages (addendum 140): the report showing and its page from the block, the
   // page's line through the object's +0x1C rows (table 4, slot 23), aqua terms (0x1F, a letter,
   // a colour up to 0x1B), the term pointed at, and the "Watch this story?" box from table 3.

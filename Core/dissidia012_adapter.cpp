@@ -1346,7 +1346,11 @@ static bool TalkName(uint32_t obj, char* out, size_t cap);
 enum GuideKind { kGuideGateway = 0, kGuideOrb = 1, kGuideNpc = 2 };
 static const int GUIDE_KINDS = 3;
 struct GuideTarget { float dist, ang; bool orb; int key; int kind; uint32_t obj; float x, z; };
-static const int GUIDE_TARGETS = 24;   // 3 gateways + ORB_CAP orbs + 1 talk-prompt NPC
+static const int GUIDE_TARGETS = 48;   // up to 31 gateways + ORB_CAP orbs + 1 talk-prompt NPC
+// Guide must cover EVERY open gateway, not only the nearest three: the Scenario 013
+// Epilogue field (Shade Impulse map) holds ten open gateways at once (keys 112..122, live
+// 2026-12-29), and a three-gateway cap hid seven of them from R3 entirely. Where Am I still
+// speaks only the nearest three (SayField's own cap); Guide cycles all of them.
 static bool FieldNpcTarget(uint32_t* objOut, float* xOut, float* zOut)
 {
     uint32_t t = TalkTarget();
@@ -1365,7 +1369,9 @@ static int FieldTargets(float px, float pz, GuideTarget* out, int cap, int* kind
 {
     for (int k = 0; k < GUIDE_KINDS; k++) kindCount[k] = 0;
     FieldGate g[GATE_MAX];
-    int n = FieldGates(px, pz, g, 3);
+    int n = FieldGates(px, pz, g, (int) GATE_MAX);
+    int gateRoom = cap - ORB_CAP - 1;   // leave room for the orbs and the talk-prompt NPC
+    if (n > gateRoom) n = gateRoom;
     int got = 0;
     for (int i = 0; i < n && got < cap; i++)
         out[got++] = GuideTarget{ g[i].dist, g[i].ang, false, g[i].key, kGuideGateway, 0, g[i].x, g[i].z };
@@ -5733,6 +5739,13 @@ static int g_boardPrompt = -1;    // disc whose Engage prompt is announced-open
 static int g_boardScan = -2;      // disc under the scan cursor (-2 = not scanning)
 static bool g_boardStigmaSeen = false;  // the Stigma prompt was the last prompt announced
 static bool g_boardExitSaid = false;    // "Gateway cleared. Cross to exit." said once
+// A battle piece's engage passes the board mode word through 0xa for a few frames on the
+// Scenario 013 Epilogue boards (live 2026-12-29: 0x19 prompt -> 0x20 -> 0xc -> 0x8 -> 0xa
+// (one frame) -> 0x2 battle start), so treating the first 0xa frame as the post-finish
+// exit prompt announced "Gateway cleared. Cross to exit." every time a battle was entered.
+// The real exit waits for Cross and holds 0xa: speak only after it has lasted this long.
+static const uint32_t BOARD_EXIT_STABLE = 12u;
+static uint32_t g_boardExitAt = 0;      // g_frameNo + 1 of the first 0xa frame; 0 none
 static bool g_boardWasLive = false;
 static int g_boardState = -1;           // ctrl state the board went live at (20 or 21)
 static const BoardDef* g_boardDef = nullptr;  // board identified for this visit
@@ -5779,7 +5792,7 @@ static void BoardReset(void)
 {
     g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
     g_boardState = -1; g_boardDef = nullptr; g_boardKP = -1; g_boardGil = -1;
-    g_boardEntry = -1; g_boardExitSaid = false;
+    g_boardEntry = -1; g_boardExitSaid = false; g_boardExitAt = 0;
 }
 
 // KP/Gil change announcements: change-triggered only, spoken at Normal priority.
@@ -5848,6 +5861,7 @@ static bool BoardFrame(void)
             g_boardState = st;
             g_boardGrid = -1; g_boardPrompt = -1; g_boardScan = -2; g_boardStigmaSeen = false;
             g_boardExitSaid = false;
+            g_boardExitAt = 0;
             g_boardEntry = (g_boardSeenOff && !g_boardFight) ? grid : -1;
             g_boardSettle = !g_boardSeenOff || g_boardFight;
             g_boardFreshAt = g_frameNo;
@@ -5870,13 +5884,15 @@ static bool BoardFrame(void)
             return true;
         }
         if (mode == (int) BOARD_MODE_EXIT) {
-            if (!g_boardExitSaid) {
+            if (!g_boardExitAt) g_boardExitAt = g_frameNo + 1u;
+            if (!g_boardExitSaid && g_frameNo + 1u - g_boardExitAt >= BOARD_EXIT_STABLE) {
                 g_boardExitSaid = true;
                 SayBoard("Gateway cleared. Cross to exit.", oga::Priority::Normal);
             }
             BoardMoneyWatch(fresh && !returning);
             return true;
         }
+        g_boardExitAt = 0;
         if (!PiecesSettled() && g_frameNo - g_boardFreshAt < BOARD_PIECE_WAIT) {
             BoardMoneyWatch(fresh && !returning);
             return true;
@@ -10186,6 +10202,21 @@ static const uint32_t SM_PARTY_MODE = 0x3A80u, SM_PARTY_MODE2 = 0x3A98u, SM_PART
 static const uint32_t SM_PARTY_SLOTS = 5u, SM_PARTY_ITEMS = 6u;
 static const uint32_t SM_PARTY_NORMAL = 5u, SM_PARTY_PICK = 4u;
 static const int SM_PARTY_TEXT = 10, SM_PARTY_HELP = 103;
+// Scenario 013's Epilogue party-creation screen (live 2026-12-29) reuses state 0x131
+// with an EMPTY roster the player fills from a character grid: the screen's phase word at
+// +0x3404 is 2 in the slot list and 3/4 in the character grid; the cursor (+0x3A78) is the
+// slot being filled (0..4) or 5 OK; +0x3A80/+0x3A98 is 5 in the slot list and 4 in the grid
+// (the same value the 012 party-order screen uses for "holding a member", so the phase word
+// is what tells the two screens apart); the grid cursor is +0x434C row (0/1) and +0x4348
+// column + 2 (0..5). Slots are empty (id 0) until filled; character tiles 0..9 are the ten
+// original heroes, ids 1, 3, ..., 19 (measured: tile 0 Warrior of Light 1, tile 5 Terra 11);
+// tile 10 is "One slot random" and tile 11 "Reset highlighted slot", the game's own banner
+// words. The help line is the pak's table 10 line 104, "Please create a party. Party roster
+// cannot be changed in a gateway." (line 103 is the 012 roster-order screen's).
+static const uint32_t SM_PARTY_PHASE = 0x3404u, SM_GRID_ROW = 0x434Cu, SM_GRID_COL = 0x4348u;
+static const uint32_t SM_PARTY_PHASE_LIST = 2u, SM_PARTY_PHASE_GRID = 3u, SM_PARTY_PHASE_GRID0 = 4u;
+static const uint32_t SM_GRID_ROWS = 2u, SM_GRID_COLS = 6u;
+static const int SM_PARTY_CREATE_HELP = 104;
 // The Report pages after a chapter (addendum 140). In the block: +0x2D0 the report showing (an
 // index into the s16 report ids from +0x32C), +0x2D4 its page and +0x2D8 how many pages. The
 // page's text is a line of the pak's table 4 in slot 23. The game finds that line through the
@@ -10241,7 +10272,7 @@ static void SmStars(char* s, size_t cap)
     snprintf(tail, sizeof tail, "%s", e);
     snprintf(p, cap - (size_t) (p - s), "%d of %d%s", on, all, tail);
 }
-struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row, report, page, pages, line; int pcur = -1, pmode = -1, psrc = -1; uint32_t pids[5] = {0, 0, 0, 0, 0}; };
+struct SmView { uint32_t blk, state, text, stages; int scen, pick, picks, chapter, chapters, id, row, report, page, pages, line; int pcur = -1, pmode = -1, psrc = -1; uint32_t pids[5] = {0, 0, 0, 0, 0}; int phase = -1, grow = -1, gcol = -1; bool partyCreate = false; };
 static uint32_t SmRowAddr(int scen, int id) { return (scen == 0 ? SM_ROWS0 : SM_ROWS1) + 8u * (uint32_t) id; }
 // The Report screens: the report, its page and the page's line, as the game looks it up.
 static bool SmReportNow(uint32_t obj, SmView* v)
@@ -10349,15 +10380,37 @@ static bool SmNow(SmView* v)
     if (s == SM_PLAYER) {
         uint32_t cur = u32(v->blk + SM_PARTY_CURSOR), mode = u32(v->blk + SM_PARTY_MODE);
         if (cur >= SM_PARTY_ITEMS || mode != u32(v->blk + SM_PARTY_MODE2)) return false;
-        if (mode != SM_PARTY_NORMAL && mode != SM_PARTY_PICK) return false;
-        uint32_t src = u32(v->blk + SM_PARTY_SRC);
-        if (mode == SM_PARTY_PICK && (src >= SM_PARTY_SLOTS || cur >= SM_PARTY_SLOTS)) return false;
-        for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) {
-            uint32_t id = u32(v->blk + SM_PARTY_LIST + 8u * i);
-            if (id < 1u || id > 32u || !QbChar(0)) return false;
-            v->pids[i] = id;
+        uint32_t phase = u32(v->blk + SM_PARTY_PHASE);
+        bool create = phase == SM_PARTY_PHASE_LIST || phase == SM_PARTY_PHASE_GRID || phase == SM_PARTY_PHASE_GRID0;
+        if (create) {
+            // 013 Epilogue party creation: the slot list (phase 2) holds mode 5 and cursor
+            // 0..5; the character grid (phase 3/4) holds mode 4 and the slot being filled.
+            if (phase == SM_PARTY_PHASE_LIST) {
+                if (mode != SM_PARTY_NORMAL && mode != SM_PARTY_PICK) return false;
+            } else {
+                if ((mode != SM_PARTY_NORMAL && mode != SM_PARTY_PICK) || cur >= SM_PARTY_SLOTS) return false;
+                uint32_t row = u32(v->blk + SM_GRID_ROW), col = u32(v->blk + SM_GRID_COL);
+                if (row >= SM_GRID_ROWS || col < 2u || col >= 2u + SM_GRID_COLS) return false;
+                v->grow = (int) row; v->gcol = (int) (col - 2u);
+            }
+            for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) {
+                uint32_t id = u32(v->blk + SM_PARTY_LIST + 8u * i);
+                if (id > 32u || !QbChar(0)) return false;   // 0 = an empty slot
+                v->pids[i] = id;
+            }
+            v->partyCreate = true; v->phase = (int) phase;
+            v->pcur = (int) cur; v->pmode = (int) mode; v->psrc = -1;
+        } else {
+            if (mode != SM_PARTY_NORMAL && mode != SM_PARTY_PICK) return false;
+            uint32_t src = u32(v->blk + SM_PARTY_SRC);
+            if (mode == SM_PARTY_PICK && (src >= SM_PARTY_SLOTS || cur >= SM_PARTY_SLOTS)) return false;
+            for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) {
+                uint32_t id = u32(v->blk + SM_PARTY_LIST + 8u * i);
+                if (id < 1u || id > 32u || !QbChar(0)) return false;
+                v->pids[i] = id;
+            }
+            v->pcur = (int) cur; v->pmode = (int) mode; v->psrc = (int) src;
         }
-        v->pcur = (int) cur; v->pmode = (int) mode; v->psrc = (int) src;
     }
     return true;
 }
@@ -10498,10 +10551,48 @@ static bool PartyOrderLine(const SmView& v, char* out, size_t cap)
     }
     return true;
 }
-static bool PartyHelpLine(const SmView& v, char* out, size_t cap)
+// The Scenario 013 Epilogue party-creation grid: tile names (the ten heroes by their ids,
+// then the two utility tiles in the game's own banner words).
+static bool PartyTileName(uint32_t pak, int row, int col, char* out, size_t cap, int* lvlOut)
+{
+    out[0] = 0; if (lvlOut) *lvlOut = 0;
+    if (row < 0 || row >= (int) SM_GRID_ROWS || col < 0 || col >= (int) SM_GRID_COLS) return false;
+    int idx = row * (int) SM_GRID_COLS + col;
+    if (idx < 10) {
+        int id = 2 * idx + 1;
+        if (!PartyMemberName(pak, (uint32_t) id, out, cap)) return false;
+        if (lvlOut) *lvlOut = CharLevel(id);
+        return true;
+    }
+    if (idx == 10) { snprintf(out, cap, "One slot random"); return true; }
+    if (idx == 11) { snprintf(out, cap, "Reset highlighted slot"); return true; }
+    return false;
+}
+static bool PartyCreateOrderLine(const SmView& v, char* out, size_t cap)
+{
+    size_t n = 0;
+    out[0] = 0;
+    for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) {
+        char part[192];
+        if (!v.pids[i]) snprintf(part, sizeof part, "%s%s empty.", i ? " " : "", kOrdinals[i]);
+        else {
+            char name[96];
+            if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[i], name, sizeof name)) return false;
+            int lv = CharLevel((int) v.pids[i]);
+            if (lv) snprintf(part, sizeof part, "%s%s %s, Lv %d.", i ? " " : "", kOrdinals[i], name, lv);
+            else snprintf(part, sizeof part, "%s%s %s.", i ? " " : "", kOrdinals[i], name);
+        }
+        size_t pl = strlen(part);
+        if (n + pl + 1 > cap) return false;
+        memcpy(out + n, part, pl + 1);
+        n += pl;
+    }
+    return true;
+}
+static bool PartyHelpLine(const SmView& v, int line, char* out, size_t cap)
 {
     size_t shown;
-    if (!MsgLine(PakTable(u32(v.blk + SM_PAK), (uint32_t) SM_PARTY_TEXT), SM_PARTY_HELP, out, cap, &shown) || !out[0]) return false;
+    if (!MsgLine(PakTable(u32(v.blk + SM_PAK), (uint32_t) SM_PARTY_TEXT), line, out, cap, &shown) || !out[0]) return false;
     // The game's bullet asterisk is not read aloud; drop it and any space it leaves.
     char* w = out;
     for (char* r = out; *r; r++) {
@@ -10539,6 +10630,49 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
         else snprintf(line, sizeof line, "%s", card);
         break; }
     case SM_PLAYER: {
+        if (v.partyCreate) {
+            char order[512], help[256];
+            if (!PartyCreateOrderLine(v, order, sizeof order)) return false;
+            if (!whole) {
+                if (v.phase != (int) SM_PARTY_PHASE_LIST) {
+                    char tile[96]; int lv = 0;
+                    if (!PartyTileName(u32(v.blk + SM_PAK), v.grow, v.gcol, tile, sizeof tile, &lv)) return false;
+                    if (lv) snprintf(line, sizeof line, "Choosing %s: %s, Lv %d", kOrdinals[v.pcur], tile, lv);
+                    else snprintf(line, sizeof line, "Choosing %s: %s", kOrdinals[v.pcur], tile);
+                    break;
+                }
+                if (v.pcur >= (int) SM_PARTY_SLOTS) { snprintf(line, sizeof line, "OK"); break; }
+                if (!v.pids[v.pcur]) { snprintf(line, sizeof line, "%s empty", kOrdinals[v.pcur]); break; }
+                char name[96];
+                if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.pcur], name, sizeof name)) return false;
+                int lv = CharLevel((int) v.pids[v.pcur]);
+                if (lv) snprintf(line, sizeof line, "%s %s, Lv %d", kOrdinals[v.pcur], name, lv);
+                else snprintf(line, sizeof line, "%s %s", kOrdinals[v.pcur], name);
+                break;
+            }
+            if (!PartyHelpLine(v, SM_PARTY_CREATE_HELP, help, sizeof help)) return false;
+            char on[192] = "";
+            if (v.phase != (int) SM_PARTY_PHASE_LIST) {
+                char tile[96]; int lv = 0;
+                if (!PartyTileName(u32(v.blk + SM_PAK), v.grow, v.gcol, tile, sizeof tile, &lv)) return false;
+                if (lv) snprintf(on, sizeof on, " Choosing %s: %s, Lv %d.", kOrdinals[v.pcur], tile, lv);
+                else snprintf(on, sizeof on, " Choosing %s: %s.", kOrdinals[v.pcur], tile);
+                snprintf(line, sizeof line, "Player Select. %s %s OK.%s", help, order, on);
+                break;
+            }
+            if (v.pcur < (int) SM_PARTY_SLOTS) {
+                if (!v.pids[v.pcur]) snprintf(on, sizeof on, " On %s empty.", kOrdinals[v.pcur]);
+                else {
+                    char name[96];
+                    if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.pcur], name, sizeof name)) return false;
+                    int lv = CharLevel((int) v.pids[v.pcur]);
+                    if (lv) snprintf(on, sizeof on, " On %s %s, Lv %d.", kOrdinals[v.pcur], name, lv);
+                    else snprintf(on, sizeof on, " On %s %s.", kOrdinals[v.pcur], name);
+                }
+            }
+            snprintf(line, sizeof line, "Player Select. %s %s OK.%s", help, order, on);
+            break;
+        }
         char order[512], help[256];
         if (!PartyOrderLine(v, order, sizeof order)) return false;
         if (!whole) {
@@ -10550,7 +10684,7 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
             else snprintf(line, sizeof line, "%s %s", kOrdinals[v.pcur], name);
             break;
         }
-        if (!PartyHelpLine(v, help, sizeof help)) return false;
+        if (!PartyHelpLine(v, SM_PARTY_HELP, help, sizeof help)) return false;
         char on[192] = "";
         if (v.pmode == (int) SM_PARTY_PICK) {
             char name[96];
@@ -10626,10 +10760,10 @@ static bool g_smBan = false;   // the chapter-card banner has been spoken on thi
 // Player Select (state 0x131) has its own change tracking: the cursor, the pick flag, the picked
 // slot and the order can each change without the state changing.
 static bool g_pmOn = false;
-static int g_pmCur = -1, g_pmMode = -1, g_pmSrc = -1;
+static int g_pmCur = -1, g_pmMode = -1, g_pmSrc = -1, g_pmPhase = -1, g_pmRow = -1, g_pmCol = -1;
 static uint32_t g_pmIds = 0;
 static uint32_t PartyIdsHash(const SmView& v) { uint32_t h = 0; for (uint32_t i = 0; i < SM_PARTY_SLOTS; i++) h = h * 33u + v.pids[i]; return h; }
-static void PartyReset(void) { g_pmOn = false; g_pmCur = -1; g_pmMode = -1; g_pmSrc = -1; g_pmIds = 0; }
+static void PartyReset(void) { g_pmOn = false; g_pmCur = -1; g_pmMode = -1; g_pmSrc = -1; g_pmIds = 0; g_pmPhase = -1; g_pmRow = -1; g_pmCol = -1; }
 static void PartyFrame(const SmView& v)
 {
     uint32_t ids = PartyIdsHash(v);
@@ -10638,6 +10772,21 @@ static void PartyFrame(const SmView& v)
     bool modeCh = g_pmOn && v.pmode != g_pmMode;
     bool curMove = g_pmOn && v.pcur != g_pmCur;
     bool srcCh = g_pmOn && v.pmode == (int) SM_PARTY_PICK && v.psrc != g_pmSrc;
+    bool phaseCh = g_pmOn && v.phase != g_pmPhase;
+    bool gridMove = g_pmOn && (v.grow != g_pmRow || v.gcol != g_pmCol);
+    if (v.partyCreate) {
+        // Scenario 013 Epilogue party creation: the slot list (phase 2) and the character
+        // grid (phase 3/4) speak their own rows; assigning or clearing a member re-reads the
+        // whole party.
+        if (!arrive && !orderCh && !modeCh && !curMove && !phaseCh && !gridMove) return;
+        if (arrive) SmSay(v, true, false, oga::Priority::Normal);
+        else if (v.phase != (int) SM_PARTY_PHASE_LIST) SmSay(v, false, false, oga::Priority::Normal);
+        else if (orderCh || modeCh) SmSay(v, true, false, oga::Priority::Normal);
+        else SmSay(v, false, false, oga::Priority::Normal);
+        g_pmOn = true; g_pmCur = v.pcur; g_pmMode = v.pmode; g_pmSrc = v.psrc; g_pmIds = ids;
+        g_pmPhase = v.phase; g_pmRow = v.grow; g_pmCol = v.gcol;
+        return;
+    }
     if (!arrive && !orderCh && !modeCh && !curMove && !srcCh) return;
     char line[1400];
     if (arrive) {
