@@ -24765,3 +24765,82 @@ C. TELEPORT STONE MENU — REAPPROACH ATTEMPT (nothing new shipped; still a scop
   at (327.2,359.2) with "Wall ahead.". The teleport menu was therefore not reopened; the
   Destination list and Teleport? box remain a scoped negative and the map screen still fails
   closed ("Map. Back. Circle.").
+
+## Addendum 185 — Main Scenario 013: the Teleport Stone Destination list and Teleport? box re-measured live (list and box states saved; the row-name source is still unresolved and the map screen stays fail-closed), and the "spot 127" attribution corrected — map 147 state 161 spot 127 is Scenario 000 (Confessions of the Creator) Land of Discord, not Chapter 9 (live 2026-12-31, t_71a479b0)
+
+A. TELEPORT MENU REOPENED LIVE (nothing new shipped; the map screen still fails closed).
+
+- Saved states, both with the map screen up (ctrl state 14) on map 143, state 157, spot
+  key 67 (Chapter 6's island): p_tp_map2.state (Destination list up, cursor on row 1) and
+  p_tp_box.state (Teleport? box up, YES selected).
+- Reaching the stone: the island stone is at (357.5,361.0); standing at (356.9,361.1) with
+  the Cross prompt icon up (TALK_ICON 0x08B833A0 read 0x08B94104 that frame), Cross opens the
+  map screen in teleport mode. Walking there on foot from the island landing stalls at the
+  kind-0x0D gimmick-0x29 wall at (328.9,356.8) (the arch's cliff line); a mesh route north of
+  the Gateway of the Great Will arch is (325.5,362.5) -> (327.5,366.5) -> (333.5,369.5) ->
+  (344.5,370.5) -> (346.5,366.5) -> (350.5,364.5) -> (356,361.2), but the walker stopped at
+  (325,362) because the arch's own kind-0x0D faces close the north gap. ts_after.state, on
+  the island east of the stone at (363.9,362.0), walked straight onto the stone and opened
+  the menu; the earlier addenda's straight approach failed for the same north-gap reason.
+- Live words on the list screen (0x09B1AB10 list box): count 0x09B1AB14 = 2 (two rows);
+  pointer 0x09B1AB18 = 0x08C15C50 (a zeroed region: the row data is not there); row cursor
+  0x09B1AB20 = 0 on "Shinryu's Isle", 1 on Down ("Land of Discord"), 0 on Up again.
+- Live words on the Teleport? box: Yes/No selection 0x09B1A6B8 = 0 (NO) -> 1 on Left (YES)
+  -> 0 on Right; while the box is up 0x09B1A6B4 = 9 and 0x09B1A688 = 2 with 0x09B1A6AC =
+  0x08C15C50 (those are 0 on the list-only screen). 0x09B1A6B0 read 0 both with the list alone
+  and with the box up (addendum 170 D read it 0 open / 3 closed), so 0x09B1A6B0 is not the
+  box indicator in this state; the box-up tells here are 0x09B1A6B4 = 9 and 0x09B1A688 = 2.
+- The row strings are field pak table 7 (0x975CE80, 19 lines): 0 "Destination", 1 "Back",
+  2 "Teleport?", destinations 3..18 = Castle Cornelia, Pravoka, Crescent Lake, Elven Castle,
+  Marsh Cave, Melmond, Cavern of Earth, Lufenia, Mirage Tower, Gaia, Citadel of Trials,
+  Dragon Caves, Onrac, Shinryu's Isle (16), Land of Discord (17), Western Keep (18).
+- Destination index: kind-3 pint records carry a destination index at +0x24 (not the param
+  at +0x20). Map 147 (state 161) active set 107 holds two such records, +0x24 = 13 and 14;
+  3 + 13 = line 16 "Shinryu's Isle", 3 + 14 = line 17 "Land of Discord", matching the two
+  displayed rows. But the stone's own map (143, state 157, spot 67, active sets 53/54) has
+  three kind-3 records with +0x24 = 5, 4, 3 (lines 8, 7, 6), not the displayed rows, so the
+  list is not built from the current map's active kind-3 set.
+- The 16-word table at 0x09AEF7CC (with 1s at 13 and 14 in every measured state) was poked
+  to 12 and 15 on and 13 and 14 off, and the menu closed and reopened: the list still showed
+  "Shinryu's Isle" and "Land of Discord" with count 2, so that table is not the list source.
+- Still unresolved: the per-row name index. The map screen still says only "Map. Back.
+  Circle." (fail closed). A second stone with a different destination list (all 16 on the
+  100% save) would be the cheapest way to see the row order.
+
+B. CORRECTION — "SPOT 127" IS SCENARIO 000's LAND OF DISCORD, NOT CHAPTER 9.
+
+- Addenda 182 and 183 attributed map 147 state 161 spot 127 (sets 165/128) to Chapter 9's
+  post-Inherited-Memories object set because its objects matched the walkthrough's Chapter 9
+  description (Teleport Stone 1427 at (-210,-102), chest at the boulder (-345,-282), warp
+  arrival (-198,-189)). Re-entering that state live (the crashed run's t_c9_post126.state,
+  active spot key 127, map 147, state 161, sets [165,128]) shows the armed gateways there
+  (gate keys 225-234) are named by the game's own gate records, and Guide's 7-gateway cycle
+  reads: 1 Gateway of Artificial Life (41 units on foot), 2 Inherited Memories (58), 3 Edge
+  of Discord (170, no way on foot), 4 Solitary Salvation (180), 5 Pervasive Sorrow (182),
+  6 To a Foreign World (190), 7 Confinement and Flight (221). Those are the seven Land of
+  Discord gateways of Scenario 000 "Confessions of the Creator" (GameFAQs 68428 sections
+  3.8.1-3.8.7: Inherited Memories, Gateway of Artificial Life, To a Foreign World,
+  Confinement and Flight, Pervasive Sorrow, Solitary Salvation, Edge of Discord), not
+  Chapter 9's (69 Infernos, 70 Confinement and Flight, 71 Inherited Memories, 72 Gateway of
+  the Great Will, 73 Gateway of Artificial Life, 74 Gateway of Sullen Eyes, 75 Ryukahn).
+- The board behind key 230 "Gateway of Artificial Life" is Scenario 000's: field panel
+  "Gateway of Artificial Life. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills:
+  Enabled."; 20 discs [0,5,11,12,14,15,22,24,30,31,32,33,34,35,36,43,44,52,53,61], entry
+  30 at (-18,0), Stigma 36; live pieces: 11 tbox04, 12 enemy03, 14 gimick_03, 22 gimick_05,
+  24 enemy06 + gimick_02, 33 gimick_04, 34 gimick_01, 35 enemy04, 36 step, 43 pt1,
+  44 asist, 52 enemy05, 53 tbox01. Disc 12's VS screen reads "? Lv 127", stage "Kefka's
+  Tower (Omega)" (Scenario 000's Ultimate Battle Pieces are Lv 122-127; Feral Chaos is Lv
+  130). The battle bot loses to it at once and the run was not continued; live board state
+  saved as p_ch9art_board.state.
+- Consequence 1: the 013 Chapter 9 finale (Gateways of the Great Will, Ryukahn, Artificial
+  Life and the Exdeath fight) is NOT behind spot 127. The story-step record 80 (step id 90)
+  that selects spot 127 selects the Scenario 000 Land of Discord state, so addenda 182-183's
+  identification of spot 127 as Chapter 9's object set is withdrawn; the Chapter 9 finale's
+  missing story step is still unfound and stays a scoped negative.
+- Consequence 2 (for the Scenario 000 card t_6be3092a): Scenario 000's Gateway of Artificial
+  Life shares the 20-disc geometry (entry 30, Stigma 36) of kEpi13ArtDef and 012's
+  kArtLifeDef. kEpi13ArtDef's piece signature ({34 enemy09, 53 enemy08}) fails on the 000
+  board, so IdentifyBoard falls through to 012's kArtLifeDef (no signature) and the board
+  prompt misnames disc 12's Lv 127 piece "Transient Witch Lv 18 Kefka's Tower" while the
+  game's VS screen says "? Lv 127, Kefka's Tower (Omega)". A 000 board table with its own
+  piece signature is needed there; the live piece list above is the fingerprint.
