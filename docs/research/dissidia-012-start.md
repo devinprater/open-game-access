@@ -24513,3 +24513,84 @@ showed the wrong table names; the new lines are built from the live VS name/leve
 the live field panel KP clause); chest 45 on Gateway of the Damned and the positive-coordinate
 field's chest candidates gave no pick-up text; disc 22 of Conquered Trials names Emblem in the
 prompt but fights Imitation Despot Lv 20.
+
+## Addendum 182 — Main Scenario 013 Chapter 9: the field's SPOT table decoded — the active object-set selector is the map-entry spot record at controller+0x3c, and the post-Golbez save keeps landing spot 83 (sets 105/107, no Teleport Stone) while the stone lives in spot 127's sets 165/128 (live 2026-12-30, t_71a479b0)
+
+A. WHY THIS PASS EXISTS. Addenda 178-180 left one open question: "find the field's active-set
+selector word". It is found, and the field's own object-set mechanism is now decoded from the
+decompilation and read live.
+
+B. THE CODE (EBOOT.dec + OVL_BATTLE_APP.ELF, D012 project, read-only).
+- Pint records are filtered by their s16 SET (+4): FUN_089120a4(list holder, set, cursor) walks
+  the 0x2C records and returns the next whose +4 == set; FUN_089121a8 wraps it for the holder
+  0x089D83B0. FUN_089121f4(set) / FUN_08912304(set) add/remove the models of that set's kind 1
+  and kind 5 records (through the render list 0x089D4960).
+- Their callers are in OVL_BATTLE_APP.ELF (jal 0x089121f4 at VA 0x08B453CC inside FUN_08b45310,
+  jal 0x08912304 at 0x08B4545C inside FUN_08b453f8). FUN_08b45310 takes a pointer to the
+  current SPOT record, looks up the map table via FUN_089132a4(*param_1) = FUN_08913270(holder
+  0x089D83D0, key), and loops the SIX s16 set ids at +0x48 of that record: every id >= 0 gets
+  FUN_089121f4(id). FUN_0891813c stores the looked-up record at controller+0x3c (0x08B83750).
+- FUN_08913270 is a 0x54-byte-stride record lookup: holder 0x089D83D0 -> *holder = table,
+  count at table+4, records from table+8. Field of a record: s16 key +0, +2 map id, +4 state id,
+  +6, s16 +8 (flags/unk), +0xa, +0xc, +0xe, floats +0x10 x, +0x14 z, +0x18 height, and the six
+  set ids at +0x48.
+- The field event list is separate: holder 0x089D8388 -> *holder -> vector {count +4, records
+  +8, stride 0x78}; events have id +0, char/char2 +2, kind byte +4, sub ids +5/+6/+7, s16 +8,
+  +0xa, seen-bit index +0xc, flags u16 +0xe (bit0 active, bit1 no-seen-mark, bit2, bit3), kind
+  payload at +0x10, script name at +0x18 ("talkevent/%s.evex", loaded by FUN_08915da8). On map
+  07 the list holds 97 events (identical across the post-Golbez and Epilogue dumps).
+
+C. THE MAP-07 SPOT TABLE AS READ LIVE IN THE POST-GOLBEZ DUMP (t_c9_fresh_field.ram; the same
+table at 0x095CF700, 120 records, in all map-07 states). Map 147 state 161 (Chapter 9) owns these
+spots:
+- key 80 (-153,-186) sets [108,109]
+- key 81 (-179,-150) sets [103,107]  (Infernos landing)
+- key 82 (-220,-193) sets [104,107]  (Confinement and Flight anchor)
+- key 83 (-301,-321) sets [105,107]  (Inherited Memories landing)
+- key 86 (0,0) sets [106,107]
+- key 120 (0,0) sets [164,128]
+- key 127 (-229.7,-193.6) sets [165,128]
+Map 147 state 162 is the Epilogue (spots 93..99, sets 110..117 each sharing set 117).
+Set contents (from the 146-record pint list, addendum 180):
+- set 105: 4 orbs + warp arrival (-368,-273); set 107: kind-0 markers, chests (-156,-176) and
+  (-219,-274), destination entries 4/5.
+- set 165: warp arrival (-198,-189) + kind 5 model 1427 (the stone) at (-210,-102);
+  set 128: chests (-330,-219) and (-345,-282) (the latter 12 units from the P_kaname_01 boulder
+  at (-341.5,-271.5)), kind-0 markers, destination entries 4/5.
+- set 164 is the same as 165 with different ids (arrival 77, stone 479/1120).
+
+D. LIVE: THE POST-GOLBEZ FIELD STAYS ON SPOT 83. t_c9_fresh_field.state (post-Golbez landing,
+(-301,-321)): controller+0x3c (0x08B83750) points at record 75 = key 83, sets [105,107]. This
+run walked the mesh path (t_path astar, 156 cells) from the landing to (-232,-174) to retest
+the "moves to a zone" reading: the record stayed 75 at every waypoint and at (-230.9,-175.1)
+(the (-232,-174) moogle is in the same spot). It is NOT position-switched on this save — the
+spot is chosen at map entry and the gateway/story exit passes spot 83. From (-230.9,-175.1)
+the ground path to (-210,-102) runs 440 cells back around the south rim (cost 510), confirming
+the pocket is arch-only from the reachable side. No stone, no chest prompt (addendum 180 C
+matches sets 105/107 having no reachable object worth a prompt, only the far-east chests).
+
+E. THE FINDING. The chapter-9 map state (147/161) carries a second object configuration in
+spots 120 and 127: sets 165 + 128 place exactly the walkthrough's route objects — a chest at
+the boulder (-345,-282), a chest in the pocket (-330,-219), the warp arrival (-198,-189), and
+the Teleport Stone 1427 at (-210,-102) — and the guide's Chapter 9 text ("the chest is at the
+boulder, then head on around to the Teleport Stone and go to Shinryu's Isle") matches that set
+and nothing in sets 105/107. Spot 127's centre (-229.7,-193.6) sits beside the Confinement
+and Flight anchor. Hypothesis (stated as such, not settled): the post-Inherited-Memories story
+step is meant to select spot 127, and on this completed-save replay the landing came out on
+spot 83 — the same save has every T_SI_W_d_* world-dialogue event already marked seen before
+Chapter 9 was walked (rec 93 at (-301,-323), the landing event, reads seen=1 in t_c9f.ram from
+the chapter's opening landing, before Inherited Memories). Coverage of that negative: the event
+bits are read at controller+0x1c0; the whole 120-record table was read; the live walk covered
+the landing, the east coast and (-232,-174). What is NOT established: which script selects
+spot 127, whether a fresh-lineage Chapter 9 selects it, and whether the arch opens under it
+(no live state has ever shown spot 120 or 127 selected, so the Arch-barrier and stone-prompt
+behaviour under those spots is unobserved). The save's Chapter 9 ending therefore stays a
+scoped negative: the field cannot produce the stone on this save, and the chapter 9 finale
+(72 Gateway of the Great Will, 75 Ryukahn, 73 Gateway of Artificial Life / Exdeath, Chapter 10's
+clear, Scenario 013 completion state) remains unwalked through Chapter 9's own flow — Chapter
+10 and the Epilogue were walked on the same save's completed state instead (addenda 175, 181).
+
+F. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp: 104 boards (Chapters 1..10 and the
+Epilogue), Chapter 10's six boards named, Chapter 10 walked through its ending and clear card,
+and the Chapter 9 stone negative restated as the spot-selection finding. No code path changed;
+suite output unchanged (3772 passed, 0 failed).
