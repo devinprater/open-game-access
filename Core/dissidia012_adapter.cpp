@@ -2258,9 +2258,34 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         // Main Scenario 013 Chapter 9 "A Treasure Hunt": Inherited Memories
                         // (live 2026-12-30).
                         kPiece13C9IMReaper12Lunar, kPiece13C9IMThief12PandTop,
-                        kPiece13C9IMWanderer17PandTop, kPiece13C9IMLiegeman17Bahamut };
+                        kPiece13C9IMWanderer17PandTop, kPiece13C9IMLiegeman17Bahamut,
+                        // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
+                        // chapter-opening board.
+                        kPiece13Ch10B1Stalwart13Ocs, kPiece13Ch10B1Stalwart7Ocs,
+                        kPiece13Ch10B1Hero7Ocs, kPiece13Ch10B1Warlock7Ocs,
+                        kPiece13Ch10B1Garland17Ocs,
+                        // Gateway of the Damned.
+                        kPiece13Ch10G2Reaper13PandTop, kPiece13Ch10G2Witch7Ocs,
+                        kPiece13Ch10G2Stalwart7PandTop, kPiece13Ch10G2Lion13Ocs,
+                        kPiece13Ch10G2Sephiroth17Planet,
+                        // Southern Lufenia Gateway.
+                        kPiece13Ch10SlPhantom7Ulti, kPiece13Ch10SlWitch7Dreams,
+                        kPiece13Ch10SlDragoon13Dreams, kPiece13Ch10SlBrawler13Ocs,
+                        kPiece13Ch10SlUltimecia19Ulti,
+                        // Conquered Trials Gateway.
+                        kPiece13Ch10CtHarlequin12Lunar, kPiece13Ch10CtDespot20Ulti,
+                        kPiece13Ch10CtStalwart12Ulti, kPiece13Ch10CtWarlock27Lunar,
+                        kPiece13Ch10CtWraith20Lunar,
+                        // Conflicting Virtues.
+                        kPiece13Ch10CvChampion20Orphan, kPiece13Ch10CvReaper12Orphan,
+                        kPiece13Ch10CvStalwart14Train, kPiece13Ch10CvGirl20Orphan,
+                        kPiece13Ch10CvDespot12Train, kPiece13Ch10CvEmperor24Pand,
+                        // Pervasive Sorrow.
+                        kPiece13Ch10PsStalwart20Ocs, kPiece13Ch10PsTree20Train,
+                        kPiece13Ch10PsGunner20Orphan, kPiece13Ch10PsWraith20Orphan,
+                        kPiece13Ch10PsGarland26Ocs };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[414] = {
+static const BoardPieceInfo kBoardPieces[445] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3434,7 +3459,71 @@ static const BoardPieceInfo kBoardPieces[414] = {
     { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 17. Battle stage: Pandaemonium - Top Floor",
       "Lv 17. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
     { "Imitation Liegeman", "Imitation Liegeman", "Lv 17. Battle stage: Sky Fortress Bahamut",
-      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },    // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
+    // chapter-opening board, Gateway of the Damned, Southern Lufenia Gateway,
+    // Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow.
+    { "False Stalwart", "False Stalwart", "Lv 13. Battle stage: Order's Sanctuary",
+      "Lv 13. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 7. Battle stage: Order's Sanctuary",
+      "Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "False Hero", "False Hero", "Lv 7. Battle stage: Order's Sanctuary",
+      "Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 7. Battle stage: Order's Sanctuary",
+      "Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Garland", "Garland", "Lv 17. Battle stage: Order's Sanctuary",
+      "Lv 17. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 13. Battle stage: Pandaemonium - Top Floor",
+      "Lv 13. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec", true },
+    { "Transient Witch", "Transient Witch", "Lv 7. Battle stage: Old Chaos Shrine",
+      "Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "False Stalwart", "False Stalwart", "Lv 7. Battle stage: Pandaemonium - Top Floor",
+      "Lv 7. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec", true },
+    { "Transient Lion", "Transient Lion", "Lv 13. Battle stage: Old Chaos Shrine",
+      "Lv 13. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec", true },
+    { "Sephiroth", "Sephiroth", "Lv 17. Battle stage: Planet's Core",
+      "Lv 17. Battle stage: Planet's Core. KP chance: BRV Break within 60 sec", true },
+    { "Ephemeral Phantom", "Ephemeral Phantom", "Lv 7. Battle stage: Ultimecia's Castle",
+      "Lv 7. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 7. Battle stage: Dream's End",
+      "Lv 7. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Delusory Dragoon", "Delusory Dragoon", "Lv 13. Battle stage: Dream's End",
+      "Lv 13. Battle stage: Dream's End. KP chance: Win within 90 seconds", true },
+    { "Imaginary Brawler", "Imaginary Brawler", "Lv 13. Battle stage: Old Chaos Shrine",
+      "Lv 13. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Ultimecia", "Ultimecia", "Lv 19. Battle stage: Ultimecia's Castle",
+      "Lv 19. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 12. Battle stage: Lunar Subterrane",
+      "Lv 12. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 20. Battle stage: Ultimecia's Castle",
+      "Lv 20. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec", true },
+    { "False Stalwart", "False Stalwart", "Lv 12. Battle stage: Ultimecia's Castle",
+      "Lv 12. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 27. Battle stage: Lunar Subterrane",
+      "Lv 27. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 20. Battle stage: Lunar Subterrane",
+      "Lv 20. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 20. Battle stage: Orphan's Cradle",
+      "Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Capricious Reaper", "Capricious Reaper", "Lv 12. Battle stage: Orphan's Cradle",
+      "Lv 12. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 14. Battle stage: Phantom Train",
+      "Lv 14. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 20. Battle stage: Orphan's Cradle",
+      "Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Imitation Despot", "Imitation Despot", "Lv 12. Battle stage: Phantom Train",
+      "Lv 12. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "The Emperor", "The Emperor", "Lv 24. Battle stage: Pandaemonium",
+      "Lv 24. Battle stage: Pandaemonium. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 20. Battle stage: Old Chaos Shrine",
+      "Lv 20. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 20. Battle stage: Phantom Train",
+      "Lv 20. Battle stage: Phantom Train. KP chance: Win within 90 seconds", true },
+    { "Transient Gunner", "Transient Gunner", "Lv 20. Battle stage: Orphan's Cradle",
+      "Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 20. Battle stage: Orphan's Cradle",
+      "Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Garland", "Garland", "Lv 26. Battle stage: Old Chaos Shrine",
+      "Lv 26. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -6370,7 +6459,220 @@ static const BoardPieceSig kCh9IM13Sig[] = {
     { 22, "gimick_04" }, { 23, "gimick_03" }, { 32, "enemy06" },
 };
 static const BoardDef kCh9IM13Def = { kCh9IM13Discs, 20, 43, 0, kCh9IM13Sig, 7 };
-static const BoardDef* const kKnownBoards[98] = { &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+// Main Scenario 013 Chapter 10 "Champions of Her Will" chapter-opening board (live 2026-12-30):
+// the same 18-disc layout as Scenario 013's Prologue Forsaken Kingdom (kForsaken13Def), told
+// apart by the signature (enemies on 11/24/31/43 and chests on 1/52, where the Prologue has
+// False Hero on 23 and Fleeting Flash on 24). Entry 20 at (-18,-4), Stigma 25 at (2,-4)
+// (Garland Lv 17, Order's Sanctuary; after the field captions). Disc 24 is False Stalwart
+// Lv 7 (Order's Sanctuary), NOT the Prologue's Fleeting Flash Lv 8 the old match named.
+// False Stalwart Lv 13 on 11; False Hero Lv 7 on 31; Delusory Warlock Lv 7 on 43; Emblem on
+// 21 (gimick_02); chests 1 (tbox03) and 52 (tbox01), 500 gil each. Banner KP Win within 90 s.
+static const BoardDisc kCh10First13Discs[18] = {
+    { 1, nullptr, -14, -12, kPieceChest },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPiece13Ch10B1Stalwart13Ocs },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13Ch10B1Stalwart7Ocs },
+    { 25, nullptr, 2, -4, kPieceStigma },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPiece13Ch10B1Hero7Ocs },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPiece13Ch10B1Warlock7Ocs },
+    { 52, nullptr, -10, 8, kPieceChest },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 54, nullptr, -2, 8, kPieceNone },
+};
+static const BoardPieceSig kCh10First13Sig[] = {
+    { 1, "tbox03" }, { 11, "enemy00" }, { 21, "gimick_02" },
+    { 24, "enemy03" }, { 31, "enemy01" }, { 43, "enemy04" },
+    { 52, "tbox01" },
+};
+static const BoardDef kCh10First13Def = { kCh10First13Discs, 18, 20, 25, kCh10First13Sig, 7 };
+// Main Scenario 013 Chapter 10 "Champions of Her Will": Gateway of the Damned (live 2026-12-30,
+// field panel "Gateway of the Damned. KP Chance: BRV Break within 60 sec."). 19 discs, entry 4
+// at (-2,-12), Stigma 1 at (-14,-12) -> Sephiroth Lv 17, Planet's Core. Capricious Reaper Lv 13
+// (Pandaemonium - Top Floor) on 13; Transient Witch Lv 7 (Old Chaos Shrine) on 20; False
+// Stalwart Lv 7 (Pandaemonium - Top Floor) on 11; Transient Lion Lv 13 (Old Chaos Shrine, HP 1
+// in the live Opponent Info) on 44; Emblems on 14 (gimick_02) and 33 (gimick_01); chest 45
+// (tbox01) already spent before the walk reached it (no pick-up text; scoped negative). The
+// def sits before the older board that matched this set and named disc 15 Delusory Knight.
+static const BoardDisc kCh10G2Discs[18] = {
+    { 1, nullptr, -14, -12, kPieceStigma },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPiece13Ch10G2Stalwart7PandTop },
+    { 13, nullptr, -6, -8, kPiece13Ch10G2Reaper13PandTop },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 16, nullptr, 6, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13Ch10G2Witch7Ocs },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPiece13Ch10G2Lion13Ocs },
+    { 45, nullptr, 2, 4, kPieceChest },
+};
+static const BoardPieceSig kCh10G2Sig[] = {
+    { 11, "enemy03" }, { 13, "enemy01" }, { 14, "gimick_02" },
+    { 20, "enemy02" }, { 33, "gimick_01" }, { 44, "enemy04" },
+    { 45, "tbox01" },
+};
+static const BoardDef kCh10G2Def = { kCh10G2Discs, 18, 4, 1, kCh10G2Sig, 7 };
+// Main Scenario 013 Chapter 10 "Champions of Her Will": Southern Lufenia Gateway (live 2026-12-30,
+// field panel "Southern Lufenia Gateway. KP Chance: Win within 90 seconds."). 19 discs, entry 42
+// at (-10,8), finish 30 at (-18,0) (type 4 step, live prompt "??? - Engage this piece to find
+// its true form") -> Ultimecia Lv 19, Ultimecia's Castle. Ephemeral Phantom Lv 7 (Ultimecia's
+// Castle) on 10; Transient Witch Lv 7 (Dream's End) on 13; Delusory Dragoon Lv 13 (Dream's
+// End) on 20; Imaginary Brawler Lv 13 (Old Chaos Shrine) on 35; Emblems on 0 (gimick_02) and
+// 24 (gimick_04); chest 36 (tbox01), 500 gil.
+static const BoardDisc kCh10SlDiscs[19] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPiece13Ch10SlPhantom7Ulti },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13Ch10SlWitch7Dreams },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPiece13Ch10SlDragoon13Dreams },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceUnknown },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13Ch10SlBrawler13Ocs },
+    { 36, nullptr, 6, 0, kPieceChest },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardPieceSig kCh10SlSig[] = {
+    { 0, "gimick_02" }, { 10, "enemy00" }, { 13, "enemy02" },
+    { 20, "enemy05" }, { 24, "gimick_04" }, { 35, "enemy04" },
+    { 36, "tbox01" },
+};
+static const BoardDef kCh10SlDef = { kCh10SlDiscs, 19, 42, 30, kCh10SlSig, 7 };
+// Main Scenario 013 Chapter 10 "Champions of Her Will": Conquered Trials Gateway (live
+// 2026-12-30, field panel "Conquered Trials Gateway. KP Chance: BRV Break within 60 sec.").
+// 19 discs, entry 41 at (-14,4), Stigma 0 at (-18,-12): no boss, the Cosmos scene and back to the
+// field. Phantasmal Harlequin Lv 12 (Lunar Subterrane) on 10; disc 22 holds BOTH an Emblem
+// (gimick_04) and Imitation Despot Lv 20 (Ultimecia's Castle) - the live prompt named the
+// Emblem and engaging it began the Despot fight; False Stalwart Lv 12 (Ultimecia's Castle) on
+// 30; Delusory Warlock Lv 27 (Lunar Subterrane) on 34; Counterfeit Wraith Lv 20 (Lunar
+// Subterrane) on 43; Emblem on 32 (gimick_02); chest 35 (tbox02), 500 gil.
+static const BoardDisc kCh10CtDiscs[19] = {
+    { 0, nullptr, -18, -12, kPieceStigma },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPiece13Ch10CtHarlequin12Lunar },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPiece13Ch10CtDespot20Ulti },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPiece13Ch10CtStalwart12Ulti },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPiece13Ch10CtWarlock27Lunar },
+    { 35, nullptr, 2, 0, kPieceChest },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPiece13Ch10CtWraith20Lunar },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardPieceSig kCh10CtSig[] = {
+    { 10, "enemy01" }, { 22, "enemy06" }, { 30, "enemy00" },
+    { 32, "gimick_02" }, { 34, "enemy04" }, { 35, "tbox02" },
+    { 43, "enemy02" },
+};
+static const BoardDef kCh10CtDef = { kCh10CtDiscs, 19, 41, 0, kCh10CtSig, 7 };
+// Main Scenario 013 Chapter 10 "Champions of Her Will": Conflicting Virtues (live 2026-12-30,
+// field panel "Conflicting Virtues. KP Chance: Win within 90 seconds."). 18 discs, entry 1 at
+// (-14,-12), finish 5 at (2,-12) (type 4 step -> The Emperor Lv 24, Pandaemonium; the pre-fix
+// table left its prompt as the stale On-disc line). Imaginary Champion Lv 20 (Orphan's Cradle)
+// on 10; Capricious Reaper Lv 12 (Orphan's Cradle) on 13; False Stalwart Lv 14 (Phantom Train)
+// on 15; Phantasmal Girl Lv 20 (Orphan's Cradle) on 31; Imitation Despot Lv 12 (Phantom
+// Train) on 41; Potion on 30 ("HP recovered 100%!"); Emblems on 11 (gimick_03) and 22
+// (gimick_01); chest 42 (tbox01), 500 gil.
+static const BoardDisc kCh10CvDiscs[18] = {
+    { 1, nullptr, -14, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPiece13Ch10CvChampion20Orphan },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPiece13Ch10CvReaper12Orphan },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13Ch10CvStalwart14Train },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPiece13GulgPotion },
+    { 31, nullptr, -14, 0, kPiece13Ch10CvGirl20Orphan },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiece13Ch10CvDespot12Train },
+    { 42, nullptr, -10, 4, kPieceChest },
+};
+static const BoardPieceSig kCh10CvSig[] = {
+    { 10, "enemy00" }, { 11, "gimick_03" }, { 13, "enemy04" },
+    { 15, "enemy06" }, { 22, "gimick_01" }, { 31, "enemy02" },
+    { 41, "enemy05" }, { 42, "tbox01" },
+};
+static const BoardDef kCh10CvDef = { kCh10CvDiscs, 18, 1, 5, kCh10CvSig, 8 };
+// Main Scenario 013 Chapter 10 "Champions of Her Will": Pervasive Sorrow (live 2026-12-30,
+// field panel "Pervasive Sorrow. KP Chance: Win within 90 seconds."; reached by quickmove
+// rails 3-5 from the Conflicting Virtues exit). 26 discs, entry 54 at (-2,8), boss 0 at
+// (-18,-12) (type 13, "???" prompt) -> Garland Lv 26, Old Chaos Shrine, then the Chapter 10
+// ending and clear. False Stalwart Lv 20 (Old Chaos Shrine) on 24; Fallacious Tree Lv 20
+// (Phantom Train) on 10; Transient Gunner Lv 20 (Orphan's Cradle) on 41; Counterfeit Wraith
+// Lv 20 (Orphan's Cradle) on 47; Emblems on 11 (gimick_04) and 44 (gimick_01); chests 42
+// (tbox01) and 57 (tbox02), 500 gil each.
+static const BoardDisc kCh10PsDiscs[26] = {
+    { 0, nullptr, -18, -12, kPieceUnknown },
+    { 2, nullptr, -10, -12, kPieceNone },
+    { 3, nullptr, -6, -12, kPieceNone },
+    { 4, nullptr, -2, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 10, nullptr, -18, -8, kPiece13Ch10PsTree20Train },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPiece13Ch10PsStalwart20Ocs },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 26, nullptr, 6, -4, kPieceNone },
+    { 27, nullptr, 10, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPiece13Ch10PsGunner20Orphan },
+    { 42, nullptr, -10, 4, kPieceChest },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 45, nullptr, 2, 4, kPieceNone },
+    { 47, nullptr, 10, 4, kPiece13Ch10PsWraith20Orphan },
+    { 54, nullptr, -2, 8, kPieceNone },
+    { 57, nullptr, 10, 8, kPieceChest },
+};
+static const BoardPieceSig kCh10PsSig[] = {
+    { 10, "enemy01" }, { 11, "gimick_04" }, { 24, "enemy00" },
+    { 41, "enemy03" }, { 42, "tbox01" }, { 44, "gimick_01" },
+    { 47, "enemy02" }, { 57, "tbox02" },
+};
+static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
+static const BoardDef* const kKnownBoards[104] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,

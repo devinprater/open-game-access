@@ -24174,3 +24174,342 @@ The remaining hypotheses, in order:
 3. Read the field overlay's teleport/stone prompt and spawn code from a live RAM dump of the
    overlay (Ghidra D012 has EBOOT.dec and OVL_MENU/EXTRA/BATTLE only; the field logic is not
    in the project).
+
+## Addendum 181 — Main Scenario 013 Chapter 10 "Champions of Her Will" walked end to end; six boards tabled; map-07 gate07_02 gimmick words, active pint sets and the (-210,-102) stone record recorded (live 2026-12-30, t_a5c5a7bd)
+
+A. CHAPTER 10 ENTERED AND WALKED ON save-c10 (100% save copy; states ~/d12s/t_c10_*.state).
+The chapter card, abandon box, play box and 12-line opening scene are as addendum 180. The
+chapter has SIX boards; none are shared with Chapter 9. All enemy names, levels, stages and
+HP/CP/Bravery/Attack/Defense/Luck/equipment lines below are from the live VS / Opponent Info
+screens; prompts are the table lines now in kBoardPieces. The field gateway panels are quoted
+verbatim.
+
+B. CHAPTER-OPENING BOARD (tabled kCh10First13Def; Scenario 013's Prologue layout, NOT the
+Prologue's pieces). Entry disc 20 at (-18,-4), Stigma 25 at (2,-4), 18 discs
+[1,10,11,13,20,21,22,23,24,25,30,31,33,40,43,52,53,54]. Arrival and tutorial:
+"I have but one goal, and I will carve out my path regardless of who challenges me." / "The
+Warrior of Light is extremely well-balanced in his skills." / "Use his wide variety of bravery
+attacks to cover for his lack of HP attacks." / "The character in your control has changed.
+Check equipment in the customization menu." Arrival: "On disc 20. Left: nothing. Right:
+Emblem on disc 21. Up: disc 10, empty. Down: disc 30, empty." Pieces: disc 1 chest tbox03
+(500 gil); 11 False Stalwart Lv 13, Order's Sanctuary, HP 1065 CP 344 Bravery 186 Attack 24
+Defense 39 Luck 16, Gauntlets 1 of 2; 21 Emblem gimick_02; 24 False Stalwart Lv 7, Order's
+Sanctuary, HP 1364 CP 337 Bravery 130 Attack 18 Defense 19 Luck 13, Cursed Ring 1 of 1,
+Defense -50% (the pre-fix Prologue match wrongly prompted "Fleeting Flash Lv 8" here); 31
+False Hero Lv 7, Order's Sanctuary, HP 1364 CP 337 Bravery 130 Attack 17 Defense 20 Luck 13,
+Cursed Ring 1 of 1, Defense -50%; 43 Delusory Warlock Lv 7, Order's Sanctuary, HP 1364 CP 337
+Bravery 130 Attack 17 Defense 19 Luck 13, Cursed Ring 1 of 1, Defense -50%; 52 chest tbox01
+(500 gil). Stigma 25 scene: "I implore you. Obtain the light / that even in a broken world
+could never fade— / the light of the crystals." / "Cosmos..." / "We have heard your wish, and
+we shall fulfill it. / With crystals in our hands, we shall bring hope to the world—" / "And
+where do you think you're going?" / "Garland! / Do you dare run from a battle?" / "I do not
+intend to run from anything. / Then let us start." / "Destiny is at hand. / We might as well
+enjoy it!" Boss Garland Lv 17, Order's Sanctuary, HP 2312 CP 349 Bravery 225 Attack 36
+Defense 29 Luck 18, Axe 1 of 3 (lines "Your haste changes naught a thing." / "Obstruct my path
+at your peril."); won (1 AP, 374 gil, 10 PP). Post scene: "You truly think that you can save
+this world?" / "That is precisely our mission. / Our hopes have not been crushed yet." /
+"What a fool." / "What you hope for is nothing but an illusion. / Pursue it, and it will run.
+You may draw near, but never obtain it." / "What?" / "Eventually, you will see... the truth
+behind this conflict..." / "and the world will betray you!" / "No matter what becomes of the
+world... / the light will always be with us." Then "Exited the gateway." and field captions:
+"Having defeated Garland, the Warrior of Light heads for the northern continent." / "But on
+his way, he meets Cecil and Tidus, who have encountered an enemy attack." / "I see you two
+are injured. You stay here while I take care of what is up ahead." / "No, we cannot let you do
+that. We will come with you." / "Cecil, let's listen to him for now. We'd only make more
+trouble if we go." / "...Understood. Please look after Firion. And you must use caution as
+well."
+
+C. FIRST FIELD (after the opening board; NOT map 07: the point table is POS_gate01_00..06,
+POS_gate02_00..05, POS_gate04_04, POS_gate05_00 with positive coordinates; gate manager
+0x95d75c0, 87 records). At (217,30) Where Am I read "Position 217, 30. Gateways: Gateway of
+the Damned, 86 units on foot...; Southern Lufenia Gateway, 220 units on foot...". The field
+has the roaming NPCs Cecil, Tidus, Firion and a moogle at (248,68). Talk lines: moogle "I was
+so scared, kupo! That guy with the loooooong sword... Is he gone, kupo?"; Cecil "It pains me
+to burden you so...all because I was caught off guard..." / "We were fortunate that we
+weren't forced to fight any more than we did." / "You mean to say the enemy left you? Why did
+Firion pursue him?" / "It seems he was robbed of something. We had not the time to even stop
+him." / "I hope he is safe..." and later "We shall wait here as you said. You need not worry
+more than you already do." After Gateway of the Damned, Firion: "I am glad to see you are
+alright. Thank you. I think we owe you one." / "Not at all. As a matter of fact, I must
+apologize to you." / "For I could not take back from Sephiroth the wild rose." / "It was my
+own fault that it was stolen. I will get it back myself someday." / "I shall indeed leave
+that up to you. I do hope you can reclaim it soon." Cecil: "Cosmos spoke of a time she once
+was defeated by Chaos." / "Did she summon us―because she knew the world was on the brink of
+collapse?" / "If the world were indeed to crumble, it would mean the end for you and I and
+everyone else." / "Discord shrouds the world as we speak. We must hurry to obtain our
+crystals." / "For they are the sole hope in salvaging the world―if only we can indeed find
+them..." / "Much like yours, my memories are vague as well. Could it be because we were
+summoned?" (The map's two kind-1 chest sets and candidate points (254,91), (213,93),
+(317,71), (316,61), (317,51) were all tested: no chest prompt; the active set is not among
+those pint sets — scoped negative.)
+
+D. GATEWAY OF THE DAMNED (kCh10G2Def; panel "Gateway of the Damned. KP Chance: BRV Break
+within 60 sec. Rules: Enabled. Skills: Enabled."). Pre-board scene: "Do you miss the light?" /
+"I merely have duties to fulfill." / "Too close to the brightness, and you may get scorched."
+19 discs [1,4,10,11,13,14,15,16,20,24,30,31,32,33,34,42,44,45], entry 4 at (-2,-12), Stigma
+1 at (-14,-12). Arrival: "On disc 4. Left: nothing. Right: nothing. Up: nothing. Down: Emblem
+on disc 14." Disc 13 Capricious Reaper Lv 13, Pandaemonium - Top Floor, HP 1259 CP 344
+Bravery 165 Attack 22 Defense 38 Luck 16, Mythril Bangle 1 of 2; disc 20 Transient Witch Lv
+7, Old Chaos Shrine, HP 1364 CP 337 Bravery 130 Attack 18 Defense 16 Luck 13, Cursed Ring 1
+of 1, Defense -50%; disc 11 False Stalwart Lv 7, Pandaemonium - Top Floor, HP 1364 CP 337
+Bravery 130 Attack 18 Defense 19 Luck 13, Cursed Ring 1 of 1, Defense -50% (pre-fix prompt
+wrongly said "Transient Gunner Lv 3, Planet's Core"); disc 44 Transient Lion Lv 13, Old Chaos
+Shrine, HP 1 CP 344 Bravery 0 Attack 22 Defense 16 Luck 16, Cracked Shield 1 of 3; Emblems
+14 (gimick_02) and 33 (gimick_01); chest 45 (tbox01) read as already used on arrival and gave
+no pick-up line (the guide's Bahamut Auto is not confirmed; scoped negative). Stigma 1 ->
+Sephiroth Lv 17, Planet's Core, HP 2603 CP 349 Bravery 291 Attack 37 Defense 26 Luck 18,
+Iron Sword 1 of 3. Scene: "Firion!" / "You've fought well. Leave the rest to me." / "I
+cannot!" / "You must go and look after our comrades..." / "to keep their paths to the
+crystals open." / "A fresh one." / "You won't get your crystal fighting against me." / "I
+thought not." / "Then why do you stand in my way?" / "You have injured one of my comrades." /
+"And you want revenge, I take it." / "So, on a whim, you would risk your life—" / "Let us
+begin, and see this put to rest." / "This might be entertaining." Won (1 AP, 374 gil, 10
+PP). Post scene: "Not bad at all..." / "But I now realize there is only one who could defeat
+me." / "What in the world are you—" / "I have one question for you." / "For what reason do
+you take up that blade?" / "To obtain the crystal, and put an end to the conflict." / "So you
+fight to end the fighting..." / "You have a long road ahead." / "Do you really expect to end
+the conflict after all your battles?" / "However long the road, each battle brings me
+closer." / "I think not." / "You don't wish an end to the fighting." / "You find pleasure in
+it, just as I do." / "(The wild rose...)" / "(That must be what Firion came for...)" / "You
+and I are the same—" / "entities befitting this closed world." / "Closed world?" / "The time
+has come." / "I must face him and fulfill my obligation." / "He got away..." / "(What does
+the enemy know about this world?)" / "(...No use worrying.)" / "For now, I must continue my
+quest for the crystal." Exit captions: "No need to worry. I am fine. Do you intend to remain
+here longer?" / "We are actually getting ready to depart. Perhaps you would like to come
+with us?" / "No, I only wanted to see that you were well. I shall seek my crystal from
+another route." / "It's a perilous journey alone. Stay cautious and beware of your limits."
+
+E. SOUTHERN LUFENIA GATEWAY (kCh10SlDef; panel "Southern Lufenia Gateway. KP Chance: Win
+within 90 seconds. Rules: Enabled. Skills: Enabled."). Pre-board scene: "The words of that
+warrior of Chaos are of concern, however―" / "I must obtain my crystal at all costs,
+regardless of what the truth is." / "For that is our mission." 19 discs
+[0,1,2,10,11,12,13,15,20,22,24,30,32,33,34,35,36,42,44], entry 42 at (-10,8), finish 30 at
+(-18,0) (type 4 step, live prompt "??? — Engage this piece to find its true form"). Arrival:
+"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down:
+nothing." Disc 10 Ephemeral Phantom Lv 7, Ultimecia's Castle, HP 1364 CP 337 Bravery 130
+Attack 19 Defense 18 Luck 13, Cursed Ring 1 of 1, Defense -50%; 13 Transient Witch Lv 7,
+Dream's End, HP 1364 CP 337 Bravery 130 Attack 18 Defense 16 Luck 13, Cursed Ring 1 of 1,
+Defense -50%; 20 Delusory Dragoon Lv 13, Dream's End, HP 1065 CP 344 Bravery 186 Attack 21
+Defense 41 Luck 16, Hard Shield 1 of 2 (pre-fix prompt wrongly said "Transient Lion Lv 14,
+Pandaemonium - Top Floor"); 35 Imaginary Brawler Lv 13, Old Chaos Shrine, HP 1065 CP 344
+Bravery 186 Attack 21 Defense 38 Luck 16, Gauntlets 1 of 2 (pre-fix prompt "Capricious Reaper
+Lv 14"); Emblems 0 (gimick_02) and 24 (gimick_04); chest 36 tbox01, 500 gil. Finish 30 ->
+Ultimecia Lv 19, Ultimecia's Castle, HP 2809 CP 351 Bravery 342 Attack 46 Defense 27 Luck
+19, Elder Staff 1 of 4. Scene: "Do you think I don't notice your presence?" / "Why not just
+show yourself?" / "Impressive." / "Ultimecia..." / "Where are you headed?" / "Might you still
+be in search of your precious crystal?" / "The crystals are indeed our goal." / "I do not
+intend to stop until I find mine." / "Why don't you just give up?" / "The crystals are
+nothing more than the fabrication of a fallen goddess." / "To so willingly risk your life
+over such things is beyond ridiculous." / "Are you finished talking?" / "What?" / "If you
+have no business with me, you should leave now." / "The world's time runs short." / "There is
+not a moment to waste with the likes of you." / "You are bold for one so young..." / "Then
+have it your way." / "It is time for you to face the harshness of reality!" Won (Obtained
+Bronze Bangle!, 1 AP, 456 gil, 10 PP). Post scene: "Do you think...your victory means the
+end?" / "Nothing you do will ever matter." / "Your strength is not enough to save the world,
+no matter how hard you try." / "Your deceptions fail you." / "I have comrades who are in
+search of their own crystals." / "I think you're rather unaware..." / "What?" / "Those
+comrades that you speak of are suffering." / "Some do not yet know why they fight," / "while
+others stand alone, having lost faith in their comrades." / "When this conflict comes to an
+end..." / "all you will gain is utter despair." / "You will not find hope. You will not find
+a future." / "(It is true, I have not yet found a way to the crystal,)" / "(nor do I know
+what the future holds...)" / "But the future...is yet to come." Exit captions (the
+Zidane/Squall sequence): "I have only one goal. I won't allow for distractions." / "Can you
+carve out your path— without the help of others?" / "Bravely facing every enemy encounter,
+the Warrior of Light moves forward." / "He clashes blades with Squall and learns that one
+need not be near to be united in heart." / "Indeed, his own presence is made possible by the
+heroics of his former comrades." / "The tale of defeat, lost in oblivion, continues to
+unfold as he heads to the land of discord..." / "Every one of us is determined to walk the
+path to obtain our crystals." / "There is nothing about which to hesitate. ―I need merely to
+march forward."
+
+F. LAND OF DISCORD FIELD IN CHAPTER 10: A SECOND MAP AREA (positive coordinates; gate points
+POS_gate05_06 (178.42,-238.62), POS_gate06_00 (-6,-196.5), POS_gate06_01 (15,-277.5),
+POS_gate06_02 (124.53,-290.47), POS_gate06_03 (-92.77,-225.1), POS_gate07_06
+(-192,-268.96); gate manager 0x95d38a0, 89 records). Player at (176,-264) after the exit
+captions. Where Am I: "Gateway to a Micro Desert, 59 units on foot...; Conquered Trials
+Gateway, 273 units...; Conflicting Virtues, 496 units...". Gate keys: 48 = Gateway to a Micro
+Desert at POS_gate06_00 (optional; not entered), 45 = Conquered Trials Gateway at
+POS_gate06_02, 46 = Conflicting Virtues at POS_gate07_06. A roaming field battle (Phantasmal
+Harlequin Lv 12, Ultimecia's Castle, HP 1861 CP 361 Bravery 87 Attack 41 Defense 25 Luck 16,
+Mythril Rod 1 of 2) was met and beaten (Mythril material, 1 AP, 204 gil, 10 PP); its
+mid-battle state was resumed and won. The field's kind-1 chest candidates at (39,-257),
+(50,-276), (32,-315) gave no chest prompt (scoped negative). Gimmick list here:
+N_gate0506_01/03/04, N_gate0600..0603, N_gate0706_01 (state 0x13, ACTIVE), Q_grind_03
+(0x04000063, ACTIVE); N_gate0702 is NOT in this area's list. The mesh is x -219..199,
+z -342..0.5 (26 discs' area layout), so this is not the map-07 mesh of addendum 178.
+
+G. CONQUERED TRIALS GATEWAY (kCh10CtDef; panel "Conquered Trials Gateway. KP Chance: BRV
+Break within 60 sec. Rules: Enabled. Skills: Enabled."). Pre-board scene: "I have the strong
+will to defeat―" / "―any who would challenge me." 19 discs
+[0,2,3,10,11,12,20,21,22,23,30,32,34,35,40,41,42,43,44], entry 41 at (-14,4), Stigma 0 at
+(-18,-12). Arrival: "On disc 41, the entry disc. Left: disc 40, empty. Right: disc 42, empty.
+Up: nothing. Down: nothing." Disc 30 False Stalwart Lv 12, Ultimecia's Castle, HP 1667 CP
+343 Bravery 159 Attack 23 Defense 24 Luck 16, Cursed Ring 1 of 1, Defense -50%; 10 Phantasmal
+Harlequin Lv 12, Lunar Subterrane, HP 1667 CP 361 Bravery 159 Attack 23 Defense 22 Luck 16,
+Cursed Ring 1 of 1, Defense -50%; 22 holds BOTH Emblem gimick_04 and Imitation Despot Lv 20,
+Ultimecia's Castle, HP 2236 CP 353 Bravery 218 Attack 37 Defense 33 Luck 20, Oak Staff 1 of
+2 — the live prompt named the Emblem ("Emblem — Chance of a physical hit dealing critical
+damage is greatly improved") and engaging began the Despot fight; 43 Counterfeit Wraith Lv
+20, Lunar Subterrane, HP 2358 CP 369 Bravery 177 Attack 38 Defense 34 Luck 20, Guard Stick 1
+of 2; 34 Delusory Warlock Lv 27, Lunar Subterrane, HP 3780 CP 361 Bravery 263 Attack 59
+Defense 55 Luck 23, Full Metal Staff 1 of 4 (a long fight, continued from a second battle
+run: materials Glass Beads and Mythril, 1 AP, 864 gil, 10 PP); Emblem 32 gimick_02; chest 35
+tbox02, 500 gil. Stigma 0 -> NO boss fight; Cosmos scene: "(What is this...? Could it be
+Chaos? Or another—)" / "Wait." / "Cosmos..." / "Beyond this point, incredible danger awaits.
+The evils that lurk are great and many." / "It is better if the foes are in one place. I may
+be able to find clues to the crystal." / "There is a difference between bravery and
+recklessness." / "As there is a difference between cautious and cowardly." / "Even in the
+direst circumstances, there will always be a way." / "You were the one who taught me that."
+/ "When all hope seemed lost for this world, you showed me the way." / "That as long as we
+do not give up, there is always something we can do." / "That there is hope yet for those of
+us who are left." / "I have made a vow...to obtain the crystal and save the world." / "That
+vow gives me strength." / "I understand your determination." / "Then I shall also make a
+vow... to believe in all of you until the end..." / "Cosmos..." / "That which we have all
+sworn to..." / "shall always be my guiding light." / "Level finished." / "We are warriors
+called upon to bring victory for Cosmos..." / "We shall fulfill our mission ―with crystals
+in our hands!" Back on the field at (-124,-211): "Conflicting Virtues, 98 units on foot;
+Gateway to a Micro Desert, 336 units."
+
+H. CONFLICTING VIRTUES (kCh10CvDef; panel "Conflicting Virtues. KP Chance: Win within 90
+seconds. Rules: Enabled. Skills: Enabled."). Pre-board scene: "Chaos's stench grows... The
+enemy must be approaching." / "But I sense a faint light as well. Has someone also made it
+this far?" 18 discs [1,3,5,10,11,12,13,14,15,21,22,23,25,30,31,33,41,42], entry 1 at
+(-14,-12), finish 5 at (2,-12) (type 4 step; pre-fix table left its prompt as the stale On
+disc line). Arrival: "On disc 1, the entry disc. Left: nothing. Right: nothing. Up: nothing.
+Down: Emblem on disc 11." Disc 10 Imaginary Champion Lv 20, Orphan's Cradle, HP 2151 CP 353
+Bravery 205 Attack 42 Defense 32 Luck 20, Greatsword 1 of 2; 13 Capricious Reaper Lv 12,
+Orphan's Cradle, HP 1667 CP 343 Bravery 159 Attack 21 Defense 23 Luck 16, Cursed Ring 1 of
+1, Defense -50%; 15 False Stalwart Lv 14, Phantom Train, HP 1788 CP 345 Bravery 170 Attack
+25 Defense 26 Luck 17, Cursed Ring 1 of 1, Defense -50%; 31 Phantasmal Girl Lv 20, Orphan's
+Cradle, HP 2236 CP 353 Bravery 218 Attack 38 Defense 31 Luck 20, Oak Staff 1 of 2; 41
+Imitation Despot Lv 12, Phantom Train, HP 1667 CP 343 Bravery 159 Attack 22 Defense 24 Luck
+16, Cursed Ring 1 of 1, Defense -50%; 30 Potion ("Potion — Restores HP and EX Gauge to
+100%. Engage / Cancel", "HP recovered 100%!"); Emblems 11 (gimick_03) and 22 (gimick_01);
+chest 42 tbox01, 500 gil. Finish 5 -> The Emperor scene: "That was quite the performance." /
+"But I believe you owe us now." / "It's thanks to your antics that we lost that Bartz
+character." / "(Bartz? What was he doing here?)" / "(But wait...)" / "It is very much like
+him to escape in the midst of this mayhem." / "He is a lucky one, indeed." / "But surely you
+must be aware by now..." / "Victory is unobtainable for you in this battle." / "But your
+prowess with the light should not go to waste." / "What would you say to using your powers
+for me? Your loyalty will not go unrewarded." / "Your search is over. This crystal shall be
+yours to keep." / "I see. So that was your plan." / "Oh... So you would take your only hope
+and crush it?" / "The crystals—were they not what you were after?" / "I have vowed to put an
+end to this conflict with my own hands." / "It is for that reason that I must find the
+crystal by myself." / "It is not charity I should receive from the enemy." / "That was
+nothing but an imitation." / "And I suppose your determination is true." Boss The Emperor Lv
+24, Pandaemonium, HP 3330 CP 358 Bravery 370 Attack 47 Defense 39 Luck 22, Healing Rod 1 of
+4; won (Despot's Desire, Demon Soul, material for Thief's Dream, 2 AP, 696 gil, 10 PP). Post
+scene: "Your resolve to end the conflict is most impressive." / "But will you still be as
+determined after you know the truth?" / "Where could he have gone?" / "Looks like it's my
+turn now..." / "You..." / "Garland!" / "Why are you so surprised?" / "As long as you live, I
+will keep coming back to life." / "That is the destiny this world has chosen for us." /
+"What does that mean?" / "If the truth behind the conflict is what you seek...come find me."
+/ "Wait!" / "The truth behind the conflict?" / "So—" / "what happens when we all get our
+crystals?" / "All Cosmos said was they would give us hope." / "What's up?" / "Nothing." /
+"Was that a phantom?" Then "Exited the gateway." and "―No, I cannot be led astray. I must
+believe in my own path."
+
+I. MAP 07 FULL FIELD AFTER CONFLICTING VIRTUES (t_c10_cv_field2.state, t_c10cvfield.ram) AND
+THE ANSWER TO THE MAP-07 ITEMS. This is the full map-07 mesh (x -381.7..0.5, z -336..0.5) and
+the 146-record map-07 pint list; gate manager 0x95d7410, 91 records, keys 47 (Pervasive
+Sorrow, POS_gate07_10 (-182.81,-182.07)), 238 and 239 (Gateway to Departure at POS_gate07_11
+(-166.44,-213.08) and POS_gate07_12 (-168.10,-237.24)); the player at (-190,-268.8), ground
+mesh component is the small island x -229.5..-174.5, z -278.5..-261.5 around the Conflicting
+Virtues exit. The three map-07 asks:
+- GATE07_02 ARCH GIMMICK WORDS: in this Chapter 10 full-field state the arch gimmicks read
+  N_gate0702_01 = 0xE0, N_gate0702_02 = 0xF0, N_gate0702_03 = 0x100, N_gate0702_04 = 0x113
+  (ACTIVE: flags 3, id 0x11). Before Conflicting Virtues the Chapter 10 map-07 area (the
+  positive-coordinate area above, t_c10slfield.ram) has NO N_gate0702 record at all (its list
+  holds N_gate0506/0600-0603/0706 only), so the arch is not in that area's data.
+- ACTIVE PINT SET: the full field's pint list has 146 records, sets 95-165 (same list as
+  Chapter 9's map 07, addendum 180). Object/chest sets: 95/96/97/110-116 (kind-5 moogle
+  model 1435), 100/102/106/107/109/128 (kind-1 chests), 164/165 (kind-5 model 1427). Which set
+  is live is a runtime selection; what is measurable is the record list (no chest prompt at
+  the tested points in the earlier area) and the records themselves. The (-210,-102) record
+  in sets 164 and 165 is STILL kind 5 model 1427 (sids 1120/1121), NOT a chest: no chest sits
+  where Chapter 9's Teleport Stone was. That answers the Chapter 9 card t_71a479b0's open
+  question for this state; the Chapter 9 arch/stone reachability question itself is unchanged.
+- Chapter 10 reaches Pervasive Sorrow by the QUICKMOVE RAILS 3-5, not foot: ground-only routes
+  are disconnected. From the Conflicting Virtues exit walk to the mainland rail-3 endpoint
+  (-207,-153.78) [Triangle] -> island 8 (-195.05,-154.8), walk to (-168.87,-147.4) [Triangle]
+  rail 4 -> island 7 (-157.46,-160.02), walk to (-161.3,-183.38) [Triangle] rail 5 ->
+  (-177.51,-178.44), then 6 units on foot to Pervasive Sorrow. A walk into OBB_jump_gate07_06
+  (-187.39,-267.89) set the controller state 6 and Triangle launched to (-177.8,-266.7) but
+  did not leave the island; Cross dashes only. The Gateway to Departure entries stay "no way
+  on foot" from this island.
+
+J. PERVASIVE SORROW (kCh10PsDef; panel "Pervasive Sorrow. KP Chance: Win within 90 seconds.
+Rules: Enabled. Skills: Enabled."). Pre-board scene: "And that, my friends, is my story—" /
+"And then I bumped into you guys shortly afterwards." / "You coming with us?" / "Guess what?
+The story continues." / "The wild rose..." / "I guess that's...that's my one and only
+answer." / "That's what you call your princess?" 26 discs
+[0,2,3,4,5,10,11,12,14,20,21,23,24,25,26,27,31,35,37,41,42,44,45,47,54,57], entry 54 at
+(-2,8), boss 0 at (-18,-12) (type 13, live prompt "??? — Engage this piece to find its true
+form"). Arrival: "On disc 54. Left: nothing. Right: nothing. Up: Emblem on disc 44. Down:
+nothing." and later "The light that guides me is always here, in my heart..." Disc 24 False
+Stalwart Lv 20, Old Chaos Shrine, HP 2151 CP 353 Bravery 186 Attack 46 Defense 33 Luck 20,
+Slasher 1 of 2; 10 Fallacious Tree Lv 20, Phantom Train, HP 2151 CP 369 Bravery 227 Attack
+37 Defense 34 Luck 20, Oak Staff 1 of 2; 41 Transient Gunner Lv 20, Orphan's Cradle, HP 2151
+CP 353 Bravery 205 Attack 40 Defense 33 Luck 20, Iron Sword 1 of 2; 47 Counterfeit Wraith Lv
+20, Orphan's Cradle, HP 2236 CP 369 Bravery 218 Attack 36 Defense 32 Luck 20, Oak Staff 1 of
+2; Emblems 11 (gimick_04) and 44 (gimick_01); chests 42 (tbox01) and 57 (tbox02), 500 gil
+each. Boss 0 -> Garland Lv 26, Old Chaos Shrine, HP 4119 CP 360 Bravery 296 Attack 52
+Defense 46 Luck 23, Flamberge 1 of 4. Scene: "So you've come..." / "To learn the truth, and
+put an end to the conflict." / "Your foolish efforts amount to naught." / "We are trapped in
+eternal conflict..." / "A cycle of battle without end." / "Battle without end?" / "Indeed." /
+"As the conflict between the gods carries on for all eternity," / "so our battles will also
+be repeated forever and ever!" / "That is the truth of this world! We cannot escape this
+fate!" / "Far better for you to rid yourself of any hope." / "It is time for you to accept
+the cycle and embrace combat's grim pleasure!" / "Garland, I pity you." / "Pardon?" / "You
+are bound by the chains of destiny and steeped in despair." / "And for that, I pity you." /
+"Indeed, we have repeated our battles time and time again." / "You could say that we have
+been caught in the cycle of battle." / "But now that I know the truth, I can overcome it." /
+"All that is left to do now is to fight to end the cycle!" / "You can defeat me here, but
+that would only be another step in the cycle!" / "Whatever destiny the world may hold for
+me, I will never give up!" / "This battle shall come to an end, and I shall save you, too!" /
+"You? Save me? I have heard enough nonsense!" / "Come, light!" / "This is the cycle of
+battle!" / "We will never come to accept one another. We shall always be in conflict!" /
+"Destiny—ends here." / "End it if you can!" Won (Stalwart's Desire, Stalwart's Dream, 1 AP,
+806 gil, 10 PP). Ending: "This light..." / "The crystal..." / "So you have obtained it." /
+"The crystal holds the power to sever the shackles of time." / "Then it has the power to
+bring this conflict to a close." / "And even put an end to the gods' existence." / "What did
+you say?" / "What would happen to the gods if all the crystals were gathered?" / "What would
+happen to the world if its cycle of conflicts was suddenly broken?" / "Not even the gods
+could foresee the bedlam that awaits..." / "We shall meet again— in the near future!" /
+"(The cycle is not yet over.)" / "(I will have to face Garland again)" / "(unless we win the
+real conflict.)" / "(But...)" / "Looks like you finally got it." / "Is everyone all right?" /
+"Of course! It was a piece of cake." / "So now we all have our crystals. We should get
+going!" / "Yes. Let us hurry. Cosmos is waiting." / "(No matter how many times darkness
+threatens to swallow the world—)" / "(the light will always be with us.)" / "They are the
+last hope left to the world." / "Having overcome the limits of fate," / "the ten warriors
+finally reunite, crystals in hand and hope in their hearts." / "With Cosmos's wish realized,
+the battle is about to enter a new phase―" / "Well, if it isn't the god of destruction. Have
+you regained your powers?" / "How fares your plot, Emperor?" / "Ah, so you already know." /
+"In truth, the real plan has yet to be executed." / "What?" / "You need only focus on your
+duty. I shall be the author of this tale's end." / "Battle-scarred warriors..." / "I..." /
+"It is all an endless dream. Yet still..." / "The fantasy must come to an end..." / "Let's
+end this fight, here and now." / "No..." / "It has already been settled." / "Your fate is to
+fall..." / "into true darkness." / "Cosmos!" / "Chaos..." / "For all your wandering, still
+you end up in purgatory." / "What a shame, Cosmos." / "This is not for you to decide." /
+"What they must know is true darkness..." / "Your wish shall be granted..." / "I will
+extinguish all light!" / "Cosmos!" / "The world is unchanging." / "Powerless beings... Fall
+into the shadows of despair..." / "and begone." Then "Exited the gateway." and the story
+selection card "Chapter 10 - Champions of Her Will, 11 of 12. Warrior of Light, Lv 100.
+Difficulty: 5 of 5" with the play box "Chapter 10 - Champions of Her Will. Warrior of Light,
+Lv 100. [Bonus Line: Lv 2] Play this story? Yes" (Cross on that box replayed the chapter's
+opening scene and first board; the clear state was saved at the card as t_c10_clear.state).
+The chapter unlock state was not inspected beyond the card in this pass (scoped negative).
+
+K. ADAPTER CHANGES AND SUITES. Core/dissidia012_adapter.cpp: 31 new BoardPiece values and
+pieces, kBoardPieces 414 -> 445, six BoardDefs placed first in kKnownBoards (98 -> 104):
+kCh10First13Def (18, entry 20, 25), kCh10G2Def (19, 4, 1), kCh10SlDef (19, 42, 30),
+kCh10CtDef (19, 41, 0), kCh10CvDef (18, 1, 5), kCh10PsDef (26, 54, 0), each with a
+piece-model signature so the Chapter 10 versions do not collide with the Prologue's
+Forsaken Kingdom or older 19-disc boards. Host tests: 48 new checks (six board blocks, entry
+lines, every prompt, one signature fall-through on the first board); dissidia012 adapter
+3772 passed, 0 failed; test-strength floor 2743 -> 2755; scripts/adapter-tests.sh ALL PASS.
+Scoped negatives: prompt boxes were not replayed live after the table fix (the pre-fix run
+showed the wrong table names; the new lines are built from the live VS name/level/stage and
+the live field panel KP clause); chest 45 on Gateway of the Damned and the positive-coordinate
+field's chest candidates gave no pick-up text; disc 22 of Conquered Trials names Emblem in the
+prompt but fights Imitation Despot Lv 20.

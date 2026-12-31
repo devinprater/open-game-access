@@ -4426,6 +4426,231 @@ int main(){
     prompt(4,"Counterfeit Wraith \u2014 Lv 18. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 im Chapter 8 table on the Chapter 8 layout");
     leave();
   }
+  // Main Scenario 013 Chapter 10 chapter-opening board (live 2026-12-30): same 18 discs as the Prologue Forsaken Kingdom, told apart by its signature; False Stalwart Lv 13/7 (Order's Sanctuary), False Hero Lv 7, Delusory Warlock Lv 7, Stigma 25 (Garland Lv 17), chests 1/52. Changing disc 24's model falls through to the Prologue table's Fleeting Flash Lv 8.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,10,11,13,20,21,22,23,24,25,30,31,33,40,43,52,53,54}) ram[0x08b82a30+8*g]=1;
+    pos(1,0xC1600000,0xC1400000); pos(10,0xC1900000,0xC1000000); pos(11,0xC1600000,0xC1000000); pos(13,0xC0C00000,0xC1000000);
+    pos(20,0xC1900000,0xC0800000); pos(21,0xC1600000,0xC0800000); pos(22,0xC1200000,0xC0800000); pos(23,0xC0C00000,0xC0800000);
+    pos(24,0xC0000000,0xC0800000); pos(25,0x40000000,0xC0800000); pos(30,0xC1900000,0x00000000); pos(31,0xC1600000,0x00000000);
+    pos(33,0xC0C00000,0x00000000); pos(40,0xC1900000,0x40800000); pos(43,0xC0C00000,0x40800000); pos(52,0xC1200000,0x41000000);
+    pos(53,0xC0C00000,0x41000000); pos(54,0xC0000000,0x41000000);
+    model(0,6,1,"tbox03"); model(1,3,11,"enemy00"); model(2,11,21,"gimick_02"); model(3,3,24,"enemy03");
+    model(4,4,25,"step"); model(5,3,31,"enemy01"); model(6,3,43,"enemy04"); model(7,6,52,"tbox01");
+    clear(8);
+    leave();
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: disc 10, empty. Down: disc 30, empty.","s13 ch10 first board entry");
+    prompt(11,"False Stalwart \u2014 Lv 13. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 first stalwart13");
+    prompt(24,"False Stalwart \u2014 Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 first stalwart7");
+    prompt(31,"False Hero \u2014 Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 first hero7");
+    prompt(43,"Delusory Warlock \u2014 Lv 7. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 first warlock7");
+    prompt(25,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch10 first stigma");
+    prompt(1,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 first chest 1");
+    for (int i=0;i<8;i++) { ram[PL0+0x24*i+2]=1; ram[PL0+0x24*i+4]=2; }
+    ram[PL0+0x24*3+2]=1; ram[PL0+0x24*3+4]=2; ram[DF+0xf0*3]='x';
+    leave();
+    enter(20,"On disc 20, the entry disc. Left: nothing. Right: disc 21, empty. Up: disc 10, empty. Down: disc 30, empty.","s13 ch10 first falls through to the Prologue table with a changed model re-entry");
+    prompt(24,"Fleeting Flash \u2014 Lv 8. Battle stage: Order's Sanctuary. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 first falls through to the Prologue table with a changed model");
+    leave();
+  }
+  // Main Scenario 013 Chapter 10 Gateway of the Damned (live 2026-12-30): 19 discs, entry 4, Stigma 1 (Sephiroth Lv 17); Reaper Lv 13, Witch Lv 7, Stalwart Lv 7, Lion Lv 13; Emblems 14/33; chest 45.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,4,10,11,13,14,15,16,20,24,30,31,32,33,34,42,44,45}) ram[0x08b82a30+8*g]=1;
+    pos(1,0xC1600000,0xC1400000); pos(4,0xC0000000,0xC1400000); pos(10,0xC1900000,0xC1000000); pos(11,0xC1600000,0xC1000000);
+    pos(13,0xC0C00000,0xC1000000); pos(14,0xC0000000,0xC1000000); pos(15,0x40000000,0xC1000000); pos(16,0x40C00000,0xC1000000);
+    pos(20,0xC1900000,0xC0800000); pos(24,0xC0000000,0xC0800000); pos(30,0xC1900000,0x00000000); pos(31,0xC1600000,0x00000000);
+    pos(32,0xC1200000,0x00000000); pos(33,0xC0C00000,0x00000000); pos(34,0xC0000000,0x00000000); pos(42,0xC1200000,0x40800000);
+    pos(44,0xC0000000,0x40800000); pos(45,0x40000000,0x40800000);
+    model(0,4,1,"step"); model(1,3,11,"enemy03"); model(2,3,13,"enemy01"); model(3,11,14,"gimick_02");
+    model(4,3,20,"enemy02"); model(5,11,33,"gimick_01"); model(6,3,44,"enemy04"); model(7,6,45,"tbox01");
+    clear(8);
+    leave();
+    enter(4,"On disc 4, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 14, empty.","s13 ch10 damned entry");
+    prompt(11,"False Stalwart \u2014 Lv 7. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 damned stalwart7");
+    prompt(13,"Capricious Reaper \u2014 Lv 13. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 damned reaper13");
+    prompt(20,"Transient Witch \u2014 Lv 7. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 damned witch7");
+    prompt(44,"Transient Lion \u2014 Lv 13. Battle stage: Old Chaos Shrine. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 damned lion13");
+    prompt(1,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch10 damned stigma");
+    prompt(45,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 damned chest 45");
+  }
+  // Main Scenario 013 Chapter 10 Southern Lufenia Gateway (live 2026-12-30): 19 discs, entry 42, finish 30 (Ultimecia Lv 19); Phantom Lv 7, Witch Lv 7, Dragoon Lv 13, Brawler Lv 13; Emblems 0/24; chest 36.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,1,2,10,11,12,13,15,20,22,24,30,32,33,34,35,36,42,44}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000,0xC1400000); pos(1,0xC1600000,0xC1400000); pos(2,0xC1200000,0xC1400000); pos(10,0xC1900000,0xC1000000);
+    pos(11,0xC1600000,0xC1000000); pos(12,0xC1200000,0xC1000000); pos(13,0xC0C00000,0xC1000000); pos(15,0x40000000,0xC1000000);
+    pos(20,0xC1900000,0xC0800000); pos(22,0xC1200000,0xC0800000); pos(24,0xC0000000,0xC0800000); pos(30,0xC1900000,0x00000000);
+    pos(32,0xC1200000,0x00000000); pos(33,0xC0C00000,0x00000000); pos(34,0xC0000000,0x00000000); pos(35,0x40000000,0x00000000);
+    pos(36,0x40C00000,0x00000000); pos(42,0xC1200000,0x40800000); pos(44,0xC0000000,0x40800000);
+    model(0,11,0,"gimick_02"); model(1,3,10,"enemy00"); model(2,3,13,"enemy02"); model(3,3,20,"enemy05");
+    model(4,11,24,"gimick_04"); model(5,4,30,"step"); model(6,3,35,"enemy04"); model(7,6,36,"tbox01");
+    clear(8);
+    leave();
+    enter(42,"On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.","s13 ch10 southern lufenia entry");
+    prompt(10,"Ephemeral Phantom \u2014 Lv 7. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 sl phantom7");
+    prompt(13,"Transient Witch \u2014 Lv 7. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 sl witch7");
+    prompt(20,"Delusory Dragoon \u2014 Lv 13. Battle stage: Dream's End. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 sl dragoon13");
+    prompt(35,"Imaginary Brawler \u2014 Lv 13. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 sl brawler13");
+    prompt(30,"\?\?\? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch10 sl finish piece");
+    prompt(36,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 sl chest 36");
+  }
+  // Main Scenario 013 Chapter 10 Conquered Trials Gateway (live 2026-12-30): 19 discs, entry 41, Stigma 0 (no boss, Cosmos scene); Harlequin Lv 12, Despot Lv 20 (shares disc 22 with an Emblem), Stalwart Lv 12, Warlock Lv 27, Wraith Lv 20; Emblem 32; chest 35.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,10,11,12,20,21,22,23,30,32,34,35,40,41,42,43,44}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000,0xC1400000); pos(2,0xC1200000,0xC1400000); pos(3,0xC0C00000,0xC1400000); pos(10,0xC1900000,0xC1000000);
+    pos(11,0xC1600000,0xC1000000); pos(12,0xC1200000,0xC1000000); pos(20,0xC1900000,0xC0800000); pos(21,0xC1600000,0xC0800000);
+    pos(22,0xC1200000,0xC0800000); pos(23,0xC0C00000,0xC0800000); pos(30,0xC1900000,0x00000000); pos(32,0xC1200000,0x00000000);
+    pos(34,0xC0000000,0x00000000); pos(35,0x40000000,0x00000000); pos(40,0xC1900000,0x40800000); pos(41,0xC1600000,0x40800000);
+    pos(42,0xC1200000,0x40800000); pos(43,0xC0C00000,0x40800000); pos(44,0xC0000000,0x40800000);
+    model(0,7,0,"step"); model(1,3,10,"enemy01"); model(2,3,22,"enemy06"); model(3,11,22,"gimick_04");
+    model(4,3,30,"enemy00"); model(5,11,32,"gimick_02"); model(6,3,34,"enemy04"); model(7,6,35,"tbox02");
+    model(8,3,43,"enemy02");
+    clear(9);
+    leave();
+    enter(41,"On disc 41, the entry disc. Left: disc 40, empty. Right: disc 42, empty. Up: nothing. Down: nothing.","s13 ch10 conquered trials entry");
+    prompt(10,"Phantasmal Harlequin \u2014 Lv 12. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 ct harlequin12");
+    prompt(22,"Imitation Despot \u2014 Lv 20. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 ct despot20 on the dual-piece disc");
+    prompt(30,"False Stalwart \u2014 Lv 12. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 ct stalwart12");
+    prompt(34,"Delusory Warlock \u2014 Lv 27. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 ct warlock27");
+    prompt(43,"Counterfeit Wraith \u2014 Lv 20. Battle stage: Lunar Subterrane. KP chance: BRV Break within 60 sec. Engage / Cancel","s13 ch10 ct wraith20");
+    prompt(0,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch10 ct stigma");
+    prompt(35,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 ct chest 35");
+  }
+  // Main Scenario 013 Chapter 10 Conflicting Virtues (live 2026-12-30): 18 discs, entry 1, finish 5 (The Emperor Lv 24); Champion Lv 20, Reaper Lv 12, Stalwart Lv 14, Girl Lv 20, Despot Lv 12; Potion 30; Emblems 11/22; chest 42.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,3,5,10,11,12,13,14,15,21,22,23,25,30,31,33,41,42}) ram[0x08b82a30+8*g]=1;
+    pos(1,0xC1600000,0xC1400000); pos(3,0xC0C00000,0xC1400000); pos(5,0x40000000,0xC1400000); pos(10,0xC1900000,0xC1000000);
+    pos(11,0xC1600000,0xC1000000); pos(12,0xC1200000,0xC1000000); pos(13,0xC0C00000,0xC1000000); pos(14,0xC0000000,0xC1000000);
+    pos(15,0x40000000,0xC1000000); pos(21,0xC1600000,0xC0800000); pos(22,0xC1200000,0xC0800000); pos(23,0xC0C00000,0xC0800000);
+    pos(25,0x40000000,0xC0800000); pos(30,0xC1900000,0x00000000); pos(31,0xC1600000,0x00000000); pos(33,0xC0C00000,0x00000000);
+    pos(41,0xC1600000,0x40800000); pos(42,0xC1200000,0x40800000);
+    model(0,4,5,"step"); model(1,3,10,"enemy00"); model(2,11,11,"gimick_03"); model(3,3,13,"enemy04");
+    model(4,3,15,"enemy06"); model(5,11,22,"gimick_01"); model(6,6,30,"Item02"); model(7,3,31,"enemy02");
+    model(8,3,41,"enemy05"); model(9,6,42,"tbox01");
+    clear(10);
+    leave();
+    enter(1,"On disc 1, the entry disc. Left: nothing. Right: nothing. Up: nothing. Down: disc 11, empty.","s13 ch10 conflicting virtues entry");
+    prompt(10,"Imaginary Champion \u2014 Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 cv champion20");
+    prompt(13,"Capricious Reaper \u2014 Lv 12. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 cv reaper12");
+    prompt(15,"False Stalwart \u2014 Lv 14. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 cv stalwart14");
+    prompt(31,"Phantasmal Girl \u2014 Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 cv girl20");
+    prompt(41,"Imitation Despot \u2014 Lv 12. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 cv despot12");
+    prompt(5,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch10 cv stigma");
+    prompt(30,"Potion \u2014 Restores HP and EX Gauge to 100%. Engage / Cancel","s13 ch10 cv potion");
+    prompt(42,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 cv chest 42");
+  }
+  // Main Scenario 013 Chapter 10 Pervasive Sorrow (live 2026-12-30): 26 discs, entry 54, boss 0 (Garland Lv 26); Tree Lv 20, Stalwart Lv 20, Gunner Lv 20, Wraith Lv 20; Emblems 11/44; chests 42/57.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,2,3,4,5,10,11,12,14,20,21,23,24,25,26,27,31,35,37,41,42,44,45,47,54,57}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000,0xC1400000); pos(2,0xC1200000,0xC1400000); pos(3,0xC0C00000,0xC1400000); pos(4,0xC0000000,0xC1400000);
+    pos(5,0x40000000,0xC1400000); pos(10,0xC1900000,0xC1000000); pos(11,0xC1600000,0xC1000000); pos(12,0xC1200000,0xC1000000);
+    pos(14,0xC0000000,0xC1000000); pos(20,0xC1900000,0xC0800000); pos(21,0xC1600000,0xC0800000); pos(23,0xC0C00000,0xC0800000);
+    pos(24,0xC0000000,0xC0800000); pos(25,0x40000000,0xC0800000); pos(26,0x40C00000,0xC0800000); pos(27,0x41200000,0xC0800000);
+    pos(31,0xC1600000,0x00000000); pos(35,0x40000000,0x00000000); pos(37,0x41200000,0x00000000); pos(41,0xC1600000,0x40800000);
+    pos(42,0xC1200000,0x40800000); pos(44,0xC0000000,0x40800000); pos(45,0x40000000,0x40800000); pos(47,0x41200000,0x40800000);
+    pos(54,0xC0000000,0x41000000); pos(57,0x41200000,0x41000000);
+    model(0,13,0,"boss"); model(1,3,10,"enemy01"); model(2,11,11,"gimick_04"); model(3,3,24,"enemy00");
+    model(4,3,41,"enemy03"); model(5,6,42,"tbox01"); model(6,11,44,"gimick_01"); model(7,3,47,"enemy02");
+    model(8,6,57,"tbox02");
+    clear(9);
+    leave();
+    enter(54,"On disc 54, the entry disc. Left: nothing. Right: nothing. Up: disc 44, empty. Down: nothing.","s13 ch10 pervasive sorrow entry");
+    prompt(10,"Fallacious Tree \u2014 Lv 20. Battle stage: Phantom Train. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 ps tree20");
+    prompt(24,"False Stalwart \u2014 Lv 20. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 ps stalwart20");
+    prompt(41,"Transient Gunner \u2014 Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 ps gunner20");
+    prompt(47,"Counterfeit Wraith \u2014 Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch10 ps wraith20");
+    prompt(0,"\?\?\? \u2014 Engage this piece to find its true form. Engage / Cancel","s13 ch10 ps boss piece");
+    prompt(42,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 ps chest 42");
+    prompt(57,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch10 ps chest 57");
+  }
   // Main Scenario 013 Chapter 6's Gateway of the Great Will and The Gateway of Wails
   // (live 2026-12-29): 17 discs with entry 40 and Stigma 4; and 18 discs with entry 17 and
   // the ??? piece on 40 as the finish (disc 10 an isolated piece tabled as a manikin).
