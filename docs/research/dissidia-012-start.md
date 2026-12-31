@@ -24844,3 +24844,85 @@ B. CORRECTION — "SPOT 127" IS SCENARIO 000's LAND OF DISCORD, NOT CHAPTER 9.
   prompt misnames disc 12's Lv 127 piece "Transient Witch Lv 18 Kefka's Tower" while the
   game's VS screen says "? Lv 127, Kefka's Tower (Omega)". A 000 board table with its own
   piece signature is needed there; the live piece list above is the fingerprint.
+
+## Addendum 186 — Main Scenario 013 Chapter 9: the full SPOT table cross-referenced with the PINT table — the Teleport Stone exists in exactly two spots (120 and 127), and both load Scenario 000's Land of Discord gate set on a gateway reload; the story-step table re-read whole (live 2026-12-31, t_71a479b0)
+
+A. WHY THIS PASS. Addenda 182-185 left one question: is Chapter 9's post-Golbez object
+configuration (chest at the boulder, Teleport Stone at (-210,-102), warp arrival at (-198,-189))
+one of the field's static SPOT records? The stone's only pint record was known to sit in
+sets 164/165, used by spots 120 and 127, and addendum 185 had withdrawn spot 127 as Chapter 9's
+because the gates it arms are Scenario 000's. This pass read the whole SPOT table, the whole
+PINT table and the whole 81-record story-step table live, and reloaded the field with spot 120.
+
+B. THE WHOLE SPOT TABLE (live, t_c9_fresh_field.state, post-Golbez spot 83; holder 0x089D83D0 ->
+0x095CF700, 120 records, stride 0x54: s16 key +0, map +2, state +4, floats x +0x10 z +0x14,
+six set ids at +0x48).
+- map 147 state 161 (Chapter 9 and Scenario 000 share this map and state): keys 68 (0,0)
+  sets [101,102]; 80 (-153,-186) [108,109]; 81 (-179,-150) [103,107]; 82 (-220,-193) [104,107];
+  83 (-301,-321) [105,107]; 86 (0,0) [106,107]; 91 (-190,-268.8) [99,100]; 120 (0,0) [164,128];
+  127 (-229.7,-193.6) [165,128].
+- map 147 state 162 (Epilogue): keys 93..99, sets [110..116, 117].
+- map 147 state 154: keys 27,28,29 (sets 95..98). map 143 state 157 (Chapter 6): keys 66,67,79,
+  84,85. map 146 state 160 (Chapter 7): keys 69,73,74,75,76,89,90,92. map 145 state 159 (Ch8):
+  70,71,72,77. map 141-144 states 148-151 and 155-158, maps 141-146 states 152-153 and 155-160:
+  keys 100-126 (Scenario 000's seven worlds).
+- No other map-147 state-161 spot exists; Chapter 9's landing spot 83 is one of seven.
+
+C. THE WHOLE PINT TABLE CROSS-REFERENCED (live; holder 0x089D83B0 -> 0x095D2D50, 146 records,
+stride 0x2C: s16 kind +6, s16 set +4, floats x +0x10 z +0x14, s16 class +0x1c, model +0x1e,
+param +0x20; each record's set was mapped to every spot that lists it).
+- The Teleport Stone (kind 5, class 17, model 1427) exists in exactly TWO pint records:
+  rec 1 in set 164 (spot 120 only) at (-210,-102), param 479, and rec 3 in set 165 (spot 127
+  only) at (-210,-102), param 480.
+- The warp arrival at (-198,-189) is rec 0 (set 164) and rec 2 (set 165); set 128 (chests at
+  (-330,-219) and (-345,-282), orbs, destination entries 2/3 par 4/5) is shared by 120 and 127.
+- Every other spot in the 120-record table references NO stone-bearing set. So the
+  walkthrough's post-Golbez objects can only appear under spot key 120 or 127.
+
+D. THE 81-RECORD TABLE RE-READ WHOLE (holder *0x089D83C0 -> 0x095D9150, stride 0x18: s16 id +0,
+seq +2, block +4, substep +6, SPOT KEY +8, flag +0xa, three floats +0xc/+0x10/+0x14). It is the
+story-step -> spot-key table for the whole game, not Scenario 000 only:
+- block 5: sub 16 -> key 67 (map 143 state 157), sub 17 -> key 68 (map 147 state 161).
+- block 6: sub 16 -> key 8, sub 17 -> key 8.
+- block 7: sub 16 -> key 85 (map 143 state 157), sub 17 -> key 83 (map 147 state 161).
+- block 8: sub 16 -> key 84 (map 143 state 157), sub 17 -> key 86 (map 147 state 161).
+- blocks 9-13 (Scenario 000): keys 100-127 across maps 141-147 states 148-161.
+- Record 80 (id 90, block 13, sub 15) -> key 127 sits in block 13. No record in the table
+  targets spot key 120, and the only records that target a map-147 state-161 spot are
+  block 5 sub 17 -> 68, block 7 sub 17 -> 83, block 8 sub 17 -> 86 and block 13 sub 15 -> 127.
+  None of 68, 83, 86 references a stone-bearing set.
+
+E. LIVE RELOAD WITH SPOT 120 (diagnostic poke, not shipped). From t_c9_spot127_pre.state (at
+Gateway of Sullen Eyes, c+0x38 = 127) c+0x38 was poked to 120, the gateway entered, and the
+paused menu's Exit Gateway -> Yes used (the same path that reloaded spot 127 in addendum 183):
+- The field reloads with spot record 0x095D1BC8 key 120, map 147 state 161, sets [164,128];
+  c+0x44 stays -1; player at (-248.6,-256.9).
+- Gate manager 120 entries, keys 225, 226, 227, 228, 230, 231, 234 armed (225 pt7, 228 pt0,
+  230 pt2 the arch, 231 pt8, 226 pt10, 227 pt11, 234 pt12), plus one armed keyless region gate
+  at pt6 (-192,-269) a10 = 119, b0e = 0. Where Am I names those as Confinement and Flight,
+  Inherited Memories and Gateway of Artificial Life: Scenario 000's Land of Discord gateways,
+  the same set spot 127 arms.
+- The arch gimmick pair reads id 0x0E = 0xE3 (ACTIVE) and id 0x10 = 0x100 (inactive): the
+  corridor stays sealed, exactly as under spot 127. State saved as t_c9_s120_field.state.
+
+F. FINDING. Chapter 9's post-Golbez configuration cannot be produced by selecting a spot and
+reloading the field: the only stone-bearing spots (120, 127) both arm Scenario 000's gate keys
+225-234, and no story-step record targets 120 or any other stone-bearing spot; Chapter 9's own
+gate keys are 69-75 and none of its measured spots (81, 82, 83) place a stone. Either the story
+step that follows Inherited Memories sets the gate set as well as the spot (so a plain gateway
+reload cannot reproduce it), or the objects are spawned by the field's event system. Scoped
+negative retained; the EVEX script decode / fresh-lineage save route is carried by child card
+t_7c8e0f56.
+
+G. EVENT LIST LAYOUT (measured live on map 07, for the next pass; holder 0x089D8388 -> vector
+0x095D4680, count at +4, records inline at +8, stride 0x78, 97 records): s16 id +0, s16 ch +2,
+kind byte +4, three sub bytes +5/+6/+7 (measured values "1/9/x" for Chapter 9, "2/12/x" and
+"3/1/x"), s16 s8 +8, s16 +0xa, s16 seen-bit index +0xc (bits 286-382), flags u16 +0xe (bit0
+active, bit1 no-seen-mark), for kind-10 dialogue triggers the world position packed as two s16
+at +0x10 (live examples: id 90 sub 1/9/3 at (-277,-156), id 91 at (-297,-143)), s16 radius/
+index at +0x14, and the script name inline at +0x18 ("upper_w_2d/T_GST120_TS" etc.). The seen
+bitmap itself was not located this pass (controller+0x1c0 read 2, not a pointer).
+
+H. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string: Chapter 9's sentence now
+records that the only two spots placing the Teleport Stone (120 and 127) both load Scenario
+000's gate set on a plain reload (addendum 186). No code path changed; suites unchanged.

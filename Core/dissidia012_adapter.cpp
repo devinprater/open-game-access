@@ -15517,7 +15517,7 @@ const Adapter kDissidia012 = {
     "Golbez boss; after the boss the field line says Bartz still needs the Teleport Stone, which is not in "
     "the reachable region; the story-step callback that sets the field's spot key does not fire "
     "on this replay, and the object set spot 127 of the field's object-set table was later "
-    "found to be Scenario 000's Land of Discord, not Chapter 9's (addendum 185); Chapter 10 was walked on the completed save through its card, play box, six "
+    "found to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
     "gateway boards, ending and clear card (its clear state past the selection card was not inspected); the Epilogue's "
     "credits read only the ending's last subtitle (the credits text itself is not read; Start then Skip Cutscene "
     "leaves them), no cleared marker is read for the Epilogue card after the clear, re-entering the completed "
