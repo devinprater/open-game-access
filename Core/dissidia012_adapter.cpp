@@ -2259,6 +2259,10 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         // (live 2026-12-30).
                         kPiece13C9IMReaper12Lunar, kPiece13C9IMThief12PandTop,
                         kPiece13C9IMWanderer17PandTop, kPiece13C9IMLiegeman17Bahamut,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of the Great
+                        // Will (live 2026-12-31, from the warp after Inherited Memories).
+                        kPiece13C9GWTree17Rift, kPiece13C9GWThief12Orphan,
+                        kPiece13C9GWGirl12PandTop,
                         // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
                         // chapter-opening board.
                         kPiece13Ch10B1Stalwart13Ocs, kPiece13Ch10B1Stalwart7Ocs,
@@ -2285,7 +2289,7 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13Ch10PsGunner20Orphan, kPiece13Ch10PsWraith20Orphan,
                         kPiece13Ch10PsGarland26Ocs };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[445] = {
+static const BoardPieceInfo kBoardPieces[448] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3459,7 +3463,21 @@ static const BoardPieceInfo kBoardPieces[445] = {
     { "Fallacious Wanderer", "Fallacious Wanderer", "Lv 17. Battle stage: Pandaemonium - Top Floor",
       "Lv 17. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
     { "Imitation Liegeman", "Imitation Liegeman", "Lv 17. Battle stage: Sky Fortress Bahamut",
-      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },    // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
+      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of the Great Will (live
+    // 2026-12-31, field gateway panel "Gateway of the Great Will"; board entered after the warp
+    // to Shinryu's Isle). Fallacious Tree Lv 17 (The Rift) on 22; Capricious Thief Lv 12
+    // (Orphan's Cradle) on 42; Phantasmal Girl Lv 12 (Pandaemonium - Top Floor) on 44, a
+    // three-round piece: round two Imitation Liegeman Lv 17 (Orphan's Cradle), round three
+    // Fallacious Wanderer Lv 17 (Pandaemonium - Top Floor); Emblem on 32 (gimick_01, named live);
+    // Stigma on 4.
+    { "Fallacious Tree", "Fallacious Tree", "Lv 17. Battle stage: The Rift",
+      "Lv 17. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 12. Battle stage: Orphan's Cradle",
+      "Lv 12. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 12. Battle stage: Pandaemonium - Top Floor",
+      "Lv 12. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
     // chapter-opening board, Gateway of the Damned, Southern Lufenia Gateway,
     // Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow.
     { "False Stalwart", "False Stalwart", "Lv 13. Battle stage: Order's Sanctuary",
@@ -6459,6 +6477,41 @@ static const BoardPieceSig kCh9IM13Sig[] = {
     { 22, "gimick_04" }, { 23, "gimick_03" }, { 32, "enemy06" },
 };
 static const BoardDef kCh9IM13Def = { kCh9IM13Discs, 20, 43, 0, kCh9IM13Sig, 7 };
+// Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of the Great Will (live 2026-12-31
+// on the completed save, reached through the Teleport Stone's Shinryu's Isle destination with
+// the chapter's Great-Will gate key restored on spot 84 after the story step did not fire;
+// field panel "Gateway of the Great Will"). 16 discs, entry 40 at (-18,4), Stigma 4 at
+// (-2,-12). Distinct from Chapter 8's 18-disc Gateway of the Great Will (kCh8GW13Def, which
+// also carries 33 and 45) and from Chapter 6's (17 discs): this board has no 33, 45 or 52.
+// Fallacious Tree Lv 17 (The Rift) on 22; Capricious Thief Lv 12 (Orphan's Cradle) on 42;
+// Phantasmal Girl Lv 12 (Pandaemonium - Top Floor) on 44, a three-round piece whose rounds two
+// and three are Imitation Liegeman Lv 17 (Orphan's Cradle) and Fallacious Wanderer Lv 17
+// (Pandaemonium - Top Floor); Emblem on 32 (gimick_01, named live); Stigma on 4 plays the
+// Zidane/Squall scene ("Bartz! Where've you been?" ... "Level finished.") and returns to the
+// field.
+static const BoardDisc kCh9GW13Discs[16] = {
+    { 4, nullptr, -2, -12, kPieceStigma },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPiece13C9GWTree17Rift },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPiece13C9GWThief12Orphan },
+    { 44, nullptr, -2, 4, kPiece13C9GWGirl12PandTop },
+    { 50, nullptr, -18, 8, kPieceNone },
+    { 51, nullptr, -14, 8, kPieceNone },
+};
+static const BoardPieceSig kCh9GW13Sig[] = {
+    { 4, "step" }, { 22, "enemy02" }, { 32, "gimick_01" }, { 42, "enemy01" },
+    { 44, "enemy05" },
+};
+static const BoardDef kCh9GW13Def = { kCh9GW13Discs, 16, 40, 4, kCh9GW13Sig, 5 };
 // Main Scenario 013 Chapter 10 "Champions of Her Will" chapter-opening board (live 2026-12-30):
 // the same 18-disc layout as Scenario 013's Prologue Forsaken Kingdom (kForsaken13Def), told
 // apart by the signature (enemies on 11/24/31/43 and chests on 1/52, where the Prologue has
@@ -6672,7 +6725,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[104] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[105] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -15503,7 +15556,8 @@ const Adapter kDissidia012 = {
     "Gateway, Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow) and the Epilogue's ten "
     "boards (To a Foreign World, Gateway of Artificial Life, Inherited Memories, Confinement and Flight, "
     "Gateway of Infernos, Pervasive Sorrow, Solitary Salvation, and Edge of Discord's three floors). "
-    "Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
+    "Chapter 9's Gateway of the Great Will (16 discs, entry 40, Stigma 4) is tabled from its live walk, "
+    "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
     "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
     "discs on the Epilogue gateway boards are named live from the game's pak (the assist is random per entry). "
@@ -15513,11 +15567,14 @@ const Adapter kDissidia012 = {
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
     "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
     "and clear, and a fresh boot lists Chapter 9 - A Treasure Hunt unlocked; Chapter 9 is walked through its "
-    "opening board, Confinement and Flight and Gateway of Sullen Eyes to its Inherited Memories board and the "
-    "Golbez boss; after the boss the field line says Bartz still needs the Teleport Stone, which is not in "
-    "the reachable region; the story-step callback that sets the field's spot key does not fire "
-    "on this replay, and the object set spot 127 of the field's object-set table was later "
-    "found to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
+    "opening board, Confinement and Flight, Gateway of Sullen Eyes, its Inherited Memories board and the "
+    "Golbez boss, and its Gateway of the Great Will board through the Stigma scene and back to the field "
+    "(the chapter's post-Golbez field is spot 86, whose Teleport Stone warp lands on Shinryu's Isle spot 84; "
+    "the story-step callback that arms the Great-Will gate key and the island-to-mainland crossing does not "
+    "fire on this completed-save replay, so the warp was driven with the gate key restored on spot 84, and "
+    "Ryukahn Gateway, Gateway of Artificial Life, Exdeath and the chapter clear stay a scoped negative; "
+    "the object set spot 127 of the field's object-set table was found "
+    "to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
     "gateway boards, ending and clear card (its clear state past the selection card was not inspected); the Epilogue's "
     "credits read only the ending's last subtitle (the credits text itself is not read; Start then Skip Cutscene "
     "leaves them), no cleared marker is read for the Epilogue card after the clear, re-entering the completed "

@@ -24926,3 +24926,85 @@ bitmap itself was not located this pass (controller+0x1c0 read 2, not a pointer)
 H. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string: Chapter 9's sentence now
 records that the only two spots placing the Teleport Stone (120 and 127) both load Scenario
 000's gate set on a plain reload (addendum 186). No code path changed; suites unchanged.
+
+## Addendum 187 — Main Scenario 013 Chapter 9: the post-Golbez field IS spot 86 (story-step block 8 sub 17) and the Teleport Stone warp lands on Shinryu's Isle spot 84 (block 8 sub 16); with the Great-Will gate key restored on spot 84 the Gateway of the Great Will board (16 discs, entry 40, Stigma 4) is walked end to end and tabled (kCh9GW13Def, kKnownBoards 105); Ryukahn Gateway, Gateway of Artificial Life and Exdeath stay a scoped negative on the island-to-mainland crossing (live 2026-12-31, t_71a479b0)
+
+A. SPOT RELOADS BY CARRIED KEY (the addendum 183 gateway-exit method on map 147 state 161).
+- spot 86 (sets 106/107): gate manager 86 entries, keys 73 (Gateway of Artificial Life, at the
+  arch pt2 (-312,-259.5)) and 74 and 259 (Gateway of Sullen Eyes, pt5) armed; pint objects:
+  chest at (-334.2,-273) (2773 gil), four orbs, and the kind-6 pad at (-368,-273) (set 106).
+  From (-249.6,-257.7) the mesh reaches the chest (141 cells) and the pad (208 cells); the
+  arch, the pocket, the (-210,-102) stone and (-198,-189) have no path.
+- spot 68 (sets 101/102): keys 55 and 238-246 (Gateway to Departure); spot 91 (sets 99/100):
+  keys 47 and 238-239; spot 80 (sets 108/109) dropped out of the field into a Counterfeit
+  Wraith Lv 12 fight (not a field configuration). Spots 120 (sets 164/128) and 127 (sets
+  165/128) re-confirmed Scenario 000's (keys 225-234), as addenda 183-186 recorded.
+- The 81-record story-step table's block 8 pair is therefore Chapter 9's post-Golbez pair:
+  sub 16 -> spot 84 (map 143 state 157, Shinryu's Isle) and sub 17 -> spot 86 (map 147 state
+  161, Land of Discord). Block 7's pair is 85 (map 143) / 83 (map 147).
+
+B. LIVE: THE STONE ON SPOT 86 WORKS AND ITS WARP LANDS ON SPOT 84.
+- On spot 86 the kind-6 pad at (-368,-273) raises TALK_ICON (0x08B833A0 = 0x08B90298, "Talk:
+  Cross.") and Cross opens the teleport map (ctrl state 14; the adapter says "Map. Back
+  Circle."). A field manikin (Imaginary Champion Lv 20, Orphan's Cradle) intercepts the route
+  at (-346.5,-272.5); the Retry or Flee box takes Down or Up to select "Flee" and Cross
+  returns to the field at (-346.7,-278.8), after which the walk to the pad succeeds.
+- The map 143 stone's Destination list has two rows, transcribed from the screenshots
+  (tp143_row0.ppm / tp143_row1.ppm): "Shinryu's Isle" (row 0) and "Land of Discord" (row 1).
+  Choosing Shinryu's Isle (Down from the initial cursor 1 to 0, Cross, Left to Yes, Cross)
+  warps to map 143 state 157 spot 84 at (352,362), ctrl state 2. A poke of the carried spot
+  key before the warp (85) did not change the landing: the warp sets spot 84 itself.
+
+C. SHINRYU'S ISLE SPOT 84: RYUKAHN ARMED, THE GREAT WILL KEY NOT.
+- Gate manager 84 entries: key 75 (Ryukahn Gateway, pt8 (280.7,327.6)) and key 238 (Gateway
+  to Departure, pt16 (0,0)) armed; the entry at pt15 (325.4,364.0) — the Gateway of the
+  Great Will point — reads key -1, fl 5, a10 -1, b0e -1 (A pointer 0x095D24B4). Where Am I
+  therefore lists Ryukahn Gateway (58-79 units, no way on foot) and Gateway to Departure,
+  and nothing at the arch.
+- Restoring that one record's s16 key word (A+4, -1 -> 72; diagnostic, not shipped) makes
+  Where Am I read "Gateway of the Great Will, 0 units right" and Cross opens the board: its
+  live entry speech is "On disc 40, the entry disc. Left: nothing. Right: nothing. Up: disc
+  30, empty. Down: disc 50, empty."
+
+D. GATEWAY OF THE GREAT WILL WALKED AND CLEARED LIVE; TABLE kCh9GW13Def ADDED.
+- Board (16 discs [4,12,13,14,20,22,24,30,31,32,34,40,42,44,50,51], entry 40, Stigma 4):
+  Fallacious Tree Lv 17 (The Rift) on 22; Capricious Thief Lv 12 (Orphan's Cradle) on 42;
+  Phantasmal Girl Lv 12 (Pandaemonium - Top Floor) on 44 — a THREE-round piece: round two
+  Imitation Liegeman Lv 17 (Orphan's Cradle), round three Fallacious Wanderer Lv 17
+  (Pandaemonium - Top Floor); Emblem on 32 (gimick_01); Stigma on 4. It is distinct from
+  Chapter 8's 18-disc Gateway of the Great Will (kCh8GW13Def, which also carries 33 and 45)
+  and Chapter 6's 17-disc one. All three pieces' fights and both extra rounds were won; the
+  Stigma on 4 plays the Zidane/Squall scene ("Bartz! Where've you been?" / "Zidane! Squall,
+  you came too!" ... "Your apelike companion has been sent to Kuja—and soon to the Void." /
+  "Level finished.") and returns to the field at (325.4,364.1), still spot 84.
+- kCh9GW13Def added to Core/dissidia012_adapter.cpp with three new piece names
+  (kPiece13C9GWTree17Rift, kPiece13C9GWThief12Orphan, kPiece13C9GWGirl12PandTop);
+  kKnownBoards 104 -> 105, kBoardPieces 445 -> 448. Host test added (entry, the three piece
+  prompts, the Stigma prompt, and the signature-failure generic silence). Live-verified with
+  the rebuilt adapter-drv-flex on t_c9_gw_enter.state: all four prompts match the table.
+  Suites: dissidia012 adapter 3779 passed / 0 failed, test-strength floor 2755 -> 2758,
+  scripts/adapter-tests.sh PASS.
+
+E. WHAT REMAINS (scoped negative, sharpened to one mechanism). After the Great Will the
+field is the same island at (325.4,364): boulder P_kaname_01 intact (0x095E5D0C word 0x233),
+Q_grind_01 off (0x095E5C28 word 0x01000200), gate keys 75 and 238 only (the Great-Will entry
+spent). The island mesh (478 cells, x 298-363, z 343-374) is disconnected from the mainland
+(834 cells, x 258-302, z 313-350): no adjacent cells, nearest gap 12.7 units; the map's
+three jump OBBs (OBB_jump_gate02_06 at pt0, OBB_jump_gate03_00 at pt1/pt7, OBB_jump_gate03_06
+at pt2/pt13) are all off the island and their gate entries are unarmed (fl 1, a10 -1); pushing
+the stick in 8 directions at the west edge and around the island rim triggered no transition.
+The island carries POS_kaname_02 (301.4,357.9; P_kaname_02 at 0x095E5D58 word 0x243) and
+Q_grind_02 (0x095E5C74 word 0x02000210); Circle, Square and Cross attacks from 2.1 units on
+four sides did not break P_kaname_02, and Triangle at (303.3,357.1) or (319.9,347.6) opens
+Customization. So the guide's "head across the gap to the continent" crossing is not
+reachable on this save state; it is most likely armed by the post-Great-Will story step (or
+the step reloads a mainland spot). With the story-step callback dead on this completed-save
+replay, Ryukahn Gateway (key 75 at the mainland arch point (280.7,327.6)), the return warp,
+Gateway of Artificial Life (key 73 at the arch on map 147 spot 86) and the Exdeath fight, and
+the chapter clear remain unwalked. Next experiment: find the crossing in the field overlay
+(not in Ghidra D012), or run it on a fresh-lineage Chapter 9 save that fires the step.
+
+F. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string names Chapter 9's Gateway
+of the Great Will (16 discs, entry 40, Stigma 4), the 105-board count, spot 86 / spot 84 and
+the restored gate key, and records Ryukahn / Artificial Life / Exdeath as the remaining scoped
+negative.

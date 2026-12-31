@@ -4426,6 +4426,52 @@ int main(){
     prompt(4,"Counterfeit Wraith \u2014 Lv 18. Battle stage: Empyreal Paradox. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 im Chapter 8 table on the Chapter 8 layout");
     leave();
   }
+  // Main Scenario 013 Chapter 9's Gateway of the Great Will (live 2026-12-31): 16 discs, entry
+  // 40 at (-18,4), Stigma 4 at (-2,-12). Fallacious Tree Lv 17 (The Rift) on 22, Capricious
+  // Thief Lv 12 (Orphan's Cradle) on 42, Phantasmal Girl Lv 12 (Pandaemonium - Top Floor) on
+  // 44 (a three-round piece: then Imitation Liegeman Lv 17, Fallacious Wanderer Lv 17), Emblem
+  // on 32 (gimick_01), Stigma on 4. Chapter 8's 18-disc Gateway of the Great Will (33 and 45)
+  // and Chapter 6's 17-disc one do not match this set. Signature fails -> generic board.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    const char* entrySay="On disc 40, the entry disc. Left: nothing. Right: nothing. Up: disc 30, empty. Down: disc 50, empty.";
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {4,12,13,14,20,22,24,30,31,32,34,40,42,44,50,51}) ram[0x08b82a30+8*g]=1;
+    pos(4,0xC0000000u,0xC1400000u); pos(12,0xC1200000u,0xC1000000u); pos(13,0xC0C00000u,0xC1000000u);
+    pos(14,0xC0000000u,0xC1000000u); pos(20,0xC1900000u,0xC0800000u); pos(22,0xC1200000u,0xC0800000u);
+    pos(24,0xC0000000u,0xC0800000u); pos(30,0xC1900000u,0); pos(31,0xC1600000u,0);
+    pos(32,0xC1200000u,0); pos(34,0xC0000000u,0); pos(40,0xC1900000u,0x40800000u);
+    pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u); pos(50,0xC1900000u,0x41000000u);
+    pos(51,0xC1600000u,0x41000000u);
+    model(0,7,4,"step"); model(1,3,22,"enemy02"); model(2,11,32,"gimick_01");
+    model(3,3,42,"enemy01"); model(4,3,44,"enemy05");
+    clear(5);
+    leave();
+    enter(40,entrySay,"s13 ch9 gateway of the great will entry");
+    prompt(22,"Fallacious Tree \u2014 Lv 17. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 gw tree17 rift");
+    prompt(42,"Capricious Thief \u2014 Lv 12. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 gw thief12 orphan");
+    prompt(44,"Phantasmal Girl \u2014 Lv 12. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 gw girl12 pand top");
+    prompt(4,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch9 gw stigma finish");
+    // Signature broken (the enemy records no longer match): generic board, no piece named.
+    model(3,3,42,"enemy00");
+    leave();
+    enter(40,entrySay,"s13 ch9 gw signature fails to generic");
+    { size_t k=said.size(); ram[0x095cd410]=0x08b82a30u+8u*22u; a->on_frame(); CHECK(said.size()==k,"s13 ch9 gw generic prompt silent"); }
+    leave();
+  }
   // Main Scenario 013 Chapter 10 chapter-opening board (live 2026-12-30): same 18 discs as the Prologue Forsaken Kingdom, told apart by its signature; False Stalwart Lv 13/7 (Order's Sanctuary), False Hero Lv 7, Delusory Warlock Lv 7, Stigma 25 (Garland Lv 17), chests 1/52. Changing disc 24's model falls through to the Prologue table's Fleeting Flash Lv 8.
   {
     const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
