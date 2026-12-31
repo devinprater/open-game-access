@@ -24052,3 +24052,125 @@ probe for a fresh run: diff the landing-area interactive-prompt tables (0x08B833
 pointer, pint kind-0/-1 sets) against a state saved right after Golbez's board exit before the
 field line plays, and read the field script/overlay that spawns the chapter-9 stone (the field
 logic is not in the Ghidra project, addendum 171).
+
+## Addendum 180 — Main Scenario 013: the map-07 point-list structure decoded, Chapter 9's post-Golbez field measured to have NO chest or Teleport Stone object spawned in its reachable region, and Chapter 10 entered live on the save (live 2026-12-30, t_71a479b0)
+
+A. THE MAP-07 POINT LIST (PINT) RECORD LAYOUT, COMPLETED. Each record is 0x2C bytes at
+list+8 (list header: +0 count/version word, +4 u16 record count): s16 id at +0, s16 at +2,
+s16 set at +4, s16 kind at +6, flags at +8..+0x0e (-1, 0, 1, f), floats x at +0x10, z at +0x14,
+y/extra at +0x18, then s16 class at +0x1c, s16 model at +0x1e, s16 param at +0x20. Measured
+across three map-07 dumps (t_c9f, t_c9_fresh_field, epi_g1) and the map-27 (Shinryu's Isle)
+dump tc6_4:
+- KIND 2, class 1925, model 1926: Light Orb spawn points (60 on map 07, 34 on map 27) — what
+  the adapter's orb reader already uses.
+- KIND 1: chests (11 on map 07, 12 on map 27), no model.
+- KIND 5: field objects. map 07: class 17 = the Teleport Stone (model 1427, ONE position
+  (-210,-102), two records sets 164/165); class 9 = moogles (model 1435, 10 records at
+  (-232,-174), (-262,-175), (-284,-146)). map 27: class 12 = the Teleport Stone (model 1430
+  at (360,361), sets 148-152); class 2/6/13 = moogles (models 1428/1432).
+- KIND 3: Teleport Stone destination entries, position (0,0), param at +0x20 is the
+  destination id (map 07: 4 and 5; map 27: 32, 33, 34), class 2 or 3.
+- KIND 6: warp ARRIVAL points; the id at +0x1c is the arrival's own index: map 07 has
+  (-198,-189) ids 77 and 90 (sets 164/165) and (-368,-273) ids 19,21,23,25 (sets 102-109);
+  map 27 has (355,361) ids 18,20,22,24 — the tile beside the Teleport Stone — plus (27,285)
+  and (-126,270) ids 29-82.
+- KIND 0: field event/marker points (41 on map 07), class is a map-local object id (1847 at
+  (-366,-255), 1848 at the arch (-316,-260), 2116-2119, 1955/1956, and the set-117 block
+  3184, 3190-3195 scattered over the reachable south/east field).
+The pint list is static per map: byte-identical between the chapter-9 start dump, the
+post-Golbez dump and the Epilogue dump (146 records). Which records are live is therefore
+decided at runtime from the set word, not by the list changing — the same conclusion
+addendum 168 reached for the pint list.
+
+B. MAP-07 GEOMETRY, MEASURED WITH THE GAME'S OWN GROUND MESH (t_c9_fresh_field.ram, the
+walker's 0.8-step 8-way grid, arch at (-312,-259.5)):
+- From the landing (-301,-321) the ground reaches EVERYTHING except the pocket, when a
+  3-unit disk is cut at the arch: the east coast, the jump area (-199.5,-270.7), the
+  (-232,-174) moogle on the east spur, and the warp-arrival point (-198,-189) — all
+  reachable on foot (156 to (-232,-174), 163 to (-198,-189)).
+- The POCKET (only through the arch corridor) holds: the Teleport Stone 1427 at (-210,-102),
+  the moogles at (-262,-175) (3 records) and (-284,-146) (1 record), gate07_08
+  (-274.45,-125.97), the chest at (-330,-219), and the north rim at (-343.28,-218.43) — the
+  endpoint of CUR_grind_02 (to the islet at (-356.39,-218.58)).
+- Two separate island components sit in the gap: (-362.9,-257.61), 64 cells, reached by
+  CUR_grind_01 from the south rim (-343.97,-270.05) — that curve starts at the P_kaname_01
+  boulder; and (-356.39,-218.58), reached by CUR_grind_02 from the pocket rim. They do not
+  link to each other. Q_grind_01 = 0x02000040 and Q_grind_02 = 0x03000050 (both OFF, flags
+  0) in the post-Golbez state; Q_grind_03 = 0x04000063 (ON) — the east rails CUR_grind_03/04
+  the walkers used. P_kaname_01 = 0x23 intact, P_kaname_02 = 0x33 intact.
+- The arch: N_gate0702_03 = 0x103 (active, blocks) in the chapter-9 start dump and the
+  post-Golbez dump; in Chapter 8's dumps and the Epilogue dump N_gate0702_01 = 0xE3 is the
+  active variant (open). So the pocket is closed for the whole of Chapter 9's own story in
+  this save and open in Chapter 8 and the Epilogue.
+
+C. THE POST-GOLBEZ FIELD HAS NO CHEST AND NO STONE OBJECT SPAWNED IN ITS REACHABLE REGION
+(live, screenshot-confirmed). From the post-Inherited-Memories landing (-301,-321) this run:
+- walked to the chest records (-307,-307) and (-334.2,-273) (the one 7.5 units from the
+  P_kaname_01 boulder) and around them: no prompt, Cross says Wall ahead / nothing, and the
+  framebuffer at (-334.2,-273) shows NO chest (vision on the capture: rocky plateau, lava
+  crater, stone arch on the left, no chest, no stone, no prompt).
+- the six kind-1 records in the landing area the earlier run tried (-334.2,-273),
+  (-345,-282), (-329,-305), (-307,-307), (-244,-270), (-219,-274) all gave no prompt then
+  and the first two re-checked now; the chest objects are simply not in this state's active
+  set.
+- the OBB_jump_gate07_06 transition volume at (-199.5,-270.7) (POS_jump_gate07_06, radius
+  4.63) does NOT fire in this state: walked to (-199.5,-270.7), then probed 12 headings with
+  12-frame stick pushes from it and around (-194,-270) and (-188,-268): ctrl state stayed 2,
+  no transition, no speech. Only the roaming Delusory Warlock Lv 20 was met on the east
+  coast (beaten; 500 gil, 1 AP, 10 PP); note the POS/OBB table carries OBB_mes_gate07_06 and
+  OBB_cpu_AtoB..DtoG boxes as well.
+- the active-set reading fits the data: sets 164/165 (the post-Golbez sets) hold only the
+  (-198,-189) warp arrival (id 77/90) and the 1427 stone at (-210,-102) — nothing in the
+  reachable region. In this state the live kind-5 object is the stone inside the closed
+  pocket.
+So the published route ("the chest is at the boulder, then head on around to the Teleport
+Stone and go to Shinryu's Isle"; GameSpy 012 Ch6 for the same map: "break the rock in front
+of you, then cross the bridge to take a Maser Eye skill from the island treasure chest")
+describes objects this save's post-Golbez state does not have: no chest, no stone anywhere
+on foot, and the only stone-class object is behind the barred arch. Bartz's attacks do not
+break P_kaname_01 (addendum 179 C, re-confirmed: the state word never moved).
+
+D. CHAPTER 10 IS ENTERED LIVE ON THE SAVE (100% save copy save-c10; no code change needed).
+Story Mode -> The Final Battle -> "There is a story in progress. Continue / Return to story
+selection menu" -> the chapter list is a HORIZONTAL carousel (Left/Right; Down/Up do nothing)
+wrapping from Prologue 1 of 12 to Epilogue 12 of 12; the cards speak through the existing
+chapter-card reader. Live:
+- Chapter 10 card "Chapter 10 - Champions of Her Will, 11 of 12. Warrior of Light, Lv 100.
+  Difficulty: 5 of 5"; Cross raises the abandon box "Do you wish to abandon the current story
+  in progress? Chapter 9 - A Treasure Hunt, Land of Discord. Yes" (default Yes; Left -> No);
+  accepting gives the play box "Chapter 10 - Champions of Her Will. Warrior of Light, Lv 100.
+  [Bonus Line: Lv 2] Play this story? Yes".
+- Opening story scene (12 lines read by the existing subtitle reader): "As well as the
+  absolute end of the world." / "Perhaps the only thing that is out of our reach—" / "I am the
+  god of discord―destined to rule this world. Am I not?" / "Indeed. Our objective is clear:
+  to defeat Cosmos and bring chaos to the world." / "The conflict will be brought to an end
+  as soon as I regain my lost strength." / "It is only a matter of time until all the pieces
+  are in place for victory." / "And yet... Something does not feel right." / "Garland, are
+  your words truly worthy of my trust?" / "...Of course, my lord." / "The crystals, shining
+  even in the depths of despair―" / "It is said that hope can be restored if the ten
+  surviving warriors can take hold of them." / "Now the journey begins for the Warrior of
+  Light..."
+- First gateway board (NOT tabled yet): entry disc 20, 18 discs [1, 10, 11, 13, 20, 21, 22,
+  23, 24, 25, 30, 31, 33, 40, 43, 52, 53, 54]; pieces recorded by auto_board: 1 tbox03,
+  11 enemy00, 21 gimick_02, 24 enemy03, 25 step (finish), 31 enemy01, 43 enemy04, 52 tbox01.
+  The adapter falls to its generic piece naming on this board because kCh10 is not tabled.
+States kept: t_c10_firstboard.state (on the board), t_c10_start.state (opening scene),
+t_c10_l4.state / t_c10_nav.state (chapter carousel).
+
+E. NEXT PROBES FOR CHAPTER 9's FIRST TELEPORT STONE. The steer's south-area stone is not in
+the reachable region's objects in this save, and every on-foot route out is accounted for.
+The remaining hypotheses, in order:
+1. The post-Golbez story stage is supposed to place a chest/stone set that this save's stage
+   state did not select (the abandon box names the stage "Land of Discord", and the active
+   sets 164/165 hold only the pocket stone and the warp arrival). Check the field's SET
+   SELECTOR: find the word in the field/world-manager state that equals the active set id
+   (164 or 165) and read it on the chapter-start dump and the post-Golbez dump — if the
+   chapter-start dump selects a different set (117?), the post-Golbez stage may be the
+   correct set and the bug is only the arch. Diff candidate: 0x089D83xx / 0x09AEF8D8 block.
+2. Replay Chapter 9 from its card without leaving the chapter (a fresh lineage), checking the
+   stone and chest spawn right after the Inherited Memories exit; if the same state comes
+   out, the intended path is the pocket and the arch variant should open with the chapter-9
+   post-Golbez story stage (which this save did not do).
+3. Read the field overlay's teleport/stone prompt and spawn code from a live RAM dump of the
+   overlay (Ghidra D012 has EBOOT.dec and OVL_MENU/EXTRA/BATTLE only; the field logic is not
+   in the project).
