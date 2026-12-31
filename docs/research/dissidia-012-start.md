@@ -24706,3 +24706,12 @@ or what arms key 72.
 I. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string: the Chapter 9 sentence
 now names the spot selector chain and says the story step that selects the stone's spot was
 not applied on this save. No code path changed; suites unchanged.
+
+
+J. CONTROL ARM FOR EXPERIMENT 2 (same walk, NO poke). From t_c9_fresh_field.state the same
+route and the same Gateway of Sullen Eyes entry and paused-menu Exit Gateway -> Yes were driven
+with c+0x38 left at 83: "Exited the gateway." then "Gateway of Sullen Eyes. KP Chance: Win within
+90 seconds..." on the field at (-249,-257), c+0x38 = 83, row+0x1b2 = 83, gate manager STILL 83
+entries with only key 74 and keyless -1 entries, gimmick 0x095E8188 = 0x103 (arch locked).
+So the spot 127 load, the keys 225-234 arming and the gimmick pair flip are the RELOAD WITH SPOT
+127's doing, not the gateway exit's (t_c9_ctl_exit.state vs t_c9_s127_field.state).
