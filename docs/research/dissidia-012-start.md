@@ -24715,3 +24715,53 @@ with c+0x38 left at 83: "Exited the gateway." then "Gateway of Sullen Eyes. KP C
 entries with only key 74 and keyless -1 entries, gimmick 0x095E8188 = 0x103 (arch locked).
 So the spot 127 load, the keys 225-234 arming and the gimmick pair flip are the RELOAD WITH SPOT
 127's doing, not the gateway exit's (t_c9_ctl_exit.state vs t_c9_s127_field.state).
+
+## Addendum 184 — Main Scenario 013 Chapter 9: the story-step writer chain read whole in the decompilation (FUN_08916380 is the only caller of the battle-overlay step setter; its frame-handler caller passes -1; the value-carrying wrapper FUN_089170b8 has no static caller in any of the four modules) and a fresh Teleport Stone approach that did not reopen the menu (live 2026-12-31, t_71a479b0)
+
+A. WHY THIS PASS. Addendum 183 left one question open: which script sets the story step
+(controller +0x44, from OVL_BATTLE_APP +0x44) that should select spot 127 after Chapter 9's
+Inherited Memories? This pass read the setters in Ghidra D012 (on a working copy of the
+project; the original was not opened for write) and scripted a fresh live approach to the
+Chapter 6 Teleport Stone menu. No shipped code changed; suites unchanged.
+
+B. THE WRITER CHAIN (OVL_BATTLE_APP.ELF + EBOOT.dec, all references read).
+- OVL_BATTLE_APP FUN_08b48614(int step): if (step >= 0) { *(int *)(DAT_08b491e8 + 0x44) = step;
+  FUN_08912fa4(step); }. It is the ONLY writer of the ctx +0x44 word in OVL_BATTLE_APP: the
+  complete reference list to DAT_08b491e8 is FUN_08b485a0 (register callback),
+  FUN_08b485b8, FUN_08b48614 (the writer), FUN_08b48938 / FUN_08b489bc / FUN_08b489dc /
+  FUN_08b489fc (init / teardown); none of the others touches +0x44.
+- EBOOT FUN_08916380(ctrl, a, step) writes ctrl+0x7d7, plays a sound, calls FUN_08914b64(ctrl, 0xe),
+  func_0x08b48604(a), func_0x08b48660(...), then func_0x08b48614(step). It is the sole caller of
+  FUN_08b48614 in EBOOT (the only reference to 08b48614 is 089163f0 inside FUN_08916380).
+- FUN_08916380 has two callers in EBOOT (08919e00 in FUN_08919a14; 089170cc in FUN_089170b8):
+  1. FUN_08919a14 (the 1760-byte field frame handler, called from FUN_08913e10) calls it with
+     step 0xffffffff — a -1, which FUN_08b48614 ignores (step >= 0 fails). That path can never
+     write the step.
+  2. FUN_089170b8(step) calls FUN_08916380(*0x089d83d8, 1, step) — the value-carrying wrapper.
+- FUN_089170b8 has NO reference in EBOOT, and its address word does not occur in the decrypted
+  image of any of the four programs (32-bit word scan of every initialised, non-writable memory
+  block of EBOOT.dec, OVL_BATTLE_APP.ELF, OVL_MENU_APP.ELF, OVL_EXTRA_APP.ELF: zero hits for
+  0x089170b8 or 0x08916380). Cross-module calls on this disc go through the runtime module
+  export table, so the caller is not statically visible from these images.
+- SCOPE of the negative: read whole for EBOOT.dec and OVL_BATTLE_APP.ELF (decompiler, complete
+  reference lists, and the four-program word scan). NOT established: which runtime caller
+  invokes FUN_089170b8 and with which id. The EVEX story scripts are game data and were not
+  extracted. This is consistent with addendum 183: on this replay c+0x44 and battle +0x44 read
+  -1 in every measured field state, and the spot-127 selection (story-step record 80, id 90) is
+  never performed.
+
+C. TELEPORT STONE MENU — REAPPROACH ATTEMPT (nothing new shipped; still a scoped negative).
+- The two saved states named in addenda 170 D and 178 E (tp_menu.state, tp_after.state) both load
+  on the FIELD now (controller state 2, Where Am I reads the field and a talk prompt), not on the
+  teleport map screen: tp_menu.state was overwritten on 2026-12-30 13:07 by the Chapter 9 spot
+  pass. At the addresses recorded in addendum 170 D (0x09B1AB20 row cursor, 0x09B1AB14 count,
+  0x09B1A6B0 box state, 0x09B1A6B8 Yes/No) both states read the same static menu-struct words
+  (packed pairs such as 0x00030002, floats), not a 0 -> 1 row cursor, so those measurements
+  could not be re-confirmed this pass.
+- A scripted drive from ch6_discord_field2.state reached the Chapter 6 boulder (298.3,339.2),
+  broke it (10 Circle presses; 4 was short) and rode kaname_01 with Triangle to the island
+  landing (319.7,347.2). Gateway of the Great Will reads 19 units on foot from there; the
+  Teleport Stone at (357.5,361.0) (addendum 165) was NOT reached — the straight approach stalls
+  at (327.2,359.2) with "Wall ahead.". The teleport menu was therefore not reopened; the
+  Destination list and Teleport? box remain a scoped negative and the map screen still fails
+  closed ("Map. Back. Circle.").
