@@ -24594,3 +24594,115 @@ F. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp: 104 boards (Chapters 1..
 Epilogue), Chapter 10's six boards named, Chapter 10 walked through its ending and clear card,
 and the Chapter 9 stone negative restated as the spot-selection finding. No code path changed;
 suite output unchanged (3772 passed, 0 failed).
+
+## Addendum 183 — Main Scenario 013 Chapter 9: the field's SPOT-SELECTION CHAIN decoded from the decompilation and measured live (controller+0x38 -> row+0x1b2 -> SPOT lookup; the story-step table; the arch is a collision gimmick only; a diagnostic poke of the selector loads spot 127 and the post-Golbez object sets, and the stone is still behind the closed arch) (live 2026-12-30, t_71a479b0)
+
+A. WHY THIS PASS. Addendum 182 left one question open: which story/gateway script selects spot
+127 (the map-147 state-161 object configuration whose sets 165/128 place the walkthrough's
+Chapter 9 objects: the warp arrival at (-198,-189), the Teleport Stone model 1427 at
+(-210,-102) and the two chests at (-330,-219) and (-345,-282))? This pass read the writers and
+readers of the selector in the decompilation (Ghidra D012, EBOOT.dec + OVL_MENU_APP.ELF) and
+measured the chain live in PPSSPP. No shipped code changed this pass.
+
+B. THE CHAIN (EBOOT.dec, verified live).
+- Controller = *0x089D83D8 (0x08B83714). +0x38 is the CURRENT SPOT KEY (s32), +0x3c is the
+  active SPOT record pointer, +0x44 the story-step id, +0x58 the current map ROW index (2).
+- FUN_0891813c (field init, 2712 bytes) looks the spot up with FUN_089132a4(c+0x38) and stores
+  it at c+0x3c. FUN_089132a4 = FUN_08913270 = FUN_08934944(key, table+8, count, 0x54): a linear
+  search of the 120-record SPOT table (holder *0x089D83D0 = 0x095CF700) by s16 key at +0. Keys
+  are unique across the whole table, so the lookup never filters by map or state.
+- FUN_08916ed8 (map entry, called from OVL_MENU_APP FUN_08a89ad8 with the transition object's
+  +0x160 entry index) calls FUN_0891705c(entry) = *0x089D712C + 0x3E8C8 + entry*0x280 (the
+  current map ROW, entry 2; base 0x08BEDB00 live), reads its s16 +0x1b0 (camera key ->
+  FUN_08917b80) and s16 +0x1b2 (spot key -> FUN_0891739c, which stores it at c+0x38 and looks
+  the spot up).
+- The TWO WRITERS of the spot key (both found; no third in EBOOT):
+  1. FUN_08913e10 (field controller update, 604 bytes):
+     a) keyless REGION gate branch: fl&4 && s16(A+0x10) >= 0 -> c+0x38 = s16(A+0x10), then
+        state 6 (the jump/transition);
+     b) KEYED gateway branch (s16(A+4) >= 0, the Cross-to-enter gateway): writes
+        s16(row+0x1b2) = c+0x38 BEFORE the board loads. So the spot key at the next field
+        reload = the key the player was carrying when they entered the gateway.
+  2. FUN_08917758 (registered as OVL_BATTLE_APP exit callback 1 by FUN_089148e8 ->
+     func_0x08b485a0(1, FUN_08917758)): c+0x44 = func_0x08b48684(); record =
+     FUN_08912fa4(c+0x44); c+0x38 = s16(record+8); FUN_08914e58 (re-applies the spot's sets
+     via FUN_08912a6c(row) and enters state 7).
+- The STORY-STEP TABLE behind FUN_08917758: holder *0x089D83C0 = 0x095D9150, count 81, records
+  stride 0x18 (FUN_08912f38, `psVar1 + 0xc` on a short*), fields s16 id +0, sequence +2,
+  block +4, substep +6, SPOT KEY +8, flag +10, then six more words. Measured live: the table
+  is static data; c+0x44 read -1 in every state measured this pass (Chapter 9 opening, post-70,
+  post-71/post-Golbez, Chapter 10 field, Epilogue states) - the exit callback has not set a
+  step on these replays. Record 80 (id 90, block 13, substep 15) carries spot key 127
+  (-229.7,-193.6); no record in the table carries 83.
+
+C. THE MAP-07 SPOT TABLE (state 161/162) AS READ LIVE (0x095CF700 + 8 + 0x54*i):
+key 68 (0,0) sets 101/102; 80 (-153,-186) 108/109; 81 (-179,-150) 103/107; 82 (-220,-193)
+104/107; 83 (-301,-321) 105/107; 86 (0,0) 106/107; 91 (-190,-268.8) 99/100; 120 (0,0)
+164/128; 127 (-229.7,-193.6) 165/128. State 162 (Epilogue): 93 (-274,-123) .. 99 (-168,-212),
+all sharing set 117. The spot key changes when the field reloads, not while walking: t_ch9_f1
+c+0x38=81, t_ch9_f3..f9=82, t_ch9_f10=83, post-Golbez=83, epi_g2_done=94, q_arch7=93 (after the
+player walked to (-299,-257) the key stayed 93).
+
+D. THE GATE MANAGER ON MAP 07 (c+0x88 -> 0x095D7410, entry 0x14, A+4 key, A+8 flags,
+A+0x10 s16 a10, B+0x0E s16 jump-tag volume, B+2 point index; 16 points at 0x095E73C0):
+- Chapter 9 start (t_ch9_f1): 81 entries; keys 70 (pt7 -222,-193.5, fl 0x0b) and 71 (pt0
+  -301.5,-322.5, fl 3), 74 twice (pt5 -249.1,-256.7); every keyless entry a10 -1; the arch
+  (pt2 -312,-259.5) key -1, fl 1, a10 -1, b0e -1.
+- Post-Golbez (t_c9_fresh_field): 83 entries; keys 70/71 gone; only key 74 remains; no key 72;
+  no entry with a10 >= 0 (NO armed region gate anywhere on the map); arch still key -1 fl 1.
+- Epilogue (epi_g1): 93 entries; arch = KEY 112 fl 0x0b; keys 112-122 armed; one keyless region
+  gate at pt8 (-274.5,-126) fl 5 spent 5.
+- Epilogue after the arch (epi_g2_done): 94 entries; the arch entry key -1 fl 5 spent 5.
+
+E. LIVE EXPERIMENT 1 — the arch is a collision gimmick, not a spot switch. From
+t_poke_arch_end.state (post-Golbez, player at (-313.8,-259.0) at the arch) the arch's gate
+entry A record (0x095D24DC) was armed as a region gate (A+8 |= 4, A+0x10 = 127) and the
+gimmicks opened (0x095E8188 = 0x100). The player then walked the corridor from (-313.8,-259.0)
+to (-300.6,-257.9) with no state change (cs 2 throughout), the arch entry stayed spent=0, and
+c+0x38 stayed 83. Reason in the record: B+0x0E is -1, so there is no jump-tag volume to fire;
+the region-gate branch needs a10 >= 0 AND a jump volume, and the arch's gimmick box is only the
+collision that seals the corridor.
+
+F. LIVE EXPERIMENT 2 — the selector loads spot 127 when carried through a gateway. From
+t_c9_fresh_field.state the player walked to Gateway of Sullen Eyes (-249.1,-256.7; route
+(-294.9,-301.8) -> (-275,-280) -> (-260,-265) -> (-249.1,-256.7)), c+0x38 was poked from 83 to
+127 (diagnostic, not shipped), Cross entered the board (cs 20, "On disc 20 ..."), the board's
+paused menu gave Exit Gateway -> Yes ("Exited the gateway."), and the field reloaded with:
+- c+0x38 = 127, spot (127, map 147, state 161), sets [165, 128] - the stone and warp arrival
+  configuration (t_c9_s127_field.state);
+- gate manager 127 entries with keys 225, 226, 227, 228, 230, 231, 234 armed (225 at pt7,
+  228 at pt0, 230 at pt2 the arch, 231 at pt8, ...), and k=0 an ARMED REGION GATE: key -1,
+  fl 5, A+0x10 = 126, B+0x0E = 0, pt6 (-192,-269) = the OBB_jump_gate07_06 volume;
+- gimmick id 0x10 (0x095E8188) now 0x100 (inactive) but gimmick id 0x0E still 0xE3 (ACTIVE):
+  the arch corridor is STILL sealed, by the other variant.
+So the spot key travels c+0x38 -> row+0x1b2 at gateway entry -> next field reload, and the
+reload with 127 also changes the gate set and the gimmick pair - but the arch stays closed.
+
+G. LIVE EXPERIMENT 3 — the stone is still unreachable, and the armed jump leads elsewhere.
+Mesh astar over the reloaded state's own mesh (0x09AEF8D8, grid x -385..5, z -340..5, 1-unit
+cells, active gimmick walls from the +0x74 list): from (-248.6,-256.9) a route exists to
+(-270,-259) and to the jump volume (-192,-269) (58 cells, cost 66) but NO path to the arch
+(-313.5,-259.5), to the stone (-210,-102), to the warp arrival (-198,-189) or to (-232,-174).
+Walking to (-192,-269) and pushing east to (-188.8,-268.0) set controller state 6; Triangle
+launched the player to (-176.5,-266.7), where Where Am I listed Conquered Trials Gateway and
+The Dragon King's Gateway (Chapter 10's map-07 gate names). So the armed jump volume is the
+Chapter 10 gap crossing, not a route to the Chapter 9 stone.
+
+H. THE FINDING. Chapter 9's finale stays a scoped negative on this save, now with the
+mechanism named: the post-Inherited-Memories step that should select spot 127 and arm key 72
+is the story-step callback FUN_08917758 (c+0x44 <- OVL_BATTLE_APP func_0x08b48684), which
+never produces a step on this completed-save Chapter 9 replay (c+0x44 = -1 in every measured
+state; no armed region gate and no key 72 in the gate manager; the arch's gate record stays
+key -1 fl 1). The static story-step table's only record that targets spot 127 is record 80
+(id 90, block 13, substep 15) - no Chapter 9 block record targets 83 or 127. Coverage of this
+negative: EBOOT.dec's two writers of the spot key and the one lookup were read whole; the map
+row, the spot table (120 records), the story-step table (81 records) and the gate manager
+were read live in the Chapter 9 start, post-Golbez, Chapter 10 and Epilogue states; the
+in-game flow was driven through the Sullen Eyes gateway with the selector poked. NOT
+established: which story script sets c+0x44 (the EVEX scripts are in the game's data, not in
+EBOOT, and were not extracted), whether a fresh-lineage Chapter 9 save would select spot 127,
+or what arms key 72.
+
+I. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string: the Chapter 9 sentence
+now names the spot selector chain and says the story step that selects the stone's spot was
+not applied on this save. No code path changed; suites unchanged.
