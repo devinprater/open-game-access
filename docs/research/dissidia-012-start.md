@@ -25110,3 +25110,66 @@ F. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string now names 10
 Chapter 9's Ryukahn Gateway (18 discs, entry 42, Stigma 2), the crossing mechanism and the
 Hazard Raid refusal, Gateway of Artificial Life / Exdeath / the chapter clear as the scoped
 negative, and the field Moogle Shop as not read.
+
+## Addendum 189 — Chapter 9's Gateway of Artificial Life walked (Exdeath), the chapter ending and ending scene, tabled kCh9Art13Def (live 2026-12-31, t_71a479b0)
+
+A. THE WALK ON THE COMPLETED-SAVE REPLAY, WITH THE BREAK WORDS RESTORED.
+From t_c9_ryu_after.state (mainland at (281,329) after the Ryukahn Gateway board): with
+P_kaname_01 +0x24 = 0x230, Q_grind_01 +0x24 = 0x01000203 and CUR_grind_01/02/03 words set to 1
+(diagnostic; see addendum 188 B), Triangle on the south spot (300.8,340.6) of the mainland
+boulder rode the line to the island at (319.7,347.4). On the island the kind-6 Teleport Stone
+pad is the cell (355,361); stand at (354.5,361.5) (the prompt reads "Talk: Cross."), Cross
+opens the map (ctrl state 14), then Down / Cross / Left / Cross (Land of Discord, Yes) warps
+to map 147 spot 86 at (-371,-272). Where Am I there reads "Gateways: Gateway of Artificial
+Life, 93 units on foot: right 9 units, then bear right; Gateway of Sullen Eyes, 247 units on
+foot ...". A walk to (-314.1,-259.5) reaches the arch (the corridor is the same cell cluster
+as addendum 187); Cross opens the field panel "Gateway of Artificial Life." and then the board
+(ctrl state 20). The chapter ending then plays on the board's finish piece and the ending
+scene (subtitles "Cosmos!" ... "and begone."), the movie hangs headless as in Chapters 6-8,
+and Start > Down > Cross (Skip Cutscene) resumes on the field with the party dialogue ("I've
+gotta go save Zidane...but where could he have been sent?" ... "Zidane is going to be alright.
+Come on, let's go.") and lands on Shinryu's Isle spot 84 at (335,373) with gate keys 75
+(Ryukahn) and 238 (Gateway to Departure) still listed. No chapter-clear card was read on this
+completed-save replay (the 100% save already lists Chapter 10), so the clear card state
+remains unverified here; the ending narration and ending scene were read live. States:
+t_c9_back_island.state, t_c9_pad.state, t_c9_spot86.state, t_c9_art_enter.state,
+t_c9_art_board.state, t_c9_art_done.state, t_c9_end.state, t_c9_skip.state, t_c9_clear2.state,
+t_c9_clear3.state.
+
+B. THE BOARD (20 discs, entry 30, finish ??? step on 36 at (6,0)).
+Discs {0,5,11,12,14,15,22,24,30,31,32,33,34,35,36,43,44,52,53,61}, entry 30 at (-18,0). The
+same 20-disc layout as Scenario 012's Gateway of Artificial Life (kArtLifeDef, which has a
+piece on 12, a party on 35 and Kain on 44) and the Epilogue's (kEpi13ArtDef, pieces on 34 and
+53); before this table the adapter spoke 012's names ("Kain — Assist Character" on 44 and
+"disc 32, empty"). Pieces measured live:
+  - 32 enemy01: Imaginary Champion Lv 16 (The Rift) HP 1909 CP 348 Bravery 182 Attack 27
+    Defense 27 Luck 18, Cursed Ring 1 of 1 (Defense -50%).
+  - 35 enemy04: Delusory Warlock Lv 16 (Orphan's Cradle) HP 1909 CP 348 Bravery 182 Attack
+    26 Defense 28 Luck 18, Cursed Ring 1 of 1 (Defense -50%).
+  - 15 enemy07: False Stalwart Lv 28 (Crystal World) HP 3586 CP 362 Bravery 335 Attack 59
+    Defense 52 Luck 24, Hardedge 1 of 4.
+  - 43 pt1 (two rounds): Delusory Warlock Lv 22 (Orphan's Cradle) HP 2272 CP 355 Bravery 216
+    Attack 47 Defense 40 Luck 21, Flamberge 1 of 2; then False Stalwart Lv 22 (Pandaemonium -
+    Top Floor) HP 2272 CP 355 Bravery 193 Attack 48 Defense 42 Luck 21, Tomahawk 1 of 2.
+  - 36 step (??? finish): Exdeath Lv 25 (The Rift) HP 3064 CP 374 Bravery 321 Attack 44
+    Defense 50 Luck 22, Guard Stick 1 of 4; beating him plays "You will be the next ones to
+    fall...into the eternal Void." ... "The crystal shined on the heart that loves
+    companionship and freedom." ... "ever wandering, much like the heart of a true explorer..."
+    and the ending scene.
+  - Chests on 5 (tbox03) and 53 (tbox01, Potion); Emblems on 33 (gimick_04) and 34 (gimick_01,
+    "Initial bravery for both fighters is ..."); Squall assist on 44 (model asist, pak name
+    "Squall"); disc 12 empty.
+
+C. TABLED kCh9Art13Def (kKnownBoards 106 -> 107, kBoardPieces 453 -> 459: Imaginary Champion
+Lv 16 (The Rift), Delusory Warlock Lv 16 (Orphan's Cradle), False Stalwart Lv 28 (Crystal
+World), Delusory Warlock Lv 22 (Orphan's Cradle), False Stalwart Lv 22 (Pandaemonium - Top
+Floor), Exdeath Lv 25 (The Rift); Squall reuses kPiece13C8RyuSquall). Signature {12 "-", 15
+enemy07, 32 enemy01, 34 gimick_01, 44 asist, 53 tbox01} keeps Chapter 9's board off 012's
+kArtLifeDef and the Epilogue's kEpi13ArtDef. Live-checked with the rebuilt adapter-drv-flex
+on t_c9_art_board.state: entry line "On disc 30. Left: nothing. Right: disc 31, empty. Up:
+nothing. Down: nothing." Host test to follow in the next increment.
+
+D. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string now names 107 boards,
+Chapter 9's Gateway of Artificial Life (20 discs, entry 30, Exdeath Lv 25 finish on 36, the
+chapter ending and ending scene played), the restored-break-word walk and the unread clear
+card; the field Moogle Shop screen stays listed as not read.

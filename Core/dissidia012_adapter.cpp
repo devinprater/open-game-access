@@ -2269,6 +2269,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13C9RyuGirl12Rift, kPiece13C9RyuChampion17Bahamut,
                         kPiece13C9RyuWraith17Crystal, kPiece13C9RyuTree17Bahamut,
                         kPiece13C9RyuWarlock12Uc,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of Artificial
+                        // Life (live 2026-12-31, the chapter's Exdeath finale).
+                        kPiece13C9ArtChampion16Rift, kPiece13C9ArtWarlock16Orphan,
+                        kPiece13C9ArtStalwart28Crystal, kPiece13C9ArtWarlock22Orphan,
+                        kPiece13C9ArtStalwart22PandTop, kPiece13C9ArtExdeath25Rift,
                         // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
                         // chapter-opening board.
                         kPiece13Ch10B1Stalwart13Ocs, kPiece13Ch10B1Stalwart7Ocs,
@@ -2295,7 +2300,7 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13Ch10PsGunner20Orphan, kPiece13Ch10PsWraith20Orphan,
                         kPiece13Ch10PsGarland26Ocs };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[453] = {
+static const BoardPieceInfo kBoardPieces[459] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3500,6 +3505,24 @@ static const BoardPieceInfo kBoardPieces[453] = {
       "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
     { "Delusory Warlock", "Delusory Warlock", "Lv 12. Battle stage: Ultimecia's Castle",
       "Lv 12. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of Artificial Life (live
+    // 2026-12-31; field panel "Gateway of Artificial Life.", the chapter's Exdeath finale).
+    // Imaginary Champion Lv 16 (The Rift) on 32; Delusory Warlock Lv 16 (Orphan's Cradle) on
+    // 35; False Stalwart Lv 28 (Crystal World) on 15; the two-round party piece on 43 is
+    // Delusory Warlock Lv 22 (Orphan's Cradle) then False Stalwart Lv 22 (Pandaemonium - Top
+    // Floor); the finish piece on 36 (a ??? step) is Exdeath Lv 25 (The Rift).
+    { "Imaginary Champion", "Imaginary Champion", "Lv 16. Battle stage: The Rift",
+      "Lv 16. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 16. Battle stage: Orphan's Cradle",
+      "Lv 16. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 28. Battle stage: Crystal World",
+      "Lv 28. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 22. Battle stage: Orphan's Cradle",
+      "Lv 22. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
+    { "False Stalwart", "False Stalwart", "Lv 22. Battle stage: Pandaemonium - Top Floor",
+      "Lv 22. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    { "Exdeath", "Exdeath", "Lv 25. Battle stage: The Rift",
+      "Lv 25. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
     // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
     // chapter-opening board, Gateway of the Damned, Southern Lufenia Gateway,
     // Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow.
@@ -6573,6 +6596,46 @@ static const BoardPieceSig kCh9Ryu13Sig[] = {
     { 35, "enemy11" }, { 36, "asist2" },
 };
 static const BoardDef kCh9Ryu13Def = { kCh9Ryu13Discs, 18, 42, 2, kCh9Ryu13Sig, 10 };
+// Main Scenario 013 Chapter 9 "A Treasure Hunt": Gateway of Artificial Life (live
+// 2026-12-31, the chapter's Exdeath finale, walked from map 147 spot 86 after the warp back
+// from Shinryu's Isle; field panel "Gateway of Artificial Life."). 20 discs, entry 30 at
+// (-18,0), finish piece on 36 at (6,0). The same 20-disc layout as Scenario 012's Gateway of
+// Artificial Life (kArtLifeDef: a piece on 12, a party on 35, Kain on 44) and the Epilogue's
+// (kEpi13ArtDef: pieces on 34 and 53): this board has disc 12 empty, Imaginary Champion Lv 16
+// (The Rift) on 32, Delusory Warlock Lv 16 (Orphan's Cradle) on 35, False Stalwart Lv 28
+// (Crystal World) on 15, the two-round party piece on 43 (Delusory Warlock Lv 22 Orphan's
+// Cradle, then False Stalwart Lv 22 Pandaemonium - Top Floor), the Squall assist on 44, chests
+// on 5 (tbox03) and 53 (tbox01, Potion), Emblems on 33 (gimick_04) and 34 (gimick_01), and
+// Exdeath Lv 25 (The Rift) as the ??? finish piece on 36. Its victory plays the chapter ending
+// ("The crystal shined on the heart that loves companionship and freedom." ... "ever
+// wandering, much like the heart of a true explorer...") and the ending scene.
+static const BoardDisc kCh9Art13Discs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceChest },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13C9ArtStalwart28Crystal },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPiece13C9ArtChampion16Rift },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C9ArtWarlock16Orphan },
+    { 36, nullptr, 6, 0, kPiece13C9ArtExdeath25Rift },
+    { 43, nullptr, -6, 4, kPiece13C9ArtWarlock22Orphan },
+    { 44, nullptr, -2, 4, kPiece13C8RyuSquall },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceChest },
+    { 61, nullptr, -14, 12, kPieceNone },
+};
+static const BoardPieceSig kCh9Art13Sig[] = {
+    { 12, "-" }, { 15, "enemy07" }, { 32, "enemy01" }, { 34, "gimick_01" },
+    { 44, "asist" }, { 53, "tbox01" },
+};
+static const BoardDef kCh9Art13Def = { kCh9Art13Discs, 20, 30, 36, kCh9Art13Sig, 6 };
 // Main Scenario 013 Chapter 10 "Champions of Her Will" chapter-opening board (live 2026-12-30):
 // the same 18-disc layout as Scenario 013's Prologue Forsaken Kingdom (kForsaken13Def), told
 // apart by the signature (enemies on 11/24/31/43 and chests on 1/52, where the Prologue has
@@ -6786,7 +6849,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[106] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[107] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -15610,16 +15673,17 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 106 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 107 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 10 (Chapters 8, 9 and 10 "
     "each with their own gateway boards, including Chapter 9's Confinement and Flight, Gateway of Sullen "
     "Eyes (repeatable) and Inherited Memories, and Chapter 10's Gateway of the Damned, Southern Lufenia "
     "Gateway, Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow) and the Epilogue's ten "
     "boards (To a Foreign World, Gateway of Artificial Life, Inherited Memories, Confinement and Flight, "
     "Gateway of Infernos, Pervasive Sorrow, Solitary Salvation, and Edge of Discord's three floors). "
-    "Chapter 9's Gateway of the Great Will (16 discs, entry 40, Stigma 4) and its Ryukahn Gateway (18 discs, "
-    "entry 42, Stigma 2, walked on foot across Shinryu's Isle's mainland through gate key 75) are tabled "
-    "from their live walks, "
+    "Chapter 9's Gateway of the Great Will (16 discs, entry 40, Stigma 4), its Ryukahn Gateway (18 discs, "
+    "entry 42, Stigma 2, walked on foot across Shinryu's Isle's mainland through gate key 75) and its "
+    "Gateway of Artificial Life (20 discs, entry 30, finish Exdeath Lv 25 on 36, the chapter ending and "
+    "ending scene played) are tabled from their live walks, "
     "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
     "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
@@ -15638,8 +15702,9 @@ const Adapter kDissidia012 = {
     "crossing is the P_kaname_02 smash then Triangle on its south side (Q_grind_02 rides to the "
     "mainland at (289,343)), driven with the break words restored because Bartz's field attack "
     "(Hazard Raid) sets the smash hit bit at 3 to 5 units but the break is refused by the attack's "
-    "entity check on this save, and Gateway of Artificial Life, Exdeath and the Chapter 9 clear stay "
-    "a scoped negative; the field Moogle Shop screen (ctrl state 13, the same shop object as "
+    "entity check on this save; the walk to Gateway of Artificial Life ran with the break words restored "
+    "and the chapter ending played on the completed-save replay without a clear card read; the field "
+    "Moogle Shop screen (ctrl state 13, the same shop object as "
     "Customization's Shop with its menu, list and categories live) is not read; "
     "the object set spot 127 of the field's object-set table was found "
     "to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
