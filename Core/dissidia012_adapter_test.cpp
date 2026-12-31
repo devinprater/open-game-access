@@ -4472,6 +4472,57 @@ int main(){
     { size_t k=said.size(); ram[0x095cd410]=0x08b82a30u+8u*22u; a->on_frame(); CHECK(said.size()==k,"s13 ch9 gw generic prompt silent"); }
     leave();
   }
+  // Main Scenario 013 Chapter 9's Ryukahn Gateway (live 2026-12-31, walked on foot across
+  // Shinryu's Isle's mainland through field gate key 75): 18 discs, entry 42 at (-10,4),
+  // Stigma 2 at (-10,-12). Disc 15 is a three-round piece: Phantasmal Girl Lv 12 (The Rift),
+  // then Imaginary Champion Lv 17 (Sky Fortress Bahamut), then Counterfeit Wraith Lv 17
+  // (Crystal World); Fallacious Tree Lv 17 (Sky Fortress Bahamut) on 31; Delusory Warlock
+  // Lv 12 (Ultimecia's Castle) on 35; Emblems on 14/23/32/34; Squall assist on 36; chest on
+  // 16; Stigma on 2. Chapter 8's 21-disc Ryukahn (11, 30, 50) and Chapter 3's 22-disc one do
+  // not match this set. Signature fails -> generic board.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    const char* entrySay="On disc 42, the entry disc. Left: nothing. Right: nothing. Up: disc 32, empty. Down: nothing.";
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {2,10,12,13,14,15,16,21,23,31,32,33,34,35,36,40,42,44}) ram[0x08b82a30+8*g]=1;
+    pos(2,0xC1200000u,0xC1400000u); pos(10,0xC1900000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u);
+    pos(13,0xC0C00000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u); pos(15,0x40000000u,0xC1000000u);
+    pos(16,0x40C00000u,0xC1000000u); pos(21,0xC1600000u,0xC0800000u); pos(23,0xC0C00000u,0xC0800000u);
+    pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0); pos(34,0xC0000000u,0);
+    pos(35,0x40000000u,0); pos(36,0x40C00000u,0); pos(40,0xC1900000u,0x40800000u);
+    pos(42,0xC1200000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    model(0,7,2,"step"); model(1,11,14,"gimick_03"); model(2,5,15,"enemy01"); model(3,6,16,"tbox01");
+    model(4,11,23,"gimick_04"); model(5,3,31,"enemy10"); model(6,11,32,"gimick_01"); model(7,11,34,"gimick_02");
+    model(8,3,35,"enemy11"); model(9,9,36,"asist2");
+    clear(10);
+    leave();
+    enter(42,entrySay,"s13 ch9 ryukahn entry");
+    prompt(15,"Phantasmal Girl \u2014 Lv 12. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 ryukahn girl12 rift");
+    prompt(31,"Fallacious Tree \u2014 Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 ryukahn tree17 bahamut");
+    prompt(35,"Delusory Warlock \u2014 Lv 12. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 ryukahn warlock12 uc");
+    prompt(36,"Squall \u2014 Assist Character. Engage / Cancel","s13 ch9 ryukahn squall assist");
+    prompt(16,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch9 ryukahn chest");
+    prompt(2,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s13 ch9 ryukahn stigma");
+    // Signature broken (the enemy record no longer matches): generic board, no piece named.
+    model(8,3,35,"enemy00");
+    leave();
+    enter(42,entrySay,"s13 ch9 ryukahn signature fails to generic");
+    { size_t k=said.size(); ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.size()==k,"s13 ch9 ryukahn generic prompt silent"); }
+    leave();
+  }
   // Main Scenario 013 Chapter 10 chapter-opening board (live 2026-12-30): same 18 discs as the Prologue Forsaken Kingdom, told apart by its signature; False Stalwart Lv 13/7 (Order's Sanctuary), False Hero Lv 7, Delusory Warlock Lv 7, Stigma 25 (Garland Lv 17), chests 1/52. Changing disc 24's model falls through to the Prologue table's Fleeting Flash Lv 8.
   {
     const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;

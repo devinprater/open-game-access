@@ -2263,6 +2263,12 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         // Will (live 2026-12-31, from the warp after Inherited Memories).
                         kPiece13C9GWTree17Rift, kPiece13C9GWThief12Orphan,
                         kPiece13C9GWGirl12PandTop,
+                        // Main Scenario 013 Chapter 9 "A Treasure Hunt": Ryukahn Gateway (live
+                        // 2026-12-31, reached on foot across the mainland after the
+                        // post-Great-Will crossing).
+                        kPiece13C9RyuGirl12Rift, kPiece13C9RyuChampion17Bahamut,
+                        kPiece13C9RyuWraith17Crystal, kPiece13C9RyuTree17Bahamut,
+                        kPiece13C9RyuWarlock12Uc,
                         // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
                         // chapter-opening board.
                         kPiece13Ch10B1Stalwart13Ocs, kPiece13Ch10B1Stalwart7Ocs,
@@ -2289,7 +2295,7 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPiece13Ch10PsGunner20Orphan, kPiece13Ch10PsWraith20Orphan,
                         kPiece13Ch10PsGarland26Ocs };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[448] = {
+static const BoardPieceInfo kBoardPieces[453] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3477,6 +3483,23 @@ static const BoardPieceInfo kBoardPieces[448] = {
       "Lv 12. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
     { "Phantasmal Girl", "Phantasmal Girl", "Lv 12. Battle stage: Pandaemonium - Top Floor",
       "Lv 12. Battle stage: Pandaemonium - Top Floor. KP chance: Win within 90 seconds", true },
+    // Main Scenario 013 Chapter 9 "A Treasure Hunt": Ryukahn Gateway (live 2026-12-31; field
+    // panel "Ryukahn Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled.",
+    // entered on foot across Shinryu's Isle's mainland). Three-round piece on 15 whose rounds
+    // are Phantasmal Girl Lv 12 (The Rift), Imaginary Champion Lv 17 (Sky Fortress Bahamut)
+    // and Counterfeit Wraith Lv 17 (Crystal World); Fallacious Tree Lv 17 (Sky Fortress
+    // Bahamut) on 31; Delusory Warlock Lv 12 (Ultimecia's Castle) on 35. The Squall assist on
+    // 36 reuses kPiece13C8RyuSquall.
+    { "Phantasmal Girl", "Phantasmal Girl", "Lv 12. Battle stage: The Rift",
+      "Lv 12. Battle stage: The Rift. KP chance: Win within 90 seconds", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 17. Battle stage: Sky Fortress Bahamut",
+      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    { "Counterfeit Wraith", "Counterfeit Wraith", "Lv 17. Battle stage: Crystal World",
+      "Lv 17. Battle stage: Crystal World. KP chance: Win within 90 seconds", true },
+    { "Fallacious Tree", "Fallacious Tree", "Lv 17. Battle stage: Sky Fortress Bahamut",
+      "Lv 17. Battle stage: Sky Fortress Bahamut. KP chance: Win within 90 seconds", true },
+    { "Delusory Warlock", "Delusory Warlock", "Lv 12. Battle stage: Ultimecia's Castle",
+      "Lv 12. Battle stage: Ultimecia's Castle. KP chance: Win within 90 seconds", true },
     // Main Scenario 013 Chapter 10 "Champions of Her Will" (live 2026-12-30):
     // chapter-opening board, Gateway of the Damned, Southern Lufenia Gateway,
     // Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow.
@@ -6512,6 +6535,44 @@ static const BoardPieceSig kCh9GW13Sig[] = {
     { 44, "enemy05" },
 };
 static const BoardDef kCh9GW13Def = { kCh9GW13Discs, 16, 40, 4, kCh9GW13Sig, 5 };
+// Main Scenario 013 Chapter 9 "A Treasure Hunt": Ryukahn Gateway (live 2026-12-31, walked from
+// spot 84's mainland on foot through field gate key 75 at (280.7,327.6) after the
+// post-Great-Will crossing; field panel "Ryukahn Gateway. KP Chance: Win within 90 seconds.
+// Rules: Enabled. Skills: Enabled."). 18 discs, entry 42 at (-10,4), Stigma on 2 at
+// (-10,-12). Distinct from Chapter 8's 21-disc Ryukahn (which also carries 11, 30 and 50)
+// and Chapter 3's 22-disc one: this board has no 11, 20, 30 or 50. Disc 15 is a three-round
+// piece: Phantasmal Girl Lv 12 (The Rift), then Imaginary Champion Lv 17 (Sky Fortress
+// Bahamut), then Counterfeit Wraith Lv 17 (Crystal World); Fallacious Tree Lv 17 (Sky
+// Fortress Bahamut) on 31; Delusory Warlock Lv 12 (Ultimecia's Castle) on 35; Emblems on 14
+// (gimick_03), 23 (gimick_04), 32 (gimick_01) and 34 (gimick_02); Squall assist on 36; chest
+// on 16 (not opened); Stigma on 2 plays the entry line "I gotta get stronger to save Zidane.
+// You'll help, right, Squall?" ... "Level finished." and returns to the field.
+static const BoardDisc kCh9Ryu13Discs[18] = {
+    { 2, nullptr, -10, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiece13C9RyuGirl12Rift },
+    { 16, nullptr, 6, -8, kPieceChest },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 31, nullptr, -14, 0, kPiece13C9RyuTree17Bahamut },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPiece13C9RyuWarlock12Uc },
+    { 36, nullptr, 6, 0, kPiece13C8RyuSquall },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceNone },
+};
+static const BoardPieceSig kCh9Ryu13Sig[] = {
+    { 2, "step" }, { 14, "gimick_03" }, { 15, "enemy01" }, { 16, "tbox01" },
+    { 23, "gimick_04" }, { 31, "enemy10" }, { 32, "gimick_01" }, { 34, "gimick_02" },
+    { 35, "enemy11" }, { 36, "asist2" },
+};
+static const BoardDef kCh9Ryu13Def = { kCh9Ryu13Discs, 18, 42, 2, kCh9Ryu13Sig, 10 };
 // Main Scenario 013 Chapter 10 "Champions of Her Will" chapter-opening board (live 2026-12-30):
 // the same 18-disc layout as Scenario 013's Prologue Forsaken Kingdom (kForsaken13Def), told
 // apart by the signature (enemies on 11/24/31/43 and chests on 1/52, where the Prologue has
@@ -6725,7 +6786,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[105] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[106] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -15549,14 +15610,16 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 104 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 106 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 10 (Chapters 8, 9 and 10 "
     "each with their own gateway boards, including Chapter 9's Confinement and Flight, Gateway of Sullen "
     "Eyes (repeatable) and Inherited Memories, and Chapter 10's Gateway of the Damned, Southern Lufenia "
     "Gateway, Conquered Trials Gateway, Conflicting Virtues and Pervasive Sorrow) and the Epilogue's ten "
     "boards (To a Foreign World, Gateway of Artificial Life, Inherited Memories, Confinement and Flight, "
     "Gateway of Infernos, Pervasive Sorrow, Solitary Salvation, and Edge of Discord's three floors). "
-    "Chapter 9's Gateway of the Great Will (16 discs, entry 40, Stigma 4) is tabled from its live walk, "
+    "Chapter 9's Gateway of the Great Will (16 discs, entry 40, Stigma 4) and its Ryukahn Gateway (18 discs, "
+    "entry 42, Stigma 2, walked on foot across Shinryu's Isle's mainland through gate key 75) are tabled "
+    "from their live walks, "
     "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
     "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
@@ -15570,9 +15633,14 @@ const Adapter kDissidia012 = {
     "opening board, Confinement and Flight, Gateway of Sullen Eyes, its Inherited Memories board and the "
     "Golbez boss, and its Gateway of the Great Will board through the Stigma scene and back to the field "
     "(the chapter's post-Golbez field is spot 86, whose Teleport Stone warp lands on Shinryu's Isle spot 84; "
-    "the story-step callback that arms the Great-Will gate key and the island-to-mainland crossing does not "
-    "fire on this completed-save replay, so the warp was driven with the gate key restored on spot 84, and "
-    "Ryukahn Gateway, Gateway of Artificial Life, Exdeath and the chapter clear stay a scoped negative; "
+    "the story-step callback that arms the Great-Will gate key does not fire on this completed-save "
+    "replay, so the warp was driven with the gate key restored on spot 84; the island-to-mainland "
+    "crossing is the P_kaname_02 smash then Triangle on its south side (Q_grind_02 rides to the "
+    "mainland at (289,343)), driven with the break words restored because Bartz's field attack "
+    "(Hazard Raid) sets the smash hit bit at 3 to 5 units but the break is refused by the attack's "
+    "entity check on this save, and Gateway of Artificial Life, Exdeath and the Chapter 9 clear stay "
+    "a scoped negative; the field Moogle Shop screen (ctrl state 13, the same shop object as "
+    "Customization's Shop with its menu, list and categories live) is not read; "
     "the object set spot 127 of the field's object-set table was found "
     "to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
     "gateway boards, ending and clear card (its clear state past the selection card was not inspected); the Epilogue's "

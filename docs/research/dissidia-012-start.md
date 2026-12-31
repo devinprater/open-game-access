@@ -25008,3 +25008,105 @@ F. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string names Chapte
 of the Great Will (16 discs, entry 40, Stigma 4), the 105-board count, spot 86 / spot 84 and
 the restored gate key, and records Ryukahn / Artificial Life / Exdeath as the remaining scoped
 negative.
+
+## Addendum 188 — Chapter 9's Shinryu's Isle crossing decoded (P_kaname_02 smash, Q_grind_02 line), Ryukahn Gateway walked and tabled, the Bartz smash refusal, and the field Moogle Shop (live 2026-12-31, t_71a479b0)
+
+A. THE CROSSING ON SPOT 84 IS THE BOULDER SMASH AND ITS QUICKMOVE LINE, NOT A JUMP.
+On Shinryu's Isle (map 143 state 157, spot 84) the island (478 mesh cells) is disconnected
+from the mainland (834 cells; nearest gap 12.7 units), and the guide's "head across the gap
+to the continent" is the same boulder/line mechanism Chapter 6 uses on the mainland:
+P_kaname_02 at (301.4,357.9) (word record 0x095E5D58, flags word +0x24 = 0x00000243) breaks,
+then Triangle on its SOUTH side rides CUR_grind_02 to the mainland. Verified live with a
+diagnostic poke of the three break words (P2 +0x24 -> 0x00000240, Q_grind_02 at 0x095E5C74
++0x24 -> 0x02000213, CUR_grind_02 word 0x095E51E0 -> 1): the player at (300.8,359.7) (south
+of the boulder; from the east spot (303.4,357.3) Triangle does nothing) pressed Triangle and
+the party landed on the mainland at (289.08,342.63). Where Am I then read "Gateways: Ryukahn
+Gateway, 25 units on foot: ahead right 5 units, then bear left; Gateway to Departure, 448
+units ahead left, no way on foot", with the island's orbs and the "Talk to Bartz: Cross."
+companion prompt. State saved as t_c9_s84_mainland.state.
+
+B. WHY P_kaname_02 DOES NOT BREAK WITH BARTZ: THE SMASH HIT IS REFUSED, NOT MISSED.
+The field boulder object's driver is FUN_08b44d74 (OVL_BATTLE_APP; only caller FUN_08b4511c,
+the list walker that passes its running "hit already" flag as the second argument and
+returns 0 for a finished state). State 1 with flag 0 calls vtable+0x44 = FUN_08b46388, the
+hit test: hit = ((p40+0x388 & 4) | (p40+0x38c & 0)) != 0 (masks DAT_08b466c0 = 4 and
+DAT_08b466c4 = 0), then, when the bit is set, it asks FUN_08b35218(player, 0) and returns 1
+only if THAT returns 0. FUN_08b35218 is FUN_0884a294(*(0x089d4974), player,
+*(player+0x2fc), 0) != 0, the field's attack-vs-entity collision check (FUN_08849b50 builds
+the attack query from p40 = *(player+0x2fc), FUN_08849700 walks the hit list at query+0x60
+and returns a target when a hit entity carries flags 0x400/0x800 at +0x18 or a type word at
++0x1c different from *(s16*)(player+0x180) = 1). player+0x2fc points at the p40 of the
+boulder the player stands by in BOTH states (C6 0x978c760 -> 0x978e3f0; C9 0x97a69c0), so
+the boulder is the query's own collider.
+  - FIRION (c6f_island.state, P_kaname_02 on the Chapter 6 island): one Circle at 2.08 from
+    the anchor sets bit 2 at frame 15, the driver's +0x10 flag at 17, state 2 and the break
+    at 18; P_kaname word -> 0x240, Q_grind_01 -> 0x02000213.
+  - BARTZ (t_c9_gw_done.state, the Chapter 9 post-Great-Will field, Hazard Raid): Circle
+    plain, Circle with the stick held, the ab dash (which does travel 4 units into the
+    collider) and holds of 8, 15, 25, 40, 60 and 90 frames were tried at 2.07 to 12.6
+    units on the east side and on 7 spots in the 3.2-4.7 band: bit 2 IS set at 3.18, 4.17
+    and 4.69 units (the sword thrust's reach; four frames at 4.19: frames 38-41 after the
+    press) but the driver's +0x10 flag stays 0 and the boulder never breaks, because
+    FUN_08b35218 returns nonzero in this state. P_kaname_01 on the mainland (0x095E5D0C,
+    (300.44,338.65), word 0x233) is refused the same way (6 Circle presses at 2.21).
+  - So the break needs the attack collision to report NO target; on this completed-save
+    replay Bartz's Hazard Raid always reports one. The island-to-mainland crossing and the
+    mainland-to-island return are therefore walked with the break words restored
+    (diagnostic) and the refusal stays a scoped negative with its chain named.
+
+C. CHAPTER 9's RYUKAHN GATEWAY WALKED AND CLEARED ON THE MAINLAND.
+On t_c9_s84_mainland.state the armed gate key 75 sits at (280.7,327.6) (the arch box blocks
+the cell itself; walk to (282.7,329.6) then (281.5,329.2)). Cross opens the field panel:
+"Ryukahn Gateway. KP Chance: Win within 90 seconds. Rules: Enabled. Skills: Enabled." The
+board: 18 discs {2,10,12,13,14,15,16,21,23,31,32,33,34,35,36,40,42,44}, entry 42 at
+(-10,4), Stigma 2 at (-10,-12); entry line "I gotta get stronger to save Zidane. You'll
+help, right, Squall?".
+  - Disc 15 is a three-round piece: Phantasmal Girl Lv 12 (The Rift) HP 1667 CP 343 Bravery
+    159 Attack 23 Defense 22 Luck 16, Cursed Ring 1 of 1 (Defense -50%); Imaginary Champion
+    Lv 17 (Sky Fortress Bahamut) HP 1970 CP 349 Bravery 188 Attack 39 Defense 29 Luck 18,
+    Greatsword 1 of 2; Counterfeit Wraith Lv 17 (Crystal World) HP 2055 CP 366 Bravery 201
+    Attack 33 Defense 29 Luck 18, Oak Staff 1 of 2.
+  - Disc 31: Fallacious Tree Lv 17 (Sky Fortress Bahamut) HP 1970 CP 366 Bravery 201 Attack
+    34 Defense 33 Luck 18, Oak Staff 1 of 2. Disc 35: Delusory Warlock Lv 12 (Ultimecia's
+    Castle) HP 1667 CP 343 Bravery 159 Attack 22 Defense 24 Luck 16, Cursed Ring 1 of 1
+    (Defense -50%).
+  - Emblems: 14 gimick_03 ("Stage bravery is increased at start of battle"), 23 gimick_04
+    ("Equipped item effects are disabled"), 32 gimick_01 ("Bravery at start of battle is
+    set"), 34 gimick_02 ("Initial bravery for both fighters is..."). Squall assist on 36.
+    Chest on 16 (not opened). Stigma on 2 -> "Level finished." and the field at
+    (281.68,329.48); no story scene fired and gate key 75 is still listed.
+  - Tabled kCh9Ryu13Def (kKnownBoards 105 -> 106, kBoardPieces 448 -> 453: Phantasmal Girl
+    Lv 12 (The Rift), Imaginary Champion Lv 17 (Sky Fortress Bahamut), Counterfeit Wraith
+    Lv 17 (Crystal World), Fallacious Tree Lv 17 (Sky Fortress Bahamut), Delusory Warlock
+    Lv 12 (Ultimecia's Castle); Squall reuses kPiece13C8RyuSquall). Distinct from Chapter
+    8's 21-disc Ryukahn (11, 30, 50) and Chapter 3's 22-disc one. Host test covers entry,
+    the three enemy prompts, the Squall assist, the chest, the Stigma and signature failure
+    to a generic board; live-checked with the rebuilt adapter-drv-flex (entry "On disc 42.
+    Left: nothing. Right: nothing. Up: Emblem on disc 32. Down: nothing.").
+
+D. SPOT 84's ACTIVE OBJECTS AND THE NEW SILENT SCREEN: THE FIELD MOOGLE SHOP.
+Spot 84's sets are 56 and 57; their live pint records are only the kind-6 pad at (355,361)
+(the island Teleport Stone) and the kind-5 model 1432 at (271,329), which is the Moogle Shop
+- the guide's "one and only Mogshop in this chapter", next to Ryukahn. Cross there opens
+ctrl state 13 and the adapter says NOTHING: the screen uses the same shop object as
+Customization's Shop (block *(0x08B01CF8)+0x140 = 0x9691640, S = *(block+0x2C50) = 0x971F500
+with state 2 the list, menu cursor tag 8 = 0 Buy, list cursor tag 12 row 0 of last 13 (14
+rows), category 0/0, work pointer 0x9700044) but the Customization block's own state
+(b+0xB3C) is 0 and b+0xB48 is garbage, so the adapter's ShopNow gate (CUST_PART_ROW == 6)
+refuses it. The Moogle Shop screen is added to the coverage notes as not read; states
+t_c9_mstone.state and t_c9_mstone2.state hold it (shop open, list up).
+
+E. RETURN ROUTE AND WHAT IS LEFT.
+After Ryukahn the only way back off the mainland is the island's kind-6 stone pad at
+(355,361), which needs P_kaname_01 broken on the mainland (refused by Bartz as in B) and
+the same Q_grind_01 line; then the map 143 stone destination Land of Discord, spot 86, whose
+arch carries key 73 Gateway of Artificial Life. Gateway of Artificial Life, Exdeath and the
+Chapter 9 clear stay a scoped negative. Next experiments: build the field Moogle Shop on the
+existing ShopView (relax ShopNow's block-row gate to the field shop screen), and find a
+state where FUN_08b35218(player, 0) returns 0 for Bartz's attack (the break refusal) - the
+live break on the Chapter 6 island was Firion's.
+
+F. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string now names 106 boards,
+Chapter 9's Ryukahn Gateway (18 discs, entry 42, Stigma 2), the crossing mechanism and the
+Hazard Raid refusal, Gateway of Artificial Life / Exdeath / the chapter clear as the scoped
+negative, and the field Moogle Shop as not read.
