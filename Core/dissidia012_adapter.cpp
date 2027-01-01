@@ -2314,9 +2314,12 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceS000BtcSoldier43Core, kPieceS000BtcThief43Prima, kPieceS000BtcReaper52Crystal,
                         // Scenario 000, Frozen Continent (live 2026-12-31).
                         kPieceS000FcHarlequin51Kefka, kPieceS000FcBrawler60Core, kPieceS000FcSummoner60Dreams,
-                        kPieceS000FcDespot50Top };
+                        kPieceS000FcDespot50Top,
+                        // Scenario 000, Gateway of Melting Snows (live 2027-01-01).
+                        kPieceS000MelWarlock50Tree51, kPieceS000MelWitch52Ulti,
+                        kPieceS000MelYouth61Crystal };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[479] = {
+static const BoardPieceInfo kBoardPieces[482] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3661,6 +3664,18 @@ static const BoardPieceInfo kBoardPieces[479] = {
     { "Imitation Despot and Counterfeit Wraith", "Imitation Despot and Counterfeit Wraith",
       "Lv 50 and Lv 50. Battle stages: Pandaemonium - Top Floor and World of Darkness",
       "Lv 50 and Lv 50. Battle stages: Pandaemonium - Top Floor and World of Darkness. KP chance: BRV Break within 30 seconds", true },
+    // Scenario 000's Gateway of Melting Snows (live 2027-01-01): its gate panel reads KP
+    // chance Win within 60 seconds. VS and Opponent Info text; the Warlock's piece ran two
+    // rounds (Delusory Warlock, then Fallacious Tree). Disc 25's piece (enemy03) stands
+    // behind disc 24's battle and was never reached; discs 4 (enemy07) and 44 (enemy06)
+    // have no neighbour on the board and are tabled as generic manikins.
+    { "Delusory Warlock and Fallacious Tree", "Delusory Warlock and Fallacious Tree",
+      "Lv 50 and Lv 51. Battle stages: Lunar Subterrane and The Rift",
+      "Lv 50 and Lv 51. Battle stages: Lunar Subterrane and The Rift. KP chance: Win within 60 seconds", true },
+    { "Transient Witch", "Transient Witch", "Lv 52. Battle stage: Ultimecia's Castle",
+      "Lv 52. Battle stage: Ultimecia's Castle. KP chance: Win within 60 seconds", true },
+    { "Counterfeit Youth", "Counterfeit Youth", "Lv 61. Battle stage: Crystal Tower",
+      "Lv 61. Battle stage: Crystal Tower. KP chance: Win within 60 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3879,6 +3894,53 @@ static const BoardPieceSig kS000FcSig[] = {
     { 2, "enemy02" }, { 10, "enemy00" }, { 24, "enemy04" }, { 42, "enemy03" },
 };
 static const BoardDef kS000FcDef = { kS000FcDiscs, 18, 21, 3, kS000FcSig, 4 };
+// Scenario 000's Gateway of Melting Snows (live 2027-01-01, key gate 215 at (259,345) on the
+// third field; panel "KP Chance: Win within 60 seconds"): 20 discs (the same fingerprint and
+// entry 20 as Chapter 3's board kCh3Melting13Def, which is why the board was read with that
+// table's names before this def), Stigma on 35 at (2,0). The piece models differ from the
+// Chapter 3 board: a lock chest on 0 (locktbox), a chest on 2, the two-round party battle
+// Delusory Warlock Lv 50 (Lunar Subterrane) then Fallacious Tree Lv 51 (The Rift) on 12,
+// Transient Witch Lv 52 (Ultimecia's Castle) plus an Emblem on 24 (the disc holds both; the
+// table names the battle piece), Counterfeit Youth Lv 61 (Crystal Tower) on 32, the Emblems
+// on 11, 21, 22, 23 and 33 (live scan: 11 and 22 Booster Accessory x5, 21 breakable
+// accessories no longer break, 23 physical crit, 33 initial bravery) and the Phoenix Down on
+// 15 (Item01) and Potion on 42 (Item00) read from live text, and the assist piece on 13
+// (Cecil — Assist Character). The Signature {12
+// enemy01, 24 enemy02, 35 step} keeps the Chapter 3 board on its own table (no piece on 24
+// at entry there; its 24 and 25 are late discs). Battle details: 12 Delusory Warlock Lv 50
+// (Lunar Subterrane, Omega) HP 5633, CP 389, Bravery 475, Attack 104, Defense 91, Luck 35,
+// Wind Spear; round two Fallacious Tree Lv 51 (The Rift, Omega) HP 5549, CP 400, Bravery
+// 551-661, Attack 95-97, Defense 93-95, Luck 35, Rune Staff/Coral Sword/Crystal Sword. 24
+// Transient Witch Lv 52 (Ultimecia's Castle, Omega) HP 5791, CP 391, Bravery 596, Attack 97,
+// Defense 90, Luck 36, Air Knife. 32 Counterfeit Youth Lv 61 (Crystal Tower) HP 6448, CP
+// 410, Bravery 655, Attack 112, Defense 101, Luck 40, Rising Sun. 25's piece (enemy03) is
+// behind 24's battle and was not reached; 4 (enemy07) and 44 (enemy06) have no neighbour.
+static const BoardDisc kS000MelDiscs[20] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 2, nullptr, -10, -12, kPieceChest },
+    { 4, nullptr, -2, -12, kPieceManikin },
+    { 10, nullptr, -18, -8, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceS000MelWarlock50Tree51 },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceS000MelWitch52Ulti },
+    { 25, nullptr, 2, -4, kPieceManikin },
+    { 32, nullptr, -10, 0, kPieceS000MelYouth61Crystal },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceStigma },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceNone },
+    { 44, nullptr, -2, 4, kPieceManikin },
+};
+static const BoardPieceSig kS000MelSig[] = {
+    { 12, "enemy01" }, { 24, "enemy02" }, { 35, "step" },
+};
+static const BoardDef kS000MelDef = { kS000MelDiscs, 20, 20, 35, kS000MelSig, 3 };
 static const BoardDef kPrologueDef = { kBoardDiscs, 14, 21, 27 };
 static const BoardDef kLakeDef = { kLakeDiscs, 19, 20, 55 };
 static const BoardDef kSagesDef = { kSagesDiscs, 22, 20, -1 };
@@ -7088,7 +7150,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[112] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[113] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -7097,7 +7159,7 @@ static const BoardDef* const kKnownBoards[112] = { &kCh10First13Def, &kCh10G2Def
     &kCh5Gulg13Def,
     &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
     &kCh4EndIso13Def, &kCh4Fools13Def, &kCh4Sunken13Def, &kCh4Gulg13Def,
-    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kS000GgeDef, &kS000BtcDef, &kS000EtDef, &kS000FcDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kS000GgeDef, &kS000BtcDef, &kS000EtDef, &kS000FcDef, &kS000MelDef, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -16450,7 +16512,7 @@ const Adapter kDissidia012 = {
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 7 "
     "complete, Chapter 8's four boards, and the Epilogue's ten boards, and for Scenario 000's "
-    "opening gateways, the Gateway to Departure, the Gateway of Good and Evil, Beyond the Continent, Encounters and Treason and Frozen Continent); the field (position, gateways with on-foot "
+    "opening gateways, the Gateway to Departure, the Gateway of Good and Evil, Beyond the Continent, Encounters and Treason, Frozen Continent and the Gateway of Melting Snows); the field (position, gateways with on-foot "
     "routes, region gates listed as an unnamed Gateway, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall ""and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "

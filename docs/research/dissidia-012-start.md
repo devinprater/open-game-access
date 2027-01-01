@@ -25958,3 +25958,105 @@ Continuing addendum 200 in the same save lineage (old SAVEPRO save; gateway floo
 **The move mechanics the fight exposed, read from the game's own move names (action pointer at fighter+0x101C, name at action-0x10):** Tifa's neutral Square is HP_L_MDRIVE1 (Meteodrive), her Circle is BR_L_RUSH4 (Beat Rush), and Circle-then-Square links into HP_L_SSKICK (Somersault, an HP attack); analog toward + Square is the different HP attack (Burning Arrow, a 47-frame advancing kick with long active frames; it hits at range where Meteodrive misses). Vaan's Square is the Gun switch/HP attack (from addendum 101). Laguna's ground Square is a slow beam (Ragnarok Buster, 53 frames of charge), so the Square press must be held (60 to 80 frames with the analog toward the foe) or it never fires; his Circle attacks are Machine Gun/Ricochet/Snipe and Pummel.
 
 **Still open:** Laguna (Lv 24) vs Cloud of Darkness Lv 22 (fight 4) and Lightning vs Garland Lv 39 (fight 5), then the ending, Scenario 013 screen and the fresh Scenario 013 notice. Against Cloud of Darkness, Laguna has won no run yet: best results put the foe at 2,077-2,575 HP with Laguna at 82-592 HP. Measured facts that matter for the next session: Cloud of Darkness's HP hits crit for 576-1276 even at 0-176 Bravery (the recovering-Bravery crit), R-blocking toward her did not stop them (HP 3004 to 664 over 50 rotations while holding R), while spamming R+Cross dodge cut that to 1879 over 60 rotations; Laguna has no assist in this fight (assist fighters both null). EXP in the gateway scales with the level gap (Lightning Lv 33 vs Lv 19 foes got 17 base EXP and only the KP bonus), so farming floors 1-2 raises the low-level party members (Vaan, Tifa, Yuna, Laguna) but barely touches Lightning, who at Lv 33-34 has to beat Lv 39 Garland on tactics.
+
+## Addendum 202 — Scenario 000's Gateway of Melting Snows tabled (kS000MelDef, kKnownBoards 113) and scanned live; the third field's reachable ground, region gate (-34,295) into a fourth field, and the seven-gateway field's open gates (live 2027-01-01, t_cdb3bdc5)
+
+A. FIELD 3 GATE TABLE AND WALKABLE GROUND. Loaded from p_s000_fc_done.state (the field at
+(135,290) after Frozen Continent's Stigma). The controller's gate manager (0x089D83D8+0x88) holds
+11 live entries once stale/zero entries are skipped (FieldPtr both records, state != 5):
+- region gates (key -1): (154.08,229.42) [back to field 2], (292.5,312.0), (-34.0,295.01);
+  closed: (280.68,327.56), (211.98,307.01), (48.33,262.18);
+- key gates, all open: 238 at (0,0) (no name record was ever spoken for it), 214 Frozen
+  Continent at (133.47,286.67), 215 Gateway of Melting Snows at (259.01,345.15), 218 at
+  (-67.91,305.5), 219 at (325.4,364.04).
+The ground mesh (np 3731, nf 4406, x0 -137.4, z0 -0.5, 505x378) walked with the adapter's own
+rule (0x2D ground faces only, up to four height tiers per cell, 0.6-unit steps, NO cell blocking
+for the 12/13 faces) reaches 10,438 cells spanning x -43..303, z 222..350 from both (135,290)
+and (147,234): the gates on foot from there are 215, the region gate (292.5,312) and the region
+gate (-34,295). Keys 218, 219 and 238 lie on unconnected ground (none of them is reachable on
+foot from the field's arrival side). A single-height walk grid that also blocked cells crossed
+by cliff faces found only a 2,428-cell island around Frozen Continent and Melting Snows — the
+adapter's per-cell tiers are what connect the valley.
+
+B. GATEWAY OF MELTING SNOWS ENTERED. Panel spoke at (256.2,341.5), 4.4 units from the gate
+("Gateway of Melting Snows. KP Chance: Win within 60 seconds. Rules: Enabled. Skills:
+Enabled."); Cross at (257.2,343.0) entered; the board opened on entry disc 20. It is the same
+20-disc board as Chapter 3's Gateway of Melting Snows (kCh3Melting13Def: discs {0,2,4,10,11,12,
+13,15,20,21,22,23,24,25,32,33,35,40,42,44}, entry 20 at (-18,-4), Stigma 35 at (2,0)), so before
+this table the board was read with Chapter 3's names (prompt "Phantasmal Girl — Lv 14" on 12).
+The piece models differ (locktbox on 0, tbox01 on 2, enemy07 on 4, lock on 10, gimick_08 on 11,
+enemy01 on 12, asist on 13, Item01 on 15, gimick_07 on 21, gimick_01 on 22, gimick_04 on 23,
+enemy02+gimick_06 on 24, enemy03 on 25, enemy09 on 32, gimick_03 on 33, step (type 7) on 35,
+Item00 on 42, enemy06 on 44), so kS000MelDef carries the signature {12 enemy01, 24 enemy02, 35
+step} and sits before the 012/013 tables. On arrival the game itself said "A locked area has
+been unlocked!" (the lock00 on disc 10 turns used; no lock action was taken), and the arrival
+line read "On disc 20, the entry disc. Left: nothing. Right: Emblem on disc 21. Up: disc 10,
+empty. Down: nothing."
+Live Scan Mode census after the table (all discs reached by the cursor except 4, 40 and 44,
+which have no link to any other disc and read via the table only):
+- 0 Treasure Chest — Contains helpful items.; 2 Treasure Chest — Contains helpful items. (both
+  unopened at entry; 0 was opened in an earlier pass with no banner text captured); 10 nothing;
+  11 Emblem — Booster Accessory multiplier is quintupled during battle.; 12 Delusory Warlock
+  and Fallacious Tree — Lv 50 and Lv 51. Battle stages: Lunar Subterrane and The Rift.; 13
+  Cecil — Assist Character.; 15 Phoenix Down — Revives KO'd allies and restores some HP.; 20
+  nothing; 21 Emblem — Breakable accessories will not break after battle.; 22 Emblem — Booster
+  Accessory multiplier is quintupled during battle.; 23 Emblem — Chance of a physical hit
+  dealing critical damage is greatly improved.; 24 Transient Witch — Lv 52. Battle stage:
+  Ultimecia's Castle.; 25 Enemy manikin (the enemy03 record is behind 24's piece; never
+  reached); 32 Counterfeit Youth — Lv 61. Battle stage: Crystal Tower.; 33 Emblem — Initial
+  bravery for both fighters is increased at start of battle.; 35 Stigma of Chaos — Engaging
+  this piece finishes the level.; 42 Potion — Restores HP and EX Gauge to 100%..
+- Disc 24 holds BOTH the battle piece enemy02 and an emblem (gimick_06). Approaching from 23
+  the prompt opens the battle (the game's own panel showed the battle's Engage; the reader
+  before the table named it from LivePiece as the Emblem) and the fight is Transient Witch.
+  The table names the disc's battle piece; the emblem on the same disc is shadowed by the
+  table entry (scoped limitation: after the battle is consumed the disc's emblem prompt would
+  still read the battle piece).
+- Battles measured live (VS and Opponent Info screens): 12 round one Delusory Warlock Lv 50,
+  Lunar Subterrane (Omega) — HP 5633, CP 389, Bravery 475, Attack 104, Defense 91, Luck 35,
+  Wind Spear; round two Fallacious Tree Lv 51, The Rift (Omega) — HP 5549, CP 400, Bravery
+  551/588/661, Attack 95/97, Defense 93/95, Luck 35, Rune Staff/Coral Sword/Crystal Sword.
+  24 Transient Witch Lv 52, Ultimecia's Castle (Omega) — HP 5791, CP 391, Bravery 596, Attack
+  97, Defense 90, Luck 36, Air Knife. 32 Counterfeit Youth Lv 61, Crystal Tower — HP 6448, CP
+  410, Bravery 655, Attack 112, Defense 101, Luck 40, Rising Sun. Every prompt carries KP
+  chance: Win within 60 seconds (the gate panel's line). The scripted Lv 100 party lost rounds
+  at all three fights on most passes (the runner's retries ran out at disc 12 twice); the
+  piece counts as unconsumed. Scoped negatives: the Stigma on 35 was not engaged (no "Level
+  finished." measured on this board), the chests on 0 and 2 not both opened on one visit, disc
+  25's piece (enemy03) not reached.
+
+C. REGION GATE (-34,295) AND FIELD 4. Walking from the field onto (-34.5,294.8) and pushing
+twice reached (-34.9,291.9) where the state went to 6 and the next map loaded at (-33.78,
+284.28). The new field's open gates: region gate (-34,295.01) (11 units ahead, back to field
+3), key 216 "Chasm in the Rotting Land" at (-187.89,182.34) (185 units, no way on foot), an
+unnamed key 217 at (-274.4,165.23) (343 units on foot: behind left 63 units, then bear right),
+and a closed region gate at (0.35,31.41); further closed region gates: (-85.81,241.49),
+(-36.05,257.95), (-56.71,79.74), (-24.44,9.07), (-123.64,63.87), (-243.05,134.92). Walking
+toward 216 on this field a roaming field enemy engaged: "Prishe, level 100, versus Transient
+Witch, level 89. Stage: Ultimecia's Castle (Omega)." (a field fight at Lv 89; the walker
+aborted there, so gate 216 was not reached). The region gate (292.5,312) on field 3 did not
+transition when crossed along x=292 through z=312 (pushed across 6 units; state stayed 2), so
+its trigger was not found this pass.
+
+D. THE SEVEN-GATEWAY FIELD (t_c9_post126.state, map 147 spot 127, player at (-329,-289)).
+Open gates read from the gate manager: keys 225 (-222,-193.5) Gateway of Artificial Life (41
+units on foot from the save), 226 (-182.81,-182.07), 227 (-166.44,-213.08), 228
+(-301.47,-322.51), 230 (-312,-259.5), 231 (-274.45,-125.97), 234 (-168.1,-237.24), plus one
+open region gate at (-192,-268.96) and five closed region gates at (-343.34,-288.43),
+(-293.29,-204.78), (-268.07,-225.59), (-249.1,-256.75), (-180.89,-150.49). Where Am I from
+the save names three of them: Gateway of Artificial Life 41 units on foot, Inherited Memories
+58 units on foot, To a Foreign World 190 units on foot. The saved board state
+p_ch9art_board.state is the Gateway of Artificial Life board: 20 discs {0,5,11,12,14,15,22,
+24,30,31,32,33,34,35,36,43,44,52,53,61}, entry 30 at (-18,0), Stigma (step, type 7) on 36 at
+(6,0); slots: 11 tbox04, 12 enemy03, 14 gimick_03, 22 gimick_05, 24 enemy06+gimick_02, 33
+gimick_04, 34 gimick_01, 35 enemy04, 36 step, 43 pt1, 44 asist, 52 enemy05, 53 tbox01 — the
+same fingerprint as 012's kArtLifeDef and 013's kEpi13ArtDef with a different piece
+population, so it needs its own def and signature (not tabled this pass; scoped negative, as
+are the other six gateways on this field).
+
+E. TESTS. kS000MelDef block (7 checks: entry arrival, prompts on 12/24/32, the Stigma on 35,
+the Cecil assist on 13, scan 22 and scan 12). kBoardPieces 479 -> 482, kKnownBoards 112 ->
+113. Suite: dissidia012 adapter 3937 passed, 0 failed; test-strength 2850 -> 2854 sites (floor
+updated); scripts/adapter-tests.sh PASS. Saved states: ~/d12s/p_ch9mel_board.state,
+p_ch9mel_board2.state, p000_mel_scan2.state, p000_mel_scan3.state, p000_f3_215_near.state,
+p000_f3_215_band.state, p000_f3_regm34.state, p000_f3_regm34b.state, p000_mel_rb_after_24.state.
