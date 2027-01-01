@@ -4523,6 +4523,73 @@ int main(){
     { size_t k=said.size(); ram[0x095cd410]=0x08b82a30u+8u*31u; a->on_frame(); CHECK(said.size()==k,"s13 ch9 ryukahn generic prompt silent"); }
     leave();
   }
+  // Main Scenario 013 Chapter 9's Gateway of Artificial Life (live 2026-12-31, the chapter's
+  // Exdeath finale, walked from map 147 spot 86 after the warp back from Shinryu's Isle;
+  // field panel "Gateway of Artificial Life."): 20 discs, entry 30 at (-18,0), the finish
+  // piece (Exdeath Lv 25, The Rift) on 36 at (6,0). The same 20-disc layout as Scenario 012's
+  // Gateway of Artificial Life and the Epilogue's; the signature (12 empty, 15 enemy07,
+  // 32 enemy01, 34 gimick_01, 44 asist, 53 tbox01) picks this table. Imaginary Champion
+  // Lv 16 (The Rift) on 32, Delusory Warlock Lv 16 (Orphan's Cradle) on 35, False Stalwart
+  // Lv 28 (Crystal World) on 15, the two-round party piece on 43 (Delusory Warlock Lv 22
+  // Orphan's Cradle, then False Stalwart Lv 22 Pandaemonium - Top Floor), Squall assist on
+  // 44, Emblems on 33 (gimick_04) and 34 (gimick_01), chests on 5 (tbox03) and 53 (tbox01).
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
+    auto model=[&](int i,int type,int grid,const char* md){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=1; ram[r+4]=2; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=0xffffu; ram[d+0x3c]=0xffffu; };
+    auto clear=[&](int n){ for (int i=n;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; } };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+      CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto pos=[&](int g,uint32_t x,uint32_t z){ ram[0x095cd570+0x40*g]=x; ram[0x095cd570+0x40*g+8]=z; };
+    const char* entrySay="On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.";
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {0,5,11,12,14,15,22,24,30,31,32,33,34,35,36,43,44,52,53,61}) ram[0x08b82a30+8*g]=1;
+    pos(0,0xC1900000u,0xC1400000u); pos(5,0x40000000u,0xC1400000u);
+    pos(11,0xC1600000u,0xC1000000u); pos(12,0xC1200000u,0xC1000000u); pos(14,0xC0000000u,0xC1000000u);
+    pos(15,0x40000000u,0xC1000000u); pos(22,0xC1200000u,0xC0800000u); pos(24,0xC0000000u,0xC0800000u);
+    pos(30,0xC1900000u,0); pos(31,0xC1600000u,0); pos(32,0xC1200000u,0); pos(33,0xC0C00000u,0);
+    pos(34,0xC0000000u,0); pos(35,0x40000000u,0); pos(36,0x40C00000u,0);
+    pos(43,0xC0C00000u,0x40800000u); pos(44,0xC0000000u,0x40800000u);
+    pos(52,0xC1200000u,0x41000000u); pos(53,0xC0C00000u,0x41000000u); pos(61,0xC1600000u,0x41400000u);
+    model(0,11,33,"gimick_04"); model(1,11,34,"gimick_01"); model(2,3,15,"enemy07");
+    model(3,3,32,"enemy01"); model(4,5,43,"pt1"); model(5,9,44,"asist");
+    model(6,6,53,"tbox01"); model(7,6,5,"tbox03"); model(8,3,35,"enemy02");
+    clear(9);   // disc 12 stays empty: the signature's "-" entry
+    leave();
+    enter(30,entrySay,"s13 ch9 artificial life entry");
+    prompt(32,"Imaginary Champion \u2014 Lv 16. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 artlife champion16 rift");
+    prompt(35,"Delusory Warlock \u2014 Lv 16. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 artlife warlock16 orphan");
+    prompt(15,"False Stalwart \u2014 Lv 28. Battle stage: Crystal World. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 artlife stalwart28 crystal");
+    prompt(43,"Delusory Warlock \u2014 Lv 22. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 artlife party22 orphan");
+    prompt(44,"Squall \u2014 Assist Character. Engage / Cancel","s13 ch9 artlife squall assist");
+    prompt(5,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch9 artlife chest 5");
+    prompt(53,"Treasure Chest \u2014 Contains helpful items. Engage / Cancel","s13 ch9 artlife chest 53");
+    prompt(36,"Exdeath \u2014 Lv 25. Battle stage: The Rift. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 artlife exdeath finish");
+    // Signature broken (a piece stands on 12, where the 013 board leaves it empty): the 013
+    // table drops out and Scenario 012's Gateway of Artificial Life (no signature) names the
+    // same board: disc 12 reads its Transient Witch Lv 18 (Kefka's Tower).
+    model(9,3,12,"enemy03");
+    clear(10);
+    leave();
+    enter(30,entrySay,"s13 ch9 artlife signature fails to the 012 table");
+    prompt(12,"Transient Witch \u2014 Lv 18. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 seconds. Engage / Cancel","s13 ch9 artlife falls to the 012 table");
+    leave();
+    // And the used-piece boundary: a fought signature piece (32, enemy01) keeps the 013 table
+    // up, with disc 12 empty again as the 013 board leaves it.
+    clear(9);
+    ram[PL0+0x24*3+2]=3; ram[PL0+0x24*3+4]=1;   // disc 32 fought
+    leave();
+    enter(30,entrySay,"s13 ch9 artlife still the 013 table with disc 32 used");
+    prompt(35,"Delusory Warlock \u2014 Lv 16. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds. Engage / Cancel","s13 ch9 artlife still 013 with disc 32 used");
+    leave();
+  }
   // Main Scenario 013 Chapter 10 chapter-opening board (live 2026-12-30): same 18 discs as the Prologue Forsaken Kingdom, told apart by its signature; False Stalwart Lv 13/7 (Order's Sanctuary), False Hero Lv 7, Delusory Warlock Lv 7, Stigma 25 (Garland Lv 17), chests 1/52. Changing disc 24's model falls through to the Prologue table's Fleeting Flash Lv 8.
   {
     const uint32_t PL0=0x08b82c60u, DF=0x095ce710u;
@@ -7544,6 +7611,125 @@ bad("shop: another block state",B+0xb3c,9);
         ad==0x09b4e828||ad==0x09b4e82c||ad==0x089d740c||ad==0x089d7408||ad==0x09b49118||ad==0x09b4911c||ad==0x089d72bc||ad==0x089d72b8; it=drop?ram.erase(it):std::next(it); }
       for(auto& kv: keep2) ram[kv.first]=kv.second;
       ram[B+0xb48]=0; ram[C+4]=0; ram[B+0x2e04]=0; a->on_frame(); }
+    // The field Moogle Shop (addendum 190): ctrl state 13, the customization block idle (state 0)
+    // with the shop object at block+0x2C50, the help file's own text (block+0x89C), KP at
+    // block+0x2E94, and four categories (Equipment, Accessories, Summonstones, Skills) whose
+    // shown rows are name-table lines. Live: Flametongue 60 KP held 3 (Sword, Equip Level 1,
+    // ATK +13, Initial Bravery +20%), Grounded 40 KP (accessory box text), Asura 20 KP held 1
+    // unavailable (summonstone: help table 6), Round Chain 4 KP (skill: definition record at
+    // 0x089D738C holding the id, the name line and the description line; name and description
+    // handles at 0x09B4E838/0x09B4E848). Its Help Manual is the block at 0x08B84B4C with the
+    // help file's handle, states 7 (topic list) and 15 (page), closed lingering at 5.
+    { const uint32_t S=0x09700000, W=0x09710000, FP=0x096f0000, FPH=0x096ff000, CTRL=0x09691000;
+      const uint32_t GD=0x09720000, GCN=0x09721000, GN=0x09722000, ID=0x09723000, ICN=0x09724000, IN=0x09725000;
+      const uint32_t SM=0x09726000, ST=0x09726100, SN=0x09726200, KR=0x09726300, KN=0x09726400, KD=0x09726500;
+      const uint32_t AT=0x09b48c88, MB=0x09729c80, DW=0x0972a000;
+      std::map<uint32_t,uint32_t> save; auto keep=[&](uint32_t ad){ if(!save.count(ad)) save[ad]=ram[ad]; };
+      for (uint32_t ad : {0x089d83d8u, 0x089d773cu, 0x089d738cu, 0x089d740cu, 0x089d7408u, 0x089d72bcu, 0x089d72b8u,
+                          0x09b4e828u, 0x09b49118u, 0x09b4e838u, 0x09b4e848u, 0x08b84b4cu, (uint32_t)(B+0x89c), (uint32_t)(B+0x8a0),
+                          (uint32_t)(B+0xb3c), (uint32_t)(B+0xb48), (uint32_t)(B+0x2c50), (uint32_t)(B+0x2e94), (uint32_t)(B+0x2e04),
+                          (uint32_t)(B+0xbc0), (uint32_t)(B+0xbc4), (uint32_t)(B+0xbc8), (uint32_t)(B+0xbcc)}) keep(ad);
+      auto table=[&](uint32_t h,uint32_t tb,std::vector<const char*> nm){ ram[h]=(uint32_t)nm.size(); ram[h+4]=tb; ram[tb]=(uint32_t)nm.size(); uint32_t o=0x20;
+        for(uint32_t i=0;i<nm.size();i++){ ram[tb+2+2*i]=o; uint32_t ad=tb+2*o, len=(uint32_t)strlen(nm[i]); ram[ad]=2*(len+1);
+          for(uint32_t c=0;c<len;c++) ram[ad+2+2*c]=(uint8_t)nm[i][c]; ram[ad+2+2*len]=0; o+=len+2; } };
+      ram[FPH]=FP;
+      ram[FP]=0x7373656d; ram[FP+4]=0x6b617020; ram[FP+0xa]=7; for(uint32_t t=0;t<7;t++){ ram[FP+0x10+8*t]=0x100+0x2000*t; ram[FP+0x100+0x2000*t]=200; }
+      put(FP,0,0x57,txt("Equip Level")); put(FP,0,0x63,txt("Sword"));
+      put(FP,1,84,txt("Purchase items.")); put(FP,1,85,txt("Select an item to purchase.")); put(FP,1,86,txt("How many would you like?"));
+      put(FP,2,0,txt("Buy")); put(FP,2,9,txt("Will you equip this now?")); put(FP,2,10,txt("Gear equipped."));
+      put(FP,5,0,txt("Shop")); put(FP,5,1,txt("Buying and Selling Items")); put(FP,5,2,txt("Trading")); put(FP,5,5,txt("Page one text.")); put(FP,5,6,txt("Page two text."));
+      put(FP,6,1,txt("Seals summons for a while.")); put(FP,6,2,txt("Second summon text."));
+      table(0x09b4e828,GN,{"Flametongue","Icebrand"}); ram[0x089d740c]=GD; ram[0x089d7408]=GCN; ram[GCN+8]=2;
+      ram[GD]=0x98; ram[GD+2]=0; ram[GD+0xd]=0; ram[GD+0xe]=1; ram[GD+0x3c]=13;
+      ram[GD+0x68]=0x99; ram[GD+0x68+2]=1; ram[GD+0x68+0xd]=0; ram[GD+0x68+0xe]=1; ram[GD+0x68+0x3c]=22;
+      table(0x09b49118,IN,{"Grounded"}); ram[0x089d72bc]=ID; ram[0x089d72b8]=ICN; ram[ICN+8]=1; ram[ID]=0x60; ram[ID+2]=0;
+      ram[0x089d773c]=SM; ram[SM+0x14]=ST; ram[ST+4]=1; ram[ST+8]=0x1c; ram[ST+8+4]=0; ram[ST+8+6]=1;
+      table(SM+0x18,SN,{"Asura"});
+      ram[0x089d738c]=KR; ram[KR]=3; ram[KR+0xc]=0x0000; ram[KR+0x10]=4; ram[KR+0x1c]=0x0101;
+      table(0x09b4e838,KN,{"Round Chain","Jump Chain"}); table(0x09b4e848,KD,{"Chain desc.","Jump desc."});
+      ram[S+0xc4]=W+4; ram[S+0xc8]=W+0x404; ram[S+0xcc]=W+0x884;
+      ram[S+0x3fc]=8; ram[S+0x400]=0; ram[S+0x408]=1; ram[S+0x454]=12; ram[S+0x458]=0; ram[S+0x460]=1; ram[S+0x464]=0;
+      ram[S+0x3dc]=2; ram[S+0xb8]=0; ram[S+0x42c]=0;
+      auto rec=[&](int c,uint32_t i,uint32_t id,uint32_t fl,uint32_t price,uint32_t held){ uint32_t r=W+0x3264+0x3e80*(uint32_t)c+0x14*i; ram[r]=id; ram[r+3]=fl; ram[r+4]=price; ram[r+0xc]=held; };
+      auto end=[&](int c,uint32_t i){ ram[W+0x3264+0x3e80*(uint32_t)c+0x14*i]=0x7fff; };
+      rec(0,0,0x98,0,25,1); rec(0,1,0x99,0,50,0); end(0,2);
+      rec(1,0,0x60,0,15,2); end(1,1);
+      rec(2,0,0x1c,4,20,1); end(2,1);
+      rec(3,0,3,0,4,0); rec(3,1,4,0,6,0); end(3,2);
+      auto shown=[&](std::vector<uint32_t> lines){ for(uint32_t i=0;i<lines.size();i++) ram[W+0xe72+0x12*i]=lines[i]; ram[W+0xe72+0x12*(uint32_t)lines.size()]=0xffff; };
+      auto setacc=[&](const char* t){ size_t i=0; for(;t[i];i++) ram[AT+2*i]=(uint8_t)t[i]; ram[AT+2*i]=0; };
+      auto setcat=[&](int c, uint32_t rows, std::vector<uint32_t> lines){ ram[S+0xb8]=c; ram[S+0x42c]=c; ram[S+0x460]=rows-1; ram[S+0x458]=0; ram[S+0x464]=0; shown(lines); };
+      auto run=[&](int f){ for(int i=0;i<f;i++) a->on_frame(); };
+      shown({0}); setacc("");
+      ram[B+0xb3c]=0; ram[B+0xb48]=0x1234; ram[B+0x89c]=FPH; ram[B+0x8a0]=0; ram[B+0x2c50]=S; ram[B+0x2e94]=500; ram[B+0x2e04]=84;
+      ram[B+0xbc0]=9; ram[B+0xbc4]=0; ram[B+0xbc8]=0; ram[B+0xbcc]=1;
+      ram[0x089d83d8]=CTRL; ram[CTRL+0x68]=13;
+      size_t k0=said.size(); run(8);
+      CHECK(said.size()==k0+1 && said.back()=="Moogle Shop. Buy, Equipment. Flametongue, 25 KP, held 1. Sword, Equip Level 1. ATK +13","field shop: arrival on the equipment list");
+      a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="Moogle Shop, Buy, Equipment: Flametongue, 25 KP, held 1, 1 of 2. Sword, Equip Level 1. ATK +13. 500 KP. L and R change categories.","field shop: Where Am I on the equipment list");
+      // L/R: the accessories category (item name table + the box's message buffer).
+      setcat(1,1,{0}); setacc("Ground effect.");
+      k0=said.size(); run(10); CHECK(said.size()==k0+1 && said.back()=="Accessories. Grounded, 15 KP, held 2. Ground effect.","field shop: the accessories category");
+      // Summonstones: ResSummon name, stock price and held, flags 4 unavailable, help table 6 text.
+      setcat(2,1,{0}); setacc("");
+      k0=said.size(); run(10); CHECK(said.size()==k0+1 && said.back()=="Summonstones. Asura, 20 KP, held 1, unavailable. Seals summons for a while.","field shop: the summonstones category");
+      // Skills: the definition record's name and description lines.
+      setcat(3,2,{0});
+      k0=said.size(); run(10); CHECK(said.size()==k0+1 && said.back()=="Skills. Round Chain, 4 KP, held 0. Chain desc.","field shop: the skills category");
+      // Equipment again, with its effect line from the box's text (Initial Bravery +20%).
+      setcat(0,2,{0,1}); setacc("Power up.");
+      k0=said.size(); run(10); CHECK(said.size()==k0+1 && said.back()=="Equipment. Flametongue, 25 KP, held 1. Sword, Equip Level 1. ATK +13. Power up.","field shop: back on the equipment category with the effect line");
+      ram[S+0x458]=1;
+      k0=said.size(); run(10); CHECK(said.size()==k0+1 && said.back()=="Icebrand, 50 KP, held 0. Sword, Equip Level 1. ATK +22. Power up.","field shop: the next row");
+      ram[S+0x458]=0; run(10);
+      // The quantity box, the equip question and the equipped note (same states as Customization).
+      ram[S-0x5c]=0x98; ram[S-0x5c+4]=1; ram[S-0x5c+8]=9; ram[S-0x5c+0xc]=25; ram[B+0x2e04]=86; ram[S+0x3dc]=390;
+      k0=said.size(); run(10); CHECK(said.size()==k0+1 && said.back()=="Flametongue. How many would you like? 1. Total 25 KP, 475 KP left.","field shop: the quantity box in KP");
+      ram[S+0x3dc]=166; run(10); CHECK(said.back()=="Will you equip this now? Yes.","field shop: the equip question");
+      ram[B+0xbc4]=1; run(10); CHECK(said.back()=="No","field shop: the equip question's choice");
+      ram[S+0x3dc]=198; run(10); CHECK(said.back()=="Gear equipped. Cross to close.","field shop: the equipped note");
+      ram[S+0x3dc]=2; ram[B+0xbc4]=0; run(10); CHECK(said.back()=="Flametongue, 25 KP, held 1. 500 KP.","field shop: back on the list");
+      // Refusals: a category past the four, a shown line no stock record has, a menu row past Buy,
+      // an unreadable screen (the Sort menu's state 10) named once after the settle.
+      ram[S+0xb8]=4; ram[S+0x42c]=4; a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="Moogle Shop. This screen isn't read yet.","field shop: a fifth category is refused");
+      setcat(0,2,{7}); a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="Moogle Shop. This screen isn't read yet.","field shop: a shown line with no matching stock row is refused");
+      setcat(0,2,{0,1}); ram[S+0x400]=1; a->command(oga::Command::WhereAmI);
+      CHECK(said.back()=="Moogle Shop. This screen isn't read yet.","field shop: a menu row past Buy is refused");
+      ram[S+0x400]=0; ram[S+0x3dc]=10; k0=said.size(); run(130);
+      CHECK(said.size()==k0+1 && said.back()=="Moogle Shop. This screen isn't read yet.","field shop: an unreadable screen is named once after the settle");
+      { size_t kq=said.size(); run(30); CHECK(said.size()==kq,"field shop: the refusal is not repeated"); }
+      ram[S+0x3dc]=2; run(10);
+      // Fail closed on the gates: the block must be idle, the field controller on state 13.
+      ram[B+0xb3c]=5; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Moogle Shop")==std::string::npos,"field shop: a busy customization block is not the field shop");
+      ram[B+0xb3c]=0; ram[CTRL+0x68]=2; a->command(oga::Command::WhereAmI); CHECK(said.back().find("Moogle Shop")==std::string::npos,"field shop: another controller state is not the field shop");
+      ram[CTRL+0x68]=13; ram[B+0x2e94]=100000000; a->command(oga::Command::WhereAmI);
+      CHECK(said.back().find(" KP. L and R")==std::string::npos,"field shop: KP out of range, not said");
+      ram[B+0x2e94]=500; run(10);
+      // Its Help Manual: the block at MAN_BLOCK with the help file's handle, states 7 and 15.
+      auto mrec=[&](int i, int pages, int title, int p0, int p1){ uint32_t r=MB+0x1a+0x1c*i; ram[r+6]=pages; ram[r+8]=title; ram[r+10]=p0; ram[r+12]=p1; };
+      ram[MB+0x10cc]=MB+0x10a0; ram[MB+0xedc]=FPH; ram[MB+0xee0]=5; ram[MB+0x18]=4; ram[MB+0x10a4]=0;
+      mrec(0,2,1,5,6); mrec(1,2,2,5,6); mrec(2,1,2,5,5); mrec(3,1,2,5,5);
+      ram[0x08b84b4c]=MB; ram[MB]=1; run(10);
+      size_t km=said.size(); ram[MB]=7; run(4);
+      CHECK(said.size()==km+1 && said.back()=="Help Manual, Shop. Buying and Selling Items, 1 of 4.","field shop manual: the topic list opens");
+      ram[MB+0x10a4]=1; run(2); CHECK(said.back()=="Trading, 2 of 4.","field shop manual: the next topic");
+      ram[MB]=15; ram[MB+0x10ec]=0; ram[MB+0x10f4]=1; ram[MB+0x10a4]=1; ram[MB+0xf28]=DW; ram[DW+4]=7;
+      run(2); CHECK(said.back()=="Trading, page 1 of 2. Page one text.","field shop manual: a page");
+      ram[MB+0x10ec]=1; run(2); CHECK(said.back()=="Page 2 of 2. Page two text.","field shop manual: the second page");
+      ram[MB]=5; k0=said.size(); run(40);
+      CHECK(said.size()==k0+1 && said.back()=="Moogle Shop. Buy, Equipment. Flametongue, 25 KP, held 1. Sword, Equip Level 1. ATK +13. Power up.","field shop: closing the manual reads the list again");
+      // Leaving the shop: silent, no refusal.
+      ram[CTRL+0x68]=2; k0=said.size(); run(20); CHECK(said.size()==k0,"field shop: leaving is silent");
+      for (uint32_t ad : {0x089d83d8u, 0x089d773cu, 0x089d738cu, 0x089d740cu, 0x089d7408u, 0x089d72bcu, 0x089d72b8u,
+                          0x09b4e828u, 0x09b49118u, 0x09b4e838u, 0x09b4e848u, 0x08b84b4cu, (uint32_t)(B+0x89c), (uint32_t)(B+0x8a0),
+                          (uint32_t)(B+0xb3c), (uint32_t)(B+0xb48), (uint32_t)(B+0x2c50), (uint32_t)(B+0x2e94), (uint32_t)(B+0x2e04),
+                          (uint32_t)(B+0xbc0), (uint32_t)(B+0xbc4), (uint32_t)(B+0xbc8), (uint32_t)(B+0xbcc)}) ram[ad]=save[ad];
+      for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=(ad>=0x096f0000u&&ad<0x09700000u)||(ad>=CTRL&&ad<CTRL+0x800u)||
+        (ad>=0x09700000u&&ad<0x09730000u)||(ad>=AT&&ad<AT+0x200u); it=drop?ram.erase(it):std::next(it); }
+      a->on_frame(); }
     // The banners over Customization (addendum 120): block+0xB40 is 4 while they play, the queue
     // at block+0x2D34 (16-bit kind and value), the next entry at +0x2D28, the kinds' 8-byte table
     // at 0x08B015B8 (+4 the labels file's table 3 line, +6 flags), accomplishments by steps.

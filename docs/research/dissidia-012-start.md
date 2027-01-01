@@ -25173,3 +25173,83 @@ D. COVERAGE TEXT UPDATED. Core/dissidia012_adapter.cpp notes string now names 10
 Chapter 9's Gateway of Artificial Life (20 discs, entry 30, Exdeath Lv 25 finish on 36, the
 chapter ending and ending scene played), the restored-break-word walk and the unread clear
 card; the field Moogle Shop screen stays listed as not read.
+
+## Addendum 190 (2026-12-31): the field Moogle Shop read (ctrl state 13), its Help Manual, and the kCh9Art13Def host test
+
+LIVE STATES: t_c9_mstone.state and t_c9_mstone2.state (Chapter 9, Ryukahn mainland at (271,329),
+field Moogle at the shop screen; the same states the crashed run saved). Measured with the rebuilt
+adapter-drv-flex; every screen compared against a PPM screenshot.
+
+A. THE FIELD MOOGLE SHOP IS THE CUSTOMIZATION SHOP OBJECT IN ANOTHER SCREEN.
+- Screen gate: field controller u32(0x089D83D8) + 0x68 == 13, with the customization block at
+  u32(u32(0x08B01CF8) + 0x140) == u32(0x08B84B28) + 0x80 and its state word (block+0xB3C) left 0.
+  The shop object is the same block+0x2C50 = 0x0971F500 (state S+0x3DC, menu cursor S+0x3FC tag 8,
+  list cursor S+0x454 tag 12, categories S+0xB8/S+0x42C, work area S+0xC4 -> W, the same offsets as
+  Customization's Shop). The row word block+0xB48 is garbage here (0x7f3a0b09), so the Shop gate
+  cannot use it.
+- Currency is KP at block+0x2E94, not gil: live 7975; buying 11 Flametongue at 60 KP took it to
+  7315 and the screen showed "TOTAL 60 KP / REMAINING 7915 KP" on a one-unit box. The box, equip
+  question (state 166, Yes/No cursor block+0xBC0 tag 9) and "Gear equipped." note (state 198) are
+  the same states as Customization's Shop. There is no Buy/Sell menu on this screen: the menu
+  cursor stays on row 0 and the shop opens on the list (state 2).
+- Four categories, cycling with L/R: 0 Equipment (weapons and armor: kinds Sword..Heavy Armor),
+  1 Accessories, 2 Summonstones, 3 Skills (4 icons on screen, no text labels; the names are the
+  game's own group words: the help file's label table has Equipment and Accessories, its manual says
+  Summonstones and skills, and the shop's own text calls the list "items"). Category word at
+  S+0xB8, mirrored at S+0x42C; an index past 3 is refused.
+- Stock records: W+0x3264 + 0x3E80*cat, stride 0x14: id u16 at +0, flags byte at +3 (4 =
+  unavailable: summonstones here show SOLD OUT and Cross does nothing; Accessories' incenses are
+  greyed), price u32 at +4, held u8 at +0xC. Live counts 20 / 17 / 4 / 10 rows and the list's
+  last-row word matches them.
+- ROWS: the shown buffer W+0xE72 + 0x12*i (the visible window, (row - top) index) holds NAME-TABLE
+  LINES, not definition keys. Live: Equipment 0x98 Flametongue, Accessories 0x60 Grounded,
+  Summonstones 0x31 Asura, Skills 0x02 Round Chain. The stock record for a row is the one whose
+  item's name line equals that line; the selected item's id is the stock record's id (the qty box
+  S-0x5C +0 confirmed id 0x98 / 0x60 / 0x1c / 0x03 on the four categories).
+- Name and description sources, per category, all live-checked against screenshots:
+  * 0 Equipment: kResGear (defs 0x089D740C, handle 0x09B4E828), name line = def+2; row text from
+    the gear definition (kind byte +0xD via kGearKinds, level +0xE, stats +0x3C.. as Customization)
+    plus the effect line from the message buffer 0x09B48C88 ("Initial Bravery +20%" on Flametongue).
+  * 1 Accessories: kResItem (handle 0x09B49118), name line = def+2; box text from 0x09B48C88.
+  * 2 Summonstones: RES_SUMMONS 0x089D773C -> S+0x14 defines { count at +4, records at +8, 0x58
+    stride: key u16 +0, name line +4, help line +6 }, names handle S+0x18; the help line indexes
+    the help file's table 6 (74 summon lines: Asura 0x31 -> "Will either seal summons, induce a
+    summon, or destroy opponent's Summonstone."). Live: 0x1c Asura line 0x31 help 0x31, 0x0e Ramuh,
+    0x25 Deathgaze, 0x0f Carbuncle. Prices 20/30/40/50, held 1, flags 4.
+  * 3 Skills: records at u32(0x089D738C) (live 0x09ACA19C), stride 0x10: id u16 at +0, word at +0xC
+    = description line << 8 | name line. Names at handle 0x09B4E838 (62 lines), descriptions at
+    handle 0x09B4E848 (29 lines). Live: id 3 Round Chain (2, 2), id 4 Jump Chain (3, 3), id 1
+    Straight Chain (0, 0), id 13 Cure (0x2A, 0x16), id 16 Jump (0x28, 0x14). Screenshot rows and
+    prices (Round Chain 4, Jump Chain 6, Straight Chain 8, Cross Chain 8, Multichain 10, Jump 6,
+    KP Switch 8, Cure 20, Curaga 50) match.
+- Speech: title "Moogle Shop" (the screen's own header); list line "Moogle Shop. Buy, Equipment.
+  Flametongue, 60 KP, held 3. Sword, Equip Level 1. ATK +13. Initial Bravery +20%."; Where Am I
+  mode with count, KP and "L and R change categories."; quantity box "Flametongue. How many would
+  you like? 1. Total 60 KP, 7915 KP left."; equip question; "Gear equipped. Cross to close."
+- THE HELP MANUAL (Start in the field shop; title "Shop", 4 topics: Buying and Selling Items,
+  Trading, The "Etc." Category, Stocking Items) is the same manual block at 0x08B84B4C, with
+  +0x10CC == +0x10A0, +0xEDC = the help file handle (0x099FB5C8), +0xEE0 = 5 (the help file's
+  table 5, 12 lines: 0 "Shop", 1-4 the topics, 5-11 the Rikku pages). Its states are 7 (topic
+  list) and 15 (a page), closed lingering at 5; Customization's manual reads 6 and 14. Its block
+  does not store its handle at MAN_HANDLE 0x08B84B40 (reads 0 while it is open), so ManualView
+  accepts it only when the field shop is up and reads states 7/15 as list/page.
+- SCOPED NEGATIVES: the Sort menu (Triangle, shop state 10: Default / Rank descending / Rank
+  ascending / Basic / Booster / Special / Trade) is not read; it fails closed with "Moogle Shop.
+  This screen isn't read yet." once after the settle (and Where Am I says the same). The character
+  switch header (Square: character, level, set, KP/held) is not read; the switch changes no row
+  announcement. As in Customization's Shop the row is read from the shown window and stock list,
+  not from a selected-id field.
+
+B. HOST TESTS. Field Moogle Shop block (26 checks): arrival, Where Am I, the four categories
+with their name and description sources, the effect line, the next row, quantity box in KP, equip
+question, equipped note, back on the list, refusals (fifth category, shown line with no stock
+row, menu row past Buy, state 10 named once after the settle and not repeated), gates (block
+state 5 and controller state 2 are not the field shop; KP out of range not said), the Help Manual
+(topic list, next topic, page 1, page 2, closing reads the list again) and leaving silently.
+kCh9Art13Def board block (13 checks): entry, the prompts (Imaginary Champion Lv 16 The Rift,
+Delusory Warlock Lv 16 Orphan's Cradle, False Stalwart Lv 28 Crystal World, the Lv 22 party
+piece on 43, Squall assist, chests 5 and 53, Exdeath Lv 25 finish on 36), the signature falling
+through to Scenario 012's kArtLifeDef (disc 12 reads Transient Witch Lv 18 Kefka's Tower) when
+disk 12 has a piece, and the used-piece boundary keeping 013's table with disc 32 used.
+suites: dissidia012 adapter 3827 passed, 0 failed (was 3788); test-strength floor 2761 -> 2789;
+scripts/adapter-tests.sh PASS.

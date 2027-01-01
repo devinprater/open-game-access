@@ -9856,15 +9856,25 @@ static const char* const kGroupManual = "manual";
 static int g_manKey = -1, g_manRow = -1, g_manPage = -1;
 static uint32_t g_manBlock = 0;
 struct ManView { uint32_t tbl, state; int row, rows, page, pages; char header[64], title[128]; };
+static uint32_t FieldShopBlock(void);   // the field Moogle Shop is up (addendum 190)
 // The open manual: false when none is up (or the block fails its checks).
 static bool ManualView(ManView* v)
 {
     uint32_t b = u32(MAN_BLOCK);
     if (!PdmHeap(b) || u32(b + 0x10CCu) != b + 0x10A0u) return false;
     uint32_t h = u32(b + 0xEDCu);
-    if (h != u32(MAN_HANDLE)) return false;
+    // Customization's manual keeps its handle at MAN_HANDLE; the field Moogle Shop opens the same
+    // kind of block with the help file's handle (table 5, the Shop pages) and no copy there.
+    if (h != u32(MAN_HANDLE) && !(h && FieldShopBlock())) return false;
     v->tbl = PakTable(h, u32(b + 0xEE0u));
     v->state = u32(b);
+    // The field Moogle Shop's manual block (the one opened over ctrl state 13) counts its two
+    // states one higher: live 7 is the topic list and 15 a page, where Customization's manual
+    // reads 6 and 14 (closed is state 1).
+    if (h != u32(MAN_HANDLE)) {
+        if (v->state == MAN_LIST + 1u) v->state = MAN_LIST;
+        else if (v->state == MAN_PAGE + 1u) v->state = MAN_PAGE;
+    }
     if (!v->tbl || (v->state != MAN_LIST && v->state != MAN_PAGE)) return false;
     v->rows = (int) g_host->read16(g_host->ctx, b + 0x18u);
     v->row = (int) u32(b + 0x10A4u);
@@ -13995,7 +14005,15 @@ static void LevelFrame(uint32_t b)
 // (0 "Buy", 1 "Sell", 9 "Will you equip this now?", 10 "Gear equipped.", 16 "Accept this
 // trade?") and the question along the bottom its table 1. Measured on the disc 2026-12-20
 // (Chapter 2, Vaan, 1050 gil: a Knife bought, a Power Ring traded).
+// The field's Moogle Shop (addendum 190): ctrl state 13. It is the SAME block and shop object as
+// Customization's Shop (block = CUST_MENU + CUST_BLOCK, arena + 0x80), with the customization
+// state word left at 0, and it is reached from the field's Moogle, not from Customization. Its
+// prices are in KP, held at block + 0x2E94 (Customization's Shop spends gil): live, KP 7975 fell
+// to 7315 when 11 Flametongue were bought at 60 KP. No Buy/Sell menu is shown: the shop opens on
+// the list and its menu cursor stays on row 0; the quantity box, the equip question and the
+// equipped note are the same states as Customization's Shop.
 static const uint32_t SHOP_ROW = 6u, SHOP_OBJ = 0x2C50u, SHOP_STATE = 0x3DCu, SHOP_MENU = 0x3FCu, SHOP_LIST = 0x454u;
+static const uint32_t FIELD_SHOP_STATE = 13u, SHOP_KP = 0x2E94u;
 static const uint32_t SHOP_CAT = 0xB8u, SHOP_CAT2 = 0x42Cu, SHOP_TRADE = 0x4C8u, SHOP_WORK = 0xC4u, SHOP_QTY = 0x5Cu;
 static const uint32_t SHOP_SHOWN = 0xE72u, SHOP_STOCK = 0x3264u, SHOP_STOCK_CAT = 0x3E80u, SHOP_REC = 0x14u;
 static const int SHOP_SHOWN_ROWS = 9, SHOP_MAX = 800, SHOP_CATS = 6;
@@ -14003,7 +14021,7 @@ static const int SHOP_S_MENU = 0, SHOP_S_LIST = 2, SHOP_S_QTY = 390, SHOP_S_EQUI
 static const char* const kShopCats[SHOP_CATS] = { "Weapons", "Hand", "Head", "Body", "Accessories", "Other" };
 struct ShopView {
     uint32_t b, s, w, rec;
-    int state, sell, menu, cat, row, rows, id, held, price, flags, qty, most, yes, gil;
+    int state, sell, menu, cat, row, rows, id, held, price, flags, qty, most, yes, gil, field;
 };
 static int ShopU8(uint32_t a) { return g_host->read8(g_host->ctx, a); }
 static bool ShopCursor(uint32_t c, uint32_t tag, int* row, int* last)
@@ -14012,42 +14030,123 @@ static bool ShopCursor(uint32_t c, uint32_t tag, int* row, int* last)
     *row = (int) u32(c + 4u); *last = (int) u32(c + 0xCu);
     return *row >= 0 && *last >= 0 && *row <= *last;
 }
+// The field Moogle Shop is open: ctrl state 13, with the customization block present and idle.
+static uint32_t FieldShopBlock(void)
+{
+    uint32_t ctrl = u32(FIELD_CTRL_HOLDER);
+    if (ctrl < 0x08800000u || ctrl >= 0x0A000000u || u32(ctrl + CTRL_STATE_OFF) != FIELD_SHOP_STATE) return 0;
+    uint32_t m = u32(CUST_MENU);
+    if (!PdmHeap(m)) return 0;
+    uint32_t b = u32(m + CUST_BLOCK);
+    if (!PdmHeap(b) || b != u32(CUST_ARENA) + 0x80u || u32(b + CUST_STATE) != 0u) return 0;
+    return b;
+}
+static const char* ShopCur(const ShopView& v) { return v.field ? "KP" : "gil"; }
+static const int FIELD_SHOP_CATS = 4;
+static const char* const kFieldShopCats[FIELD_SHOP_CATS] = { "Equipment", "Accessories", "Summonstones", "Skills" };
+static const uint32_t SKILL_RECORDS = 0x089D738Cu, SKILL_NAME_HANDLE = 0x09B4E838u, SKILL_DESC_HANDLE = 0x09B4E848u;
+// A field Moogle Shop item's name line, and where it has one its description line, by category:
+// gear and item definitions carry the name line at +2; a summonstone definition carries its name
+// line at +4 and its help line (the help file's table 6) at +6; a skill's definition record
+// (16 bytes, the item id at +0) has the name line in the low byte and the description line in the
+// high byte of the word at +0xC. Live: skill id 3 -> Round Chain (line 2, desc 2), summon id
+// 0x1c -> Asura (line 0x31, help 0x31), item id 0x60 -> Grounded (line 0x60), gear id 0x98 ->
+// Flametongue (line 0x98).
+static bool FieldItemLine(const ShopView& v, int id, int* line, int* desc)
+{
+    *line = -1; if (desc) *desc = -1;
+    if (id < 0) return false;
+    if (v.cat == 2) {
+        uint32_t s = u32(RES_SUMMONS);
+        if (!PdmHeap(s)) return false;
+        uint32_t t = u32(s + 0x14u), cnt = RamPtr(t) ? u32(t + 4u) : 0u;
+        if (cnt > 1024u) return false;
+        for (uint32_t i = 0; i < cnt; i++) {
+            uint32_t d = t + 8u + 0x58u * i;
+            if ((int) g_host->read16(g_host->ctx, d) == id) {
+                *line = (int) g_host->read16(g_host->ctx, d + 4u);
+                if (desc) *desc = (int) g_host->read16(g_host->ctx, d + 6u);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (v.cat == 3) {
+        uint32_t r = u32(SKILL_RECORDS);
+        if (!PdmHeap(r)) return false;
+        for (int i = 0; i < 64; i++, r += 0x10u) {
+            if ((int) g_host->read16(g_host->ctx, r) == id) {
+                uint32_t w = g_host->read16(g_host->ctx, r + 0xCu);
+                *line = (int) (w & 0xFFu);
+                if (desc) *desc = (int) ((w >> 8) & 0xFFu);
+                return true;
+            }
+        }
+        return false;
+    }
+    if (v.cat == 0 || v.cat == 1) {
+        uint32_t d = ResDef(v.cat == 0 ? kResGear : kResItem, id);
+        if (!d) return false;
+        *line = (int) s16(d + 2u);
+        return true;
+    }
+    return false;
+}
 static bool ShopNow(uint32_t b, ShopView& v)
 {
-    if (u32(b + CUST_PART_ROW) != SHOP_ROW) return false;   // the block's state is 7 here (CustNow)
+    // Customization's Shop: the block is on its level state with the Shop's row. The field Moogle
+    // Shop: the customization block is idle and the field's shop screen is up.
+    bool cust = u32(b + CUST_PART_ROW) == SHOP_ROW && u32(b + CUST_STATE) == CUST_LEVEL;
+    bool field = FieldShopBlock() != 0 && b == FieldShopBlock();
+    if (!cust && !field) return false;
     uint32_t s = u32(b + SHOP_OBJ);
     if (!PdmHeap(s)) return false;
     int last;
-    v.b = b; v.s = s; v.w = 0; v.rec = 0;
+    v.b = b; v.s = s; v.w = 0; v.rec = 0; v.field = field ? 1 : 0;
     v.state = (int) u32(s + SHOP_STATE);
     if (!ShopCursor(s + SHOP_MENU, 8u, &v.menu, &last) || last != 1) return false;
+    if (field && v.menu != 0) return false;   // only Buy is measured on the field shop
     v.sell = v.menu;
     v.cat = v.row = v.rows = v.id = v.held = v.price = v.flags = v.qty = v.most = v.yes = -1;
-    v.gil = (int) u32(GIL_A);   // the shop updates the first copy only, so the pair disagrees here
-    if (u32(GIL_A) > 99999999u) v.gil = -1;
+    v.gil = field ? (int) u32(b + SHOP_KP) : (int) u32(GIL_A);   // Customization updates the first copy only, so the pair disagrees here
+    if ((uint32_t) v.gil > 99999999u) v.gil = -1;
     if (v.state == SHOP_S_MENU) return true;
     if (v.state != SHOP_S_LIST && v.state != SHOP_S_QTY && v.state != SHOP_S_EQUIP && v.state != SHOP_S_EQUIPPED && v.state != SHOP_S_TRADE) return false;
     uint32_t w = u32(s + SHOP_WORK) - 4u, c = s + SHOP_LIST;
     if (!PdmHeap(w) || u32(s + SHOP_WORK + 4u) != w + 0x404u || u32(s + SHOP_WORK + 8u) != w + 0x884u) return false;
     v.w = w;
     v.cat = (int) u32(s + SHOP_CAT);
-    if (v.cat < 0 || v.cat >= SHOP_CATS || u32(s + SHOP_CAT2) != (uint32_t) v.cat) return false;
+    if (v.cat < 0 || v.cat >= (field ? FIELD_SHOP_CATS : SHOP_CATS) || u32(s + SHOP_CAT2) != (uint32_t) v.cat) return false;
     int top = (int) u32(c + 0x10u);
     if (!ShopCursor(c, 12u, &v.row, &last) || last >= SHOP_MAX || top < 0 || top > v.row || v.row - top >= SHOP_SHOWN_ROWS) return false;
-    v.id = (int) g_host->read16(g_host->ctx, w + SHOP_SHOWN + 0x12u * (uint32_t) (v.row - top));
-    if (v.id == 0xFFFF) {   // an empty category: one row, nothing on it
+    int shownId = (int) g_host->read16(g_host->ctx, w + SHOP_SHOWN + 0x12u * (uint32_t) (v.row - top));
+    if (shownId == 0xFFFF) {   // an empty category: one row, nothing on it
         if (v.row != 0 || last != 0 || v.state != SHOP_S_LIST) return false;
         v.rows = 0; v.id = -1;
         return true;
     }
     v.rows = last + 1;
     uint32_t r = w + SHOP_STOCK + SHOP_STOCK_CAT * (uint32_t) v.cat;
-    for (int i = 0; i < SHOP_MAX && !v.rec; i++, r += SHOP_REC) {
-        int id = (int) g_host->read16(g_host->ctx, r);
-        if (id == 0x7FFF) break;
-        if (id == v.id) v.rec = r;
+    if (!field) {
+        v.id = shownId;
+        for (int i = 0; i < SHOP_MAX && !v.rec; i++, r += SHOP_REC) {
+            int id = (int) g_host->read16(g_host->ctx, r);
+            if (id == 0x7FFF) break;
+            if (id == v.id) v.rec = r;
+        }
+        if (!v.rec) return false;
+    } else {
+        // The field shop's shown list holds name-table lines (addendum 190): the row is the stock
+        // record whose item has that name line.
+        for (int i = 0; i < SHOP_MAX && !v.rec; i++, r += SHOP_REC) {
+            int id = (int) g_host->read16(g_host->ctx, r);
+            if (id == 0x7FFF) break;
+            int nl = -1;
+            if (!FieldItemLine(v, id, &nl, nullptr) || nl != shownId) continue;
+            v.rec = r; v.id = id;
+        }
+        if (!v.rec) return false;
     }
-    if (!v.rec) return false;
     v.flags = ShopU8(v.rec + 3u);
     v.price = (int) u32(v.rec + 4u);
     v.held = ShopU8(v.rec + 0xCu);
@@ -14069,6 +14168,19 @@ static bool ShopWord(const ShopView& v, uint32_t t, int line, char* out, size_t 
 static bool ShopName(const ShopView& v, int id, char* out, size_t cap)
 {
     size_t n = 0;
+    if (v.field) {
+        int line = -1;
+        if (!FieldItemLine(v, id, &line, nullptr) || line < 0) return false;
+        bool ok;
+        if (v.cat == 2) {
+            uint32_t s = u32(RES_SUMMONS);
+            ok = PdmHeap(s) && ResPlain(s + 0x18u, line, out, &n, cap);
+        } else if (v.cat == 3) ok = ResPlain(SKILL_NAME_HANDLE, line, out, &n, cap);
+        else ok = ResPlain(v.cat == 0 ? kResGear.handle : kResItem.handle, line, out, &n, cap);
+        if (!ok) return false;
+        out[n < cap ? n : cap - 1] = 0;
+        return true;
+    }
     if (v.cat == 5 || !ResNamed(v.cat == 4 ? kResItem : kResGear, id, out, &n, cap)) return false;
     out[n < cap ? n : cap - 1] = 0;
     return true;
@@ -14091,15 +14203,22 @@ static void ShopStats(uint32_t d, char* out, size_t cap)
 static void ShopAcc(char* out, size_t cap)
 {
     size_t n = 0;
+    bool breakPending = false;
     out[0] = 0;
     for (uint32_t k = 0; k < ACC_TEXT_UNITS; k++) {
         uint32_t ch = g_host->read16(g_host->ctx, ACC_TEXT + 2u * k);
         if (!ch) break;
         if (ch == 0x10u) { k += 2; continue; }
         if (ch == 0x11u || ch == 0x1Eu) { k += 1; continue; }
+        if (ch == 0x1Bu) { breakPending = true; continue; }   // the text block ends here
         if (ch == '\n') {
             while (n && out[n - 1] == ' ') n--;
-            if (n && !strchr(".!?:", out[n - 1]) && n + 2 < cap) { out[n++] = '.'; out[n++] = ' '; }
+            // A bare newline is a wrapped line inside the box ("on the / ground"); a 0x1B before it
+            // ends the section and starts a new sentence.
+            if (n && (breakPending || strchr(".!?:", out[n - 1]))) {
+                if (!strchr(".!?:", out[n - 1]) && n + 2 < cap) { out[n++] = '.'; out[n++] = ' '; }
+            } else if (n && out[n - 1] != ' ' && n + 1 < cap) out[n++] = ' ';
+            breakPending = false;
             continue;
         }
         if ((ch == '+' || ch == '-') && n && n + 1 < cap && isalpha((unsigned char) out[n - 1])) out[n++] = ' ';   // "Damage+3%"
@@ -14135,13 +14254,21 @@ static bool ShopRowLine(const ShopView& v, bool desc, bool where, char* out, siz
     if (!ShopName(v, v.id, name, sizeof name)) return false;
     bool trade = !v.sell && (v.flags & 8);
     if (trade) { char t[200]; ShopTrade(v, t, sizeof t); snprintf(price, sizeof price, "trade %s", t); }
-    else snprintf(price, sizeof price, "%d gil", v.price);
-    if (!v.sell && (v.flags & 4)) snprintf(note, sizeof note, v.gil >= 0 && v.price > v.gil ? ", not enough gil" : trade ? ", not enough to trade" : ", unavailable");
+    else snprintf(price, sizeof price, "%d %s", v.price, ShopCur(v));
+    if (!v.sell && (v.flags & 4)) snprintf(note, sizeof note, v.gil >= 0 && v.price > v.gil ? ", not enough %s" : trade ? ", not enough to trade" : ", unavailable", ShopCur(v));
     if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
     snprintf(out, cap, "%s, %s, held %d%s%s", name, price, v.held, note, pos);
     if (!desc) return true;
-    if (v.cat == 4) ShopAcc(info, sizeof info);
-    else {
+    if (v.field ? v.cat == 1 : v.cat == 4) ShopAcc(info, sizeof info);
+    else if (v.field && v.cat == 3) {
+        int nl = -1, dl = -1;
+        size_t n = 0;
+        if (FieldItemLine(v, v.id, &nl, &dl) && dl >= 0 && ResPlain(SKILL_DESC_HANDLE, dl, info, &n, sizeof info)) { info[n < sizeof info ? n : sizeof info - 1] = 0; }
+    } else if (v.field && v.cat == 2) {
+        int nl = -1, dl = -1;
+        size_t shown;
+        if (FieldItemLine(v, v.id, &nl, &dl) && dl >= 0) MsgLine(PakTable(u32(v.b + CUST_HELP_FILE), 6u), dl, info, sizeof info, &shown);
+    } else {
         uint32_t d = ResDef(kResGear, v.id);
         char kind[64] = "", lvl[64], stats[128];
         int k = ShopU8(d + 0xDu), level = ShopU8(d + 0xEu);
@@ -14150,6 +14277,11 @@ static bool ShopRowLine(const ShopView& v, bool desc, bool where, char* out, siz
         snprintf(info, sizeof info, "%s%s%s %d", kind, kind[0] ? ", " : "", lvl, level);
         ShopStats(d, stats, sizeof stats);
         AddSentence(info, sizeof info, stats);
+        if (v.field && v.cat == 0) {
+            char fx[400];
+            ShopAcc(fx, sizeof fx);
+            AddSentence(info, sizeof info, fx);
+        }
     }
     AddSentence(out, cap, info);
     return true;
@@ -14157,31 +14289,34 @@ static bool ShopRowLine(const ShopView& v, bool desc, bool where, char* out, siz
 static void ShopTotal(const ShopView& v, char* out, size_t cap)
 {
     int total = v.qty * v.price;
-    if (v.gil < 0) snprintf(out, cap, "%d. Total %d gil.", v.qty, total);
-    else if (v.sell) snprintf(out, cap, "%d. Total %d gil, %d gil after.", v.qty, total, v.gil + total);
-    else snprintf(out, cap, "%d. Total %d gil, %d gil left.", v.qty, total, v.gil - total);
+    const char* cur = ShopCur(v);
+    if (v.gil < 0) snprintf(out, cap, "%d. Total %d %s.", v.qty, total, cur);
+    else if (v.sell) snprintf(out, cap, "%d. Total %d %s, %d %s after.", v.qty, total, cur, v.gil + total, cur);
+    else snprintf(out, cap, "%d. Total %d %s, %d %s left.", v.qty, total, cur, v.gil - total, cur);
 }
 // mode 0 a change, 1 arriving at the state, 2 Where Am I.
 static bool ShopLine(const ShopView& v, int mode, bool fromBox, char* out, size_t cap)
 {
     char word[160], help[320], row[1000], head[200] = "";
+    const char* title = v.field ? "Moogle Shop" : "Customization, Shop";   // the field shop's own on-screen title
+    const char* catn = v.field ? kFieldShopCats[v.cat] : kShopCats[v.cat];
     if (v.state == SHOP_S_MENU) {
         if (!ShopWord(v, 2u, v.menu, word, sizeof word)) return false;
         CustHelpText(v.b, help, sizeof help);
-        if (mode == 2) snprintf(head, sizeof head, "Customization, Shop: ");
-        else if (mode == 1 && !fromBox) snprintf(head, sizeof head, "Shop. ");
+        if (mode == 2) snprintf(head, sizeof head, "%s: ", title);
+        else if (mode == 1 && !fromBox) snprintf(head, sizeof head, "%s. ", v.field ? "Moogle Shop" : "Shop");
         snprintf(out, cap, "%s%s%s", head, word, mode == 2 ? (v.menu ? ", 2 of 2" : ", 1 of 2") : "");
         AddSentence(out, cap, help);
-        if (mode == 2 && v.gil >= 0) { snprintf(word, sizeof word, "%d gil.", v.gil); AddSentence(out, cap, word); }
+        if (mode == 2 && v.gil >= 0) { snprintf(word, sizeof word, "%d %s.", v.gil, ShopCur(v)); AddSentence(out, cap, word); }
         return true;
     }
     if (v.state == SHOP_S_LIST) {
         if (!ShopWord(v, 2u, v.sell, word, sizeof word)) snprintf(word, sizeof word, v.sell ? "Sell" : "Buy");
         if (!ShopRowLine(v, !fromBox, mode == 2, row, sizeof row)) return false;
-        if (mode == 2) snprintf(out, cap, "Customization, Shop, %s, %s: %s", word, kShopCats[v.cat], row);
-        else if (mode == 1 && !fromBox) snprintf(out, cap, "%s, %s. %s", word, kShopCats[v.cat], row);
+        if (mode == 2) snprintf(out, cap, "%s, %s, %s: %s", title, word, catn, row);
+        else if (mode == 1 && !fromBox) snprintf(out, cap, "%s%s, %s. %s", v.field ? "Moogle Shop. " : "", word, catn, row);
         else snprintf(out, cap, "%s", row);
-        if ((mode == 2 || fromBox) && v.gil >= 0) { snprintf(word, sizeof word, "%d gil.", v.gil); AddSentence(out, cap, word); }
+        if ((mode == 2 || fromBox) && v.gil >= 0) { snprintf(word, sizeof word, "%d %s.", v.gil, ShopCur(v)); AddSentence(out, cap, word); }
         if (mode == 2) AddSentence(out, cap, "L and R change categories.");
         return true;
     }
@@ -14244,7 +14379,7 @@ static void ShopFrame(uint32_t b)
     if (v.state == SHOP_S_LIST && g_shopState == SHOP_S_LIST && v.cat != g_shopCat) {
         char row[1000];
         if (!ShopRowLine(v, true, false, row, sizeof row)) return;
-        snprintf(line, sizeof line, "%s. %s", kShopCats[v.cat], row);
+        snprintf(line, sizeof line, "%s. %s", v.field ? kFieldShopCats[v.cat] : kShopCats[v.cat], row);
         SayGrouped(line, kGroupCust, oga::Priority::Normal);
     } else if (ShopLine(v, mode, fromBox, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     else return;   // not said: the next state is weighed against the last one said
@@ -14252,9 +14387,16 @@ static void ShopFrame(uint32_t b)
 }
 static bool SayCust(bool where, oga::Priority pri)
 {
+    char line[1200];
+    uint32_t fb = FieldShopBlock();
+    if (fb) {   // the field Moogle Shop (addendum 190)
+        ShopView sv;
+        if (ShopNow(fb, sv) && ShopLine(sv, where ? 2 : 1, false, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
+        SayGrouped("Moogle Shop. This screen isn't read yet.", kGroupCust, pri);
+        return true;
+    }
     uint32_t b;
     int row = -1, k = CustNow(&b, &row);
-    char line[1200];
     if (k == 1 && CustIntroLine(b, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
     CmView m;
     if (k == 6 && CmNow(b, m) && CmLine(b, m, where ? 2 : 1, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
@@ -14303,8 +14445,36 @@ static int g_custReal = 0;          // the kind of screen inside a part last rea
 static int g_custPiece = -1;        // the piece on Equipment's row, so a change on the same row is read
 static int g_custKey = -1, g_custPend = 0, g_custHelp0 = -1, g_custArrive = 1, g_custLastHelp = -1, g_custKind = 0;
 static bool g_custSpoke = false;   // a line inside this visit to a part was spoken
+static const int FIELD_SHOP_REFUSE = 120;
+static int g_fshopWait = 0;        // frames the field Moogle Shop has been up without being read
+static bool g_fshopTold = false;   // its "not read yet" line was spoken on this visit
+static bool g_fshopManual = false; // the field shop's Help Manual was open over it
+static int g_fshopManWait = 0;     // frames since the field shop's manual could not be read
 static void CustFrame(void)
 {
+    uint32_t fb = FieldShopBlock();
+    if (fb) {   // the field Moogle Shop (addendum 190): no customization screen is up
+        // The Shop manual (the block at MAN_BLOCK with the help file's handle) can be over the
+        // shop: don't read shop frames under it, and read the list again when it closes. A topic
+        // opening passes through unreadable states for a frame or two, so only a run of frames
+        // without the manual counts as closing it.
+        ManView mv;
+        if (ManualView(&mv)) { g_fshopManual = true; g_fshopManWait = 0; g_shopKey = -2; return; }
+        if (g_fshopManual) {
+            if (g_fshopManWait < 15) { g_fshopManWait++; g_shopKey = -2; return; }
+            g_fshopManual = false; g_fshopManWait = 0; ShopReset();   // back on the list: said again
+        }
+        ShopView sv;
+        if (ShopNow(fb, sv)) { g_fshopWait = 0; g_fshopTold = false; ShopFrame(fb); }
+        // The shop passes through a closing state (386) for a few frames after a box; a screen that
+        // still cannot be read after two seconds is named once rather than left silent.
+        else if (++g_fshopWait >= FIELD_SHOP_REFUSE && !g_fshopTold) {
+            g_fshopTold = true; g_shopKey = -2;
+            SayGrouped("Moogle Shop. This screen isn't read yet.", kGroupCust, oga::Priority::Normal);
+        }
+        return;
+    }
+    g_fshopWait = 0; g_fshopTold = false;
     uint32_t b;
     int row = -1, k = CustNow(&b, &row);
     if (k == 4) {
@@ -14434,7 +14604,7 @@ static void CustFrame(void)
     if (k == 2 && CustRowLine(b, row, false, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
     if (k == 3 && CustViewLine(v, 0, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
 }
-static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; g_bnKey = -1; g_cmKey = -1; memset(g_custNames, 0, sizeof g_custNames); }
+static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; g_bnKey = -1; g_cmKey = -1; g_fshopWait = 0; g_fshopTold = false; g_fshopManual = false; g_fshopManWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
 
 static bool SayBattleStatus(void)
 {
@@ -15690,6 +15860,9 @@ const Adapter kDissidia012 = {
     "discs on the Epilogue gateway boards are named live from the game's pak (the assist is random per entry). "
     "Customization reads its banners, list, Abilities' slots and lists, Equipment and "
     "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
+    "the field Moogle Shop (ctrl state 13) reads its four categories (Equipment, Accessories, Summonstones, "
+    "Skills) with KP prices, the gear effect and accessory box text, the summonstone and skill descriptions, "
+    "the quantity and equip boxes and its own Help Manual; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
     "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
@@ -15704,8 +15877,8 @@ const Adapter kDissidia012 = {
     "(Hazard Raid) sets the smash hit bit at 3 to 5 units but the break is refused by the attack's "
     "entity check on this save; the walk to Gateway of Artificial Life ran with the break words restored "
     "and the chapter ending played on the completed-save replay without a clear card read; the field "
-    "Moogle Shop screen (ctrl state 13, the same shop object as "
-    "Customization's Shop with its menu, list and categories live) is not read; "
+    "Moogle Shop's Sort menu (Triangle, shop state 10) and the character switch header (Square) are not "
+    "read (the Sort menu is named as not read yet and the switch changes no row read); "
     "the object set spot 127 of the field's object-set table was found "
     "to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
     "gateway boards, ending and clear card (its clear state past the selection card was not inspected); the Epilogue's "
