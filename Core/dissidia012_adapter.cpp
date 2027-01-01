@@ -271,9 +271,13 @@ static bool KeepPrompt(void)
 // screenshot "Proceed with these settings?" YES / NO). Requiring 8 there kept it silent.
 // prompt: the screen's question, spoken before the row on arrival and on Where Am I.
 struct SetupScreen { uint32_t id, tag, maxIdx; int n; const char* rows[7]; const char* prompt; };
-static const SetupScreen kSetup[5] = {
+static const char* const kPlanRows[5] = { "Casual", "Average", "Hardcore", "Grind-lover", "Treasure Hunter" };
+static const SetupScreen kSetup[6] = {
     // Questions read from the setup module's own string table (UTF-16, 2026-12-01).
+    // Play Plan has five values on the Data Config save (max 4, measured live 2027-01-01:
+    // cursor 3 read "Grind-lover" on the disc); the 3-row form stays for the shorter boot list.
     { 10, 8, 2, 3, { "Casual", "Average", "Hardcore" }, "What sort of gamer are you?" },
+    { 10, 8, 4, 5, { "Casual", "Average", "Hardcore", "Grind-lover", "Treasure Hunter" }, "What sort of gamer are you?" },
     { 12, 8, 6, 7, { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" }, "Which day of the week do you play the most?" },
     { 14, 8, 1, 2, { "Action-style", "RPG Mode" }, "Which battle style will you use?" },
     { 16, 8, 2, 3, { "Standard", "Strong", "Moderate" }, "Select difficulty of opponents in Story Mode." },
@@ -393,10 +397,10 @@ static void DcfgRow(int i, char* out, size_t cap)
     const char* v = nullptr;
     switch (i) {
     case 0: if (NameTextAt(DCFG_NAME, name, sizeof name) && name[0]) v = name; break;
-    case 1: v = DcfgPick(DCFG_PLAN, kSetup[0].rows, 3); break;
-    case 2: { uint32_t d = u32(DCFG_BONUS); if (d < 7) v = kSetup[1].rows[(d + 6) % 7]; break; }   // rows run Mon to Sun
-    case 3: v = DcfgPick(DCFG_STYLE, kSetup[2].rows, 2); break;
-    case 4: v = DcfgPick(DCFG_STORY, kSetup[3].rows, 3); break;
+    case 1: v = DcfgPick(DCFG_PLAN, kPlanRows, 5); break;
+    case 2: { uint32_t d = u32(DCFG_BONUS); if (d < 7) v = kSetup[2].rows[(d + 6) % 7]; break; }   // rows run Mon to Sun
+    case 3: v = DcfgPick(DCFG_STYLE, kSetup[3].rows, 2); break;
+    case 4: v = DcfgPick(DCFG_STORY, kSetup[4].rows, 3); break;
     default: break;
     }
     if (v) snprintf(out, cap, "%s: %s", kDcfgRows[i], v);
@@ -11206,8 +11210,26 @@ struct FcView {
     int val = -1, count = 0;   // the row's value and how many it has
     bool party = false;     // the ghost is a party
     char value[128] = "";   // the row's value as drawn
+    int glevel = -1;        // the ghost panel's Level, Rank and Behavior (see FcPanel)
+    char grank[32] = "";
+    char gbeh[32] = "";
 };
+// The ghost panel under the Rules row ("Ghost  Level : 100  Rank : SSS  Behavior : Valiant",
+// live 2027-01-01). FUN_08a1a100 builds it from a 0x38-byte record per ghost member at
+// *(*(0x08A23FF0) + 0x154) + 0x652C + 0x38 * slot: +0xF8 the character id, +0xFC the level,
+// +0xFE the rank id and +0x100 the behavior id. A lone ghost uses slot 0; a party ghost uses
+// the Character row's value (slot 0 The Emperor, slot 4 Prishe on Main 1). The rank and
+// behavior ids index two u16 line tables in the menu overlay, 0x08A23AA4 (11 ranks: SSS, SS,
+// S, A..H) and 0x08A23ABA (6 behaviors: Vicious, Tactician, Valiant, Cautious, Survivor,
+// Calm), whose lines are table 1 of the screen's pak. The record's character must be the one
+// the Character row names, or the panel stays silent.
+static const uint32_t FC_PANEL_HOLD = 0x08A23FF0u, FC_PANEL_PTR = 0x154u;
+static const uint32_t FC_PANEL_ARRAY = 0x652Cu, FC_PANEL_STRIDE = 0x38u, FC_PANEL_SLOTS = 5u;
+static const uint32_t FC_PANEL_CHAR = 0xF8u, FC_PANEL_LEVEL = 0xFCu, FC_PANEL_RANK = 0xFEu, FC_PANEL_BEH = 0x100u;
+static const uint32_t FC_RANK_TABLE = 0x08A23AA4u, FC_BEH_TABLE = 0x08A23ABAu;
+static const uint32_t FC_RANK_MAX = 10u, FC_BEH_MAX = 5u;
 static FcView g_fc;
+static void FcPanel(FcView* v, uint32_t f);
 static bool g_fcBack = false;   // the keyboard went down: say the message with the row
 
 static uint32_t FcObj(void)
@@ -11264,6 +11286,56 @@ static void FcPartyName(uint32_t pak, int c, char* out, size_t cap)
     if (g_host->read16(g_host->ctx, rec) != 0 && !NameTextAt(rec + PTY_NAME, out, cap, PTY_NAME_MAX - 1)) out[0] = 0;
     if (!out[0]) FcLine(pak, FC_T_PARTY, FC_PARTY_A + c, out, cap);
 }
+// The ghost panel's Level, Rank and Behavior for the selected Character row (see the constants
+// above). Every field is cleared unless the whole chain reads and the record names the same
+// character the Character row does.
+static void FcPanel(FcView* v, uint32_t f)
+{
+    v->glevel = -1; v->grank[0] = 0; v->gbeh[0] = 0;
+    if (!g_host || !v->pak) return;
+    uint32_t card = FcCard();
+    if (!card) return;
+    uint32_t slot = 0, want = 0;
+    if (v->party) {
+        int c = s16(card + FC_PARTY);
+        if (c < 0 || c > 4) return;
+        uint32_t rec = u32(QB_SAVE) + PTY_SAVE_PARTIES + PTY_PARTY_SIZE * (uint32_t) c;
+        uint32_t members = PtyMembers(rec);
+        slot = u32(f + FC_VALUES + 8u * FC_ROW_CHAR);
+        if (slot >= members) return;
+        want = PtyMemberId(rec, slot);
+    } else {
+        want = g_host->read8(g_host->ctx, card + FC_CHAR);
+    }
+    uint32_t hold = u32(FC_PANEL_HOLD);
+    if (!RamPtr(hold) || slot >= FC_PANEL_SLOTS) return;
+    uint32_t base = u32(hold + FC_PANEL_PTR);
+    if (!PdmHeap(base)) return;
+    uint32_t rec = base + FC_PANEL_ARRAY + FC_PANEL_STRIDE * slot;
+    if (!PdmHeap(rec)) return;
+    if ((uint32_t) g_host->read16(g_host->ctx, rec + FC_PANEL_CHAR) != want) return;
+    uint32_t lvl = g_host->read16(g_host->ctx, rec + FC_PANEL_LEVEL);
+    if (lvl <= 999u) v->glevel = (int) lvl;
+    if (RamPtr(FC_RANK_TABLE)) {
+        uint32_t rid = g_host->read16(g_host->ctx, rec + FC_PANEL_RANK);
+        if (rid <= FC_RANK_MAX) FcLine(v->pak, FC_T_LINES, (int) g_host->read16(g_host->ctx, FC_RANK_TABLE + 2u * rid), v->grank, sizeof v->grank);
+    }
+    if (RamPtr(FC_BEH_TABLE)) {
+        uint32_t bid = g_host->read16(g_host->ctx, rec + FC_PANEL_BEH);
+        if (bid <= FC_BEH_MAX) FcLine(v->pak, FC_T_LINES, (int) g_host->read16(g_host->ctx, FC_BEH_TABLE + 2u * bid), v->gbeh, sizeof v->gbeh);
+    }
+}
+// "Level 100, Rank SSS, Behavior Valiant."; "" when none of the three could be read.
+static void FcPanelLine(const FcView& v, char* out, size_t cap)
+{
+    out[0] = 0;
+    char s[160];
+    if (v.glevel >= 0) snprintf(s, sizeof s, "Level %d", v.glevel);
+    else s[0] = 0;
+    if (v.grank[0]) snprintf(s + strlen(s), sizeof s - strlen(s), "%sRank %s", s[0] ? ", " : "", v.grank);
+    if (v.gbeh[0]) snprintf(s + strlen(s), sizeof s - strlen(s), "%sBehavior %s", s[0] ? ", " : "", v.gbeh);
+    if (s[0]) snprintf(out, cap, "%s.", s);
+}
 static bool FcRead(FcView* v)
 {
     *v = FcView();
@@ -11276,6 +11348,7 @@ static bool FcRead(FcView* v)
     v->row = (int) u32(f + FC_ROWS + 4u);
     uint32_t card = FcCard();
     v->party = u32(f + FC_VALUES + 8u * FC_ROW_GHOST) != 0;
+    FcPanel(v, f);
     if (v->row == FC_ROW_MSG) return true;
     uint32_t val = u32(f + FC_VALUES + 8u * (uint32_t) v->row), count = u32(f + FC_VALUES + 8u * (uint32_t) v->row + 4u);
     if (count == 0 || count > 999u || val >= count) return true;
@@ -11354,8 +11427,10 @@ static bool FcFrame(void)
     FcView v;
     if (!FcRead(&v)) { g_fc = v; g_fcBack = false; return false; }
     if (v.kbd) { if (!g_fc.kbd) g_fcBack = true; g_fc = v; return true; }   // the keyboard reader speaks
-    char line[1024], s[512];
+    char line[1024], s[512], pl[128];
     line[0] = 0;
+    FcPanelLine(v, pl, sizeof pl);
+    bool panelChanged = v.glevel != g_fc.glevel || strcmp(v.grank, g_fc.grank) != 0 || strcmp(v.gbeh, g_fc.gbeh) != 0;
     if (!g_fc.up) {
         snprintf(line, sizeof line, "Friend Card Settings.");
         FcRow(v, s, sizeof s); QbAdd(line, sizeof line, s);
@@ -11371,6 +11446,7 @@ static bool FcFrame(void)
     } else if (v.val != g_fc.val || v.count != g_fc.count || strcmp(v.value, g_fc.value) != 0) {
         FcValue(v, line, sizeof line);
     }
+    if (panelChanged && pl[0]) QbAdd(line, sizeof line, pl);
     g_fcBack = false;
     g_fc = v;
     if (line[0]) SayLine(line, oga::Priority::Normal);
@@ -11382,7 +11458,7 @@ static bool SayFc(oga::Priority pri)
 {
     FcView v;
     if (!FcRead(&v) || v.kbd) return false;
-    char line[1400], s[512], m[NAME_TEXT_MAX];
+    char line[1400], s[512], m[NAME_TEXT_MAX], pl[128];
     snprintf(line, sizeof line, "Friend Card Settings.");
     uint32_t card = FcCard();
     if (card && NameTextAt(card + FC_NAME, m, sizeof m) && m[0]) { snprintf(s, sizeof s, "%s's card.", m); QbAdd(line, sizeof line, s); }
@@ -11390,6 +11466,8 @@ static bool SayFc(oga::Priority pri)
     if (m[0]) { snprintf(s, sizeof s, "Message: %s", m); PtyStop(s, sizeof s); QbAdd(line, sizeof line, s); }
     FcRow(v, s, sizeof s); QbAdd(line, sizeof line, s);
     FcHelp(v, s, sizeof s); QbAdd(line, sizeof line, s);
+    FcPanelLine(v, pl, sizeof pl);
+    if (pl[0]) QbAdd(line, sizeof line, pl);
     QbAdd(line, sizeof line, "Square: Export.");
     SayLine(line, pri);
     return true;
@@ -16086,7 +16164,7 @@ const Adapter kDissidia012 = {
     "Menus: title, setup, the nickname keyboard (Latin), Subtitle Language and the Prologus transfer, "
     "the start menu with its help lines and submenus, Save and Quit, the Load screen and firmware message "
     "boxes, all 26 Options rows with their defaults box and Battle Tutorial pages, Data Management's Save "
-    "and Delete screens, Data Config and its Party Settings, Friend Card Settings, Original Rules and rule "
+    "and Delete screens, Data Config (its eight rows and their values, Play Plan's five values included) and its Party Settings, Friend Card Settings (with its ghost panel's Level, Rank and Behavior), Original Rules and rule "
     "editor, the Help Manual, the start menu's notices and manual and the pause menus; Customization "
     "(banners, list, Abilities' slots and lists, Equipment and Accessories' slots, item lists and sorts, "
     "Assist, Adjust Level, Summons' first list, the Shop) and the PP Catalog; Story Mode (scenario select, "

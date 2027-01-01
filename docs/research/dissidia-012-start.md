@@ -25722,3 +25722,183 @@ t_c9_pad_near.state (spot 86, at the pad, teleport map open, battle step 25),
 t_c9_step_apply.state (same, map closed, step reset). Probe scripts: ~/d12s/probe_pad.py,
 probe_pad2.py, probe_pint.py, probe_row.py, probe_walk83.py, probe_bp.py, probe_step2.py,
 d12ghidra scripts D12DecompAt/D12Xref/D12Asm, reports ~/evex-*.txt in the WSL home.
+
+## Addendum 198 — System menus live verification: Play Plan's five values and the Friend Card ghost panel fixed; save, load, Options, Data Config, manual and story select re-walked (live 2027-01-01, t_4895c7ae)
+
+A. TWO READER GAPS FOUND AND FIXED.
+
+1. Play Plan has FIVE values, not three. On the 100% save Data Config's Play Plan row
+read value 3 and the reader said "Play Plan." with no value; opening the picker
+(screen id 10, tag 8) read max 4, cursor 3, while the setup table required max 2 and
+three rows, so the picker itself was silent after its row. Live on the disc
+(2027-01-01): the five buttons read Casual, Average, Hardcore, Grind-lover, Treasure
+Hunter (screenshot of the picker); the list then read "Play Plan: Grind-lover." and
+"Treasure Hunter", and the picker spoke "What sort of gamer are you? Grind-lover" on
+arrival, Up "Grind-lover", Down "Treasure Hunter" (the picker moves vertically on
+Up/Down; Right/Left do nothing). Reader: kPlanRows[5] for the list and a second
+SetupScreen entry {10, 8, max 4, 5 rows} beside the 3-row form; the later entries
+shifted to kSetup[2..4] for Bonus Day, Battle Mode and Story Mode.
+
+2. The Friend Card Settings ghost panel was silent. Its bar reads
+"Ghost  Level : 100  Rank : SSS  Behavior : Valiant" (lone ghost) or
+"My Party  Level : 100  Rank : SSS  Behavior : Cautious" (a party ghost).
+FUN_08A1A100 (OVL_MENU_APP) builds it from a 0x38-byte record per ghost slot at
+*(*(0x08A23FF0) + 0x154) + 0x652C + 0x38 * slot: +0xF8 the character id, +0xFC the
+level, +0xFE the rank id and +0x100 the behavior id. A lone ghost uses slot 0; a
+party ghost uses the Character row's value (slot 0 The Emperor, slot 4 Prishe on
+Main 1). The rank ids index the u16 line table at 0x08A23AA4 (11 entries, lines 73
+to 83: SSS, SS, S, A, B, C, D, E, F, G, H) and the behavior ids the table at
+0x08A23ABA (lines 84 to 89: Vicious, Tactician, Valiant, Cautious, Survivor, Calm),
+whose text is table 1 of the screen's pak. Measured live by changing Character and
+Ghost: Feral Chaos Valiant (2), Lightning Vicious (0), Vaan Cautious (3), Prishe
+Calm (5), Yuna Calm (5), Laguna Loire Valiant (2), Tifa Vicious (0), Gilgamesh
+Cautious (3), Kain Vicious (0); party Main 1 slot 0 The Emperor Cautious (3), slot 1
+Zidane Tactician (1), slot 4 Prishe Calm (5).
+The reader checks the record's character id against the one the Character row names
+(lone: the card's byte; party: the member id), reads the rank and behavior names
+through MsgLine, and says "Level 100, Rank SSS, Behavior Valiant." on arrival, when
+the panel changes (Ghost or Character move) and in Where Am I. Live, save100:
+lone "Friend Card Settings. Icon: Lightning, 411 of 413. Select a player icon.
+Level 100, Rank SSS, Behavior Valiant."; Ghost Right "Main 1, 2 of 4." then "Level
+100, Rank SSS, Behavior Cautious."; Character Left "Prishe, 5 of 5. Level 100,
+Rank SSS, Behavior Calm."; Where Am I repeats all of it.
+
+B. THE CARD'S OTHER ITEMS, RE-VERIFIED LIVE ON THE DISC (driver ~/d12s/adapter-drv-flex
+against save100, save copies for writes; psp_utility_dialog_active and player_pad
+wired in flex_main so the firmware dialogs' echoes reach the adapter).
+
+1. Story select and chapter cards. From the start menu on save100, Story Mode's
+scenario carousel (Left/Right) lists four: The Twelfth Cycle, The Final Battle, An
+Untold Tale, Reports. The Final Battle's cards move with Left/Right and read lead
+character, level and difficulty: "Prologue - A Final Hope, 1 of 12. Warrior of
+Light, Lv 100. Difficulty: 1 of 5"; "Chapter 1 - Beyond Doubt, 2 of 12. Cloud
+Strife, Lv 100. Difficulty: 1 of 5"; "Chapter 2 - Wisdom or Courage?, 3 of 12.
+Onion Knight, Lv 100. Difficulty: 1 of 5"; "Chapter 3 - The Chosen Path, 4 of 12.
+Terra Branford, Lv 100. Difficulty: 2 of 5"; its play box shows the Bonus Line
+variant: "Prologue - A Final Hope. Warrior of Light, Lv 100. [Bonus Line: Lv 2]
+Play this story? Yes", Right "No". An Untold Tale (Scenario 000) opens its Player
+Select ("1st Gilgamesh, Lv 100 ... 5th The Emperor, Lv 100. OK."), and Cross on OK
+reads "Depart on a journey? Yes" live. The Twelfth Cycle cards read "Prologue -
+Path to Sanctuary, 1 of 6. Lightning, Lv 13. ..." on the chapter-6 save and
+"... 1 of 9. Lightning, Lv 100. ..." on the later one.
+
+2. Title, Load and firmware savedata screens. Load screen with the save: "Load.
+Cross to load your save, Circle to go back."; with an empty SAVEDATA folder:
+"There is no data. Circle to go back." (Cross repeats it when the host's OskType
+echo arrives; a bare raw press closes the emulator's screen first). Data Management
+row 24 Save: arrival "Save. Slot 1 of 20, your save. Up and Down choose a slot,
+Cross saves there, Circle goes back."; Down "Slot 2 of 20, empty."; Up "Slot 1 of
+20, your save."; Cross "Do you want to overwrite the data? No"; Left "Yes"; Right
+"No"; Circle back to the list; Circle out "Game was not saved. Proceed to the save
+and deletion screens? Yes". The autosave chain: "Unable to autosave. Proceed to the
+save and deletion screens? Yes" > "Proceed to save? (Selecting "No" will take you
+to the deletion screen) Yes" > Save screen; Cross, Left, Cross "Saving. Circle goes
+back when it's done."; Circle "Saved.", then the title "Load Game". Data Management
+row 24 Delete: Right "Delete"; Cross the game's box "Proceeding to deletion screen.
+*At least 352 KB of free space is necessary to save game data. OK"; OK "Delete. 1 of
+4: your save, slot 1. Up and Down choose a save, Cross deletes it, Circle goes
+back."; Down "2 of 4: your save, Replay00."; Up "1 of 4: your save, slot 1."; Cross
+"1 of 4: your save, slot 1. This save data will be deleted. Are you sure you want
+to continue? No"; Left "Yes"; Right "No"; Circle back to the list, Circle out back
+to "Data Management: Delete, 24 of 26...".
+SCOPED NEGATIVES. "Load failed": PPSSPP's savedata list keeps that message host-side;
+with a corrupt ULUS10566GameData00 folder the emulator's screen closed and the game
+returned to the start menu with no failure line in guest memory, so the adapter
+cannot name it (Cross says "Loading. Cross again to continue." and nothing follows).
+The start menu's own "Saving..." (pak table 0 line 59) was not observed: the game's
+autosave fails in this headless emulator with both a populated and an empty SAVEDATA
+folder, so the start menu never draws that line; the chain reads the game's failure
+box and the firmware Save screen's "Saving. Circle goes back when it's done."
+instead. It remains in the "not read" list.
+
+3. Message boxes. The quicksave-resume box, the Save-and-quit box and the autosave
+notice are the same message box reader (addendum 97 live for the quicksave text; the
+notice was read live when the fresh-boot state showed it). This pass exercised the
+reader on the game's boxes "Unable to autosave...", "Proceed to save?...", "Game
+was not saved...", "Proceeding to deletion screen...", "Abort saving? No" and the
+Save and Quit box "Save and return to the title screen? No"/Left "Yes".
+
+4. Data Config. All eight rows and values live: "Player Name: Cerulean.", "Play
+Plan: Grind-lover.", "Bonus Day: Sat.", "Battle Mode: Action-style.", "Story Mode:
+Strong.", "Party.", "Friend Card.", "Original Rules." The screen draws NO help line
+under this list (screenshot transcription; scoped negative: only the start menu's
+Data Config row has a help line, and each sub-screen's own help line is read).
+Party Settings live: "Party Settings. Main 1. 1st The Emperor, Thief. 2nd Zidane
+Tribal, Dark Knight. 3rd Kefka Palazzo, Black Mage. 4th Kuja, Mime. 5th Prishe,
+Monk."; Down Main 2, Main 3, "Party D. Load party edit menu."; Cross on Party D
+"Player Select. Please choose a member... 1st: empty."; Circle back. Original
+Rules live: "Original Rules. My Rules. Brute Force, assigned, 1 of 5. Last Update:
+2011/04/02."; Down "Spirit Force, 2 of 5. Last Update: 2011/04/02."; "No Rule, 3 of
+5. Choose original battle rules of your own design."; Right "Preset Rules.
+AST-Centric, 4 of 5. A rule focused on the use of support..."; Cross "AST-Centric.
+This is a confirmation screen. Preset rules cannot be altered. Category 1 of 5...
+Initial Stage Bravery: 100, 1 of 21...". Held Up/Down on the Data Config list:
+a 70-frame hold spoke every row passed and ended on "Original Rules, 8 of 8" (Down)
+and "Player Name: Cerulean, 1 of 8" (Up). Held on the firmware Save screen: Where
+Am I says "Save. Not sure which slot is chosen. Up to the top finds it."
+
+5. Options. All 26 rows read live with their values and help lines, including the
+audio/video/control switches the earlier notes listed as unread: BGM On, SFX On,
+Voice On, Character Control Analog Stick, Camera: Vertical Control Normal, Camera:
+Horizontal Control Normal, Camera Auto-Follow On, Camera Sensitivity Normal, Camera
+Angle Lock On, Skip All Cutscenes Off, Play Plan Notification On, Battle Voice
+Subtitles On, Subtitles On, Subtitle Language English, Save Battle Replays On, Data
+Management Save, Data Install unavailable, Battle Tutorials 1: Bravery Attacks and
+HP Attacks. Right/Left changed Battle Style to RPG Mode, Lock-on at Battle Start to
+Off/On, Battle Tutorials to "2: EX Mode and EX Burst". Cross on Battle Tutorials:
+tutorial 1 pages 1 to 3 read with their keys, Cross on page 3 closes to "Battle
+Tutorials: 1: Bravery Attacks and HP Attacks.", Circle circles back to the Options
+row. The tutorial-page keys and page counts match addendum 108.
+
+6. Help Manual. Start menu's manual: all 7 topics and their pages read, including
+the two-page "Converting Save Data" ("page 1 of 2" then "Page 2 of 2. ...") and
+the five notice topics (PP Catalog Unlocked!, Modes Unlocked!, New Inventory!, You
+Got an Artifact!, For the Hardened Adventurer). Customization's top list manual
+opened (Introduction, 1 of 13); the Abilities manual opened with 9 topics and
+Command Chart Icons, pages 1 to 6 read with the icon words ("The attack can crush
+defenses", "The attack can block other attacks", "When far from the opponent", "When foe is at a
+higher altitude", "Tilting up the analog stick", "Press the button repeatedly",
+"Circle on the ground/weak", "Press Circle while on the ground", "One additional
+input", "Two additional inputs", "In EX Mode only", "When switching weapons",
+"Forced combo"). WHAT STAYS UNREADABLE: icon glyphs that carry no words of their
+own — the Summons manual's activation pictures (0x2265/0x2266/0x2268) stay silent
+because each line already says "Press buttons", "... Automatic"; the Start-menu
+manual's artifact sentence still reads "recognizable by button or button in the item
+name" for the two artifact icon codes, which have no word mapping; and picture-only
+codes drawn as pictures rather than words stay silent.
+
+7. Start menu and arena base. Main rows and help lines read; Battle Mode's submenu
+rows read (Quick Battle (1-on-1), Quick Battle (Party), Arcade Mode, Labyrinth) and
+Circle returns to "Battle Mode. Engage in various types of battles."; Communications
+Mode's five submenu rows read (Online Lobby, Group Battle, Friend Cards, Artifacts,
+Communications) and Circle returns to its row. Collection's Cross opens its own
+screen, not a submenu of this reader (the sibling menus card covers Collection).
+Save and Quit box live ("Save and return to the title screen? No", Left "Yes").
+Menu arena base live confirmation: the start-menu block 0x096AEA60.. was copied to
+0x09A40000 with the arena base S = 0x09A1DFE0 (its pak handle at S+0x22034 reads
+0x099FB5C0), the shifted main cursor/mirror set to 1 (Battle Mode) and
+0x08B84B28 poked to S: Where Am I read "Battle Mode. Engage in various types of
+battles." while the fixed copy still read Story Mode; restoring 0x08B84B28 =
+0x095CD080 (the boot's own value) brought "Story Mode. Unlock gateways around the
+world map to progress through the story." back. So the MenuA shifted branch is now
+proved live on the disc, not only on the emulator (addendum 158) and host suite.
+The start menu's "PP Catalog Unlocked!" notice was read live in addendum 143; its
+topic (3 of the manual) was read again this pass.
+
+8. Tests and gates. dissidia012 adapter host suite: 3910 passed, 0 failed (was
+3890; +20 checks: Play Plan values 3, 4 and 5 and the five-value picker's two new
+rows; the ghost panel on arrival, Where Am I, a character change with a record
+change, rank/behavior ids out of range, level over 999, an unknown character, a
+record naming another character, a party ghost's slot 0 and slot 1, and five guards
+(no hold, unaligned hold, no base, rank table gone, behavior table gone)).
+scripts/test-strength-baseline.txt 2820 -> 2836 and scripts/test-strength-check.py
+PASS. scripts/audit-adapter-speech.py --check: 16 files, 0 violations.
+scripts/adapter-tests.sh: PASS. The adapter's coverage string names Play Plan's
+five values and the ghost panel.
+
+HARNESS NOTES. The flex driver needed Host::player_pad wired (D-pad echoes) for the
+held-Up/Down rule, and the app forwards D-pad taps as MenuNext/MenuPrev/MenuLeft/
+MenuRight and Cross/Circle as OskType/OskDelete (enum values 8/9/10/11 and 32/33);
+a bare raw pad press in the driver does not send those echoes, so a firmware dialog
+test must send both, and a raw Cross can close the emulator's screen before the echo
+arrives.

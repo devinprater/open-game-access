@@ -340,7 +340,9 @@ int main(){
     // The values.
     ram[0x096aea70]=1; ram[0x096aec3c]=1; a->on_frame(); CHECK(said.back()=="Play Plan: Average.","data config: Play Plan 1");
     ram[0x096aec3c]=2; CHECK(where()==DQ+" Play Plan: Hardcore, 2 of 8.","data config: Play Plan 2");
-    ram[0x096aec3c]=3; CHECK(where()==DQ+" Play Plan, 2 of 8.","data config: Play Plan out of range, the label alone");
+    ram[0x096aec3c]=3; CHECK(where()==DQ+" Play Plan: Grind-lover, 2 of 8.","data config: Play Plan 3 is Grind-lover");
+    ram[0x096aec3c]=4; CHECK(where()==DQ+" Play Plan: Treasure Hunter, 2 of 8.","data config: Play Plan 4 is Treasure Hunter");
+    ram[0x096aec3c]=5; CHECK(where()==DQ+" Play Plan, 2 of 8.","data config: Play Plan out of range, the label alone");
     ram[0x096aec3c]=0;
     ram[0x096aea70]=2; ram[0x096aec34]=0; a->on_frame(); CHECK(said.back()=="Bonus Day: Sun.","data config: Bonus Day 0 is Sunday");
     ram[0x096aec34]=2; CHECK(where()==DQ+" Bonus Day: Tue, 3 of 8.","data config: Bonus Day 2");
@@ -370,6 +372,9 @@ int main(){
     ram[0x096aea70]=1; a->on_frame();
     ram[0x096aec1c]=10; ram[0x096aea78]=2; ram[0x096aea70]=0; a->on_frame(); CHECK(said.back()=="What sort of gamer are you? Casual","data config: Play Plan's screen");
     ram[0x096aea70]=1; a->on_frame(); CHECK(said.back()=="Average","data config: Play Plan's screen, Down");
+    ram[0x096aea78]=4; ram[0x096aea70]=3; a->on_frame(); CHECK(said.back()=="Grind-lover","data config: Play Plan's five-value screen, Grind-lover");
+    ram[0x096aea70]=4; a->on_frame(); CHECK(said.back()=="Treasure Hunter","data config: Play Plan's five-value screen, Treasure Hunter");
+    ram[0x096aea70]=1; ram[0x096aea78]=2; a->on_frame();
     const std::string PQ="This will change your play plan. Proceed?";
     ram[0x096aea40]=9; ram[0x096aea44]=1; ram[0x096aea4c]=1; k=said.size(); ram[0x096aec18]=2; a->on_frame();
     CHECK(said.size()==k+1&&said.back()==PQ+" No","data config: the box opens on No");
@@ -1092,6 +1097,52 @@ int main(){
       fguard(HO,F+2,"friend card: hold not aligned, silent");
       ram[F+0x16c4]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k,"friend card: row out of range, silent");
       ram[F+0x16c4]=0; a->on_frame(); CHECK(said.back()=="Friend Card Settings. Icon: Warrior, 1 of 56. Select a player icon.","friend card: back from no screen, the heading again");
+      // The ghost panel (addendum 198): Level, Rank and Behavior under the Rules row, built from
+      // the record at *(*(0x08A23FF0)+0x154)+0x652C+0x38*slot, its character id matching the
+      // Character row. Rank and Behavior ids index the overlay's two line tables.
+      put3(1,73,"SSS"); put3(1,74,"SS"); put3(1,75,"S");
+      put3(1,84,"Vicious"); put3(1,85,"Tactician"); put3(1,86,"Valiant"); put3(1,87,"Cautious"); put3(1,89,"Calm");
+      ram[0x08a23aa4]=73; ram[0x08a23aa6]=74; ram[0x08a23aa8]=75;
+      ram[0x08a23aba]=84; ram[0x08a23abc]=85; ram[0x08a23abe]=86; ram[0x08a23ac0]=87; ram[0x08a23ac4]=89;
+      ram[0x08a23ff0]=0x09900000; ram[0x09900154]=0x09910000;
+      { const uint32_t GR=0x09910000+0x652c;
+        auto grec=[&](int slot,uint32_t cid,uint32_t lvl,uint32_t rk,uint32_t bh){ uint32_t r=GR+0x38*slot; ram[r+0xf8]=cid; ram[r+0xfc]=lvl; ram[r+0xfe]=rk; ram[r+0x100]=bh; };
+        ram[C+0xe4]=0x100|31; ram[C+0xf0]=0xffff; vals(2,0,1); vals(4,0,16); grec(0,31,100,0,0);
+        ram[F+0x16c4]=4; a->on_frame();
+        CHECK(said.back()=="Character: Lightning, 1 of 16. Select the character that represents your ghost player. Level 100, Rank SSS, Behavior Vicious.","ghost panel: arrival on Character with the panel");
+        k=said.size(); a->on_frame(); CHECK(said.size()==k,"ghost panel: said once");
+        a->command(oga::Command::WhereAmI);
+        CHECK(said.back()=="Friend Card Settings. PPSSPP's card. Message: Hi. There. Character: Lightning, 1 of 16. Select the character that represents your ghost player. Level 100, Rank SSS, Behavior Vicious. Square: Export.","ghost panel: in Where Am I");
+        ram[C+0xe4]=30; grec(0,30,55,1,3); a->on_frame();
+        CHECK(said.back()=="Vaan, 1 of 16. Level 55, Rank SS, Behavior Cautious.","ghost panel: follows the character row and the record");
+        grec(0,30,100,11,6); a->on_frame();
+        CHECK(said.back()=="Level 100.","ghost panel: rank and behavior ids out of range, the level alone");
+        grec(0,30,1000,0,0); a->on_frame();
+        CHECK(said.back()=="Rank SSS, Behavior Vicious.","ghost panel: a level past 999 leaves the rank and behavior");
+        grec(0,30,100,0,0);
+        ram[C+0xe4]=5; a->on_frame();
+        CHECK(said.back()=="1 of 16.","ghost panel: a character not in the table leaves the panel quiet");
+        ram[C+0xe4]=30; a->on_frame(); CHECK(said.back()=="Vaan, 1 of 16. Level 100, Rank SSS, Behavior Vicious.","ghost panel: back to a known character");
+        grec(0,29,100,0,0); a->on_frame(); a->command(oga::Command::WhereAmI);
+        CHECK(said.back().find("Level ")==std::string::npos,"ghost panel: a record naming another character stays quiet");
+        grec(0,30,100,0,0);
+        // A party ghost: slot 0 is the party, slot 1 its second member (Lightning then Vaan).
+        party(PA,1,"Team",{{31,3},{30,2}}); ram[C+0xf0]=0; vals(2,1,2); vals(4,1,2); grec(0,31,100,0,3); grec(1,30,100,0,5);
+        a->on_frame();
+        CHECK(said.back()=="Vaan, 2 of 2. Level 100, Rank SSS, Behavior Calm.","ghost panel: a party ghost reads its Character row's slot");
+        vals(4,0,2); a->on_frame();
+        CHECK(said.back()=="Lightning, 1 of 2. Level 100, Rank SSS, Behavior Cautious.","ghost panel: the party's first member");
+        ram[C+0xf0]=0xffff; vals(2,0,1); vals(4,0,16); ram[C+0xe4]=31; grec(0,31,100,0,0); a->on_frame();
+        // Each guard fails closed.
+        auto pguard=[&](const char* what,uint32_t ad,uint32_t bad,const char* gone){ uint32_t was=ram[ad]; ram[ad]=bad; a->command(oga::Command::WhereAmI);
+          CHECK(said.back().find(gone)==std::string::npos,"ghost panel guard: "+std::string(what)); ram[ad]=was; };
+        pguard("no hold",0x08a23ff0,0,"Level ");
+        pguard("hold not aligned",0x08a23ff0,0x09900002,"Level ");
+        pguard("no base",0x09900154,0,"Level ");
+        pguard("rank table gone",0x08a23aa4,0,"Rank ");
+        pguard("behavior table gone",0x08a23aba,0,"Behavior ");
+        ram[0x08a23ff0]=0; ram[0x09900154]=0;
+      }
       // Edit message: the PSP's notice and then its keyboard, the message in the request.
       const uint32_t RQ=HO+0xb0, FD=HO+0x130, FT=HO+4;
       ram[F+0x16c4]=1; a->on_frame();
