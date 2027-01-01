@@ -25539,3 +25539,38 @@ Emblem, and 012's table still chosen with a live piece on 30). Suite: dissidia01
 3882 passed, 0 failed (was 3874); test-strength 2811 -> 2817 sites (floor updated); scripts/
 dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_region3.state,
 p_s000_et_field.state, p_s000_et_board.state, p_s000_et_scan.state.
+
+## Addendum 195 — Scenario 000's field chain beyond Encounters and Treason: the region gates at (154.1,229.4) and (292.5,312) load a third field with Frozen Continent and Gateway of Melting Snows (live 2026-12-31, t_6be3092a; no reader change needed, scoped negative on the board)
+
+A. FIELDS AND REGION GATES. Scenario 000 is a chain of field maps joined by region
+gates (key -1, entered by walking into their jump-tag volume; ctrl state 6 for a moment,
+then the next map). Measured this pass, all on the 100% save:
+- Field 1 (Land of Discord, mesh np=5114 nf=7177, x0=-24 z0=-42): key gates 211 Gateway
+  to Departure (76.5,72), 212 Gateway of Good and Evil (145.5,48), 213 Beyond the
+  Continent (207,37.5); region gates (0.3,31.4), (307.5,-9.0), (220.4,111.0),
+  (331.5,126.0); a Moogle shop.
+- Region gate (220.4,111.0) -> Field 2 (mesh np=4708 nf=5647, x0=-0.5 z0=-0.5, W=380
+  H=338): key gate 235 Encounters and Treason (222,193.5); region gates (220.4,111.0)
+  [back to field 1], (331.5,126.0), (154.1,229.4), (292.5,312.0).
+- Region gate (154.1,229.4) -> Field 3 (mesh np=3731 nf=4406, x0=-137.4 z0=-0.5, W=505
+  H=378) at (147,234): region gates (154.1,229.4) [back], (292.5,312.0), (-34.0,295.0);
+  key gates 238 at (0,0), 214 at (133.5,286.7), 215 at (259,345.2), 218 at (-67.9,305.5),
+  219 at (325.4,364.0). From (147,234) the reader names two of them: Frozen Continent
+  (60 on foot; key 214's position, where its own panel spoke "Frozen Continent. KP Chance:
+  BRV Break within 30 sec. Rules: Enabled. Skills: Enabled." at ~2 units) and Gateway of
+  Melting Snows (153 on foot; not reached). Key 219 has no route on foot from (147,234)
+  (the mesh A* returns none), so it is listed with ", no way on foot".
+
+B. WHAT WAS NOT WALKED (scoped negatives). The Frozen Continent board was not entered:
+the approach to its gate at (133.5,286.7) stalled on a wall with an NPC prompt ("Talk:
+Cross.") at (134,291). Gateway of Melting Snows, the fields beyond region gates
+(292.5,312.0) and (-34.0,295.0), and the seven-gateway Scenario 000 field recorded in the
+card comment (keys 225-234 at ~/d12s/t_c9_post126.state: Gateway of Artificial Life,
+Inherited Memories, Edge of Discord, Solitary Salvation, Pervasive Sorrow, To a Foreign
+World, Confinement and Flight) are all still unvisited this session. No area-clear scene,
+caption or new gateway appeared on fields 1 or 2 after any of the finished boards.
+
+C. NO READER CHANGE. The field reader already names region gates with no name word
+(GateName fails for key < 0), lists on-foot routes and ", no way on foot", and reads each
+key gate's own panel. The board tables touched this session stay at kKnownBoards 111;
+tests are unchanged by this addendum (dissidia012 adapter 3882 passed, 0 failed).
