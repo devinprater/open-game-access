@@ -5566,7 +5566,7 @@ int main(){
       a->command(oga::Command::WhereAmI); CHECK(said.back()==ws,"ex: where gives both gauges");
       k=said.size(); fl(SB+0x18,10000.0f); run(2); CHECK(said.size()==k+1 && said.back()=="Foe EX gauge full.","ex: foe gauge full");
       run(20); CHECK(said.size()==k+1,"ex: full gauge not repeated");
-      fl(SA+0x18,10000.0f); run(5); CHECK(said.size()==k+1,"ex: own full gauge left to the game's hint");
+      fl(SA+0x18,10000.0f); run(5); CHECK(said.size()==k+2 && said.back()=="EX gauge full.","ex: own gauge full");
       a->command(oga::Command::WhereAmI); CHECK(said.back()=="Your HP 1000, Bravery 73, EX gauge full. Foe HP 338, Bravery 117, EX gauge full. Stage Bravery 133.","ex: where says full");
       k=said.size(); ram[A+0x5B0]=0x50035u; run(2); CHECK(said.size()==k+1 && said.back()=="EX Mode.","ex: own EX Mode");
       fl(SA+0x18,6050.0f); run(5); CHECK(said.size()==k+1,"ex: draining gauge is silent");
@@ -5634,7 +5634,7 @@ int main(){
       fl(SB+0x1C,5000.0f); run(2); CHECK(said.size()==k+3,"assist: a bar spent from full is silent");
       fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k+4 && said.back()=="Foe Assist gauge full.","assist: full again after spending a bar");
       fl(SB+0x1C,0.0f); run(2); fl(SB+0x1C,10000.0f); run(2); CHECK(said.size()==k+5 && said.back()=="Foe Assist gauge full.","assist: empty straight to full says full");
-      k=said.size(); fl(SA+0x1C,5000.0f); run(5); CHECK(said.size()==k,"assist: own first bar left to the game's hint");
+      k=said.size(); fl(SA+0x1C,5000.0f); run(5); CHECK(said.size()==k+1 && said.back()=="Assist ready.","assist: own first bar");
       a->command(oga::Command::WhereAmI); CHECK(said.back()==where(", Assist gauge 50 percent, 1 bar ready",", Assist gauge full"),"assist: where says a bar ready and full");
       k=said.size(); fl(SA+0x1C,10000.0f); run(2); CHECK(said.size()==k+1 && said.back()=="Assist gauge full.","assist: own full");
       fl(SA+0x1C,7330.0f); run(2); a->command(oga::Command::WhereAmI); CHECK(said.size()==k+2 && said.back()==where(", Assist gauge 73 percent, 1 bar ready",", Assist gauge full"),"assist: own bar spent is silent; where gives the rest");
@@ -5788,6 +5788,61 @@ int main(){
       for(uint32_t i=0;i<0x60;i++) ram[NT+i]=0;
       ram[0x089D6854]=0; ram[R+0x24]=0; ram[R+0x28]=0; model(AA,""); model(AB,""); ram[P+0x14]=A;
       ram[L+0x40]=0; ram[L+0x44]=0; ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0x52C]=0; ram[B+0x52C]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
+    // Fighter names in Where Am I: a fighter's model code (the same list addendum 102 uses) gives
+    // its fighter number, and a foe the battle setup marks as a manikin (its enemy record's byte +3
+    // clear, addendum 98) takes the manikin line of the VS names map instead of its roster line.
+    { auto fl=[&](uint32_t at,float v){ uint32_t w; memcpy(&w,&v,4); ram[at]=w; };
+      const uint32_t SA=0x09762250u, SB=0x09763070u;
+      const uint32_t R=0x09AEE89Cu, NT=0x096B9840u, CODES=0x08AFB7F8u, MAP=0x089CC020u;
+      const uint32_t G=0x09AFB8A0u, EH=0x089D73A8u, H=0x09A00100u, T=0x09A00200u, NAMES=0x08AFB6E8u;
+      auto str=[&](uint32_t at,uint32_t len,const char* c){ for(uint32_t i=0;i<len;i++) ram[at+i]=0; for(uint32_t i=0;c[i]&&i<len;i++) ram[at+i]=(uint8_t)c[i]; };
+      auto model=[&](uint32_t a,const char* m){ str(a+0x4CC,16,m); };
+      auto code=[&](int f,const char* c){ str(CODES+8u*(uint32_t)f,8,c); };
+      const char* lines[4]={"Lightning","Vaan","Fleeting Flash","Kuja"};
+      { uint32_t off=0x10; ram[NT]=4; for(uint32_t i=0;i<4;i++){ ram[NT+2+2*i]=off; uint32_t at=NT+2*off; uint32_t n=(uint32_t)strlen(lines[i]); ram[at]=2*n+2;
+          for(uint32_t k=0;k<n;k++) ram[at+2+2*k]=(uint8_t)lines[i][k]; ram[at+2+2*n]=0; off+=n+2; } }
+      ram[0x089D6854]=R; ram[R+0x24]=4; ram[R+0x28]=NT;
+      code(31,"gst130"); ram[MAP+4*31]=0; code(30,"gst120"); ram[MAP+4*30]=1; ram[NAMES+8*31+4]=2;
+      // The setup: side 0 the player (enemy key -1), side 1 the foe (enemy key 100).
+      ram[EH]=H; ram[H]=T; ram[T+4]=2; ram[T+8]=50; ram[T+0x24+8]=100; ram[T+0x24+8+2]=30; ram[T+0x24+8+3]=1;
+      ram[G]=31; ram[G+0xF3C]=0xFFFF; ram[G+0x1060]=30; ram[G+0x1060+0xF3C]=100;
+      off(); run(2); ram[A+0xD5C]=0; ram[B+0xD5C]=0; ram[P+0x14]=A;
+      ram[A+0x52C]=SA; ram[SA+0x0C]=1000; ram[SA+0x08]=0; fl(SA+0x18,1000.0f); fl(SA+0x1C,2330.0f); ram[A+0x5B0]=0x10035u;
+      ram[B+0x52C]=SB; ram[SB+0x0C]=1428; ram[SB+0x08]=1090; fl(SB+0x18,4567.0f); fl(SB+0x1C,5000.0f); ram[B+0x5B0]=0x10031u;
+      ram[L+0x40]=0; ram[L+0x44]=0;
+      model(A,"p_gst130"); model(B,"p_gst120");
+      auto where=[&](){ a->command(oga::Command::WhereAmI); return said.back(); };
+      auto plain="Your HP 1000, Bravery 73, EX gauge 10 percent. Foe HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.";
+      auto both=std::string("Your Lightning HP 1000, Bravery 73, EX gauge 10 percent. Foe Vaan HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.");
+      hud(1000,73,338,117,133); k=said.size(); on(); run(140); CHECK(said.size()==k,"fight name: fight joined, nothing said");
+      CHECK(where()==both,"fight name: both fighters named");
+      auto ownOnly=std::string("Your Lightning HP 1000, Bravery 73, EX gauge 10 percent. Foe HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.");
+      // A manikin is a look of a roster fighter (here fighter 31's model, the Fleeting Flash look).
+      model(B,"p_gst130"); ram[G+0x1060]=31; ram[T+0x24+8+2]=31; ram[T+0x24+8+3]=0;
+      CHECK(where()=="Your Lightning HP 1000, Bravery 73, EX gauge 10 percent. Foe Fleeting Flash HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.","fight name: a manikin foe takes the manikin line");
+      ram[T+0x24+8+3]=1;
+      CHECK(where()=="Your Lightning HP 1000, Bravery 73, EX gauge 10 percent. Foe Lightning HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.","fight name: an enemy record not marked a manikin is the roster name");
+      ram[T+0x24+8+3]=0; ram[G+0x1060]=27;
+      CHECK(where()=="Your Lightning HP 1000, Bravery 73, EX gauge 10 percent. Foe Lightning HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.","fight name: a setup side that names another fighter is not this one's manikin");
+      ram[G+0x1060]=31; CHECK(where().find("Foe Fleeting Flash HP")!=std::string::npos,"fight name: manikin again");
+      ram[G+0x1060+0xF3C]=0xFFFF; CHECK(where().find("Foe Lightning HP")!=std::string::npos,"fight name: no enemy key, no manikin");
+      ram[G+0x1060+0xF3C]=100;
+      model(B,"p_gst120");
+      ram[MAP+4*30]=0xFFFFFFFFu; CHECK(where()==ownOnly,"fight name: a negative line is no name");
+      ram[MAP+4*30]=99; CHECK(where()==ownOnly,"fight name: a line past the names is no name");
+      ram[MAP+4*30]=1;
+      model(A,""); CHECK(where()=="Your HP 1000, Bravery 73, EX gauge 10 percent. Foe Vaan HP 338, Bravery 117, EX gauge 45 percent. Stage Bravery 133.","fight name: an unreadable model leaves the player plain");
+      model(A,"p_gst130"); model(B,"p_gst120"); ram[0x089D6854]=0;
+      CHECK(where()==plain,"fight name: no results object, no names");
+      ram[0x089D6854]=R;
+      for(const char* m: {"","p_","p_gst130_a_b","q_gst120","p_xyz000","p_gst1200"}){ model(B,m); CHECK(where()==ownOnly,(std::string("fight name: no name for '")+m+"'").c_str()); }
+      for(uint32_t f=0;f<36;f++){ code((int)f,""); ram[MAP+4*f]=0; }
+      for(uint32_t i=0;i<0x60;i++) ram[NT+i]=0;
+      for(uint32_t i=0;i<0x40;i++) ram[G+i]=0;
+      for(uint32_t i=0;i<0x40;i++) ram[G+0x1060+i]=0;
+      for(uint32_t i=0;i<0x40;i++) ram[NAMES+i]=0;
+      ram[0x089D6854]=0; ram[R+0x24]=0; ram[R+0x28]=0; model(A,""); model(B,""); ram[P+0x14]=A; ram[A+0x52C]=0; ram[B+0x52C]=0;
+      ram[A+0x5B0]=0; ram[B+0x5B0]=0; ram[A+0xD5C]=T; ram[B+0xD5C]=T; hud(1000,73,338,117,133); run(2); }
     // Addendum 116: Assist Lock. The word at 0x089D69F8 points at the assist manager, whose words
     // +0x28 and +0x2C point at each fighter's state machine (fighter at -0x18, class 0x08AEED18 at
     // +4, state at +8, time in that state at +0x10). State 2 is the lock; it lasts until the time

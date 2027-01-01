@@ -8042,8 +8042,7 @@ static bool ExRead(uint32_t f, int hudHP, ExSide* s)
 }
 static void ExReset(void) { g_exOwn = ExTrack{}; g_exFoe = ExTrack{}; }
 // One side's frame. The first read primes silently; then entering and leaving EX Mode speak, and
-// so does the foe's gauge filling (the player's own full gauge brings up the game's hint, which
-// the battle line reader already speaks).
+// so does either side's gauge filling (the game's own hint also appears, and is read too).
 static void ExStep(ExTrack& t, const ExSide* s, bool foe)
 {
     if (!s) return;   // unreadable this frame: keep the latch as it was
@@ -8059,7 +8058,7 @@ static void ExStep(ExTrack& t, const ExSide* s, bool foe)
     }
     if (full != t.full) {
         t.full = full;
-        if (full && foe && !s->mode) SayBattle("Foe EX gauge full.", group, oga::Priority::Normal);
+        if (full && !s->mode) SayBattle(foe ? "Foe EX gauge full." : "EX gauge full.", group, oga::Priority::Normal);
     }
 }
 static void ExFrame(const BattleHud& b)
@@ -8181,10 +8180,10 @@ static void AlStep(AlTrack& t, int locked, bool foe)
     if (t.locked && locked == 0) SayBattle(foe ? "Foe Assist Lock over." : "Assist Lock over.", foe ? kGroupAsFoe : kGroupAsOwn, oga::Priority::Normal);
     t.locked = locked == 1;
 }
-// One side's frame: the first read primes silently; then a bar filled speaks. The player's first
-// bar brings up the game's own "L + Circle: Use Assist" on the same frame (measured twice), which
-// the battle line reader already speaks, so only the player's full gauge is said here ("Assist
-// gauge full."); the foe's side says both ("Foe Assist ready.", "Foe Assist gauge full.").
+// One side's frame: the first read primes silently; then a bar filled speaks. Both sides say
+// their first bar and their full gauge ("Assist ready.", "Assist gauge full.", "Foe Assist
+// ready.", "Foe Assist gauge full."). The player's first bar also brings up the game's own "L +
+// Circle: Use Assist" on the same frame (measured twice), which the battle line reader speaks too.
 static void AsStep(AsTrack& t, const float* g, bool foe)
 {
     if (!g) return;   // unreadable this frame: keep the latch
@@ -8193,7 +8192,7 @@ static void AsStep(AsTrack& t, const float* g, bool foe)
     if (bars > t.bars) {
         t.bars = bars;
         if (foe) SayBattle(bars == 2 ? "Foe Assist gauge full." : "Foe Assist ready.", kGroupAsFoe, oga::Priority::Normal);
-        else if (bars == 2) SayBattle("Assist gauge full.", kGroupAsOwn, oga::Priority::Normal);
+        else SayBattle(bars == 2 ? "Assist gauge full." : "Assist ready.", kGroupAsOwn, oga::Priority::Normal);
     } else if (*g < (float) t.bars * AS_BAR - AS_DROP) t.bars = bars;   // fallen well below the bar said
 }
 static void AsFrame(const BattleHud& b)
@@ -15196,6 +15195,43 @@ static void CustFrame(void)
 }
 static void CustReset(void) { g_lvlState = -1; g_lvlValue = -1; g_lvlBox = -1; g_custSaid = -1; g_custRow = -1; g_custHelp = -1; g_custWait = 0; g_custKey = -1; g_custPend = 0; g_custHelp0 = -1; g_custArrive = 1; g_custSpoke = false; g_custLastHelp = -1; g_custKind = 0; g_custGroup = -1; g_custHold = 0; g_custTries = 0; g_custPiece = -1; g_custReal = 0; g_custPara = -1; g_custParaWait = 0; g_bnKey = -1; g_cmKey = -1; g_fshopWait = 0; g_fshopTold = false; g_fshopManual = false; g_fshopManWait = 0; memset(g_custNames, 0, sizeof g_custNames); }
 
+// The fight's own name for a fighter, from its model at +0x4CC (addendum 102's code table) and,
+// for a side the battle setup marks as a manikin (its enemy record's byte +3 clear, addendum 98),
+// the manikin line of the VS names map. Empty when the model or the names table can't be read.
+static void FighterName(uint32_t f, int side, char* out, size_t cap)
+{
+    out[0] = 0;
+    if (!PdmHeap(f)) return;
+    char m[2 + AS_CODE_LEN + 3];   // "p_", the code, then the end or "_a" and the end
+    for (uint32_t i = 0; i < sizeof m; i++) m[i] = (char) g_host->read8(g_host->ctx, f + AS_MODEL + i);
+    if (m[0] != 'p' || m[1] != '_') return;
+    for (uint32_t i = 2; i < 2 + AS_CODE_LEN; i++) if (!m[i]) return;
+    if (!(m[2 + AS_CODE_LEN] == 0 || (m[2 + AS_CODE_LEN] == '_' && m[2 + AS_CODE_LEN + 1] == 'a' && m[2 + AS_CODE_LEN + 2] == 0))) return;
+    uint32_t root = u32(RES_ROOT);
+    if (!PdmHeap(root)) return;
+    uint32_t fnum = 0;
+    for (uint32_t k = 1; k < (uint32_t) RES_FIGHTERS; k++) {
+        uint32_t e = AS_CODES + 8u * k, i = 0;
+        while (i < AS_CODE_LEN && (char) g_host->read8(g_host->ctx, e + i) == m[2 + i]) i++;
+        if (i == AS_CODE_LEN && g_host->read8(g_host->ctx, e + AS_CODE_LEN) == 0) { fnum = k; break; }
+    }
+    if (!fnum) return;
+    int32_t line = (int32_t) u32(RES_FIGHTER_MAP + 4u * fnum);
+    uint32_t g = VS_SETUP + VS_SIDE * (uint32_t) side;
+    int16_t key = s16(g + VS_SIDE_ENEMY);
+    if (key >= 0 && (int) g_host->read8(g_host->ctx, g) == (int) fnum) {
+        uint32_t e = VsLookup(VS_ENEMIES, VS_ENEMY_SIZE, key, true, 4096u);
+        if (e && g_host->read8(g_host->ctx, e + 3u) == 0) line = (int32_t) g_host->read16(g_host->ctx, VS_NAME_LINES + 8u * fnum + 4u);
+    }
+
+    if (line < 0) return;
+    char name[64];
+    size_t n = 0;
+    if (!ResPlain(root + RES_NAMES, line, name, &n, sizeof name) || !n) return;
+    name[n] = 0;
+    snprintf(out, cap, "%s", name);
+}
+
 static bool SayBattleStatus(void)
 {
     BattleHud b;
@@ -15216,9 +15252,12 @@ static bool SayBattleStatus(void)
     WpnShown(wpn, sizeof wpn);
     char cec[56];
     CecShown(cec, sizeof cec);
-    char line[160 + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof wpn + sizeof cec + sizeof shown];
-    snprintf(line, sizeof line, "Your HP %d, Bravery %d%s%s. Foe HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s%s%s",
-             b.ownHP, b.ownBRV, exo, aso, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, wpn, cec, shown[0] ? " " : "", shown);
+    char ownName[64], foeName[64];
+    FighterName(own, 0, ownName, sizeof ownName);
+    FighterName(foe, 1, foeName, sizeof foeName);
+    char line[160 + sizeof ownName + sizeof foeName + sizeof exo + sizeof exf + sizeof aso + sizeof asf + sizeof pdm + sizeof wpn + sizeof cec + sizeof shown];
+    snprintf(line, sizeof line, "Your%s%s HP %d, Bravery %d%s%s. Foe%s%s HP %d, Bravery %d%s%s. Stage Bravery %d.%s%s%s%s%s%s",
+             ownName[0] ? " " : "", ownName, b.ownHP, b.ownBRV, exo, aso, foeName[0] ? " " : "", foeName, b.foeHP, b.foeBRV, exf, asf, b.pool, pdm[0] ? " " : "", pdm, wpn, cec, shown[0] ? " " : "", shown);
     SayBattle(line, kGroupStatus, oga::Priority::High);
     return true;
 }
@@ -16420,7 +16459,8 @@ const Adapter kDissidia012 = {
     "Quick Battle (1-on-1 and Party) selection, setup and VS; and the tutorial's picture pages",
     "Dissidia 012 Final Fantasy, USA (ULUS10566). Where Am I reads the current screen: field position "
     "with gateways, on-foot routes and orbs; the disc you stand on and its neighbours on a board; the "
-    "highlighted row with its place and help in menus; battle HP, Bravery, EX and Assist gauges, assist name, "
+    "highlighted row with its place and help in menus; battle HP and Bravery with both fighters' names (a "
+    "manikin foe named by the battle's own manikin line), EX and Assist gauges, assist name, "
     "Paradigm, weapon, form and Stage Bravery; a story scene's subtitle; a Report page, shop row, PP Catalog "
     "row, Options row, Load screen or message box. Guide (R3) steps the field targets (nearest gateways, then "
     "orbs, then a talk-prompt NPC) with on-foot routes; Next Ally or Next Enemy gives the foe's distance, "
@@ -16431,7 +16471,7 @@ const Adapter kDissidia012 = {
     "Settings, Friend Card Settings, Original Rules and rule editor, the Help Manual and start-menu notices. "
     "In battle, each hit plays a beep pitched by the health left (foe right, you left), health milestones and "
     "BREAK are spoken, the message line and pop-up banners are read, Paradigm, Cecil's form, Vaan's weapon, "
-    "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
+    "the EX and Assist gauges (with EX gauge full and Assist ready calls), the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
     "pieces, Stigma finishes and banners, and 112 boards are tabled for Main Scenario 012 (with the Epilogue "
