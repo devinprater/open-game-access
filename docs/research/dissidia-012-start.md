@@ -25473,3 +25473,69 @@ the Kain assist — and the Potion and 21-Emblem scans). Suite: dissidia012 adap
 passed, 0 failed (was 3863); test-strength 2807 -> 2811 sites (floor updated); scripts/
 dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_after_btc.state,
 p_s000_btc_board.state.
+
+## Addendum 194 — Scenario 000 past the Land of Discord: the region gate loads a second field whose key gate 235 is Encounters and Treason (012's 24-disc board, but without its pieces on 30 and 34: kS000EtDef, kKnownBoards 111) (live 2026-12-31, t_6be3092a)
+
+A. REGION GATE TO THE SECOND FIELD. On the Land of Discord field the nearest region gate
+(key -1, phase 5) is at (220.4,111). The reader lists it with no name ("99 units on foot"
+with no name word — GateName fails for key < 0, by design, addendum 174). Walking from the
+gateway area to (218.9,108.4) and pushing ahead twice (4.3 units) puts the player at
+(221.2,112.0); the next step runs the region transition (ctrl state 6, the map loads) and
+the arrival is the second field at (214,120) — a mountain path, mesh np=4708 nf=5647,
+x0=-0.5 z0=-0.5, W=380 H=338 (the first field's mesh is np=5114 nf=7177, x0=-24 z0=-42).
+Its open gates: region gates (220.4,111) [the way back], (331.5,126), (154.1,229.4),
+(292.5,312), and key gate 235 "Encounters and Treason" at (222,193.5) — panel "Encounters
+and Treason. KP Chance: BRV Break within 30 sec. Rules: Enabled. Skills: Enabled.", spoken
+at ~3 units, Cross on the panel enters. A red field enemy ("Talk: Cross." prompt at 0 units,
+actually a targeted enemy figurine — the screenshot shows the red figurine with the Cross
+prompt; the readout says Talk: Cross) stands near the arrival point; Cross on it would start
+a field fight (not taken).
+
+B. THE BOARD IS 012's ENCOUNTERS AND TREASON, MINUS TWO PIECES. 24 discs, entry 53 at
+(-6,8) — the 012 board kEncountersDef's geometry, and the scan's piece names match its table
+exactly (15 Idle Sky Pirate Lv 2 World of Darkness, 31 ??? "Engage this piece to find its
+true form.", 36 Delusory Dragoon Lv 2 Order's Sanctuary, 50 Treasure Chest, 51 Phantasmal
+Girl Lv 2 Order's Sanctuary), while Emblems on 25/33/35/52 and the assist on 20 come from
+the game's live text (Garland — Assist Character; Booster Accessory x5; HP replenished
+before battle; physical crit chance). BUT the 012 table also puts a live piece on 30
+(Phantasmal Harlequin Lv 5) and 34 (Fleeting Flash Lv 2), and this board has NO piece
+records on either disc: the game's piece slots hold 13 used slots (15,20,25,31,33,35,36,
+37,50,51,52,63,64 plus area_init/area_start) and nothing for 30 or 34, yet the scan
+announced both from the table. kS000EtDef (signature {15 enemy02, 30 -, 31 step, 34 -, 51
+enemy01}) is listed before kEncountersDef; 012's board still selects kEncountersDef because
+it has live pieces on 30 and 34. After the fix, live: "Scan: disc 30." and "Scan: disc 34."
+and the entry line "On disc 53, the entry disc. Left: Emblem on disc 52. Right: nothing.
+Up: disc 43, empty. Down: disc 63, empty." (63 empty after the unlock below).
+
+C. THE LOCKED AREA AND THE ??? PIECE. The board opens with a lock00 piece ("Locked Area")
+on disc 63 (slot 11). While scanning, the game unlocked it and the message reader spoke "A
+locked area has been unlocked!" (the game's own message box); the lock slot then reads 3/0
+(used) and the arrival says "disc 63, empty"; the chest on 64 stays (Treasure Chest). The
+??? piece on 31 (slot 3, type 7, kPieceUnknown) is the board's finish here: engaging it
+(Cross on "??? — Engage this piece to find its true form. Engage / Cancel") spoke "Exited
+the gateway." and returned to the field — no battle (unlike 013's Ch2/Ch6 where the ???
+piece is a boss). The board has no Stigma grid (stigmaGrid -1).
+
+D. BATTLES MEASURED LIVE (VS and Opponent Info, all won by the bot; the gate panel's KP
+chance is BRV Break within 30 sec while each piece prompt says KP chance: Win battle):
+- 15 Idle Sky Pirate Lv 2 (World of Darkness), party battle, two rounds: Fallacious Tree
+  Lv 51, The Rift (Omega) — HP 5549, CP 400, Bravery 551, Attack 97, Defense 95, Luck 35,
+  Crystal Sword; then Phantasmal Harlequin Lv 51, Kefka's Tower (Omega) — HP 6071, CP 400,
+  Bravery 590, Attack 93, Defense 91, Luck 35, Sexy Cologne (Kuja fought this round).
+- 51 Phantasmal Girl Lv 2 (Order's Sanctuary), party battle, two rounds: Transient Witch
+  Lv 52, Ultimecia's Castle (Omega) — HP 5791/6094, CP 391, Bravery 596, Attack 97, Defense
+  90/88, Luck 36, Air Knife; then Capricious Reaper Lv 52, Crystal World (Omega) — HP 6288,
+  CP 391, Bravery 590, Attack 95, Defense 90, Luck 36, Air Knife (Kuja).
+- 36 Delusory Dragoon Lv 2 (Order's Sanctuary): Ephemeral Vision Lv 63, Dream's End (Omega)
+  — HP 6684, CP 405, Bravery 687, Attack 117, Defense 101, Luck 41, Striker.
+- Chest on 50 opened: "Obtained Tome of Lies from chest!" The chest on 37 and 64 were not
+  opened. The battles the 012 table puts on 30 and 34 do not exist here (no piece records).
+  Scoped negatives: the 30/34 pieces (none), a full clear past the ??? piece (engaging it
+  exits without a fight, so no victory screen was reached), the remaining Scenario 000
+  fields and gateways, and the other three region gates.
+
+E. TESTS. kS000EtDef block (8 checks: entry, three prompts, scan 30 and 34 empty, scan 33
+Emblem, and 012's table still chosen with a live piece on 30). Suite: dissidia012 adapter
+3882 passed, 0 failed (was 3874); test-strength 2811 -> 2817 sites (floor updated); scripts/
+dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_region3.state,
+p_s000_et_field.state, p_s000_et_board.state, p_s000_et_scan.state.

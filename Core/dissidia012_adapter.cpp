@@ -3886,6 +3886,44 @@ static const BoardDisc kEncountersDiscs[24] = {
     { 64, nullptr, -2, 12, kPieceNone },
 };
 static const BoardDef kEncountersDef = { kEncountersDiscs, 24, 53, -1 };
+// Scenario 000's Encounters and Treason (live 2026-12-31, key gate 235 at (222,193.5) on
+// the field past the Land of Discord's region gate at (220.4,111)): 012's 24-disc board,
+// entry 53, the ??? piece on 31 (engage -> "Exited the gateway." here, no fight), but
+// WITHOUT the live pieces the 012 table puts on 30 (Phantasmal Harlequin Lv 5) and 34
+// (Fleeting Flash Lv 2): the game's piece slots hold no record on either disc (verified on
+// the post-unlock state), so the 012 table was naming two pieces that stand there on 012's
+// board and not on this one. Signature keeps 012's board on kEncountersDef (it has a live
+// piece on 30 and 34).
+static const BoardDisc kS000EtDiscs[24] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 13, nullptr, -6, -8, kPieceNone },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPiecePirate2Wod },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 25, nullptr, 2, -4, kPieceNone },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceUnknown },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceNone },
+    { 36, nullptr, 6, 0, kPieceDragoon2Os },
+    { 37, nullptr, 10, 0, kPieceNone },
+    { 40, nullptr, -18, 4, kPieceNone },
+    { 43, nullptr, -6, 4, kPieceNone },
+    { 50, nullptr, -18, 8, kPieceChest },
+    { 51, nullptr, -14, 8, kPieceGirl2Os },
+    { 52, nullptr, -10, 8, kPieceNone },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 63, nullptr, -6, 12, kPieceNone },
+    { 64, nullptr, -2, 12, kPieceNone },
+};
+static const BoardPieceSig kS000EtSig[] = {
+    { 15, "enemy02" }, { 30, "-" }, { 31, "step" }, { 34, "-" }, { 51, "enemy01" },
+};
+static const BoardDef kS000EtDef = { kS000EtDiscs, 24, 53, -1, kS000EtSig, 5 };
 // Chapter 2's Gulg Gateway (session 26). No Stigma and no assist piece: the
 // ??? piece on 25 (Kefka) is the finish. The chest on 51 was never claimed
 // in play (it stands behind the Reaper on 31); it is tabled as presented.
@@ -6995,7 +7033,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[110] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[111] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -7004,7 +7042,7 @@ static const BoardDef* const kKnownBoards[110] = { &kCh10First13Def, &kCh10G2Def
     &kCh5Gulg13Def,
     &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
     &kCh4EndIso13Def, &kCh4Fools13Def, &kCh4Sunken13Def, &kCh4Gulg13Def,
-    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kS000GgeDef, &kS000BtcDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kS000GgeDef, &kS000BtcDef, &kS000EtDef, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -16006,7 +16044,7 @@ const Adapter kDissidia012 = {
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 7 "
     "complete, Chapter 8's four boards, and the Epilogue's ten boards, and for Scenario 000's "
-    "opening gateways, the Gateway to Departure, the Gateway of Good and Evil and Beyond the Continent); the field (position, gateways with on-foot "
+    "opening gateways, the Gateway to Departure, the Gateway of Good and Evil, Beyond the Continent and Encounters and Treason); the field (position, gateways with on-foot "
     "routes, region gates listed as an unnamed Gateway, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall ""and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -16029,7 +16067,7 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 110 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 111 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 10 (Chapters 8, 9 and 10 "
     "each with their own gateway boards, including Chapter 9's Confinement and Flight, Gateway of Sullen "
     "Eyes (repeatable) and Inherited Memories, and Chapter 10's Gateway of the Damned, Southern Lufenia "
@@ -16044,7 +16082,7 @@ const Adapter kDissidia012 = {
     "tabled from its live walk (14 discs, entry A, Emblems on B, E and I1, Fleeting Flash Lv 39 on C, "
     "Idle Sky Pirate Lv 39 on F, a three-round Lv 51 party on I2, the Stigma on H, the assist on J) and "
     "the Gateway of Good and Evil (20 discs, entry 32, Stigma 15, seven battles, all won live) and "
-    "Beyond the Continent (19 discs, entry 30, Stigma 50, six battles won, its gate panel KP chance Win within 30 seconds), a live "
+    "Beyond the Continent (19 discs, entry 30, Stigma 50, six battles won, its gate panel KP chance Win within 30 seconds) and Encounters and Treason beyond the Land of Discord region gate (012's 24-disc board without the pieces 012 puts on 30 and 34), a live "
     "battle piece with no table entry reading \"piece\" and never \"empty\", "
     "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (20 reports, pages and aqua terms), the Epilogue card stays "
@@ -16057,8 +16095,8 @@ const Adapter kDissidia012 = {
     "the quantity and equip boxes and its own Help Manual; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: the rest of Scenario 000 "
-    "(An Untold Tale) beyond its Player Select and the Gateway to Departure board (its Beyond the Continent and other areas "
-    "were not entered; the Land of Discord field's armed gateways are named by the field reader), "
+    "(An Untold Tale) beyond its Player Select, the Land of Discord field (Gateway to Departure, Gateway of Good and Evil, Beyond the Continent) "
+    "and the next field's Encounters and Treason (the remaining Scenario 000 areas were not entered; the fields' armed gateways are named by the field reader), "
     "the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
     "and clear, and a fresh boot lists Chapter 9 - A Treasure Hunt unlocked; Chapter 9 is walked through its "
     "opening board, Confinement and Flight, Gateway of Sullen Eyes, its Inherited Memories board and the "

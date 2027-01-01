@@ -8736,4 +8736,56 @@ bad("shop: another block state",B+0xb3c,9);
     ram[0x095cd41c]=0xFFFFFFFFu;
     leave();
   }
+  // Scenario 000's Encounters and Treason (live 2026-12-31, key gate 235 on the field past
+  // the Land of Discord region gate): 012's 24-disc board without the pieces 012 puts on 30
+  // and 34.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u, UI=0x09ae3d2cu, BK=0x0972ad50u, HB=0x099fb5c0u, PB=0x09700000u;
+    ram[PB]=0x7373656d; ram[PB+4]=0x6b617020; ram[PB+0xa]=14;
+    auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PB+0x1000*(t+1); ram[PB+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+      for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+        ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+    { std::vector<const char*> c2(6,"x"); c2[1]="Garland"; tab(2,c2); }
+    { std::vector<const char*> d4(20,"x"); d4[0]="Assist Character"; d4[1]="Contains helpful items."; d4[9]="Engaging this piece finishes the level";
+      d4[12]="A locked area"; d4[14]="HP is replenished prior to engaging in battle"; d4[15]="Booster Accessory multiplier is quintupled during battle";
+      d4[17]="Chance of a physical hit dealing critical damage is greatly improved"; tab(4,d4); }
+    { std::vector<const char*> n5(12,"x"); n5[1]="Treasure Chest"; n5[9]="Locked Area"; n5[10]="Emblem"; tab(5,n5); }
+    ram[0x08b41cc0]=UI; ram[UI+0xc8]=BK; ram[BK]=HB; ram[HB]=PB;
+    auto model=[&](int i,int type,int grid,int st,int live,const char* md,int desc=-1,int name=-1){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=(uint32_t)st; ram[r+4]=(uint32_t)live; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=(uint32_t)(desc<0?0xffff:desc); ram[d+0x3c]=(uint32_t)(name<0?0xffff:name); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g=0;g<70;g++) { uint32_t b=0x095cd570u+0x40u*(uint32_t)g; ram.erase(b); ram.erase(b+8); }
+    for (int g : {0,11,12,13,14,15,20,21,25,30,31,33,34,35,36,37,40,43,50,51,52,53,63,64}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*53]=0xC0C00000u; ram[0x095cd570+0x40*53+8]=0x41000000u;    // entry 53 at (-6,8)
+    model(0,5,15,1,2,"enemy02"); model(1,9,20,1,2,"asist",0,1); model(2,11,25,1,2,"gimick_10",15,10);
+    model(3,7,31,1,2,"step",9,6); model(4,11,33,1,2,"gimick_04",14,10); model(5,11,35,1,2,"gimick_02",17,10);
+    model(6,3,36,1,2,"enemy03"); model(7,6,37,1,2,"tbox02",1,1); model(8,6,50,1,2,"tbox01",1,1);
+    model(9,5,51,1,2,"enemy01"); model(10,11,52,1,2,"gimick_11",17,10); model(11,8,63,1,2,"lock00",12,9);
+    model(12,6,64,1,2,"tboxlock",1,1);
+    for (int i=13;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=53; ram[0x095d123c]=0x08b82a30u+8u*53u; ram[0x095cd410]=0x08b82a30u+8u*53u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+    CHECK(said.back()=="On disc 53, the entry disc. Left: Emblem on disc 52. Right: nothing. Up: disc 43, empty. Down: Locked Area on disc 63.","s000 et entry");
+    prompt(15,"Idle Sky Pirate \u2014 Lv 2. Battle stage: World of Darkness. KP chance: Win battle. Engage / Cancel","s000 et 15 prompt");
+    prompt(51,"Phantasmal Girl \u2014 Lv 2. Battle stage: Order's Sanctuary. KP chance: Win battle. Engage / Cancel","s000 et 51 prompt");
+    prompt(31,"??? \u2014 Engage this piece to find its true form. Engage / Cancel","s000 et 31 prompt");
+    ram[0x095cd41c]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Scan: disc 30.","s000 et scan 30: no piece where 012's table puts Phantasmal Harlequin");
+    ram[0x095cd41c]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Scan: disc 34.","s000 et scan 34: no piece where 012's table puts Fleeting Flash");
+    ram[0x095cd41c]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Scan: disc 33. Emblem \u2014 HP is replenished prior to engaging in battle.","s000 et scan 33 emblem");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    // 012's board still selects kEncountersDef (a live piece on 30).
+    model(13,3,30,1,2,"enemy05"); model(14,3,34,1,2,"enemy01");
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    ram[0x08b82a24]=53; ram[0x095d123c]=0x08b82a30u+8u*53u; ram[0x095cd410]=0x08b82a30u+8u*53u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+    ram[0x095cd41c]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Scan: disc 30. Phantasmal Harlequin \u2014 Lv 5. Battle stage: Order's Sanctuary.","012 Encounters table still chosen with a live piece on 30");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
