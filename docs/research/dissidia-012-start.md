@@ -25623,3 +25623,102 @@ the Yuna assist prompt, the scan of 22). Suite: dissidia012 adapter 3890 passed,
 (was 3882); test-strength 2817 -> 2820 sites (floor updated); scripts/
 dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_fc_board.state,
 p_s000_fc_scan.state, p_s000_fc_done.state.
+
+## Addendum 197 — Main Scenario 013 Chapter 9: the story-step setter FUN_089170b8 has a caller after all — the field's kind-6 warp-pad handler in OVL_BATTLE_APP (OVL_BATTLE_APP.ELF FUN_08b468c0, vtable 0x08b46a18 +0x2c), found by the JAL encoding and confirmed live on the completed-save replay (step id 25 from the Land of Discord pad on spot 86) (live 2027-01-01, t_7c8e0f56)
+
+A. WHY THIS PASS. Addenda 183-186 carried one open question: which code sets the story
+step (controller/battle +0x44) that selects a spot after a Chapter 9 event. EBOOT FUN_089170b8
+(the value-carrying wrapper for FUN_08916380 -> FUN_08b48614) had no reference in any of the
+four decrypted programs (addendum 184) and the EVEX scripts were never decoded. That scan
+searched for the literal word 0x089170b8. This pass searched the four images for the MIPS JAL
+ENCODING of that target (0x0e245c2e, Allegrex jal opcode 0x0e, target 0x089170b8) and found
+exactly one call: OVL_BATTLE_APP.ELF file offset 0x1694ac, linked address 0x08b46918, inside
+FUN_08b468c0 (OVL_BATTLE_APP.ELF, linked at 0x089dd4c0). The caller is not EVEX and not a
+data pointer: it is a field object handler's per-frame tick.
+
+B. THE CHAIN (OVL_BATTLE_APP.ELF, EBOOT.dec; decompiled from the D012 project copy).
+- Field-load hook FUN_08b44fdc(ctrl, reset) looks the active SPOT record up (FUN_089132a4 ->
+  FUN_08913270 on the SPOT holder 0x089d83d0) and walks its six set ids (spot +0x48). For each
+  set, FUN_089121a8(set, i) -> FUN_089120a4 on the PINT holder 0x089d83b0 enumerates the set's
+  records. Every record whose flags word (u32 +0xc) has bit 0 set is handed to FUN_08b4584c(ctrl,
+  rec), a factory that switches on the record's s16 kind at +6: case 6 allocates 0x40 bytes
+  (FUN_08b44d2c) and runs FUN_08b466e0, whose base ctor FUN_08b44b78 stores the record at obj+4,
+  links obj+8/+0xc and zeroes the byte at obj+0x10; FUN_08b466e0 then stores vtable
+  0x08b46a18 at obj+0x14.
+- The object tick is FUN_08b44d74(obj, hitFlag), the same state machine the field's boulder
+  uses (addendum 188 B). In state 1 it calls vtable+0x44 (here FUN_08b46990) and stores its
+  return != 0 at obj+0x10, then calls vtable+0x2c = FUN_08b468c0 and sets state 2 when that
+  returns 0. (Live: FUN_08b468c0 runs every frame, ra = 0x08b44e40, exec breakpoint with
+  CLASSIC=1 on t_c9_spot86.state.)
+- FUN_08b46990 (vtable+0x44, the +0x10 flag): player within pi units of the handler's spawned
+  object (obj+0x30, created in FUN_08b4677c via func_0x08831320(0x550)): FUN_089a38e0 deltas
+  (obj+0x30)+0x80 against the player (*(0x089d83d8)+0x6d0)+0x80, FUN_089a3bf8 length, compared
+  (c.lt.s) with the float at 0x08b46a64 = 0x40490fdb = 3.14159f.
+- FUN_08b468c0(obj), decompiled and disassembled: if (lbu obj+0x10) { a0 = obj = FUN_088729a0(0)
+  = *(0x089d6008)+0xc0; a1 = *(ifc+0x14) with ifc = *(this+0x34) = 0x089c96e8; the call
+  (*a1)(this + s16(ifc+0x10), 2.0f, 4) is EBOOT 0x0887279c -> FUN_08873084 (nonzero when
+  *(*(0x089d6008)+0x264) & 2) -> FUN_08871d18: ((*(u32*)(this+0xc) & 4) != 0 ||
+  (*(u32*)(this+8) & 0x40000000) != 0). Only when it returns nonzero does it call
+  FUN_089170b8(*(s16*)(*(int*)(obj+4)+0x1c)); then always FUN_0891166c(*(0x089d83a8),
+  obj+0x30, 6, 4.0f) (the 8x0x14 request table at 0x08b83398, FUN_0891166c/FUN_08911990).
+  The flag words this+8/+0xc read 0 in the field, on the teleport map and on a board state.
+- So: the story step id is the PINT record's s16 at +0x1c (the column addendum 186 C named
+  "class"), and the trigger is USING the kind-6 warp pad (the golden Teleport Stone's
+  interact point): standing within pi units, then pressing Cross.
+
+C. LIVE (map 147 state 161 spot 86; state saved as ~/d12s/t_c9_pad_near.state).
+- Spot 86's sets are 106 and 107; PINT record id 924 (set 106, kind 6, model 0) sits at
+  (-368,-273) with +0x1c = 25. Handler object 0x097a6b20: obj+0x10 = 0 at (-371,-272)
+  (distance 3.16); walked to (-368.3,-272.9): "Talk: Cross." and obj+0x10 = 1.
+- One Cross (opens the teleport map, ctrl state 14) calls FUN_089170b8 once: exec breakpoint
+  0x089170b8 (CLASSIC=1) reported one hit, and the battle context word *(*(0x08b491e8)+0x44)
+  read 0x19 = 25 after the press (it read -1 before). Controller c+0x44 stays -1: FUN_08917758
+  (the overlay exit callback) had not run in that state. Closing the map and later pausing
+  reset the battle word to -1 again without a field reload (the 25 was not applied to a spot
+  in that run; c+0x38 already 86).
+- So the story step DOES fire on the completed-save replay. Addenda 183/184's "c+0x44 and
+  battle +0x44 read -1 in every measured field state" holds only because no measured state
+  was taken right after a pad use; the setter's only caller is FUN_08b468c0.
+
+D. THE STORY-STEP TABLE AND THE PAD CLASSES (measured live, map 143 state 157 / map 147
+state 161).
+- The 81-record table sits at 0x095D7968 on map 143 state 157 (holder *0x089d83c0 =
+  0x08b8338c in the field states, which points at the map-loaded copy). Records 3-10:
+  rec 3 id 20 block 6 sub 16 key 8; rec 4 id 21 block 6 sub 17 key 8; rec 5 id 18 block 5
+  sub 16 key 67; rec 6 id 19 block 5 sub 17 key 68; rec 7 id 22 block 7 sub 16 key 85;
+  rec 8 id 23 block 7 sub 17 key 83; rec 9 id 24 block 8 sub 16 key 84; rec 10 id 25
+  block 8 sub 17 key 86. Each record's three floats are the arrival coordinates: (352,362)
+  for the map 143 state 157 spot and (-371,-272) for the map 147 state 161 spot. Chapter 9's
+  two records are rec 9 (id 24) and rec 10 (id 25); record 80 (id 90, block 13 sub 15, key
+  127) is Scenario 000's, as addendum 185 corrected.
+- Kind-6 pads (PINT s16 +0x1c) live: map 147 state 161 sets 102 -> 19, 103 (spot 81) -> 21,
+  104 (spot 82) -> 21, 105 (spot 83) -> 23, 106 (spot 86) -> 25, 107 none, 109 -> 21, 164
+  (spot 120) -> 77, 165 (spot 127) -> 90 (all at (-368,-273) except 164/165 at (-198,-189));
+  map 143 state 157 sets 54 -> 18, 55 (spot 85) -> 22, 56 (spot 84) -> 24, 63 -> 20 (pads at
+  (355,361), plus Scenario 000 sets 148-152 classes 29/30/42/43/55/56/68/69/81/82 at
+  (27,285)/(-126,270)). So the pad on spot 84 carries 24 (rec 9, key 84), the pad on spot 86
+  carries 25 (rec 10, key 86), the pad on spot 83 carries 23 (rec 8, key 83), the pad on spot
+  85 carries 22 (rec 7, key 85): a pad use re-asserts the story spot the player is ALREADY on.
+  (Spots 81/82 are the exception: both pads carry 21, key 8 = map 141 state 148 sets [1,2].)
+- Consequence: the pad handler cannot move Chapter 9 from spot 83 (the post-Golbez landing on
+  this save) to spot 86. It is not the missing link.
+
+E. CHAPTER 9 BLOCK, SHARPENED (unchanged scoped negative). Spot 83's own pad (set 105, class
+23) sits at the same (-368,-273) but the arch gimmick word 0x095E8188 reads 0x103 on spot 83
+and 0x100 on spot 86; walked live from t_c9_fresh_field.state (landing -301,-321) the mesh
+stops at (-305.3,-300.8) to (-312.4,-302.2) with "Wall ahead." and Where Am I lists only
+Gateway of Sullen Eyes, 82 units behind: the pad/chest pocket is sealed on spot 83. The map
+row in that state is row index 2 with +0x1b0 = 100 and +0x1b2 = 83 (spot key 83). What still
+needs finding is what sets the post-Inherited-Memories landing to spot 86 (key 86, the arch
+open, the pad class 25) instead of 83 on this save. Ruled out by this pass: the pad handler,
+FUN_089170b8 having any other caller (its only jal in the four programs is FUN_08b468c0 at
+0x08b46918), any EVEX script calling FUN_089170b8, and any save-word gate in the step setter
+itself. Not established: whether the map row +0x1b2 for the Chapter 9 Inherited Memories board
+is 86 on an unfinished save, or whether another board-side step exists.
+
+F. NO CODE CHANGE. Core/dissidia012_adapter.cpp notes string untouched (the concurrent
+Scenario 000 work owns the tree); no suite or baseline change. New states: ~/d12s/
+t_c9_pad_near.state (spot 86, at the pad, teleport map open, battle step 25),
+t_c9_step_apply.state (same, map closed, step reset). Probe scripts: ~/d12s/probe_pad.py,
+probe_pad2.py, probe_pint.py, probe_row.py, probe_walk83.py, probe_bp.py, probe_step2.py,
+d12ghidra scripts D12DecompAt/D12Xref/D12Asm, reports ~/evex-*.txt in the WSL home.
