@@ -26081,3 +26081,50 @@ Am I. Tests: the old "level past 100, silent" check is now "level past 127, sile
 plus three new checks (level 127 foe reads "?", level 101 reads "?", the player side at 127
 too). Suite: dissidia012 adapter 3940 passed, 0 failed; test-strength 2854 -> 2857 sites
 (floor updated). Saved states: ~/d12s/p000_art_prompt12.state, p000_art_vs.state.
+
+## Addendum 204 — Scenario 000's Gateway of Artificial Life board (seven-gateway field) measured: "?" Level 122-127 ultimate foes on the VS/OI screens, the 012/013 table's names replaced by the live "?" readings, flee returns to the board, the board is not tabled yet (live 2027-01-01, t_cdb3bdc5)
+
+A. THE BOARD AND ITS PIECES. p_ch9art_board.state (entered from the seven-gateway field's
+Gateway of Artificial Life, key 225) holds 20 discs {0,5,11,12,14,15,22,24,30,31,32,33,34,35,
+36,43,44,52,53,61}, entry 30 at (-18,0), Stigma (step, type 7) on 36 at (6,0). Live slots: 11
+tbox04, 12 enemy03, 14 gimick_03, 22 gimick_05, 24 enemy06+gimick_02, 33 gimick_04, 34
+gimick_01, 35 enemy04, 36 step, 43 pt1, 44 asist, 52 enemy05, 53 tbox01. That fingerprint is
+012's kArtLifeDef's and 013's kEpi13ArtDef's / kCh9Art13Def's, so before this board had its
+own table it read with the 012 table's names: "Right: Counterfeit Wraith and False Stalwart
+and Imitation Despot on disc 35. Down: Kain on disc 44." and prompt "Transient Witch — Lv 18.
+Battle stage: Kefka's Tower" on 12, "Fleeting Flash — Lv 24. Battle stage: Sky Fortress
+Bahamut" on 43. The gimick pieces fall through to live text: the prompt from 34 toward 24
+(where the battle piece enemy06 and the emblem gimick_02 share the disc) names the emblem
+"Bravery at start of battle is set to 0." while its Cross starts the battle.
+
+B. THE FOES ARE "?" AT LEVEL 122-127 (VS and Opponent Info read live after addendum 203's
+hidden-name change; all four fights end in "Defeat." within the first second against the Lv
+100 party, and the Retry/Proceed/Flee box's Flee option ("Flee. Quit battle and return to
+gateway.") returns to the board):
+- disc 12 (enemy03): "Bartz, level 100, versus ?, level 127. Stage: Kefka's Tower (Ω)." OI:
+  HP 10668 (base 8634 plus 2034), CP 477, Bravery 3467, Attack 195, Defense 197, Luck 73,
+  Staff of Light, 1 of 5.
+- disc 24 (enemy06, prompt from 34): "?, level 124. Stage: M.S. Prima Vista." OI: HP 10487,
+  CP 479, Bravery 3163, Attack 189, Defense 194, Luck 72, Staff of Light, 1 of 5. (No Omega
+  shown in the stage line on the VS card: the card printed "M.S. Prima Vista" with no Ω.)
+- disc 35 (enemy04, type 3, prompt from 34): "?, level 127. Stage: Planet's Core (Ω)." OI:
+  HP 10668, CP 482, Bravery 3433, Attack 197, Defense 197, Luck 73, Murasame, 1 of 5. The
+  piece is type 3 (single battle), so the 012 table's three-round party names on 35 are not
+  this board's.
+- disc 43 (pt1, prompt from 33): "?, level 122. Stage: Pandaemonium (Ω)." OI: HP 10365, CP
+  476, Bravery 2861, Attack 194, Defense 193, Luck 71, Holy Lance, 1 of 5. Round one only;
+  the voiced pre-fight line "Now for the title match!".
+Scoped negatives: disc 52 (enemy05) stands behind disc 43's party piece and was never
+reached; disc 44's assist prompt was not opened (its name was not read); the other emblems'
+texts (14, 22, 33, 34) and the chests (11 tbox04, 53 tbox01) were not read; the seven-gateway
+field's gate 225 panel was not reached on foot this pass (a 92-point mesh route from
+(-329,-289) stalled against walls at waypoint 24; the field's other six gateways are
+untouched), so the board's KP chance line is unmeasured and the board is NOT tabled: it needs
+its own def (kS000ArtDef-style) with the four "?" battle pieces above, enemy05 as a generic
+manikin until reached, and a signature of {12 enemy03, 35 enemy04, 11 tbox04} to sit before
+kCh9Art13Def, kEpi13ArtDef and kArtLifeDef.
+
+C. TESTS. No reader change this addendum; addendum 203's VS change is verified by
+scripts/adapter-tests.sh PASS and the dissidia012 suite at 3940 passed, 0 failed. Saved
+states: ~/d12s/p000_art_prompt12.state, p000_art_vs.state, p000_art_after_12.state,
+p000_art_after_24.state, p000_art_after_35.state, p000_art_after_43.state.
