@@ -198,6 +198,22 @@ jobs:
       - name: Retarget the shell to our core's API
         run: bash scripts/android-port-core-api.sh "$GITHUB_WORKSPACE/frontend"
 
+      # Keep Gradle's downloads between runs. Maven Central has answered this
+      # runner with HTTP 429 "Too Many Requests" while Gradle resolves the Kotlin
+      # plugins (Dec 15, 21 and twice on Dec 23, each time with nothing wrong in
+      # the code); with the plugins and dependencies restored from the cache, a
+      # build mostly doesn't ask for them. The key follows this workflow and the
+      # Android scripts; an older entry is restored when they change.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('.github/workflows/android-apk.yml', 'scripts/android-*.sh') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Build debug APK
         working-directory: frontend
         run: |
