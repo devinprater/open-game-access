@@ -25358,3 +25358,63 @@ prompts, scan E and D, the 012 prologue table still chosen without the signature
 unnamed-piece fallback on scan and arrival). Suite: dissidia012 adapter 3851 passed, 0
 failed (was 3827); test-strength 2789 -> 2803 sites (floor 2789 -> 2803); scripts/
 dissidia012-adapter-test.sh PASS.
+
+## Addendum 192 — Scenario 000's Gateway of Good and Evil board tabled (kS000GgeDef, kKnownBoards 109), walked live through its Stigma: 20 discs, entry 32, seven battles measured (live 2026-12-31, t_6be3092a)
+
+A. FIELD AFTER THE FIRST STIGMA. Finishing Gateway to Departure returns to the field at
+(76,72) in front of the now-sealed sigil. Walking the Land of Discord field live (mesh A*
+waypoints plus camera rotation: the camera auto-swings, so a fixed stick push curves; the
+ground mesh comes from `WO+4`) reaches the next gate: Gateway of Good and Evil at (145.5,48).
+Its panel opens about 7 units out ("Talk: Cross." at 7.5 units for a nearby NPC), speaks at
+about 5 ("Gateway of Good and Evil. KP Chance: BRV Break within 30 sec. Rules: Enabled.
+Skills: Enabled.") and Cross on the panel enters the board. Standing ON the gate center
+(0.3 units) the panel does not open and Cross walks the character through; the gate is
+entered from the panel, not by walking into it. Third open gate on this field: Beyond the
+Continent (key 213, (207,37.5)).
+
+B. THE BOARD. 20 discs {2,12,13,14,15,21,22,23,24,32,33,34,40,41,42,43,44,45,52,53}, entry
+32 at (-10,0), Stigma (finish) on 15 at (2,-8). Its disc set matches NO earlier table
+(013's 19-disc Gateway of Good and Evil lacks disc 40), so before this table the board read
+generically: "On disc 32. ..." with every name "disc N". kS000GgeDef (discs carry no names;
+the reader uses "disc N" as measured live) now matches it; live scan after the fix:
+- 32 entry empty; 33 Emblem — "Chance of a magic-based attack dealing critical damage is
+  increased."; 34 empty; 24 Yuna — Assist Character; 23 Fallacious Wanderer — Lv 42. Battle
+  stage: The Rift; 22 Emblem — "Booster Accessory multiplier is quintupled during battle.";
+  21 empty; 41 Counterfeit Wraith — Lv 50. Battle stage: World of Darkness; 42 Emblem —
+  "Breakable accessories will not break after battle."; 43 empty; 44 Ephemeral Phantom —
+  Lv 52. Battle stage: Dream's End; 45 Treasure Chest — Contains helpful items.; 15 Stigma
+  of Chaos — Engaging this piece finishes the level.; 14 Counterfeit Youth — Lv 41. Battle
+  stage: Crystal Tower; 13 empty; 12 Fallacious Tree — Lv 51. Battle stage: The Rift; 2
+  Transient Witch — Lv 52. Battle stage: Ultimecia's Castle; 52 Imitation Despot — Lv 50.
+  Battle stage: Pandaemonium - Top Floor; 40, 53 empty.
+- Battles measured live (VS and Opponent Info screens; all seven won by the bot, some on
+  retry): 2 Transient Witch Lv 52, Ultimecia's Castle (Omega) — HP 5791/6397, CP 391,
+  Bravery 596/562, Attack 97, Defense 90, Luck 36, Air Knife; 12 Fallacious Tree Lv 51, The
+  Rift (Omega) — HP 5549, CP 400, Bravery 551, Attack 99, Defense 93, Luck 35, Nail Bat; 14
+  Counterfeit Youth Lv 41, Crystal Tower (no Omega) — HP 4773, CP 390, Bravery 499, Attack
+  68, Defense 66, Luck 30, Mage Masher; 23 Fallacious Wanderer Lv 42, The Rift (Omega) — HP
+  4234, CP 391, Bravery 555, Attack 72, Defense 79, Luck 31, Darksteel Claws; 41 Counterfeit
+  Wraith Lv 50, World of Darkness (Omega) — HP 5487, CP 399, Bravery 637, Attack 90, Defense
+  90, Luck 35, Sexy Cologne; 44 Ephemeral Phantom Lv 52, Dream's End (Omega) — HP
+  4791/5738, CP 391, Bravery 683/645, Attack 104, Defense 92/88, Luck 36, Kaiser
+  Knuckles/Tigerfangs; 52 Imitation Despot Lv 50, Pandaemonium - Top Floor (no Omega) — HP
+  6276/5899, CP 389, Bravery 550/633, Attack 98, Defense 89/87, Luck 35, Assassin's
+  Dagger/Iron Fan. KP chance on all seven: BRV Break within 30 seconds (panel text).
+- Engaged from 14 by pressing right onto 15 (prompt "Stigma of Chaos — Engaging this piece
+  finishes the level. Engage / Cancel"): "Level finished." then the gate panel again and
+  the field at (145,51). The field's gate list is unchanged after the finish: Gateway of
+  Good and Evil (now sealed, 4 ahead right), Beyond the Continent (64 ahead left), Gateway to
+  Departure (85 on foot). No new gateway, scene or caption appeared on this field.
+- Scoped negatives: the Yuna assist on 24 is a match against Yuna Lv 100 (Assist) which the
+  bot lost twice ("You want a match and not assistance? Understood, then I will do my best."
+  — VS "Prishe, level 100, versus Yuna, level 100. Stage: Order's Sanctuary (Omega)."; HP
+  10299, CP 450, Bravery 1290, Attack 176, Defense 181, Luck 60, Nirvana) — the assist piece
+  is not cleared; the chest on 45 is not opened (the board state used had it pre-activation
+  1/1); the board was not walked past its Stigma into a clear card; and the third gateway,
+  Beyond the Continent, was not entered. The area's story scenes/captions were not reached.
+
+C. TESTS. kS000GgeDef block (12 checks: entry arrival, eight prompts including the Yuna
+assist and the Stigma, scan 42, arrival 33 with the entry-disc clause). Suite: dissidia012
+adapter 3863 passed, 0 failed (was 3851); test-strength 2803 -> 2807 sites (floor updated);
+scripts/dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_after_gge.state,
+p_s000_gge_board.state, p_s000_gge_finish.state.

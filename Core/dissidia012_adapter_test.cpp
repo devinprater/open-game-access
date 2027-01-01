@@ -8635,4 +8635,57 @@ bad("shop: another block state",B+0xb3c,9);
     ram[0x095cd41c]=0xFFFFFFFFu;
     leave();
   }
+  // Scenario 000's Gateway of Good and Evil (live 2026-12-31, reached on foot from the first
+  // field): 20 discs, entry 32, Stigma 15; seven battles and the live-text Emblems/assist.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u, UI=0x09ae3d2cu, BK=0x0972ad50u, HB=0x099fb5c0u, PB=0x09700000u;
+    ram[PB]=0x7373656d; ram[PB+4]=0x6b617020; ram[PB+0xa]=14;
+    auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PB+0x1000*(t+1); ram[PB+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+      for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+        ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+    { std::vector<const char*> c2(50,"x"); c2[45]="Yuna"; tab(2,c2); }
+    { std::vector<const char*> d4(20,"x"); d4[0]="Assist Character"; d4[1]="Contains helpful items."; d4[9]="Engaging this piece finishes the level";
+      d4[15]="Booster Accessory multiplier is quintupled during battle"; d4[16]="Breakable accessories will not break after battle";
+      d4[18]="Chance of a magic-based attack dealing critical damage is increased"; tab(4,d4); }
+    { std::vector<const char*> n5(12,"x"); n5[1]="Treasure Chest"; n5[6]="Stigma of Chaos"; n5[10]="Emblem"; tab(5,n5); }
+    ram[0x08b41cc0]=UI; ram[UI+0xc8]=BK; ram[BK]=HB; ram[HB]=PB;
+    auto model=[&](int i,int type,int grid,int st,int live,const char* md,int desc=-1,int name=-1){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=(uint32_t)st; ram[r+4]=(uint32_t)live; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=(uint32_t)(desc<0?0xffff:desc); ram[d+0x3c]=(uint32_t)(name<0?0xffff:name); };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g=0;g<70;g++) { uint32_t b=0x095cd570u+0x40u*(uint32_t)g; ram.erase(b); ram.erase(b+8); }
+    for (int g : {2,12,13,14,15,21,22,23,24,32,33,34,40,41,42,43,44,45,52,53}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*32]=0xC1200000u; ram[0x095cd570+0x40*32+8]=0;              // entry 32 at (-10,0)
+    ram[0x095cd570+0x40*15]=0x40000000u; ram[0x095cd570+0x40*15+8]=0xC1000000u;    // Stigma 15 at (2,-8)
+    model(0,3,2,1,2,"enemy06"); model(1,3,12,1,2,"enemy03"); model(2,3,14,1,2,"enemy02");
+    model(3,7,15,1,2,"step",9,6); model(4,11,22,1,2,"gimick_03",15,10); model(5,3,23,1,2,"enemy04");
+    model(6,9,24,1,2,"asist",0,45); model(7,11,33,1,2,"gimick_02",18,10); model(8,3,41,1,2,"enemy01");
+    model(9,11,42,1,2,"gimick_01",16,10); model(10,3,44,1,2,"enemy05"); model(11,6,45,1,2,"tbox01",1,1);
+    model(12,3,52,1,2,"enemy00");
+    for (int i=13;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    enter(32,"On disc 32, the entry disc. Left: nothing. Right: Emblem on disc 33. Up: Emblem on disc 22. Down: Emblem on disc 42.","s000 gge entry");
+    prompt(2,"Transient Witch \u2014 Lv 52. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 2 prompt");
+    prompt(12,"Fallacious Tree \u2014 Lv 51. Battle stage: The Rift. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 12 prompt");
+    prompt(14,"Counterfeit Youth \u2014 Lv 41. Battle stage: Crystal Tower. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 14 prompt");
+    prompt(23,"Fallacious Wanderer \u2014 Lv 42. Battle stage: The Rift. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 23 prompt");
+    prompt(41,"Counterfeit Wraith \u2014 Lv 50. Battle stage: World of Darkness. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 41 prompt");
+    prompt(44,"Ephemeral Phantom \u2014 Lv 52. Battle stage: Dream's End. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 44 prompt");
+    prompt(52,"Imitation Despot \u2014 Lv 50. Battle stage: Pandaemonium - Top Floor. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 gge 52 prompt");
+    prompt(15,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s000 gge stigma prompt");
+    prompt(24,"Yuna \u2014 Assist Character. Engage / Cancel","s000 gge assist prompt");
+    ram[0x095cd41c]=0x08b82a30u+8u*42u; a->on_frame(); CHECK(said.back()=="Scan: disc 42. Emblem \u2014 Breakable accessories will not break after battle.","s000 gge scan 42");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    arrive(33,"On disc 33. Emblem here. Left: disc 32, the entry disc. Right: disc 34, empty. Up: Fallacious Wanderer on disc 23. Down: disc 43, empty.","s000 gge arrive 33");
+    leave();
+  }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
