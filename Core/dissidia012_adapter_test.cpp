@@ -545,7 +545,7 @@ int main(){
     lit(32,0); lit(33,0xfc); a->on_frame(); CHECK(said.size()==k+1 && said.back()==qp,"submenu: next row once drawn");
     a->command(oga::Command::WhereAmI); CHECK(said.back()==qp,"submenu: query reads the submenu's row");
     ram[0x096aec1c]=2; ram[0x096aec44]=2; lit(33,0); lit(32,0xfc); k=said.size(); a->on_frame();
-    CHECK(said.size()==k,"submenu: drawn row not the cursor's, silent"); lit(32,0); lit(33,0xfc); ram[0x096aec1c]=1; ram[0x096aec44]=1; a->on_frame();
+    CHECK(said.size()==k+1 && said.back()==q1,"submenu: the lit copy is the row under the cursor (Collection's display order)"); lit(32,0); lit(33,0xfc); ram[0x096aec1c]=1; ram[0x096aec44]=1; a->on_frame();
     ram[0x096aec24]=3; k=said.size(); ram[0x096aec1c]=2; ram[0x096aec44]=2; lit(33,0); lit(34,0xfc); a->on_frame();
     CHECK(said.size()==k,"submenu: rows drawn not the bound's count, silent");
     ram[0x096aec24]=2; a->on_frame(); CHECK(said.back()=="Arcade Mode. Use preset or custom characters to run a gauntlet of battles.","submenu: third row");
@@ -7289,12 +7289,13 @@ int main(){
         // The buffer still holds another accessory's text: an empty slot leaves it out.
         box(cat(cat(cat({0x1e,0x101,0x10,0x141,0xff41},txt("When your level is 9 or\nunder")),{0x1b,'\n',0x3000,0x3000}),cat(cat(txt("Effect:  "),{0x10,0x101,0xff81}),cat(txt("1.5 times"),{0x1b}))));
         ram[AC]=8; ram[AC+4]=0; ram[AC+0x20]=0; ram[AC+0x24]=2; ram[AM]=0; for(uint32_t i=0;i<3;i++) ram[AN+i]=1;
-        ram[AS]=8; ram[AS+4]=0; ram[AS+0x20]=0; ram[AS+0x24]=2; ram[SH]=0xffff; ram[RD]=0;
+        for(uint32_t i=3;i<10;i++) ram[WN+2*i]=0xffff;   // ten accessory slots on a stocked save
+        ram[AS]=8; ram[AS+4]=0; ram[AS+0x20]=0; ram[AS+0x24]=9; ram[SH]=0xffff; ram[RD]=0;
         ram[C+4]=2; ram[B+0x2e04]=2; a->on_frame();
         ram[B+0xb3c]=9; ram[B+0x2e04]=0x34; frames(8); CHECK(said.back()=="Accessories. Equip. Equip accessories.","customization accessories: the first list");
         ram[AM]=2; ram[B+0x2e04]=0x35; k=said.size(); frames(4); CHECK(said.size()==k,"customization accessories: the slots hold while they are drawn");
         a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Equip. Slot 1: empty. Equip something to this slot.","customization accessories: arrival names Equip and the empty slot, no tag for new items");
-        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Equip: Slot 1: empty, 1 of 3. Equip something to this slot. Stats: HP 1061, CP 331, Bravery 101, Attack 11, Defense 13, Luck 11","customization accessories: query gives the three slots and the stats");
+        a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Equip: Slot 1: empty, 1 of 10. Equip something to this slot. Stats: HP 1061, CP 331, Bravery 101, Attack 11, Defense 13, Luck 11","customization accessories: query gives the ten slots and the stats");
         // Cross on a slot: the one list, the row's accessory read with its category and the box.
         ram[AM]=6; ram[AI]=0xc; ram[AI+4]=0; ram[AI+0xc]=2; ram[AI+0x20]=0; ram[AI+0x24]=2; ram[SH]=0x6f; ram[B+0x2e04]=0x36; k=said.size(); frames(4); CHECK(said.size()==k,"customization accessories: the list holds while it is drawn");
         a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Slot 1. Select an accessory to equip. Level 1-9 x1, new. Booster, star rank, one at a time. When your level is 9 or under. Effect: 1.5 times","customization accessories: list arrival, the box's codes left out and its Effect line a sentence");
@@ -7331,14 +7332,14 @@ int main(){
           { ram[SO+4]=7; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: a row past the last"); ram[SO+4]=6; }
           { ram[AM]=0x204; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: not over the item list"); ram[AM]=0x206; }
           { ram[AC+4]=1; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: not from Equip"); ram[AC+4]=0; }
-          { ram[AS+0x24]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: the slots must be Accessories'"); ram[AS+0x24]=2; }
+          { ram[AS+0x24]=3; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories. This screen isn't read yet.","customization sorts: the slots must be Accessories'"); ram[AS+0x24]=9; }
           { ram[AI+4]=6; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Sort: Trade, current, 7 of 7. Sort trade accessories at the top.","customization sorts: the item list's own row does not matter"); ram[AI+4]=0; }
           // Closed: the sorted list is read again from its row.
           ram[AM]=6; ram[B+0x2e04]=0x36; frames(8); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization sorts: closing reads the list"); }
         { ram[AL-4]=4; frames(20); CHECK(said.back()=="Accessories. This screen isn't read yet.","customization accessories: a list not its count long is not read");
           ram[AL-4]=3; frames(14); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization accessories: read again"); }
         { ram[AS+0x24]=3; frames(20); CHECK(said.back()=="Accessories. This screen isn't read yet.","customization accessories: four slots is not Accessories");
-          ram[AS+0x24]=2; frames(14); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization accessories: read once more"); }
+          ram[AS+0x24]=9; frames(14); CHECK(said.back().rfind("Slot 2. Select an accessory to equip. Level 1-9",0)==0,"customization accessories: read once more"); }
         { uint32_t keep=ram[ID+0x12]; ram[ID+0x12]=4; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Slot 2: Level 1-9 x1, new, 1 of 3. Star rank, one at a time. When your level is 9 or under","customization accessories: no category past Trade"); ram[ID+0x12]=keep; }
         // Its rank (addendum 126): the definition's +0x14, 0 to 3; past C none.
         { const char* rk[]={"Booster, star rank, one at a time","Booster, A rank, up to two","Booster, B rank, up to three","Booster, C rank, no limit","Booster"};
@@ -7350,7 +7351,7 @@ int main(){
         lst({{0x6f,1,1},{0x125,1,1},{0x131,1,0}}); ram[AM]=0; ram[AC+4]=1; ram[B+0x2e04]=0x3e; frames(8);
         ram[AM]=2; ram[AS+4]=0; ram[SH]=0x125; box(cat(cat({0x10,0x141,0xff01},txt("LUK")),cat({0x1b},txt("+1")))); ram[B+0x2e04]=0x3f; frames(6);
         CHECK(said.back()=="Unequip. Slot 1: Reaper's Desire. Trade, B rank, up to three. LUK+1. Select an accessory to remove.","customization accessories: Unequip's slots");
-        { ram[SH]=0x6f; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Unequip: Slot 1: Reaper's Desire, 1 of 3. Trade, B rank, up to three. Select an accessory to remove. Stats: HP 1061, CP 331, Bravery 101, Attack 11, Defense 13, Luck 12","customization accessories: the box on another accessory is not read for the slot"); ram[SH]=0x125; }
+        { ram[SH]=0x6f; a->command(oga::Command::WhereAmI); CHECK(said.back()=="Customization, Accessories, Unequip: Slot 1: Reaper's Desire, 1 of 10. Trade, B rank, up to three. Select an accessory to remove. Stats: HP 1061, CP 331, Bravery 101, Attack 11, Defense 13, Luck 12","customization accessories: the box on another accessory is not read for the slot"); ram[SH]=0x125; }
         ram[WN]=0xffff; ram[SH]=0xffff; k=said.size(); a->on_frame(); CHECK(said.size()==k+1 && said.back()=="Slot 1: empty. Select an accessory to remove.","customization accessories: a removed accessory is read");
         // Equipment's slots after Accessories' at the same row: another screen.
         ram[EM]=2; ram[EC+4]=1; ram[C+4]=1; ram[B+0x2e04]=0x31; frames(8); CHECK(said.back().rfind("Unequip. Weapon:",0)==0,"customization accessories: Equipment's slots are an arrival");
@@ -7576,10 +7577,10 @@ int main(){
       ram[GD]=0; ram[GD+2]=0; ram[GD+0xd]=0; ram[GD+0xe]=1; ram[GD+0x3c]=4;
       ram[GD+0x68]=7; ram[GD+0x6a]=1; ram[GD+0x68+0xd]=1; ram[GD+0x68+0xe]=1; ram[GD+0x68+0x3c]=2; ram[GD+0x68+0x3e]=2; ram[GD+0x68+0x40]=85; ram[GD+0x68+0x42]=0xffec;
       names(0x09b49118,IN,{"Power Ring","Flash's Desire"}); ram[0x089d72bc]=ID; ram[0x089d72b8]=ICN; ram[ICN+8]=2;
-      ram[ID]=0; ram[ID+2]=0; ram[ID+0x2c]=0x146; ram[ID+0x2e]=3; ram[ID+0x30]=0xffff; ram[ID+0x38]=1; ram[ID+0x44]=0x146; ram[ID+0x46]=1;
-      { std::vector<uint32_t> u=cat(cat(cat(cat({0x10,0x41,0x42},txt("Basic Accessory")),{0x1b,'\n',0x3000,0x10,0x43,0x44}),txt("Damage")),cat({0x1b},txt("+3%")));
-        for(uint32_t i=0;i<u.size();i++) ram[AT+2*i]=u[i]; ram[AT+2*(uint32_t)u.size()]=0; }
+      ram[ID]=0; ram[ID+2]=0; ram[ID+0x2c]=0x146; ram[ID+0x2e]=3; ram[ID+0x2f]=1; ram[ID+0x30]=0xffff; ram[ID+0x38]=1; ram[ID+0x44]=0x146; ram[ID+0x46]=1;
       const uint32_t T2=P1+0x100+0x2000*2; std::map<uint32_t,uint32_t> keep2; for(int m: {0,1,9,10,16}) keep2[T2+2+2*m]=ram[T2+2+2*m];   // table 2 holds the introduction too
+      for(uint32_t i=0;i<0x200;i++) ram.erase(AT+i);
+      ram[P1+0xa]=5; ram[P1+0x10+8*4]=0x100+0x2000*4; ram[P1+0x100+0x2000*4]=200;
       put(P1,2,0,txt("Buy")); put(P1,2,1,txt("Sell")); put(P1,2,9,txt("Will you equip this now?")); put(P1,2,10,txt("Gear equipped.")); put(P1,2,16,txt("Accept this trade?"));
       put(P1,1,150,txt("Purchase items.")); put(P1,1,151,txt("Sell items.")); put(P1,1,152,txt("Select an item to purchase."));
       put(P1,1,153,txt("How many would you like?")); put(P1,1,154,txt("How many would you like to sell?"));
@@ -7625,7 +7626,9 @@ int main(){
       CHECK(said.back()=="Broadsword. How many would you like to sell? 1. Total 250 gil, 300 gil after.","shop: selling counts the gil up");
       ram[S+0x3dc]=2; run(7); CHECK(said.back()=="Broadsword, 250 gil, held 3. 50 gil.","shop: back from selling");
       rec(0,0,0,0xc,250,3); a->command(oga::Command::WhereAmI); CHECK(said.back().find("Broadsword, 250 gil, held 3, 1 of 2.")!=std::string::npos,"shop: Sell has no trades and no refusals");
-      // A trade.
+      // A trade. (An accessory's box text lives in the shared buffer; a gear row now reads it too.)
+      { std::vector<uint32_t> u=cat(cat(cat(cat({0x10,0x41,0x42},txt("Basic Accessory")),{0x1b,'\n',0x3000,0x10,0x43,0x44}),txt("Damage")),cat({0x1b},txt("+3%")));
+        for(uint32_t i=0;i<u.size();i++) ram[AT+2*i]=u[i]; ram[AT+2*(uint32_t)u.size()]=0; }
       ram[S+0x400]=0; ram[S+0xb8]=4; ram[S+0x42c]=4; ram[S+0x460]=0; shown({0}); ram[GA]=1050; run(7);
       CHECK(said.back()=="Accessories. Power Ring, trade 3 Flash's Desire and 100 gil, held 0. Basic Accessory. Damage +3%","shop: a new category, a trade's row");
       const uint32_t TB=S+0x4c8; ram[TB]=9; ram[TB+4]=1; ram[TB+0xc]=1;
@@ -7637,15 +7640,18 @@ int main(){
       ram[ID+0x38]=1;
       // An empty category; and one whose items have no names.
       ram[S+0xb8]=5; ram[S+0x42c]=5; shown({}); run(7); CHECK(said.back()=="Other. No items.","shop: an empty category");
-      k=said.size(); shown({0}); rec(5,0,0,0,10,1); end(5,1); ram[S+0x460]=0; run(10); a->command(oga::Command::WhereAmI);
-      CHECK(said.size()==k+1 && said.back()=="Customization, Shop. This screen isn't read yet.","shop: Other's items aren't read");
+      put(P1,3,0,txt("Extra Slot")); put(P1,3,1,txt("Level Up")); put(P1,4,0,txt("Adds 1 accessory slot")); put(P1,4,1,txt("Adds 1 level"));
+      k=said.size(); shown({0}); rec(5,0,1,0,10,1); end(5,1); ram[S+0x460]=0; run(10);
+      CHECK(said.size()==k+1 && said.back().find("Extra Slot")!=std::string::npos && said.back().find("sold out")!=std::string::npos,"shop: Other's row with no record is sold out");
+      a->command(oga::Command::WhereAmI); CHECK(said.back().find("Other: Extra Slot, sold out, 1 of 1. Adds 1 accessory slot")!=std::string::npos,"shop: Other's name and description from the shop pak");
+      shown({1}); rec(5,0,1,0,100,1); k=said.size(); run(10); CHECK(said.size()==k+1 && said.back().find("Level Up")!=std::string::npos && said.back().find("Adds 1 level")!=std::string::npos,"shop: Other's row with a record");
       end(5,0); shown({0,7}); ram[S+0xb8]=0; ram[S+0x42c]=0; ram[S+0x460]=1; ram[S+0x458]=1; rec(0,0,0,0,500,1); run(10);
       a->command(oga::Command::WhereAmI); CHECK(said.back().rfind("Customization, Shop, Buy, Weapons: Knife, 1140 gil",0)==0,"shop: back on Weapons");
-      k=said.size(); shown({0}); rec(5,0,0,0,10,1); end(5,1); ram[S+0xb8]=5; ram[S+0x42c]=5; ram[S+0x458]=0; ram[S+0x460]=0; run(10); CHECK(said.size()==k,"shop: a row not read, silent");
+      k=said.size(); shown({0}); rec(5,0,0,0,10,1); end(5,1); ram[S+0xb8]=5; ram[S+0x42c]=5; ram[S+0x458]=0; ram[S+0x460]=0; run(10); CHECK(said.size()==k+1 && said.back().find("Extra Slot")!=std::string::npos,"shop: Other again");
       end(5,0); shown({0,7}); ram[S+0xb8]=0; ram[S+0x42c]=0; ram[S+0x460]=1; ram[S+0x458]=1; run(10);
-      CHECK(said.size()==k+1 && said.back().rfind("Knife, 1140 gil",0)==0,"shop: back from a row not read, weighed against the last row said");
+      CHECK(said.back().find("Knife")!=std::string::npos,"shop: back from Other, the row as a move");
       k=said.size(); ram[P1+0xa]=2; ram[S+0x3dc]=198; run(10); CHECK(said.size()==k,"shop: a note whose words are missing, silent");
-      ram[P1+0xa]=4; ram[S+0x3dc]=2; run(10); CHECK(said.size()==k+1 && said.back()=="Knife, 1140 gil, held 0, not enough gil. Dagger, Equip Level 1. HP +85, BRV -20, ATK +2, DEF +2","shop: back from a box not said, the row as a move");
+      ram.erase(AT); ram[P1+0xa]=4; ram[S+0x3dc]=2; run(10); CHECK(said.size()==k+1 && said.back()=="Knife, 1140 gil, held 0, not enough gil. Dagger, Equip Level 1. HP +85, BRV -20, ATK +2, DEF +2","shop: back from a box not said, the row as a move");
       // Every check fails closed: silent, and Where Am I names the screen without reading it.
       auto bad=[&](const char* what,uint32_t ad,uint32_t v){ uint32_t old=ram[ad]; ram[ad]=v; size_t k2=said.size(); run(10); bool quiet=said.size()==k2;
         a->command(oga::Command::WhereAmI); CHECK(quiet && said.back()=="Customization, Shop. This screen isn't read yet.",what);
@@ -7774,7 +7780,7 @@ bad("shop: another block state",B+0xb3c,9);
       CHECK(said.back()=="Moogle Shop. This screen isn't read yet.","field shop: a shown line with no matching stock row is refused");
       setcat(0,2,{0,1}); ram[S+0x400]=1; a->command(oga::Command::WhereAmI);
       CHECK(said.back()=="Moogle Shop. This screen isn't read yet.","field shop: a menu row past Buy is refused");
-      ram[S+0x400]=0; ram[S+0x3dc]=10; k0=said.size(); run(130);
+      ram[S+0x400]=0; ram[S+0x3dc]=386; k0=said.size(); run(130);
       CHECK(said.size()==k0+1 && said.back()=="Moogle Shop. This screen isn't read yet.","field shop: an unreadable screen is named once after the settle");
       { size_t kq=said.size(); run(30); CHECK(said.size()==kq,"field shop: the refusal is not repeated"); }
       ram[S+0x3dc]=2; run(10);
@@ -8498,7 +8504,7 @@ bad("shop: another block state",B+0xb3c,9);
     ram[0x089D726C]=FW;
     const int base[5]={0,3,5,6,7};
     auto up=[&](int tab,int row,std::vector<uint32_t> rows){ ram[ST]=S; ram[S+0x138]=X; ram[X+0x884]=F; ram[X+0x88C]=H; ram[X+0x14E8]=tab; ram[X+0x14F8]=0x100;
-      ram[X+0x1500]=120; ram[X+0x14E4]=F+0x10+28*base[tab]; ram[O]=10; ram[O+4]=tab; ram[O+0x2C]=12; ram[O+0x30]=row; ram[O+0x38]=(uint32_t)rows.size()-1;
+      ram[X+0x1500]=120; ram[X+0x1504]=101; ram[X+0x14E4]=F+0x10+28*base[tab]; ram[O]=10; ram[O+4]=tab; ram[O+0x2C]=12; ram[O+0x30]=row; ram[O+0x38]=(uint32_t)rows.size()-1;
       for(size_t i=0;i<rows.size();i++) ram[X+0x10E4+4*(uint32_t)i]=rows[i]; };
     auto tab=[&](int t,int row,std::vector<uint32_t> rows){ ram[X+0x14E8]=t; ram[O+4]=t; ram[X+0x14E4]=F+0x10+28*base[t]; ram[O+0x30]=row; ram[O+0x38]=(uint32_t)rows.size()-1;
       for(size_t i=0;i<rows.size();i++) ram[X+0x10E4+4*(uint32_t)i]=rows[i]; };

@@ -9680,8 +9680,12 @@ static bool OiLine(uint32_t o, int part, char* out, size_t cap)
         uint32_t l = u32(LOAD_SLOT);
         ok = Cat(out, &n, cap, "Opponent Info. ") && VsFighter(l + LOAD_PAK, 1, u32(o + OI_FOE), out, &n, cap);
         for (uint32_t r = 0; ok && r < 6; r++) {
-            char v[48];
-            snprintf(v, sizeof v, "%s %s %d", r ? "," : ".", kOiStats[r], (int) (int32_t) u32(o + OI_STATS + 0x14u * r));
+            char v[80];
+            int32_t total = (int32_t) u32(o + OI_STATS + 0x14u * r), base = (int32_t) u32(o + OI_STATS + 0x14u * r + 4u);
+            if (base && base != total)
+                snprintf(v, sizeof v, "%s %s %d (base %d plus %d)", r ? "," : ".", kOiStats[r], (int) total, (int) base, (int) (total - base));
+            else
+                snprintf(v, sizeof v, "%s %s %d", r ? "," : ".", kOiStats[r], (int) total);
             ok = Cat(out, &n, cap, v);
         }
         ok = ok && Cat(out, &n, cap, ". ");
@@ -10327,7 +10331,11 @@ static int SubIndex(void)
     }
     if (n == 0) return -2;
     uint32_t cur = u32(MenuA(SETUP_ID));
-    if (!SubWords(cur) || n != (int) u32(MenuA(MSUB_MAX)) + 1 || lits != 1 || vis[cur] != lit) return -1;
+    // The copy at 32+k is the row under the cursor, and it is the game's own indicator: kSubRows
+    // lists the rows by slot number, which is not the display order (Collection shows Creation,
+    // slot 31, above Museum, slot 30), so the copy is trusted and vis[cur] is not compared.
+    if (!SubWords(cur) || n != (int) u32(MenuA(MSUB_MAX)) + 1 || lits != 1) return -1;
+    (void) vis;
     return lit;
 }
 static void SaySub(int s, oga::Priority pri)
@@ -13360,11 +13368,45 @@ static const uint32_t CAT_TASK = 0x089D6668u, CAT_ARENA = 0x138u, CAT_FILE = 0x8
 static const uint32_t CAT_OBJ = 0xB80u, CAT_ROWS = 0x10E4u, CAT_FIRST = 0x14E4u, CAT_TAB = 0x14E8u;
 static const uint32_t CAT_MODE = 0x14F8u, CAT_PP = 0x1500u, CAT_BOX = 0xBD8u, CAT_ITEM = 28u;
 static const uint32_t CAT_LIST = 0x100u, CAT_ASK = 0x2u, CAT_UNLOCK = 0x10u, CAT_NEWS = 0x200u;
-static const int CAT_TABS = 5, CAT_MAX = 400;
+static const uint32_t CAT_PCT = 0x1504u, CAT_LEVELS = 0x1524u;
+static const int CAT_TABS = 5, CAT_MAX = 400, CAT_KINDS = 12;
 static const char* const kCatTabs[CAT_TABS] = { "Characters", "System", "Calendar", "Icons", "Etc" };
 static const char* const kGroupCat = "catalog";
-struct CatView { uint32_t x, item, pak; int tab, row, rows, pp, box; uint32_t mode; };
+struct CatView { uint32_t x, item, pak; int tab, row, rows, pp, box, pct; bool itemNew, tabNew; uint32_t mode; };
 static int CatS16(uint32_t a) { return (int16_t) g_host->read16(g_host->ctx, a); }
+// The game's own "not yet done" test (FUN_08a29b5c): 0 when the flag is 0xFFFF or is set, 1 when it
+// is a real flag still clear.
+static int CatB5c(int f)
+{
+    if (f < 0 || f == 0xFFFF) return 0;
+    return EventFlag((uint32_t) f) == 1 ? 0 : 1;
+}
+// The game's item-new test (FUN_08a298f0), from its own flags and the level counters at
+// X+0x1524 (FUN_08a29bc0 indexes them: kind 3 to 13 -> 1 to 11, every other kind 0). Live: Prishe
+// unbought and its second flag clear marked NEW on the row and on the Characters tab, and the
+// mark went off when it was bought (addendum 199).
+static bool CatItemNew(uint32_t it, uint32_t levels)
+{
+    if (CatB5c(CatS16(it + 0xAu)) != 0) return false;
+    int kind = CatS16(it + 0x12u);
+    bool gated = kind == 1 || (kind > 2 && kind < 0xE);
+    int lim = (int) (uint16_t) g_host->read16(g_host->ctx, it + 8u);
+    int li = kind < 3 || kind > 0xD ? 0 : kind - 2;
+    int lvl = li >= 0 && li < CAT_KINDS ? (int) u32(levels + 4u * (uint32_t) li) : 0;
+    if (gated) {
+        if (CatB5c(CatS16(it + 0xEu)) != 0) return false;
+        if (lim > lvl) return false;
+    }
+    if (CatB5c(CatS16(it + 0xCu)) == 0) {
+        if (gated && lvl < lim) return CatB5c(CatS16(it + 0x10u)) != 0;
+        if (CatB5c(CatS16(it + 0xEu)) != 0) {
+            int f10 = CatS16(it + 0x10u);
+            return f10 >= 0 && f10 != 0xFFFF && EventFlag((uint32_t) f10) == 0;
+        }
+        return false;
+    }
+    return CatB5c(CatS16(it + 0x10u)) != 0;
+}
 static bool CatRead(CatView* v)
 {
     uint32_t task = u32(CAT_TASK);
@@ -13390,6 +13432,12 @@ static bool CatRead(CatView* v)
     v->pak = u32(x + CAT_PAK);
     if (!PakTable(v->pak, 0u)) return false;
     v->pp = (int) u32(x + CAT_PP);
+    v->pct = -1;
+    uint32_t pct = u32(x + CAT_PCT);
+    if (pct <= 100u) v->pct = (int) pct;
+    v->itemNew = CatItemNew(v->item, x + CAT_LEVELS);
+    v->tabNew = false;
+    for (int i = 0; !v->tabNew && i < count; i++) v->tabNew = CatItemNew(f + 0x10u + CAT_ITEM * ((uint32_t) base + (uint32_t) i), x + CAT_LEVELS);
     v->box = -1;
     uint32_t b = x + CAT_BOX;
     if ((v->mode & CAT_ASK) && u32(b) == 9u && u32(b + 0xCu) == 1u && u32(b + 4u) <= 1u) v->box = (int) u32(b + 4u);
@@ -13425,10 +13473,10 @@ static bool CatRowLine(const CatView& v, bool desc, bool where, char* out, size_
     int cost = CatS16(v.item), grey = CatS16(v.item + 0xCu), flag = CatS16(v.item + 0xEu);
     bool again = CatS16(v.item + 0x12u) == -1 && CatS16(v.item + 8u) != -1;
     if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
-    if (flag >= 0 && !again && EventFlag((uint32_t) flag) == 1) snprintf(out, cap, "%s, bought%s", name, pos);
-    else snprintf(out, cap, "%s, %d PP%s%s%s", name, cost,
+    if (flag >= 0 && !again && EventFlag((uint32_t) flag) == 1) snprintf(out, cap, "%s, bought%s%s", name, v.itemNew ? ", new" : "", pos);
+    else snprintf(out, cap, "%s, %d PP%s%s%s%s", name, cost,
                   grey >= 0 && EventFlag((uint32_t) grey) == 0 ? ", locked" : "",
-                  cost > v.pp ? ", not enough PP" : "", pos);
+                  cost > v.pp ? ", not enough PP" : "", v.itemNew ? ", new" : "", pos);
     if (desc && CatText(v, 3u, CatS16(v.item + 6u), v.item + 0x18u, text, sizeof text)) AddSentence(out, cap, text);
     return true;
 }
@@ -13487,10 +13535,12 @@ static void CatFrame(void)
         if (g_catTab < 0) {
             g_catWait = 0;
             snprintf(line, sizeof line, "PP Catalog, %s, %d PP.", kCatTabs[v.tab], v.pp);
+            if (v.pct >= 0) { snprintf(part, sizeof part, "Complete %d percent.", v.pct); AddSentence(line, sizeof line, part); }
+            if (v.tabNew) AddSentence(line, sizeof line, "New items.");
             if (CatRowLine(v, true, false, part, sizeof part)) AddSentence(line, sizeof line, part);
         } else if (v.tab != g_catTab) {
             g_catWait = 0;
-            if (CatRowLine(v, true, false, part, sizeof part)) snprintf(line, sizeof line, "%s. %s", kCatTabs[v.tab], part);
+            if (CatRowLine(v, true, false, part, sizeof part)) snprintf(line, sizeof line, "%s%s. %s", kCatTabs[v.tab], v.tabNew ? ", new items" : "", part);
         } else if (v.row != g_catRow || v.item != g_catItem) {
             g_catWait = 0;
             if (CatRowLine(v, true, false, part, sizeof part)) AddSentence(line, sizeof line, part);
@@ -13515,7 +13565,8 @@ static bool SayCat(oga::Priority pri)
         AddSentence(line, sizeof line, v.box == 0 ? "Yes." : "No.");
     } else {
         if (!CatRowLine(v, true, true, part, sizeof part)) return false;
-        snprintf(line, sizeof line, "PP Catalog, %s, %d PP. %s", kCatTabs[v.tab], v.pp, part);
+        if (v.pct >= 0) snprintf(line, sizeof line, "PP Catalog, %s%s, complete %d percent, %d PP. %s", kCatTabs[v.tab], v.tabNew ? ", new items" : "", v.pct, v.pp, part);
+        else snprintf(line, sizeof line, "PP Catalog, %s%s, %d PP. %s", kCatTabs[v.tab], v.tabNew ? ", new items" : "", v.pp, part);
         AddSentence(line, sizeof line, "L and R change categories.");
     }
     SayGrouped(line, kGroupCat, pri);
@@ -13769,7 +13820,7 @@ struct GearPart {
 };
 static const GearPart kGearParts[2] = {
     { EQ_SLOT_CURSOR, EQ_ITEM_CURSOR, EQ_LISTS, EQ_LIST_SIZE, EQ_SHOWN, EQ_REDRAW, EQ_STATS, EQ_WORN, 4, EQ_ENTRIES, &kResGear },
-    { 0x1BC4u, 0x1BF0u, 0x1CB8u, 0u, 0x3638u, 0x365Cu, 0xC7Au, 0xC80u + 0xA2u, 3, 590u, &kResItem },
+    { 0x1BC4u, 0x1BF0u, 0x1CB8u, 0u, 0x3638u, 0x365Cu, 0xC7Au, 0xC80u + 0xA2u, 10, 590u, &kResItem },   // ten slots with the boosters and extras unlocked (addendum 199)
 };
 static const uint32_t ACC_TEXT = 0x09B48C88u, ACC_TEXT_UNITS = 0x100u, ACC_CATEGORY = 0x12u;
 // +0x14 is its rank (addendum 126), the star drawn at the row's end: 0 a plain star, one worn
@@ -13835,8 +13886,15 @@ static bool WorldFighterName(uint32_t f, char* out, size_t cap)
     if (n > MSG_STACK_MAX || f == 0 || f >= (uint32_t) RES_FIGHTERS) return false;
     for (uint32_t i = 0; i < n; i++) {
         uint32_t h = u32(MSG_STACK + 8u + 8u * i), pk = PdmHeap(h) ? u32(h) : 0;
-        if (!PdmHeap(pk) || g_host->read16(g_host->ctx, pk + 0x0Au) != (uint32_t) WORLD_TABLES) continue;
-        uint32_t t = PakTable(h, (uint32_t) WORLD_NAMES);
+        if (!PdmHeap(pk)) continue;
+        // Two layouts of the world map's message file are met: 14 tables with the fighter names at
+        // table 2 (addendum 119), and 10 tables with them at table 1 (Scenario 000's field,
+        // addendum 199). The line numbers are the same.
+        uint32_t tabs = g_host->read16(g_host->ctx, pk + 0x0Au), names = 0;
+        if (tabs == (uint32_t) WORLD_TABLES) names = (uint32_t) WORLD_NAMES;
+        else if (tabs == 10u) names = 1u;
+        else continue;
+        uint32_t t = PakTable(h, names);
         if (!t || g_host->read16(g_host->ctx, t) != (uint32_t) WORLD_NAME_LINES) continue;
         size_t shown;
         return MsgLine(t, (int) u32(RES_FIGHTER_MAP + 4u * f), out, cap, &shown) && out[0];
@@ -14370,10 +14428,20 @@ static const uint32_t SHOP_CAT = 0xB8u, SHOP_CAT2 = 0x42Cu, SHOP_TRADE = 0x4C8u,
 static const uint32_t SHOP_SHOWN = 0xE72u, SHOP_STOCK = 0x3264u, SHOP_STOCK_CAT = 0x3E80u, SHOP_REC = 0x14u;
 static const int SHOP_SHOWN_ROWS = 9, SHOP_MAX = 800, SHOP_CATS = 6;
 static const int SHOP_S_MENU = 0, SHOP_S_LIST = 2, SHOP_S_QTY = 390, SHOP_S_EQUIP = 166, SHOP_S_EQUIPPED = 198, SHOP_S_TRADE = 1410;
+// The states measured on the 100% save (addendum 199): 10 is the Sort dialog (Triangle), 406 the
+// "Sell anyway?" question for a piece that is equipped (its cursor at shop+0x49C), and 0x8002
+// the "Can be equipped by:" popup (Square).
+static const int SHOP_S_SORT = 10, SHOP_S_SELLQ = 406, SHOP_S_CHARS = 0x8002;
+static const uint32_t SHOP_SORT_CURSOR = 0x49Cu, SHOP_SELLQ_CURSOR = 0x49Cu;
+static const uint32_t SHOP_ITEMS_HAVE = 0x1E94u, SHOP_GEAR_HAVE = 0x147Cu;
+static const int SHOP_ITEMS_MAX = 590, SHOP_GEAR_MAX = 640;
+static const uint32_t SHOP_PREVIEW = 0x2C08u, SHOP_PREVIEW_AFTER = 0x2C64u;
 static const char* const kShopCats[SHOP_CATS] = { "Weapons", "Hand", "Head", "Body", "Accessories", "Other" };
 struct ShopView {
     uint32_t b, s, w, rec;
     int state, sell, menu, cat, row, rows, id, held, price, flags, qty, most, yes, gil, field;
+    int sortHelp;   // the Sort dialog's help line index, -1 elsewhere
+    bool chars;     // the "Can be equipped by:" popup
 };
 static int ShopU8(uint32_t a) { return g_host->read8(g_host->ctx, a); }
 static bool ShopCursor(uint32_t c, uint32_t tag, int* row, int* last)
@@ -14460,10 +14528,22 @@ static bool ShopNow(uint32_t b, ShopView& v)
     if (field && v.menu != 0) return false;   // only Buy is measured on the field shop
     v.sell = v.menu;
     v.cat = v.row = v.rows = v.id = v.held = v.price = v.flags = v.qty = v.most = v.yes = -1;
+    v.sortHelp = -1; v.chars = false;
     v.gil = field ? (int) u32(b + SHOP_KP) : (int) u32(GIL_A);   // Customization updates the first copy only, so the pair disagrees here
     if ((uint32_t) v.gil > 99999999u) v.gil = -1;
     if (v.state == SHOP_S_MENU) return true;
-    if (v.state != SHOP_S_LIST && v.state != SHOP_S_QTY && v.state != SHOP_S_EQUIP && v.state != SHOP_S_EQUIPPED && v.state != SHOP_S_TRADE) return false;
+    if (v.state == SHOP_S_SORT) {
+        int h = (int) g_host->read16(g_host->ctx, b + CUST_HELP);
+        if (h <= 0 || h == 0xFFFF) return false;
+        v.sortHelp = h;
+        return true;
+    }
+    if (v.state == SHOP_S_CHARS) {
+        if (!PdmHeap(u32(s + SHOP_WORK) - 4u)) return false;
+        v.chars = true;
+        return true;
+    }
+    if (v.state != SHOP_S_LIST && v.state != SHOP_S_QTY && v.state != SHOP_S_EQUIP && v.state != SHOP_S_EQUIPPED && v.state != SHOP_S_TRADE && v.state != SHOP_S_SELLQ) return false;
     uint32_t w = u32(s + SHOP_WORK) - 4u, c = s + SHOP_LIST;
     if (!PdmHeap(w) || u32(s + SHOP_WORK + 4u) != w + 0x404u || u32(s + SHOP_WORK + 8u) != w + 0x884u) return false;
     v.w = w;
@@ -14486,7 +14566,11 @@ static bool ShopNow(uint32_t b, ShopView& v)
             if (id == 0x7FFF) break;
             if (id == v.id) v.rec = r;
         }
-        if (!v.rec) return false;
+        if (!v.rec) {
+            // The Other category's Extra Slot (its name line 0) has no stock record: the screen
+            // shows it SOLD OUT (addendum 199).
+            if (v.cat != 5) return false;
+        }
     } else {
         // The field shop's shown list holds name-table lines (addendum 190): the row is the stock
         // record whose item has that name line.
@@ -14499,10 +14583,14 @@ static bool ShopNow(uint32_t b, ShopView& v)
         }
         if (!v.rec) return false;
     }
-    v.flags = ShopU8(v.rec + 3u);
-    v.price = (int) u32(v.rec + 4u);
-    v.held = ShopU8(v.rec + 0xCu);
-    if (v.price < 0 || v.price > 999999) return false;
+    if (v.rec) {
+        v.flags = ShopU8(v.rec + 3u);
+        v.price = (int) u32(v.rec + 4u);
+        v.held = ShopU8(v.rec + 0xCu);
+        if (v.price < 0 || v.price > 999999) return false;
+    } else {
+        v.flags = 4; v.price = 0; v.held = 0;   // Other's Extra Slot: sold out
+    }
     if (v.state == SHOP_S_QTY) {
         uint32_t q = s - SHOP_QTY;
         v.qty = (int) u32(q + 4u); v.most = (int) u32(q + 8u);
@@ -14510,6 +14598,7 @@ static bool ShopNow(uint32_t b, ShopView& v)
     }
     if (v.state == SHOP_S_EQUIP && (!ShopCursor(b + CUST_BOX_CURSOR, 9u, &v.yes, &last) || last != 1)) return false;
     if (v.state == SHOP_S_TRADE && (!ShopCursor(s + SHOP_TRADE, 9u, &v.yes, &last) || last != 1)) return false;
+    if (v.state == SHOP_S_SELLQ && (!ShopCursor(s + SHOP_SELLQ_CURSOR, 9u, &v.yes, &last) || last != 1)) return false;
     return true;
 }
 static bool ShopWord(const ShopView& v, uint32_t t, int line, char* out, size_t cap)
@@ -14533,7 +14622,11 @@ static bool ShopName(const ShopView& v, int id, char* out, size_t cap)
         out[n < cap ? n : cap - 1] = 0;
         return true;
     }
-    if (v.cat == 5 || !ResNamed(v.cat == 4 ? kResItem : kResGear, id, out, &n, cap)) return false;
+    if (v.cat == 5) {   // the Other category: the shop pak's table 3, keyed by the shown id
+        if (!ShopWord(v, 3u, id, out, cap) || !out[0]) return false;
+        return true;
+    }
+    if (!ResNamed(v.cat == 4 ? kResItem : kResGear, id, out, &n, cap)) return false;
     out[n < cap ? n : cap - 1] = 0;
     return true;
 }
@@ -14579,23 +14672,78 @@ static void ShopAcc(char* out, size_t cap)
     while (n && out[n - 1] == ' ') n--;
     if (n < cap) out[n] = 0;
 }
-// What a trade takes: "3 Flash's Desire and 100 gil".
+// How many of an item (or a piece of gear) the player holds: u16 id then u16 count whose low
+// byte is held, the items at block+0x1E94 (590 entries, id 0 to 589) and the gear at
+// block+0x147C (ids 37 on). Measured on the 100% save: item 431 held 10, gear 37 held 1.
+static int ShopHeld(uint32_t b, int id, bool item)
+{
+    if (id < 0) return -1;
+    if (item) {
+        if (id >= SHOP_ITEMS_MAX) return -1;
+        uint32_t e = b + SHOP_ITEMS_HAVE + 4u * (uint32_t) id;
+        if ((int) g_host->read16(g_host->ctx, e) != id) return -1;
+        return (int) (g_host->read16(g_host->ctx, e + 2u) & 0xFFu);
+    }
+    uint32_t t = b + SHOP_GEAR_HAVE;
+    for (int i = 0; i < SHOP_GEAR_MAX; i++) {
+        uint32_t e = t + 4u * (uint32_t) i;
+        if ((int) g_host->read16(g_host->ctx, e) == id) return (int) (g_host->read16(g_host->ctx, e + 2u) & 0xFFu);
+    }
+    return -1;
+}
+// What a trade takes: "3 Flash's Desire (41 held) and 100 gil". The materials are four bytes each
+// (id, count, 0 for a piece of gear or 1 for an item) -- at +0x2C for an item definition, with
+// their number at +0x38, and at +0x50 for a gear definition, with their number at +0x5C
+// (addendum 199: Chakram trades for 1 Boomerang, 1 Chocobo Powder and 22900 gil).
 static void ShopTrade(const ShopView& v, char* out, size_t cap)
 {
-    uint32_t d = ResDef(kResItem, v.id);
     size_t n = 0;
+    int kinds = 0;
+    uint32_t d = 0, mat = 0;
     out[0] = 0;
-    int kinds = d ? ShopU8(d + 0x38u) : 0;
+    if (v.field) {
+        d = ResDef(kResItem, v.id); mat = 0x2Cu;
+        kinds = d ? ShopU8(d + 0x38u) : 0;
+    } else if (v.cat == 4) {
+        d = ResDef(kResItem, v.id); mat = 0x2Cu;
+        kinds = d ? ShopU8(d + 0x38u) : 0;
+    } else {
+        d = ResDef(kResGear, v.id); mat = 0x50u;
+        kinds = d ? ShopU8(d + 0x5Cu) : 0;
+    }
     for (int k = 0; k < kinds && k < 3; k++) {
-        int id = (int) g_host->read16(g_host->ctx, d + 0x2Cu + 4u * (uint32_t) k), count = ShopU8(d + 0x2Eu + 4u * (uint32_t) k);
+        uint32_t e = d + mat + 4u * (uint32_t) k;
+        int id = (int) g_host->read16(g_host->ctx, e), count = ShopU8(e + 2u);
+        bool isItem = !v.field && ShopU8(e + 3u) != 0;
         char name[96];
         size_t m = 0;
-        if (!ResNamed(kResItem, id, name, &m, sizeof name)) continue;
+        if (!ResNamed(isItem ? kResItem : kResGear, id, name, &m, sizeof name)) continue;
         name[m < sizeof name ? m : sizeof name - 1] = 0;
-        n += (size_t) snprintf(out + n, n < cap ? cap - n : 0, "%s%d %s", n ? ", " : "", count, name);
+        int have = ShopHeld(v.b, id, isItem);
+        if (have >= 0) n += (size_t) snprintf(out + n, n < cap ? cap - n : 0, "%s%d %s (%d held)", n ? ", " : "", count, name, have);
+        else n += (size_t) snprintf(out + n, n < cap ? cap - n : 0, "%s%d %s", n ? ", " : "", count, name);
         if (n >= cap) { out[cap - 1] = 0; return; }
     }
     snprintf(out + n, n < cap ? cap - n : 0, "%s%d gil", n ? " and " : "", v.price);
+}
+// The status panel's preview: the character's stats now and with the row's piece (block+0x2C08 and
+// +0x2C64, u32 each: HP, CP, BRV, LUK, ATK, DEF). Only the four gear categories show it, and only
+// in Buy; the panel draws arrows only where the value moves. Live: Juji Shuriken 10049 to 10644
+// (+595) on HP, 1154 to 1057 (-97) on BRV, 178 to 127 (-51) ATK, 181 to 179 (-2) DEF (addendum 199).
+static void ShopPanel(const ShopView& v, char* out, size_t cap)
+{
+    static const char* const nm[4] = { "HP", "BRV", "ATK", "DEF" };
+    static const uint32_t at[4] = { 0x00u, 0x10u, 0x18u, 0x1Cu };
+    size_t n = 0;
+    out[0] = 0;
+    if (v.sell || v.field || v.cat < 0 || v.cat > 3) return;
+    for (int k = 0; k < 4; k++) {
+        int a = (int) u32(v.b + SHOP_PREVIEW + at[k]), b = (int) u32(v.b + SHOP_PREVIEW_AFTER + at[k]);
+        if (a <= 0 || a > 999999 || b <= 0 || b > 999999) { out[0] = 0; return; }
+        if (a == b) continue;
+        n += (size_t) snprintf(out + n, n < cap ? cap - n : 0, "%s%s %d to %d (%+d)", n ? ", " : "", nm[k], a, b, b - a);
+        if (n >= cap) { out[cap - 1] = 0; return; }
+    }
 }
 // A row: "Knife, 500 gil, held 0. Dagger, Equip Level 1. ATK +2, DEF +2." With desc false the
 // name, price and count alone.
@@ -14604,14 +14752,18 @@ static bool ShopRowLine(const ShopView& v, bool desc, bool where, char* out, siz
     char name[96], price[256], info[400] = "", pos[24] = "", note[48] = "";
     if (v.rows == 0) { snprintf(out, cap, "No items."); return true; }
     if (!ShopName(v, v.id, name, sizeof name)) return false;
-    bool trade = !v.sell && (v.flags & 8);
-    if (trade) { char t[200]; ShopTrade(v, t, sizeof t); snprintf(price, sizeof price, "trade %s", t); }
+    bool soldOut = v.cat == 5 && (v.flags & 4) && !v.sell;
+    bool trade = !v.sell && !soldOut && (v.flags & 8);
+    if (trade) { char t[240]; ShopTrade(v, t, sizeof t); snprintf(price, sizeof price, "trade %s", t); }
     else snprintf(price, sizeof price, "%d %s", v.price, ShopCur(v));
-    if (!v.sell && (v.flags & 4)) snprintf(note, sizeof note, v.gil >= 0 && v.price > v.gil ? ", not enough %s" : trade ? ", not enough to trade" : ", unavailable", ShopCur(v));
+    if (!v.sell && !soldOut && (v.flags & 4)) snprintf(note, sizeof note, v.gil >= 0 && v.price > v.gil ? ", not enough %s" : trade ? ", not enough to trade" : ", unavailable", ShopCur(v));
     if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
-    snprintf(out, cap, "%s, %s, held %d%s%s", name, price, v.held, note, pos);
+    if (soldOut) snprintf(out, cap, "%s, sold out%s", name, pos);
+    else snprintf(out, cap, "%s, %s, held %d%s%s", name, price, v.held, note, pos);
     if (!desc) return true;
-    if (v.field ? v.cat == 1 : v.cat == 4) ShopAcc(info, sizeof info);
+    if (v.cat == 5) {   // the Other category's description is the shop pak's table 4, keyed by the id
+        if (!ShopWord(v, 4u, v.id, info, sizeof info)) info[0] = 0;
+    } else if (v.field ? v.cat == 1 : v.cat == 4) ShopAcc(info, sizeof info);
     else if (v.field && v.cat == 3) {
         int nl = -1, dl = -1;
         size_t n = 0;
@@ -14629,13 +14781,20 @@ static bool ShopRowLine(const ShopView& v, bool desc, bool where, char* out, siz
         snprintf(info, sizeof info, "%s%s%s %d", kind, kind[0] ? ", " : "", lvl, level);
         ShopStats(d, stats, sizeof stats);
         AddSentence(info, sizeof info, stats);
-        if (v.field && v.cat == 0) {
+        // The gear box's effect line goes through the same message buffer as an accessory's
+        // (measured: Chakram's "EX Force Absorption+3%"), addendum 199.
+        if (v.cat <= 3) {
             char fx[400];
             ShopAcc(fx, sizeof fx);
             AddSentence(info, sizeof info, fx);
         }
     }
     AddSentence(out, cap, info);
+    if (desc) {
+        char pv[256];
+        ShopPanel(v, pv, sizeof pv);
+        AddSentence(out, cap, pv);
+    }
     return true;
 }
 static void ShopTotal(const ShopView& v, char* out, size_t cap)
@@ -14662,6 +14821,20 @@ static bool ShopLine(const ShopView& v, int mode, bool fromBox, char* out, size_
         if (mode == 2 && v.gil >= 0) { snprintf(word, sizeof word, "%d %s.", v.gil, ShopCur(v)); AddSentence(out, cap, word); }
         return true;
     }
+    if (v.state == SHOP_S_SORT) {
+        CustHelpText(v.b, help, sizeof help);
+        if (!help[0]) return false;
+        if (mode == 2) snprintf(out, cap, "%s, Sort: %s", title, help);
+        else if (mode == 1 && !fromBox) snprintf(out, cap, "%sSort. %s", v.field ? "Moogle Shop. " : "", help);
+        else snprintf(out, cap, "%s", help);
+        return true;
+    }
+    if (v.state == SHOP_S_CHARS) {
+        if (mode == 2) snprintf(out, cap, "%s, Can be equipped by: not read yet.", title);
+        else if (mode == 1 && !fromBox) snprintf(out, cap, "%sCan be equipped by. This popup isn't read yet.", v.field ? "Moogle Shop. " : "");
+        else return false;
+        return true;
+    }
     if (v.state == SHOP_S_LIST) {
         if (!ShopWord(v, 2u, v.sell, word, sizeof word)) snprintf(word, sizeof word, v.sell ? "Sell" : "Buy");
         if (!ShopRowLine(v, !fromBox, mode == 2, row, sizeof row)) return false;
@@ -14684,6 +14857,15 @@ static bool ShopLine(const ShopView& v, int mode, bool fromBox, char* out, size_
         return true;
     }
     const char* pick = v.yes == 0 ? "Yes" : "No";
+    if (v.state == SHOP_S_SELLQ) {
+        char ask[200];
+        if (!ShopWord(v, 2u, v.cat == 4 ? 7 : 6, ask, sizeof ask)) return false;
+        if (mode == 0) { snprintf(out, cap, "%s", pick); return true; }
+        snprintf(out, cap, "%s", ask);
+        snprintf(word, sizeof word, "%s.", pick);
+        AddSentence(out, cap, word);
+        return true;
+    }
     if (v.state == SHOP_S_EQUIPPED) {
         if (!ShopWord(v, 2u, 10, out, cap)) return false;
         AddSentence(out, cap, "Cross to close.");
@@ -14710,7 +14892,7 @@ static int g_shopKey = -1, g_shopWait = 0, g_shopState = -1, g_shopCat = -1, g_s
 static void ShopReset(void) { g_shopKey = -1; g_shopWait = 0; g_shopState = -1; g_shopCat = -1; g_shopMenu = -1; g_shopRow = -1; g_shopId = -1; }
 static int ShopKey(const ShopView& v)
 {
-    return ((((v.state * 7 + v.menu) * 7 + v.cat + 1) * 1009 + v.row + 1) * 4099 + v.id + 1) * 31 + (v.qty + 1) * 3 + v.yes + 1;
+    return ((((((v.state * 7 + v.menu) * 7 + v.cat + 1) * 1009 + v.row + 1) * 4099 + v.id + 1) * 31 + (v.qty + 1)) * 3 + v.yes + 1) * 131 + v.sortHelp + 1;
 }
 static void ShopFrame(uint32_t b)
 {
@@ -14737,6 +14919,55 @@ static void ShopFrame(uint32_t b)
     else return;   // not said: the next state is weighed against the last one said
     g_shopState = v.state; g_shopCat = v.cat; g_shopMenu = v.menu; g_shopRow = v.row; g_shopId = v.id;
 }
+// ---- Customization's character select (addendum 199) ----
+// Triangle on the field opens a short list of the party to customize: block state 9 with its part
+// row at 0xB48 reading 14, its object P at block+0xC04, P+0x63C 1, the part's work area at
+// P+0x67C == P+4, the row at P+0x658, the count (1 to 5) at P+0x660 and the fighter numbers at
+// P+0x664, four bytes each. Names are the world map's fighter names. Triangle customizes,
+// Square opens the Player Select party editor, Circle leaves.
+static const uint32_t CS_STATE = 0x63Cu, CS_WORK = 0x67Cu, CS_ROW = 0x658u, CS_COUNT = 0x660u, CS_IDS = 0x664u;
+static const uint32_t CS_PART_ROW = 14u;
+static const int CS_MAX = 5;
+struct CsView { uint32_t b, p, ids[CS_MAX]; int row, rows; };
+static bool CsNow(CsView* v)
+{
+    uint32_t m = u32(CUST_MENU);
+    if (!PdmHeap(m)) return false;
+    uint32_t b = u32(m + CUST_BLOCK);
+    if (!PdmHeap(b) || u32(b + CUST_STATE) != CUST_PART || u32(b + CUST_PART_ROW) != CS_PART_ROW) return false;
+    uint32_t p = u32(b + CUST_PART_OBJ);
+    if (!PdmHeap(p) || u32(p + CS_STATE) != 1u || u32(p + CS_WORK) != p + 4u) return false;
+    int rows = (int) u32(p + CS_COUNT), row = (int) u32(p + CS_ROW);
+    if (rows < 1 || rows > CS_MAX || row < 0 || row >= rows) return false;
+    for (int i = 0; i < rows; i++) {
+        int id = (int) u32(p + CS_IDS + 4u * (uint32_t) i);
+        if (id < 1 || id >= RES_FIGHTERS) return false;
+        v->ids[i] = (uint32_t) id;
+    }
+    v->b = b; v->p = p; v->row = row; v->rows = rows;
+    return true;
+}
+static bool CsLine(const CsView& v, bool arrive, bool where, char* out, size_t cap)
+{
+    char name[64], pos[24] = "";
+    if (!WorldFighterName(v.ids[v.row], name, sizeof name)) return false;
+    if (where) snprintf(pos, sizeof pos, ", %d of %d", v.row + 1, v.rows);
+    if (where) snprintf(out, cap, "Customization character select: %s%s.", name, pos);
+    else snprintf(out, cap, "%s%s%s", arrive ? "Customization. Select a character to customize. " : "", name, pos);
+    return true;
+}
+static int g_csKey = -1;
+static void CsFrame(void)
+{
+    CsView v;
+    if (!CsNow(&v)) { g_csKey = -1; return; }
+    int key = v.row * 64 + v.rows;
+    if (key == g_csKey) return;
+    int prev = g_csKey;
+    g_csKey = key;
+    char line[256];
+    if (CsLine(v, prev < 0, false, line, sizeof line)) SayGrouped(line, kGroupCust, oga::Priority::Normal);
+}
 static bool SayCust(bool where, oga::Priority pri)
 {
     char line[1200];
@@ -14745,6 +14976,12 @@ static bool SayCust(bool where, oga::Priority pri)
         ShopView sv;
         if (ShopNow(fb, sv) && ShopLine(sv, where ? 2 : 1, false, line, sizeof line)) { SayGrouped(line, kGroupCust, pri); return true; }
         SayGrouped("Moogle Shop. This screen isn't read yet.", kGroupCust, pri);
+        return true;
+    }
+    CsView cs;
+    if (CsNow(&cs)) {
+        if (!CsLine(cs, false, true, line, sizeof line)) return false;
+        SayGrouped(line, kGroupCust, pri);
         return true;
     }
     uint32_t b;
@@ -14804,6 +15041,7 @@ static bool g_fshopManual = false; // the field shop's Help Manual was open over
 static int g_fshopManWait = 0;     // frames since the field shop's manual could not be read
 static void CustFrame(void)
 {
+    CsFrame();   // the character select is its own screen: no list block is up
     uint32_t fb = FieldShopBlock();
     if (fb) {   // the field Moogle Shop (addendum 190): no customization screen is up
         // The Shop manual (the block at MAN_BLOCK with the help file's handle) can be over the
@@ -16217,12 +16455,13 @@ const Adapter kDissidia012 = {
     "the scenario list gains Reports as 4 of 4 (20 reports, pages and aqua terms), the Epilogue card stays "
     "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
     "discs on the Epilogue gateway boards are named live from the game's pak (the assist is random per entry). "
-    "Customization reads its banners, list, Abilities' slots and lists, Equipment and "
-    "Accessories' slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop; "
+    "Customization reads its banners, list, character select list, Abilities' slots and lists, Equipment and "
+    "Accessories' ten slots and item lists with sorts, Assist, Adjust Level, Summons' first list and the Shop "
+    "(stats preview, trade material counts, the Sort dialog and the Other category); "
     "the field Moogle Shop (ctrl state 13) reads its four categories (Equipment, Accessories, Summonstones, "
     "Skills) with KP prices, the gear effect and accessory box text, the summonstone and skill descriptions, "
     "the quantity and equip boxes and its own Help Manual; "
-    "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
+    "the PP Catalog reads all five tabs, the Complete percentage, its rows' NEW and a tab's NEW, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: the rest of Scenario 000 "
     "(An Untold Tale) beyond its Player Select, the Land of Discord field (Gateway to Departure, Gateway of Good and Evil, Beyond the Continent) "
     "and the next field's Encounters and Treason (the remaining Scenario 000 areas were not entered; the fields' armed gateways are named by the field reader), "
@@ -16238,8 +16477,8 @@ const Adapter kDissidia012 = {
     "(Hazard Raid) sets the smash hit bit at 3 to 5 units but the break is refused by the attack's "
     "entity check on this save; the walk to Gateway of Artificial Life ran with the break words restored "
     "and the chapter ending played on the completed-save replay without a clear card read; the field "
-    "Moogle Shop's Sort menu (Triangle, shop state 10) and the character switch header (Square) are not "
-    "read (the Sort menu is named as not read yet and the switch changes no row read); "
+    "Moogle Shop's Sort menu (Triangle, shop state 10) now reads its help line, as does Customization's; its "
+    "character popup (Square, Can be equipped by) is named, not read; "
     "the object set spot 127 of the field's object-set table was found "
     "to be Scenario 000's Land of Discord, not Chapter 9's, and the only two spots that place the Teleport Stone (120 and 127) both load Scenario 000's gate set on a plain reload (addendum 186); Chapter 10 was walked on the completed save through its card, play box, six "
     "gateway boards, ending and clear card (its clear state past the selection card was not inspected); the Epilogue's "
@@ -16250,8 +16489,9 @@ const Adapter kDissidia012 = {
     "reached by the quickmove rails - stand at a rail endpoint on the ground and press Triangle - which the Guide "
     "still reports as no way on foot; Gateway to the Shrine could not be entered), the Teleport Stone's "
     "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "
-    "Communications Mode screens, Collection, Museum, Creation, the deeper Summons screens, the PP Catalog's "
-    "Complete percentage and NEW marks, the Battlegen chance and stats panel on Opponent Info, and the fresh "
+    "Communications Mode screens, Creation and Museum themselves, the deeper Summons screens, the shop's "
+    "Can be equipped by popup, Sell's CP-item refusal, the Battlegen chance on Opponent Info (computed at "
+    "draw time, only transiently held), and the fresh "
     "scenario unlock screens. Only an Android emulator and the host suite have run it: a physical phone, iOS, "
     "a screen reader on device and the beacon tones on hardware are not proven.",
 };
