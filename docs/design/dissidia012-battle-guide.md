@@ -52,6 +52,17 @@ From the game's own tutorial pages (Options, Battle Tutorial):
 6. When Where Am I says the Assist gauge has a block, L + Circle adds a Bravery assist attack; with two blocks, L + Square adds an HP assist attack.
 7. When the EX gauge is full, R + Square enters EX Mode; land a Square HP attack and the game will prompt for Square to finish an EX Burst.
 
+## Moves that work from hearing distance
+
+The fight can be played with almost nothing but the foe query and Square once you know each character's range moves:
+
+- **Analog toward the foe plus Square is a different HP attack than plain Square**, and for most characters it is the one that reaches. Tifa's toward-Square is a straight mid-range kick (Burning Arrow) that lands from 8 units; her plain Square is a short Meteodrive. Yuna's toward-Square won the Emperor fight from range 8 with the same rule. Vaan's Square is his Gun HP attack, which shoots from 8 to 16 units.
+- **R plus Triangle (Free Air Dash) closes any gap.** When Next Enemy reads more than about 15 units, dash until it reads under 8, then attack.
+- **Plain Square for Laguna is a slow beam.** Hold Square (with the analog toward the foe) for a full second or so before releasing, or the beam never fires. His Circle attacks are what steal Bravery.
+- **Tifa's Circle then Square is a link**: Beat Rush connects and Square turns into Somersault, an HP attack. It is the close-range version of the toward-Square kick.
+- **After every HP attack your Bravery is 0 while it restores**, and the foe's hits crit while you are recovering: hold R or dodge with R and Cross for a few seconds. If Next Enemy says the foe is far and Where Am I says the foe's Bravery is high, do not walk in front of the foe: Circle attacks to break that Bravery, or dodge, until the numbers are in your favour.
+- **Levels change the whole fight.** If a fixed fight keeps ending in defeat, leave the gateway (Start, Exit Gateway), re-enter and clear floors 1 and 2 again: the gateway resets and every party member gains roughly a level per battle.
+
 ## What the reader does not know
 
 - It does not know the foe's next move. Distance and height come from the foe query; the rest of the fight is the game's timing, and no reader can read the foe's intended attack before the game starts it.
