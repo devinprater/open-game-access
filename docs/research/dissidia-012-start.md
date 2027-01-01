@@ -25418,3 +25418,58 @@ assist and the Stigma, scan 42, arrival 33 with the entry-disc clause). Suite: d
 adapter 3863 passed, 0 failed (was 3851); test-strength 2803 -> 2807 sites (floor updated);
 scripts/dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_after_gge.state,
 p_s000_gge_board.state, p_s000_gge_finish.state.
+
+## Addendum 193 — Scenario 000's Beyond the Continent tabled (kS000BtcDef, kKnownBoards 110) and walked through its Stigma: 19 discs, entry 30, Stigma 50, six battles measured; the Land of Discord field's open gates and region gates (live 2026-12-31, t_6be3092a)
+
+A. THE THIRD GATE. After finishing Gateway of Good and Evil the Land of Discord field has
+three armed key gates and four region gates (key -1, the story's ways to the next map:
+(0.3,31.4), (307.5,-9.0), (220.4,111.0), (331.5,126.0) — read from the game's gate table,
+each with phase 5). The third key gate is Beyond the Continent at (207,37.5). Its panel
+speaks at about 3 units: "Beyond the Continent. KP Chance: Win within 30 seconds. Rules:
+Enabled. Skills: Enabled." (note: Win within 30 seconds, where the other two read BRV Break
+within 30 sec), and Cross on the panel enters it; a Moogle (field shop, "Talk: Cross.") hovers
+near it. Walking into the gate center (0 units) does not open the panel; back off and
+approach.
+
+B. THE BOARD. 19 discs {1,11,21,22,23,24,30,31,32,33,34,35,42,43,44,50,51,52,54}, entry 30
+at (-18,0), Stigma on 50 at (-18,8). 013's 18-disc Beyond the Continent lacks disc 1, so the
+two do not collide; before kS000BtcDef the board read generically ("On disc 30..." / "disc
+31, empty" / "piece on disc 34"). Live scan after the fix:
+- 30 entry empty; 31, 32 empty; 33 Kain — Assist Character; 34 Ephemeral Phantom — Lv 52.
+  Battle stage: Dream's End.; 35 Treasure Chest — Contains helpful items.; 24, 23 empty; 22
+  Imaginary Champion — Lv 51. Battle stage: Planet's Core.; 21 Emblem — "Initial bravery for
+  both fighters is increased at start of battle."; 11 Phantasmal Harlequin — Lv 51. Battle
+  stage: Kefka's Tower.; 1 Potion — "Restores HP and EX Gauge to 100%." (item piece model
+  Item00, type 6, name line 3, description line 3); 44 Emblem — "Stage bravery is increased
+  at start of battle."; 43, 42 empty; 52 Imaginary Soldier — Lv 43. Battle stage: Planet's
+  Core.; 54 Capricious Reaper — Lv 52. Battle stage: Crystal World.; 51 Capricious Thief —
+  Lv 43. Battle stage: M.S. Prima Vista.; 50 Stigma of Chaos — Engaging this piece finishes
+  the level.
+- Battles measured live (VS and Opponent Info screens, all won by the bot, some on retry):
+  11 Phantasmal Harlequin Lv 51, Kefka's Tower (Omega) — HP 6071, CP 400, Bravery 590,
+  Attack 93, Defense 91, Luck 35, Sexy Cologne; 22 Imaginary Champion Lv 51, Planet's Core
+  (Omega) — HP 5549, CP 390, Bravery 551, Attack 100, Defense 91, Luck 35, Nail Bat; 34
+  Ephemeral Phantom Lv 52, Dream's End (Omega) — HP 6094, CP 391, Bravery 483, Attack 108,
+  Defense 90, Luck 36, Rising Sun; 52 Imaginary Soldier Lv 43, Planet's Core (Omega) — HP
+  4881, CP 381, Bravery 586, Attack 84, Defense 76, Luck 31, Sexy Cologne; 51 Capricious
+  Thief Lv 43, M.S. Prima Vista (no Omega) — HP 4273, CP 381, Bravery 618, Attack 86, Defense
+  72, Luck 31, Moonring Blade; 54 Capricious Reaper Lv 52, Crystal World (Omega) — HP
+  5912/6288/5194, CP 391, Bravery 669/590/748, Attack 95, Defense 88/90/88, Luck 36, Rune
+  Staff/Air Knife/Zephyr Pole. KP chance on all six: Win within 30 seconds.
+- The Kain assist on 33 (name line 45; note GGE's Yuna assist is line 48) is a match against
+  Kain Lv 100 (Order's Sanctuary, Omega; HP 9644, CP 450, Bravery 1148, Attack 179, Defense
+  184, Luck 60, Gungnir) which the bot lost — scoped negative: the assist piece is not
+  cleared and the pieces beyond it on that branch were fought by going around 33 (the board
+  is passable via 31/32/42 to 52/51 and via 22/23/24 to 34/44/54 without crossing 33).
+- Engaging the Stigma from 44 (route 54→44→34→24→23→22→21→31→30→50): "Level finished."
+  then the gate panel again plus "Talk: Cross." and the field at (203,37). The field's gate
+  list is unchanged after all three gateways are finished: Beyond the Continent (sealed, 3
+  ahead right), Gateway of Good and Evil (65 on foot) and a region gate 102 units on foot
+  (ahead 21 units then bear left); the nearest region gate by coordinate is (220.4,111.0).
+  No new key gate, story scene or caption appeared on the field after the third finish.
+
+C. TESTS. kS000BtcDef block (11 checks: entry, eight prompts — six battles, the Stigma and
+the Kain assist — and the Potion and 21-Emblem scans). Suite: dissidia012 adapter 3874
+passed, 0 failed (was 3863); test-strength 2807 -> 2811 sites (floor updated); scripts/
+dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_after_btc.state,
+p_s000_btc_board.state.

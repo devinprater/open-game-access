@@ -8688,4 +8688,52 @@ bad("shop: another block state",B+0xb3c,9);
     arrive(33,"On disc 33. Emblem here. Left: disc 32, the entry disc. Right: disc 34, empty. Up: Fallacious Wanderer on disc 23. Down: disc 43, empty.","s000 gge arrive 33");
     leave();
   }
+  // Scenario 000's Beyond the Continent (live 2026-12-31, third gate on the Land of Discord
+  // field): 19 discs, entry 30, Stigma 50; six battles, the Potion item, Emblems and Kain.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u, UI=0x09ae3d2cu, BK=0x0972ad50u, HB=0x099fb5c0u, PB=0x09700000u;
+    ram[PB]=0x7373656d; ram[PB+4]=0x6b617020; ram[PB+0xa]=14;
+    auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PB+0x1000*(t+1); ram[PB+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+      for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+        ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+    { std::vector<const char*> c2(50,"x"); c2[45]="Kain"; tab(2,c2); }
+    { std::vector<const char*> d4(30,"x"); d4[0]="Assist Character"; d4[1]="Contains helpful items."; d4[3]="Restores HP and EX Gauge to 100%"; d4[9]="Engaging this piece finishes the level";
+      d4[23]="Stage bravery is increased at start of battle"; d4[25]="Initial bravery for both fighters is increased at start of battle"; tab(4,d4); }
+    { std::vector<const char*> n5(12,"x"); n5[1]="Treasure Chest"; n5[3]="Potion"; n5[6]="Stigma of Chaos"; n5[10]="Emblem"; tab(5,n5); }
+    ram[0x08b41cc0]=UI; ram[UI+0xc8]=BK; ram[BK]=HB; ram[HB]=PB;
+    auto model=[&](int i,int type,int grid,int st,int live,const char* md,int desc=-1,int name=-1){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=(uint32_t)st; ram[r+4]=(uint32_t)live; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=(uint32_t)(desc<0?0xffff:desc); ram[d+0x3c]=(uint32_t)(name<0?0xffff:name); };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want,const char* label){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g=0;g<70;g++) { uint32_t b=0x095cd570u+0x40u*(uint32_t)g; ram.erase(b); ram.erase(b+8); }
+    for (int g : {1,11,21,22,23,24,30,31,32,33,34,35,42,43,44,50,51,52,54}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*30]=0xC1900000u; ram[0x095cd570+0x40*30+8]=0;              // entry 30 at (-18,0)
+    ram[0x095cd570+0x40*50]=0xC1900000u; ram[0x095cd570+0x40*50+8]=0x41000000u;    // Stigma 50 at (-18,8)
+    model(0,6,1,1,2,"Item00",3,3); model(1,3,11,1,2,"enemy00"); model(2,11,21,1,2,"gimick_01",25,10);
+    model(3,3,22,1,2,"enemy02"); model(4,9,33,1,2,"asist",0,45); model(5,3,34,1,2,"enemy05");
+    model(6,6,35,1,2,"tbox00",1,1); model(7,11,44,1,2,"gimick_02",23,10); model(8,7,50,1,2,"step",9,6);
+    model(9,3,51,1,2,"enemy03"); model(10,3,52,1,2,"enemy01"); model(11,3,54,1,2,"enemy04");
+    for (int i=12;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    enter(30,"On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s000 btc entry");
+    prompt(11,"Phantasmal Harlequin \u2014 Lv 51. Battle stage: Kefka's Tower. KP chance: Win within 30 seconds. Engage / Cancel","s000 btc 11 prompt");
+    prompt(22,"Imaginary Champion \u2014 Lv 51. Battle stage: Planet's Core. KP chance: Win within 30 seconds. Engage / Cancel","s000 btc 22 prompt");
+    prompt(34,"Ephemeral Phantom \u2014 Lv 52. Battle stage: Dream's End. KP chance: Win within 30 seconds. Engage / Cancel","s000 btc 34 prompt");
+    prompt(52,"Imaginary Soldier \u2014 Lv 43. Battle stage: Planet's Core. KP chance: Win within 30 seconds. Engage / Cancel","s000 btc 52 prompt");
+    prompt(51,"Capricious Thief \u2014 Lv 43. Battle stage: M.S. Prima Vista. KP chance: Win within 30 seconds. Engage / Cancel","s000 btc 51 prompt");
+    prompt(54,"Capricious Reaper \u2014 Lv 52. Battle stage: Crystal World. KP chance: Win within 30 seconds. Engage / Cancel","s000 btc 54 prompt");
+    prompt(50,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s000 btc stigma prompt");
+    prompt(33,"Kain \u2014 Assist Character. Engage / Cancel","s000 btc assist prompt");
+    ram[0x095cd41c]=0x08b82a30u+8u*1u; a->on_frame(); CHECK(said.back()=="Scan: disc 1. Potion \u2014 Restores HP and EX Gauge to 100%.","s000 btc scan potion");
+    ram[0x095cd41c]=0x08b82a30u+8u*21u; a->on_frame(); CHECK(said.back()=="Scan: disc 21. Emblem \u2014 Initial bravery for both fighters is increased at start of battle.","s000 btc scan 21");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    leave();
+  }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
