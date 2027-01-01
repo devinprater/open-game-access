@@ -6257,7 +6257,7 @@ int main(){
     struct { uint32_t ad, v; const char* m; } bad[] = {
       {L,0x08AFB524u,"vs: another class, silent"}, {L+0x5C,1,"vs: loading phase, silent"}, {L+0x5C,4,"vs: Cross pressed, silent"},
       {R0,0,"vs: no fighter, silent"}, {R0,35,"vs: fighter past the list, silent"}, {R1,0xFF,"vs: negative fighter, silent"}, {R1+1,0,"vs: level 0, silent"},
-      {R0+1,101,"vs: level past 100, silent"}, {L+0x34,R0+2,"vs: unaligned record, silent"}, {L+0x38,0,"vs: no foe record, silent"},
+      {R1+1,128,"vs: level past 127, silent"}, {L+0x34,R0+2,"vs: unaligned record, silent"}, {L+0x38,0,"vs: no foe record, silent"},
       {NL+8*30,7,"vs: name line past the table, silent"}, {P,0,"vs: not a mess pak, silent"}, {0x08B86C64,0x0A000000u,"vs: screen outside RAM, silent"} };
     for(auto& b: bad){ uint32_t keep=ram[b.ad]; W(L+0x5C,4); run(2); k=said.size(); ram[b.ad]=b.v; if(b.ad!=L+0x5C) ram[L+0x5C]=2; run(2); CHECK(said.size()==k,b.m); ram[b.ad]=keep; ram[L+0x5C]=2; run(1); CHECK(said.size()==k+1 && said.back()==VS,"vs: back once whole"); }
     // The stage: missing, no name, or out of the table.
@@ -6271,6 +6271,10 @@ int main(){
     W(SH,ST); W(0x089D6C10,0); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: no stage holder");
     W(0x089D6C10,SH); W(ST+8+0xB8,0x10016); W(ST+8+0xB8+0x4A,0); W(G+0x25AC,22); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Vaan, level 1. Cross for next.","vs: a stage key is a whole word"); W(ST+8+0xB8,22); W(ST+8+0xB8+0x4A,0xFFFF); W(G+0x25AC,21);
     W(R0+1,12); W(R1+1,100); vsAgain(); CHECK(said.back()=="Bartz, level 12, versus Vaan, level 100. Stage: Old Chaos Shrine. Cross for next.","vs: two- and three-digit levels");
+    W(R0+1,1); W(R1+1,1); vsAgain();
+    W(R1+1,127); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus ?, level 127. Stage: Old Chaos Shrine. Cross for next.","vs: a level 127 foe has the hidden name (Scenario 000 ultimate foes)");
+    W(R1+1,101); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus ?, level 101. Stage: Old Chaos Shrine. Cross for next.","vs: a level past 100 reads the hidden name");
+    W(R0+1,127); vsAgain(); CHECK(said.back()=="?, level 127, versus ?, level 101. Stage: Old Chaos Shrine. Cross for next.","vs: the player side at level 127 too");
     W(R0+1,1); W(R1+1,1);
     // A manikin: the side's enemy record has byte 3 clear.
     W(ET+8+0x24,0x1E01004A); W(G+0x1060+0xF3C,0x4A); vsAgain(); CHECK(said.back()=="Bartz, level 1, versus Idle Sky Pirate, level 1. Stage: Old Chaos Shrine. Cross for next.","vs: a manikin foe");

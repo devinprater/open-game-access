@@ -26060,3 +26060,24 @@ the Cecil assist on 13, scan 22 and scan 12). kBoardPieces 479 -> 482, kKnownBoa
 updated); scripts/adapter-tests.sh PASS. Saved states: ~/d12s/p_ch9mel_board.state,
 p_ch9mel_board2.state, p000_mel_scan2.state, p000_mel_scan3.state, p000_f3_215_near.state,
 p000_f3_215_band.state, p000_f3_regm34.state, p000_f3_regm34b.state, p000_mel_rb_after_24.state.
+
+## Addendum 203 — the VS screen on Scenario 000's Level 127 ultimate-foe fights: the setup record reads fighter 12, level 127 and the card shows "? Lv 127", so the 100-level cap that silenced the whole VS line is raised to 127 with the card's hidden name (live 2027-01-01, t_cdb3bdc5)
+
+A. WHY THE VS LINE WAS SILENT. On the seven-gateway field's Gateway of Artificial Life board
+(p_ch9art_board.state, disc 12's enemy03) the prompt's Cross entered a fight whose VS card
+spoke nothing. The screen (screenshot artvs_06.png) reads "Lv 100 Bartz Klauser" versus
+"? Lv 127", "STAGE Kefka's Tower (Ω)", "JUDGMENT", "Next (Cross)". The battle setup record
+(0x09AFB8A0, side stride 0x1060) holds side 0 fighter 9 level 100 and side 1 fighter 12 level
+127, so VsSide rejected the record at its "level <= 100" test and VsLine returned empty. The
+fight itself is lost almost at once (Lv 100 party against Lv 127: "Defeat." within the first
+second, then Retry/Proceed/Flee); the foe's voiced pre-fight line is spoken ("No holding
+back!") and the Opponent Info page never gets a turn.
+
+B. FIX AND LIVE CHECK. VsSide now accepts levels 1..127, and VsFighter returns the card's
+hidden name "?" with the level for any level above 100 (the game draws "?" for the enemy
+regardless of the fighter record). Live from the saved VS state (p000_art_vs.state): "Bartz,
+level 100, versus ?, level 127. Stage: Kefka's Tower (Ω). Cross for next." — also on Where
+Am I. Tests: the old "level past 100, silent" check is now "level past 127, silent" (128),
+plus three new checks (level 127 foe reads "?", level 101 reads "?", the player side at 127
+too). Suite: dissidia012 adapter 3940 passed, 0 failed; test-strength 2854 -> 2857 sites
+(floor updated). Saved states: ~/d12s/p000_art_prompt12.state, p000_art_vs.state.

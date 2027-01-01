@@ -9547,13 +9547,20 @@ static bool VsSide(uint32_t rec, int* fighter, int* level)
     if (!PdmHeap(rec)) return false;
     *fighter = (int8_t) g_host->read8(g_host->ctx, rec);
     *level = g_host->read8(g_host->ctx, rec + 1u);
-    return *fighter >= 1 && *fighter < RES_FIGHTERS && *level >= 1 && *level <= 100;
+    // Levels past 100 are the Scenario 000 gateways' ultimate-foe fights: the game's VS card
+    // shows the enemy as "? Lv 127" (live 2027-01-01, Gateway of Artificial Life disc 12:
+    // setup side 1 holds fighter 12, level 127, and the screenshot reads "? Lv 127, Stage:
+    // Kefka's Tower (Omega)"). The old 100 cap silenced the whole VS line on those boards.
+    return *fighter >= 1 && *fighter < RES_FIGHTERS && *level >= 1 && *level <= 127;
 }
 // "Vaan, level 1": side 0 or 1 of the battle setup, its record rec, names from pak.
 static bool VsFighter(uint32_t pak, int side, uint32_t rec, char* out, size_t* n, size_t cap)
 {
     int f, lv;
     if (!VsSide(rec, &f, &lv)) return false;
+    char lvl[24];
+    snprintf(lvl, sizeof lvl, ", level %d", lv);
+    if (lv > 100) return Cat(out, n, cap, "?") && Cat(out, n, cap, lvl);   // the card's hidden name
     uint32_t g = VS_SETUP + VS_SIDE * (uint32_t) side, alt = 0;
     int16_t key = s16(g + VS_SIDE_ENEMY);
     if (key >= 0 && (int8_t) g_host->read8(g_host->ctx, g) == f) {
@@ -9564,8 +9571,6 @@ static bool VsFighter(uint32_t pak, int side, uint32_t rec, char* out, size_t* n
     char name[96];
     size_t shown;
     if (!MsgLine(PakTable(pak, PAK_VS_NAMES), line, name, sizeof name, &shown) || !name[0]) return false;
-    char lvl[24];
-    snprintf(lvl, sizeof lvl, ", level %d", lv);
     return Cat(out, n, cap, name) && Cat(out, n, cap, lvl);
 }
 // "Bartz, level 1, versus Vaan, level 1. Stage: Old Chaos Shrine. Cross for next."
