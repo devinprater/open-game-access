@@ -2474,13 +2474,13 @@ int main(){
     for (int i=5;i<32;i++) piece(i,-1,-1,-1,-1,1,1);
     ram[0x08b82a30+8*30]=1; ram[0x095cd570+0x40*30+8]=0xC0800000u;   // disc 30 at (0,-4)
     ram[0x08b83714+0x68]=21; ram[0x08b82a24]=40; ram[0x095d123c]=0x08b82a30u+8u*40u; ram[0x095cd410]=0x08b82a30u+8u*40u; ram[0x095cd41c]=0xFFFFFFFFu;
-    const char* full="On disc 40, the entry disc. Left: nothing. Right: Treasure Chest on disc 41. Up: Kain on disc 30. Down: Stigma of Chaos on disc 50.";
-    a->on_frame(); CHECK(said.back()==full,"live pieces named on an untabled board (battle and gimmick pieces left out)");
+    const char* full="On disc 40, the entry disc. Piece here. Left: nothing. Right: Treasure Chest on disc 41. Up: Kain on disc 30. Down: Stigma of Chaos on disc 50.";
+    a->on_frame(); CHECK(said.back()==full,"live pieces named on an untabled board (battle and gimmick pieces left out; the battle piece reads \"piece\")");
     ram[0x095cd410]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Treasure Chest — Contains helpful items. Engage / Cancel","live chest prompt");
     ram[0x095cd410]=0x08b82a30u+8u*30u; a->on_frame(); CHECK(said.back()=="Kain — Assist Character. Engage / Cancel","live assist prompt from the character names");
     ram[0x095cd410]=0x08b82a30u+8u*40u; a->on_frame();
     ram[0x095cd41c]=0x08b82a30u+8u*50u; a->on_frame(); CHECK(said.back()=="Scan: disc 50. Stigma of Chaos — Engaging this piece finishes the level.","live scan");
-    ram[0x095cd41c]=0x08b82a30u+8u*40u; a->on_frame(); CHECK(said.back()=="Scan: disc 40.","battle piece unnamed on scan");
+    ram[0x095cd41c]=0x08b82a30u+8u*40u; a->on_frame(); CHECK(said.back()=="Scan: disc 40. Piece.","battle piece unnamed on scan reads piece, not empty");
     ram[0x095cd41c]=0xFFFFFFFFu; a->on_frame();
     // Each broken link leaves the pieces unnamed (the disc still read). The unaligned cases
     // point at a copy of the rest of the chain, so only the alignment check can refuse them.
@@ -2493,7 +2493,7 @@ int main(){
       {DF+0x12,5,"type below 6"}, {DF+0x3c,10,"name line past the table"} };
     for (const Bad& b : bads) {
       uint32_t keep=ram[b.a]; ram[b.a]=b.v; a->command(oga::Command::WhereAmI);
-      CHECK(said.back().find("Treasure Chest")==std::string::npos && said.back().find("disc 41, empty")!=std::string::npos,b.m); ram[b.a]=keep; }
+      CHECK(said.back().find("Treasure Chest")==std::string::npos && (said.back().find("disc 41, empty")!=std::string::npos || said.back().find("piece on disc 41")!=std::string::npos),b.m); ram[b.a]=keep; }
     a->command(oga::Command::WhereAmI); CHECK(said.back()==full,"names back once the links are whole");
     ram[PL0+0x24*31+0x20]=DF+0xf0*31; piece(31,6,41,1,1,1,2); piece(0,6,41,1,1,3,0);
     a->command(oga::Command::WhereAmI); CHECK(said.back()==full,"a live piece in the last slot is found");
@@ -5024,9 +5024,9 @@ int main(){
     // no label is invented on a board whose identity did not match.
     leave();
     pos(30,0x40000000u,0);   // entry where the table does not place it
-    enter(30,"On disc 30, the entry disc. Left: disc 34, empty. Right: nothing. Up: nothing. Down: nothing.","s13 epi confinement identity mismatch falls back to generic");
+    enter(30,"On disc 30, the entry disc. Left: piece on disc 34. Right: nothing. Up: nothing. Down: nothing.","s13 epi confinement identity mismatch falls back to generic");
     quiet(32,"s13 epi confinement generic board names no piece at 32");
-    arrive(12,"On disc 12. Left: nothing. Right: disc 13, empty. Up: disc 2, empty. Down: disc 22, empty.","s13 epi confinement generic arrival invents no piece");
+    arrive(12,"On disc 12. Piece here. Left: nothing. Right: disc 13, empty. Up: disc 2, empty. Down: disc 22, empty.","s13 epi confinement generic arrival invents no piece");
     leave();
   }
   // Scenario 013 Epilogue final four (live 2026-12-30): Gateway of Infernos (18 discs,
@@ -6744,13 +6744,14 @@ int main(){
     auto slot=[&](int s,uint32_t len){ ram[BLK+0x22c+4*s]=TO+0x20*s; ram[TO+0x20*s+4]=len; };
     ram[P]=0x7373656d; ram[P+4]=0x6b617020; ram[P+0xa]=13;
     ram[P+0x10+16]=0x2000; ram[P+0x10+80]=0x4000;
-    ram[TB2]=90; ram[TB10]=104;
+    ram[TB2]=90; ram[TB10]=110;
     const char* tt="Chapter 3 - Clues"; const char* sy="Laguna ends up within a gateway."; const char* pl="Play this story?";
     uint32_t o2=0x80, o10=0x80;
     put(TB2,o2,4,txt({},tt)); put(TB2,o2,25,txt({},sy)); put(TB2,o2,55,txt({},pl));
     put(TB10,o10,58,txt({},"Tifa Lockhart")); put(TB10,o10,59,txt({},"Laguna Loire"));
     put(TB10,o10,60,txt({},"Yuna")); put(TB10,o10,61,txt({},"Vaan")); put(TB10,o10,62,txt({},"Lightning"));
     put(TB10,o10,103,txt({},"Cannot change party roster.\n*Party can be repositioned at any time."));
+    put(TB10,o10,104,txt({},"Please create a party. Party roster cannot be changed in a gateway."));
     ram[R0]=4; ram[R0+2]=25; ram[R0+4]=55; ram[R0+6]=86; ram[R1]=13; ram[R1+2]=34; ram[R1+4]=84; ram[R1+6]=55;
     ram[R0+8*3]=4; ram[R0+8*3+2]=25; ram[R0+8*3+4]=55; ram[R0+8*3+6]=86;
     ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
@@ -6790,6 +6791,24 @@ int main(){
     ram[BLK+0x2ac]=0x136; ram[BLK+0x2c4]=0; a->on_frame();
     CHECK(said.back()==std::string("Chapter 3 - Clues. Laguna Loire, Lv 19. Play this story? Yes"),"play box 0x136: reads the chapter, lead and Yes");
     ram[BLK+0x2c4]=1; a->on_frame(); CHECK(said.back()=="No","play box 0x136: No");
+    // Scenario 000's Player Select (state 0x195, live 2026-12-31 on the 100% save: Cross on the
+    // scenario list's "An Untold Tale" row): the party-order screen under scenario pick 2, the
+    // phase word 2 (the Epilogue's grid phase) which must NOT send it down party creation, and
+    // no help line on screen so none is spoken.
+    ram[BLK+0x2b4]=2; ram[BLK+0x2b8]=4; ram[BLK+0x30c]=1; ram[BLK+0x310]=2; ram[BLK+0x314]=3;
+    ram[BLK+0x3404]=2; ram[BLK+0x3a78]=0; ram[BLK+0x3a80]=5; ram[BLK+0x3a98]=5; ram[BLK+0x2ac]=0x195;
+    k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Player Select. "+order+" OK. On 1st Lightning, Lv 25.","scenario 000 party: order screen read without the help line");
+    a->on_frame(); CHECK(said.size()==k+1,"scenario 000 party: no repeat");
+    ram[BLK+0x3a78]=5; a->on_frame(); CHECK(said.back()=="OK","scenario 000 party: OK row");
+    a->command(oga::Command::WhereAmI); CHECK(said.back()=="Player Select. "+order+" OK.","scenario 000 party: query reads the screen");
+    ram[BLK+0x3a80]=4; ram[BLK+0x3a98]=4; ram[BLK+0x3aa0]=0; ram[BLK+0x3a78]=0; a->on_frame();
+    CHECK(said.back()=="1st Lightning picked up. Move to a slot and press Cross to swap, Circle to cancel.","scenario 000 party: member picked up");
+    ram[BLK+0x3a80]=5; ram[BLK+0x3a98]=5; ram[BLK+0x3a78]=5; ram[BLK+0x2b4]=0; ram[BLK+0x2b8]=1; ram[BLK+0x30c]=0; ram[BLK+0x310]=0; ram[BLK+0x314]=0;
+    // The same phase word on 0x131 does mean party creation: an empty roster reads as the
+    // create screen with its own help line.
+    ram[BLK+0x2ac]=0x131; for(int i=0;i<5;i++) ram[BLK+0x3a4c+8*i]=0; ram[BLK+0x3a78]=0; k=said.size(); a->on_frame();
+    CHECK(said.size()==k+1 && said.back()=="Player Select. Please create a party. Party roster cannot be changed in a gateway. 1st empty. 2nd empty. 3rd empty. 4th empty. 5th empty. OK. On 1st empty.","party create keyed on the state, not the phase");
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t f=it->first; if(f==HD || f==H0+0x4f8 || (f>=OBJ && f<OBJ+0x1000) || f==PH || (f>=P && f<P+0x6000) || (f>=TO && f<TO+0x400) || (f>=R0 && f<R0+0x80) || f==CP || (f>=base && f<base+0x778u*32u) || (f>=QB && f<QB+12u*32u)) it=ram.erase(it); else ++it; }
     k=said.size(); a->on_frame(); CHECK(said.size()==k,"party: cleared, silent"); }
   // Scenario 013 Epilogue party creation (live 2026-12-29): state 0x131 with an empty roster
@@ -6908,11 +6927,17 @@ int main(){
     ram[BLK+0x2d4]=3; slot(23,8); a->on_frame(); CHECK(said.back()=="Page 4 of 4. The end.","reports: a page with no term");
     ram[BLK+0x2d0]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=2; slot(23,14); a->on_frame();
     CHECK(said.back()=="Report 2, page 1 of 2. Second report.","reports: L or R switches to the next report, read whole");
+    // The report list holds 20 ids (live 2026-12-31 on the 100% save, Reports 19 and 20): the
+    // nineteenth report (id 18) reads at the last id, and only index 20 is past the list.
+    ram[BLK+0x2d0]=18; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=3; ram[BLK+0x32c+36]=18; slot(23,14); a->on_frame();
+    CHECK(said.back()=="Report 19, page 1 of 3. Second report.","reports: report 19 at the end of the 20-id list reads");
+    ram[BLK+0x32c+36]=1; ram[BLK+0x2d0]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=2; a->on_frame();
+    CHECK(said.back()=="Report 2, page 1 of 2. Second report.","reports: back to the second report");
     // Each guard silences the page.
     struct RG{uint32_t at,bad; const char* name;};
     const RG rg[]={ {BLK+0x2d4,2,"reports: a page past the count though a row has it, silent"}, {BLK+0x2d8,0,"reports: no pages, silent"},
-      {BLK+0x2d8,17,"reports: too many pages, silent"}, {BLK+0x2d0,18,"reports: a report past the ids, silent"},
-      {BLK+0x32e,18,"reports: a report id past the reports, silent"}, {BLK+0x32e,0xffff,"reports: a negative report id, silent"},
+      {BLK+0x2d8,17,"reports: too many pages, silent"}, {BLK+0x2d0,20,"reports: a report past the ids, silent"},
+      {BLK+0x32e,20,"reports: a report id past the reports, silent"}, {BLK+0x32e,0xffff,"reports: a negative report id, silent"},
       {OBJ+0x1c,0x0a100000,"reports: rows record past the heap, silent"}, {RC+4,0,"reports: no rows, silent"}, {RC+0x70,0x0a200000,"reports: rows past the heap, silent"}, {RC+4,257,"reports: too many rows, silent"},
       {RW+8+2,2,"reports: the report's page has no row, silent"}, {TO+0x20*23+4,13,"reports: drawn length mismatch, silent"},
       {P+0x10+24,0x10000000,"reports: no table 3, silent"}, {OBJ+8,BLK+4,"reports: block not the object's, silent"} };
@@ -8521,4 +8546,93 @@ bad("shop: another block state",B+0xb3c,9);
     for(auto it=ram.begin(); it!=ram.end();){ uint32_t ad=it->first; bool drop=ad==ST||(ad>=S&&ad<S+0x200)||(ad>=X&&ad<X+0x1600)||(ad>=F&&ad<F+0x200)||ad==H||(ad>=P&&ad<P+0xA000)||ad==0x089D726C||(ad>=FW&&ad<FW+0x100);
       it=drop?ram.erase(it):std::next(it); }
     k=said.size(); a->on_frame(); a->command(oga::Command::WhereAmI); CHECK(said.size()==k||said.back().find("PP Catalog")==std::string::npos,"catalog: cleared, silent"); }
+  // Scenario 000 "Confessions of the Creator": its first gateway, the Gateway to Departure
+  // (live 2026-12-31 on the 100% save). The same 14 disc coordinates as 012's prologue board
+  // with a different piece population: entry A (20), no piece on D (23), Emblems named from
+  // the game's own text on B, E and I1 (21, 24, 33), Fleeting Flash Lv 39 (Orphan's Cradle)
+  // on C (22), Idle Sky Pirate Lv 39 (Sky Fortress Bahamut) on F (25), a three-round Lv 51
+  // party on I2 (43), the assist on J (34) named from the game's text (Yuna there), and a
+  // live piece with no name reads "piece", never "empty".
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u, UI=0x09ae3d2cu, BK=0x0972ad50u, HB=0x099fb5c0u, PB=0x09700000u;
+    ram[PB]=0x7373656d; ram[PB+4]=0x6b617020; ram[PB+0xa]=14;
+    auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PB+0x1000*(t+1); ram[PB+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+      for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+        ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+    { std::vector<const char*> c2(50,"x"); c2[45]="Yuna"; tab(2,c2); }
+    { std::vector<const char*> d4(20,"x"); d4[0]="Assist Character"; d4[1]="Contains helpful items."; d4[9]="Engaging this piece finishes the level";
+      d4[15]="Booster Accessory multiplier is quintupled during battle"; d4[17]="Chance of a physical hit dealing critical damage is greatly improved";
+      d4[18]="Chance of a magic-based attack dealing critical damage is increased"; tab(4,d4); }
+    { std::vector<const char*> n5(12,"x"); n5[1]="Treasure Chest"; n5[6]="Stigma of Chaos"; n5[10]="Emblem"; tab(5,n5); }
+    ram[0x08b41cc0]=UI; ram[UI+0xc8]=BK; ram[BK]=HB; ram[HB]=PB;
+    auto model=[&](int i,int type,int grid,int st,int live,const char* md,int desc=-1,int name=-1){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=(uint32_t)st; ram[r+4]=(uint32_t)live; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=(uint32_t)(desc<0?0xffff:desc); ram[d+0x3c]=(uint32_t)(name<0?0xffff:name); };
+    auto leave=[&](){ ram[0x08b83714+0x68]=2; a->on_frame(); };
+    auto enter=[&](int entry,const char* want){ ram[0x08b82a24]=entry; ram[0x095d123c]=0x08b82a30u+8u*entry; ram[0x095cd410]=0x08b82a30u+8u*entry; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,"s000 dep entry"); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); CHECK(said.back()==want,label); };
+    auto arrive=[&](int g,const char* want,const char* label){ ram[0x08b82a24]=g; ram[0x095d123c]=0x08b82a30u+8u*g; ram[0x095cd410]=0x08b82a30u+8u*g; ram[0x095cd41c]=0xFFFFFFFFu;
+      ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame(); CHECK(said.back()==want,label); };
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g : {1,11,20,21,22,23,24,25,26,27,33,34,43,53}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*20]=0xC1900000u; ram[0x095cd570+0x40*20+8]=0xC0800000u;   // A (20) at (-18,-4)
+    ram[0x095cd570+0x40*21]=0xC1600000u; ram[0x095cd570+0x40*21+8]=0xC0800000u;   // B (21) at (-14,-4), the prologue's entry
+    ram[0x095cd570+0x40*27]=0x41200000u; ram[0x095cd570+0x40*27+8]=0xC0800000u;   // H (27) at (10,-4)
+    model(0,6,1,1,2,"tbox01",1,1);
+    model(1,8,11,3,0,"lock",12,9);
+    model(2,11,21,1,2,"gimick_02",17,10);
+    model(3,3,22,1,2,"enemy01");
+    model(4,11,24,1,2,"gimick_04",18,10);
+    model(5,3,25,1,2,"enemy02");
+    model(6,7,27,1,2,"step",9,6);
+    model(7,11,33,1,2,"gimick_03",15,10);
+    model(8,9,34,1,2,"asist",0,45);
+    model(9,5,43,1,2,"enemy00");
+    model(10,6,53,3,0,"tbox02",1,1);
+    for (int i=11;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    enter(20,"On A, the entry disc. Left: nothing. Right: Emblem on B. Up: nothing. Down: nothing.");
+    arrive(23,"On D. Left: Fleeting Flash on C. Right: Emblem on E. Up: nothing. Down: Emblem on I1.","s000 dep D: no chest on D, Emblems on E and I1, Fleeting Flash on C");
+    arrive(24,"On E. Emblem here. Left: D, empty. Right: Idle Sky Pirate on F. Up: nothing. Down: Yuna on J.","s000 dep E: an Emblem, not the prologue's manikin; Yuna the assist");
+    arrive(53,"On I3. Left: nothing. Right: nothing. Up: Fallacious Tree and Phantasmal Harlequin and Imaginary Champion on I2. Down: nothing.","s000 dep I3: the used chest is empty");
+    prompt(22,"Fleeting Flash \u2014 Lv 39. Battle stage: Orphan's Cradle. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 dep C prompt");
+    prompt(25,"Idle Sky Pirate \u2014 Lv 39. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 dep F prompt");
+    prompt(43,"Fallacious Tree and Phantasmal Harlequin and Imaginary Champion \u2014 Lv 51 and Lv 51 and Lv 51. Battle stages: The Rift, Kefka's Tower and Planet's Core. KP chance: BRV Break within 30 seconds. Engage / Cancel","s000 dep I2 prompt");
+    prompt(34,"Yuna \u2014 Assist Character. Engage / Cancel","s000 dep J prompt");
+    prompt(27,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s000 dep H prompt");
+    ram[0x095cd41c]=0x08b82a30u+8u*24u; a->on_frame(); CHECK(said.back()=="Scan: E. Emblem \u2014 Chance of a magic-based attack dealing critical damage is increased.","s000 dep scan E");
+    ram[0x095cd41c]=0x08b82a30u+8u*23u; a->on_frame(); CHECK(said.back()=="Scan: D.","s000 dep scan D empty");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    // The 012 prologue board (no piece on 21, chest on 23, manikin on 24) is still the
+    // prologue's table.
+    leave();
+    for (int i=0;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    model(0,6,1,1,2,"tbox01",1,1);
+    model(3,6,23,1,2,"tbox01",1,1);
+    model(4,3,24,1,2,"enemy01");
+    model(6,7,27,1,2,"step",9,6);
+    model(8,9,34,1,2,"asist",0,45);
+    model(10,6,53,3,0,"tbox02",1,1);
+    arrive(21,"On B, the entry disc. Left: A, empty. Right: C, empty. Up: T1, empty. Down: nothing.","prologue table still chosen without the 000 signature");
+    arrive(24,"On E. Enemy manikin here. Left: chest on D. Right: F, empty. Up: nothing. Down: Kain on J.","prologue table still chosen without the 000 signature");
+    leave();
+    // A live piece the tables and the game's text cannot name is never called empty: an
+    // unknown board with a battle piece on disc 41 reads "piece".
+    leave();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g=0;g<70;g++) { uint32_t b=0x095cd570u+0x40u*(uint32_t)g; ram.erase(b); ram.erase(b+8); }
+    ram[0x08b82a30+8*40]=1; ram[0x08b82a30+8*41]=1; ram[0x08b82a30+8*50]=1;
+    ram[0x095cd570+0x40*41]=0x40800000u; ram[0x095cd570+0x40*50+8]=0x40800000u;
+    model(0,3,41,1,2,"enemy00"); model(1,3,40,1,2,"enemy01");
+    for (int i=2;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    enter(40,"On disc 40, the entry disc. Piece here. Left: nothing. Right: piece on disc 41. Up: nothing. Down: disc 50, empty.");
+    ram[0x095cd41c]=0x08b82a30u+8u*41u; a->on_frame(); CHECK(said.back()=="Scan: disc 41. Piece.","unnamed live piece: scan says piece");
+    arrive(41,"On disc 41. Piece here. Left: piece on disc 40. Right: nothing. Up: nothing. Down: nothing.","unnamed live piece: arrival says piece");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    leave();
+  }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }

@@ -2298,9 +2298,11 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         // Pervasive Sorrow.
                         kPiece13Ch10PsStalwart20Ocs, kPiece13Ch10PsTree20Train,
                         kPiece13Ch10PsGunner20Orphan, kPiece13Ch10PsWraith20Orphan,
-                        kPiece13Ch10PsGarland26Ocs };
+                        kPiece13Ch10PsGarland26Ocs,
+                        // Scenario 000 (Confessions of the Creator), Gateway to Departure (live 2026-12-31).
+                        kPieceS000Flash39Ocs, kPieceS000Pirate39Bahamut, kPieceS000Party3Rift51 };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[459] = {
+static const BoardPieceInfo kBoardPieces[462] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3588,6 +3590,18 @@ static const BoardPieceInfo kBoardPieces[459] = {
       "Lv 20. Battle stage: Orphan's Cradle. KP chance: Win within 90 seconds", true },
     { "Garland", "Garland", "Lv 26. Battle stage: Old Chaos Shrine",
       "Lv 26. Battle stage: Old Chaos Shrine. KP chance: Win within 90 seconds", true },
+    // Scenario 000's Gateway to Departure (live 2026-12-31 on the 100% save): the gate panel
+    // reads "KP Chance: BRV Break within 30 sec", so the prompts carry that chance. Names,
+    // levels and stages are the VS screens' and Opponent Info pages' text; the party battle's
+    // three rounds are listed in the order they were fought.
+    { "Fleeting Flash", "Fleeting Flash", "Lv 39. Battle stage: Orphan's Cradle",
+      "Lv 39. Battle stage: Orphan's Cradle. KP chance: BRV Break within 30 seconds", true },
+    { "Idle Sky Pirate", "Idle Sky Pirate", "Lv 39. Battle stage: Sky Fortress Bahamut",
+      "Lv 39. Battle stage: Sky Fortress Bahamut. KP chance: BRV Break within 30 seconds", true },
+    { "Fallacious Tree and Phantasmal Harlequin and Imaginary Champion",
+      "Fallacious Tree and Phantasmal Harlequin and Imaginary Champion",
+      "Lv 51 and Lv 51 and Lv 51. Battle stages: The Rift, Kefka's Tower and Planet's Core",
+      "Lv 51 and Lv 51 and Lv 51. Battle stages: The Rift, Kefka's Tower and Planet's Core. KP chance: BRV Break within 30 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3678,6 +3692,35 @@ struct BoardPieceSig { int grid; const char* model; };
 struct BoardDef { const BoardDisc* discs; int nDiscs; int entryGrid; int stigmaGrid;
                   const BoardPieceSig* sig = nullptr; int nSig = 0; };
 static bool PieceModelAt(int grid, const char* model);
+// Main Scenario 000 "Confessions of the Creator": its opening area's first gateway, "Gateway to
+// Departure" (live 2026-12-31 on the 100% save: Story Mode > An Untold Tale > Player Select >
+// "Depart on a journey?" > field at (72,120) > Gateway to Departure). It shares the 14 disc
+// coordinates of 012's prologue board but NOT its pieces: the entry disc is A (20) and not B,
+// there is no chest on D (23), the piece on E (24) is an Emblem (gimick_04) rather than a
+// manikin, the chest on I3 (53) is already used, and the fights are different men. The
+// Emblems on B, E and I1 (21, 24, 33) and the assist on J (34) are named from the game's own
+// piece text (table entries leave them empty so LivePiece reads them). The signature tells
+// the two apart: no Emblem on 21 on the prologue board, a chest on 23, a manikin on 24.
+static const BoardDisc kS000DepDiscs[14] = {
+    { 1, "T2", -14, -12, kPieceChest },
+    { 11, "T1", -14, -8, kPieceNone },
+    { 20, "A", -18, -4, kPieceNone },
+    { 21, "B", -14, -4, kPieceNone },
+    { 22, "C", -10, -4, kPieceS000Flash39Ocs },
+    { 23, "D", -6, -4, kPieceNone },
+    { 24, "E", -2, -4, kPieceNone },
+    { 25, "F", 2, -4, kPieceS000Pirate39Bahamut },
+    { 26, "G", 6, -4, kPieceNone },
+    { 27, "H", 10, -4, kPieceStigma },
+    { 33, "I1", -6, 0, kPieceNone },
+    { 34, "J", -2, 0, kPieceNone },
+    { 43, "I2", -6, 4, kPieceS000Party3Rift51 },
+    { 53, "I3", -6, 8, kPieceChest },
+};
+static const BoardPieceSig kS000DepSig[] = {
+    { 21, "gimick_02" }, { 23, "-" }, { 24, "gimick_04" },
+};
+static const BoardDef kS000DepDef = { kS000DepDiscs, 14, 20, 27, kS000DepSig, 3 };
 static const BoardDef kPrologueDef = { kBoardDiscs, 14, 21, 27 };
 static const BoardDef kLakeDef = { kLakeDiscs, 19, 20, 55 };
 static const BoardDef kSagesDef = { kSagesDiscs, 22, 20, -1 };
@@ -6849,7 +6892,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[107] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[108] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -6858,7 +6901,7 @@ static const BoardDef* const kKnownBoards[107] = { &kCh10First13Def, &kCh10G2Def
     &kCh5Gulg13Def,
     &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
     &kCh4EndIso13Def, &kCh4Fools13Def, &kCh4Sunken13Def, &kCh4Gulg13Def,
-    &kCh3Frozen13Def, &kCh3Solitude13Def, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -7129,6 +7172,25 @@ static bool BoardPieceUsed(int grid)
     }
     return used;
 }
+// True when a live piece stands on `grid` that neither the table nor LivePiece can name (a
+// battle piece on a board without its table entry): the disc is NOT empty, so the arrival
+// and Scan lines must not call it empty. Live 2026-12-31 on Scenario 000's Gateway to
+// Departure, before its table existed: the arrival called discs 22 and 25 "empty" while
+// living Fleeting Flash and Idle Sky Pirate pieces stood on them.
+static bool PieceUnnamedHere(int grid)
+{
+    if (!g_host || grid < 0) return false;
+    for (uint32_t i = 0; i < PIECE_SLOTS; i++) {
+        uint32_t rec, def = PieceDef(i, grid, &rec);
+        if (!def || !PieceLive(rec)) continue;
+        int type = S16(def + 0x12u);
+        // Battle pieces (types 1..5) carry no name text in the game's own definition; the
+        // gimmick, chest and assist pieces (6 up) always name themselves from the pak.
+        if (type < 1 || type >= PIECE_FIRST_NAMED) continue;
+        return true;
+    }
+    return false;
+}
 // What a disc holds, as spoken: the table's piece on a known board (unless the game shows
 // it used up), else a live piece named from the game's own text.
 struct DiscPiece { char name[64]; char clause[64]; char desc[128]; char promptDesc[128]; bool prompt; bool finish; };
@@ -7234,6 +7296,8 @@ static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
     DiscPiece here;
     if (PieceOnDisc(def, grid, &here))
         Appendf(buf, n, &off, " %s here.", here.name);
+    else if (PieceUnnamedHere(grid))
+        Appendf(buf, n, &off, " Piece here.");
     static const struct { int dx, dz; const char* label; } kDirs[4] = {
         { -4, 0, "Left" }, { 4, 0, "Right" }, { 0, -4, "Up" }, { 0, 4, "Down" },
     };
@@ -7248,6 +7312,8 @@ static void BoardArrival(const BoardDef* def, int grid, char* buf, size_t n)
         DiscPiece m;
         if (PieceOnDisc(def, ng, &m))
             Appendf(buf, n, &off, " %s: %s on %s.", dir.label, m.clause, nname);
+        else if (PieceUnnamedHere(ng))
+            Appendf(buf, n, &off, " %s: piece on %s.", dir.label, nname);
         else if (ng == g_boardEntry)
             Appendf(buf, n, &off, " %s: %s, the entry disc.", dir.label, nname);
         else
@@ -7276,7 +7342,8 @@ static void BoardScanLine(const BoardDef* def, int grid, char* buf, size_t n)
     char name[32];
     DiscName(def, grid, name, sizeof name);
     DiscPiece p;
-    if (!PieceOnDisc(def, grid, &p)) snprintf(buf, n, "Scan: %s.", name);
+    if (!PieceOnDisc(def, grid, &p))
+        snprintf(buf, n, PieceUnnamedHere(grid) ? "Scan: %s. Piece." : "Scan: %s.", name);
     else if (p.desc[0]) snprintf(buf, n, "Scan: %s. %s — %s.", name, p.name, p.desc);
     else snprintf(buf, n, "Scan: %s. %s.", name, p.name);
 }
@@ -11746,7 +11813,13 @@ static const char kSmTaleBanner[] = "A new tale has been added to Story Mode!";
 // Player Select party-order screen is state 0x131 and the "Play this story?" box that follows
 // it is state 0x136 (a Bonus Line box). Rows 0-7 of the game's chapter table put the Bonus
 // Line question in the fourth field too, so the box reads like SM_PLAY's with its row field.
-static const uint32_t SM_PLAYER = 0x131u, SM_PLAY_ALT = 0x136u;
+// Scenario 000 (Confessions of the Creator, the select row "An Untold Tale") opens the
+// Player Select party-order screen in state 0x195 (live 2026-12-31 on the 100% save, Cross on
+// the scenario list): the same block layout as 0x131 (cursor +0x3A78, mode +0x3A80/+0x3A98,
+// held slot +0x3AA0, five {id, job} pairs from +0x3A4C), but the scenario pick is 2 and the
+// screen shows no help line. The phase word +0x3404 is 2 as on the 013 party-creation list,
+// so party creation is keyed on the state, not on the phase.
+static const uint32_t SM_PLAYER = 0x131u, SM_PLAYER_000 = 0x195u, SM_PLAY_ALT = 0x136u;
 // Player Select: the five party members are {id, job} pairs from the block at +0x3A4C (8 bytes
 // each); +0x3A78 is the cursor (0 to 4 the slots, 5 OK); +0x3A80 (mirrored at +0x3A98) is 5
 // normally and 4 while a member is picked up, +0x3AA0 the picked slot. Cross on a member picks
@@ -11785,7 +11858,10 @@ static const int SM_PARTY_CREATE_HELP = 104;
 static const uint32_t SM_REPORT = 0x1F9u, SM_REPORT_TERM = 0x1FCu, SM_REPORT_WATCH = 0x1FEu;
 static const uint32_t SM_REP_SHOWING = 0x2D0u, SM_REP_PAGE = 0x2D4u, SM_REP_PAGES = 0x2D8u, SM_REP_IDS = 0x32Cu;
 static const uint32_t SM_REP_RECORD = 0x1Cu, SM_REP_COUNT = 4u, SM_REP_ROWS = 0x70u, SM_REP_ROW = 8u;
-static const uint32_t SM_REP_IDS_MAX = 18u, SM_REP_ROWS_MAX = 256u, SM_REP_PAGES_MAX = 16u;
+// The disc's report list holds 20 ids (0..19) with 86 rows over all 20 (live 2026-12-31 on the
+// 100% save, the Reports screen counting "19" and "20" at the end); the old bound of 18 left
+// reports 19 and 20 silent.
+static const uint32_t SM_REP_IDS_MAX = 20u, SM_REP_ROWS_MAX = 256u, SM_REP_PAGES_MAX = 16u;
 static const uint32_t SM_WATCH_SUB = 0x2E8u, SM_WATCH_ABOUT = 0x2ECu, SM_WATCH_ASK = 0x2F0u;
 static const int SM_REP_TEXT = 4, SM_SUBS = 3, SM_REP_SLOT = 23, SM_WATCH_SUB_SLOT = 18, SM_WATCH_ABOUT_SLOT = 19, SM_WATCH_ASK_SLOT = 21;
 static const int SM_TEXT = 2, SM_STAGES = 11;
@@ -11909,7 +11985,7 @@ static bool SmNow(SmView* v)
     v->state = u32(v->blk + SM_STATE);
     uint32_t s = v->state;
     if (s == SM_REPORT || s == SM_REPORT_TERM || s == SM_REPORT_WATCH) return SmReportNow(obj, v);
-    if (s != SM_SCENARIO && s != SM_PROGRESS && s != SM_CONTINUE && s != SM_CHAPTERS && s != SM_PLAY && s != SM_ABANDON && s != SM_DEPART && s != SM_PLAYER && s != SM_PLAY_ALT) return false;
+    if (s != SM_SCENARIO && s != SM_PROGRESS && s != SM_CONTINUE && s != SM_CHAPTERS && s != SM_PLAY && s != SM_ABANDON && s != SM_DEPART && s != SM_PLAYER && s != SM_PLAYER_000 && s != SM_PLAY_ALT) return false;
     uint32_t h = u32(v->blk + SM_PAK);
     v->text = PakTable(h, SM_TEXT);
     v->stages = PakTable(h, SM_STAGES);
@@ -11933,12 +12009,12 @@ static bool SmNow(SmView* v)
         }
     }
     if ((s == SM_CHAPTERS || s == SM_PLAY || s == SM_PLAY_ALT || s == SM_PLAYER) && v->id < 0) return false;
-    if (s != SM_SCENARIO && s != SM_CHAPTERS && s != SM_PLAYER && v->row != 0 && v->row != 1) return false;
-    if (s == SM_PLAYER) {
+    if (s != SM_SCENARIO && s != SM_CHAPTERS && s != SM_PLAYER && s != SM_PLAYER_000 && v->row != 0 && v->row != 1) return false;
+    if (s == SM_PLAYER || s == SM_PLAYER_000) {
         uint32_t cur = u32(v->blk + SM_PARTY_CURSOR), mode = u32(v->blk + SM_PARTY_MODE);
         if (cur >= SM_PARTY_ITEMS || mode != u32(v->blk + SM_PARTY_MODE2)) return false;
         uint32_t phase = u32(v->blk + SM_PARTY_PHASE);
-        bool create = phase == SM_PARTY_PHASE_LIST || phase == SM_PARTY_PHASE_GRID || phase == SM_PARTY_PHASE_GRID0;
+        bool create = s == SM_PLAYER && (phase == SM_PARTY_PHASE_LIST || phase == SM_PARTY_PHASE_GRID || phase == SM_PARTY_PHASE_GRID0);
         if (create) {
             // 013 Epilogue party creation: the slot list (phase 2) holds mode 5 and cursor
             // 0..5; the character grid (phase 3/4) holds mode 4 and the slot being filled.
@@ -12186,6 +12262,9 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
             snprintf(line, sizeof line, "%s %s", kSmTaleBanner, card);
         else snprintf(line, sizeof line, "%s", card);
         break; }
+    case SM_PLAYER_000:
+        // Scenario 000's Player Select draws no help line, so none is spoken; the rest is the
+        // 012 party-order screen's reader.
     case SM_PLAYER: {
         if (v.partyCreate) {
             char order[512], help[256];
@@ -12241,13 +12320,15 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
             else snprintf(line, sizeof line, "%s %s", kOrdinals[v.pcur], name);
             break;
         }
-        if (!PartyHelpLine(v, SM_PARTY_HELP, help, sizeof help)) return false;
+        help[0] = 0;
+        if (v.state == SM_PLAYER && !PartyHelpLine(v, SM_PARTY_HELP, help, sizeof help)) return false;
         char on[192] = "";
         if (v.pmode == (int) SM_PARTY_PICK) {
             char name[96];
             if (!PartyMemberName(u32(v.blk + SM_PAK), v.pids[v.psrc], name, sizeof name)) return false;
             snprintf(on, sizeof on, " Holding %s %s; Cross a slot to swap, Circle to cancel.", kOrdinals[v.psrc], name);
-            snprintf(line, sizeof line, "Player Select. %s %s%s", help, order, on);
+            if (help[0]) snprintf(line, sizeof line, "Player Select. %s %s%s", help, order, on);
+            else snprintf(line, sizeof line, "Player Select. %s%s", order, on);
         } else {
             if (v.pcur < (int) SM_PARTY_SLOTS) {
                 char name[96];
@@ -12256,7 +12337,8 @@ static bool SmSay(const SmView& v, bool whole, bool strict, oga::Priority pri)
                 if (lv) snprintf(on, sizeof on, " On %s %s, Lv %d.", kOrdinals[v.pcur], name, lv);
                 else snprintf(on, sizeof on, " On %s %s.", kOrdinals[v.pcur], name);
             }
-            snprintf(line, sizeof line, "Player Select. %s %s OK.%s", help, order, on);
+            if (help[0]) snprintf(line, sizeof line, "Player Select. %s %s OK.%s", help, order, on);
+            else snprintf(line, sizeof line, "Player Select. %s OK.%s", order, on);
         }
         break; }
     case SM_CONTINUE: case SM_ABANDON: case SM_DEPART: case SM_PLAY: case SM_PLAY_ALT: {
@@ -12376,7 +12458,7 @@ static void StoryFrame(void)
 {
     SmView v;
     if (!SmNow(&v)) { g_smKey = 0xFFFFFFFFu; g_smRow = -1; g_smChapter = -1; g_smWait = 0; g_smBan = false; PartyReset(); return; }
-    if (v.state == SM_PLAYER) { PartyFrame(v); return; }
+    if (v.state == SM_PLAYER || v.state == SM_PLAYER_000) { PartyFrame(v); return; }
     PartyReset();
     bool report = v.state == SM_REPORT || v.state == SM_REPORT_TERM || v.state == SM_REPORT_WATCH;
     uint32_t key = report ? v.state | ((uint32_t) v.report << 16) : v.state | ((uint32_t) v.scen << 16) | ((uint32_t) v.pick << 20);
@@ -15820,7 +15902,8 @@ const Adapter kDissidia012 = {
     "story subtitles, narration, field dialogue, Player Select party order); gateway boards (discs and "
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 7 "
-    "complete, Chapter 8's four boards, and the Epilogue's ten boards); the field (position, gateways with on-foot "
+    "complete, Chapter 8's four boards, and the Epilogue's ten boards, and for Scenario 000's "
+    "opening gateway, the Gateway to Departure); the field (position, gateways with on-foot "
     "routes, region gates listed as an unnamed Gateway, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall ""and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -15843,7 +15926,7 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 107 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 108 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 10 (Chapters 8, 9 and 10 "
     "each with their own gateway boards, including Chapter 9's Confinement and Flight, Gateway of Sullen "
     "Eyes (repeatable) and Inherited Memories, and Chapter 10's Gateway of the Damned, Southern Lufenia "
@@ -15853,9 +15936,13 @@ const Adapter kDissidia012 = {
     "Chapter 9's Gateway of the Great Will (16 discs, entry 40, Stigma 4), its Ryukahn Gateway (18 discs, "
     "entry 42, Stigma 2, walked on foot across Shinryu's Isle's mainland through gate key 75) and its "
     "Gateway of Artificial Life (20 discs, entry 30, finish Exdeath Lv 25 on 36, the chapter ending and "
-    "ending scene played) are tabled from their live walks, "
+    "ending scene played) are tabled from their live walks; Scenario 000 (Confessions of the Creator) is "
+    "entered through its Player Select and \"Depart on a journey?\" and its Gateway to Departure board is "
+    "tabled from its live walk (14 discs, entry A, Emblems on B, E and I1, Fleeting Flash Lv 39 on C, "
+    "Idle Sky Pirate Lv 39 on F, a three-round Lv 51 party on I2, the Stigma on H, the assist on J), a live "
+    "battle piece with no table entry reading \"piece\" and never \"empty\", "
     "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
-    "the scenario list gains Reports as 4 of 4 (18 reports, pages and aqua terms), the Epilogue card stays "
+    "the scenario list gains Reports as 4 of 4 (20 reports, pages and aqua terms), the Epilogue card stays "
     "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
     "discs on the Epilogue gateway boards are named live from the game's pak (the assist is random per entry). "
     "Customization reads its banners, list, Abilities' slots and lists, Equipment and "
@@ -15864,8 +15951,10 @@ const Adapter kDissidia012 = {
     "Skills) with KP prices, the gear effect and accessory box text, the summonstone and skill descriptions, "
     "the quantity and equip boxes and its own Help Manual; "
     "the PP Catalog reads all five tabs, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
-    "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: Scenario 000 (An "
-    "Untold Tale), the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
+    "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: the rest of Scenario 000 "
+    "(An Untold Tale) beyond its Player Select and the Gateway to Departure board (its other gateways and areas "
+    "were not entered; the Land of Discord field's seven armed gateways are named by the field reader), "
+    "the rest of Main Scenario 013 (Chapter 8 is walked end to end through its Kuja boss, ending "
     "and clear, and a fresh boot lists Chapter 9 - A Treasure Hunt unlocked; Chapter 9 is walked through its "
     "opening board, Confinement and Flight, Gateway of Sullen Eyes, its Inherited Memories board and the "
     "Golbez boss, and its Gateway of the Great Will board through the Stigma scene and back to the field "

@@ -25253,3 +25253,108 @@ through to Scenario 012's kArtLifeDef (disc 12 reads Transient Witch Lv 18 Kefka
 disk 12 has a piece, and the used-piece boundary keeping 013's table with disc 32 used.
 suites: dissidia012 adapter 3827 passed, 0 failed (was 3788); test-strength floor 2761 -> 2789;
 scripts/adapter-tests.sh PASS.
+
+## Addendum 191 — Main Scenario 000 "Confessions of the Creator" entered: Player Select state 0x195 read, its Gateway to Departure board tabled (kS000DepDef, kKnownBoards 108) and verified live, Reports 19 and 20 read (report list holds 20 ids), and a live battle piece on an untabled board reads "piece" instead of "empty" (live 2026-12-31, t_6be3092a)
+
+A. SCENARIO SELECT TO THE FIELD. On the 100% save Story Mode's scenario select (state 0x69,
+picks 4) reads The Twelfth Cycle (1 of 4), The Final Battle (2 of 4), An Untold Tale (3 of 4)
+and Reports (4 of 4), Left/Right wrapping (pick 2 = An Untold Tale, scenario id 2, the only
+pick that opens Scenario 000). Cross on An Untold Tale opens the Player Select party-order
+screen in **state 0x195** (silent before this pass): the same block layout as 012's 0x131
+(cursor +0x3A78, mode +0x3A80 mirrored at +0x3A98, held slot +0x3AA0, five {id, job} pairs
+from +0x3A4C), scenario pick 2, mode 5 normal, and the phase word +0x3404 reads 2 (the same
+value as the 013 Epilogue party-creation list), so party creation is keyed on the state
+(0x131), not on the phase. It draws no help line (no bottom line on the screen), so none is
+spoken. Live: "Player Select. 1st Gilgamesh, Lv 100. 2nd Kuja, Lv 100. 3rd Terra Branford,
+Lv 100. 4th Vaan, Lv 100. 5th The Emperor, Lv 100. OK. On 1st Gilgamesh, Lv 100.", Down
+"2nd Kuja, Lv 100", Where Am I adds the whole party and the cursor, Cross on a member "1st
+Gilgamesh picked up. Move to a slot and press Cross to swap, Circle to cancel."
+Cursor to OK (6th row) and Cross opens the Depart box already read as SM_DEPART (0x19A):
+"Depart on a journey? Yes"; Yes lands on the field at (72, 120) with two open gates named by
+the game's own records: Gateway to Departure (key 211 at 76.5, 72; 49 units ahead, 44 on
+foot: ahead 29 then bear left) and Gateway of Good and Evil (key 212 at 145.5, 48; 129
+units, 126 on foot: ahead 52 then left; key 213 at 207, 37.5 also open). The field is walked
+by reading the player's and the gate's own world coordinates from the same cells the adapter
+uses and turning the camera with L/R to put the gate ahead (the camera auto-swings while
+walking, so a fixed stick push curves).
+
+B. SCENARIO 000's GATEWAY TO DEPARTURE BOARD (kS000DepDef). Entered live from the field:
+the gate panel reads "Gateway to Departure." and then the board: 14 discs, entry A (20) at
+(-18,-4) — NOT the 012 prologue's B (21) — Stigma H (27) at (10,-4), the same 14 coordinates
+and names as 012's prologue board (kPrologueDef) but a different piece population. The board
+collides with kPrologueDef on geometry, and until its own table existed it was named by the
+prologue's: arrival called disc 24 "Enemy manikin here" while the game's live piece there is a
+type-11 Emblem (gimick_04, description line 18), called D (23) "chest on D" while no piece
+stands there, called F (25) "empty" while a live Idle Sky Pirate piece stood on it, and named
+the assist Kain while the game's own text says Yuna. kS000DepDef is listed before
+kPrologueDef with the piece signature {21 gimick_02, 23 -, 24 gimick_04} (the prologue board
+has no piece on 21, a chest on 23 and a manikin on 24). Live scan of every disc after the fix:
+- A (20): nothing (entry). B (21): Emblem — "Chance of a physical hit dealing critical
+  damage is greatly improved." C (22): Fleeting Flash — Lv 39. Battle stage: Orphan's
+  Cradle. D (23): nothing. E (24): Emblem — "Chance of a magic-based attack dealing critical
+  damage is increased." F (25): Idle Sky Pirate — Lv 39. Battle stage: Sky Fortress
+  Bahamut. G (26): nothing. H (27): Stigma of Chaos — Engaging this piece finishes the
+  level. I1 (33): Emblem — "Booster Accessory multiplier is quintupled during battle."
+  I2 (43): Fallacious Tree and Phantasmal Harlequin and Imaginary Champion — Lv 51 and
+  Lv 51 and Lv 51. Battle stages: The Rift, Kefka's Tower and Planet's Core. I3 (53):
+  nothing (a used chest, tbox02). T1 (11): nothing (a used lock). T2 (1): Treasure Chest —
+  Contains helpful items. J (34): Yuna — Assist Character (LivePiece reads table 2 line 48;
+  the assist is a talk piece whose engage opens a match against Yuna Lv 100, which the
+  scripted bot lost — scoped negative). The gate panel's KP chance reads "BRV Break within
+  30 sec", so the three new battle entries carry "KP chance: BRV Break within 30 seconds".
+- Battles measured live (VS and Opponent Info screens, both won by the bot): C Fleeting
+  Flash Lv 39, Orphan's Cradle (Omega) — HP 4068, CP 376, Bravery 569, Attack 79, Defense 67,
+  Luck 29, equipment Sirius 1 of 4; F Idle Sky Pirate Lv 39, Sky Fortress Bahamut (Omega) —
+  HP 4493, CP 376, Bravery 534, Attack 75, Defense 68, Luck 29, Battle Bamboo 1 of 4; I2 a
+  three-round party battle — Fallacious Tree Lv 51 (The Rift, Omega; HP 5549, CP 400, Bravery
+  661), Phantasmal Harlequin Lv 51 (Kefka's Tower, Omega; HP 6374, CP 400, Bravery 522),
+  Imaginary Champion Lv 51 (Planet's Core, Omega; HP 5549, CP 390, Bravery 588).
+- The live piece slots on entry (0x08B82C60 records): 1 tbox01 type 6 live; 11 lock type 8
+  used; 21 gimick_02 type 11 Emblem; 22 enemy01 type 3; 24 gimick_04 type 11 Emblem; 25
+  enemy02 type 3; 27 step type 7 finish; 33 gimick_03 type 11 Emblem; 34 asist type 9; 43
+  enemy00 type 5; 53 tbox02 type 6 used; the rest 1/1 empty.
+- Engaging the Stigma on H ends the level: "Level finished." then the gate panel again
+  ("Gateway to Departure. KP Chance: BRV Break within 30 sec. Rules: Enabled. Skills:
+  Enabled.") and the field (ctrl state 2).
+- The board's other two tables were NOT entered: the field's other open gate (Gateway of
+  Good and Evil) and the six other Scenario 000 gateways were not walked — scoped negative.
+
+C. A LIVE BATTLE PIECE WITH NO TABLE ENTRY IS NOT "EMPTY". PieceOnDisc prefers the board
+table and falls back to LivePiece, which names only types 6 up; a live battle piece (types
+1..5) with no table entry therefore returned false and the arrival called its disc "empty".
+Fixed: PieceUnnamedHere (a live piece of type 1..5 on the disc) makes the arrival say
+"Piece here." / "piece on disc N." and Scan say "Scan: N. Piece."; pre-activation 1/1 pieces
+and used pieces still read empty. Tests that asserted "empty" for a live battle piece were
+updated to the new words (live pieces named on an untabled board, battle piece unnamed on
+scan, the type-below-6 guard, the Epilogue Confinement fallback).
+
+D. REPORTS 19 AND 20 (report list holds 20 ids). The 100% save's Reports screen lists 20
+report ids at block+0x32C (0..19) and the row record at object+0x1C holds 86 rows over all 20
+(ids 18 and 19 included: 17/100/101 and 18/102/103/104). SM_REP_IDS_MAX was 18, so reports 19
+and 20 (pages 3 and 4) were silent — state 0x1F9, pages counted, every page refused. Bound is
+20 now; live: "Report 19, page 1 of 3. World: B. Place: Order's Sanctuary. Dissidia -03-" and
+"Report 20, page 1 of 4. World: B. Place: Order's Sanctuary. Dissidia -04-", all pages turn
+(19: p3 "But when his powers began being used for destruction, Chaos began to feel a hatred
+for Cid..."; 20: p2 "The memory of \"her\" from which I derive...", p3 "This realm, long lost
+within the Rift... Aqua term: This realm, long lost."), and all 20 reports (1-20, 86 pages)
+were walked on the save with their titles, worlds, places, aqua terms and story-box pages.
+Unlock: all 20 are unlocked on the 100% save; which chapter opens each of 19 and 20 was not
+measured (scoped negative; the save has both 012 and 013 complete).
+
+E. PP CATALOG — CONFESSIONS OF THE CREATOR. On the 100% save the System tab lists 44 rows,
+all bought, the last being "Main Scenario: An Untold Tale [Unlocked], bought. Unlocks option
+to challenge the ultimate foe earlier in Story Mode." — Scenario 000 is already bought, so
+its purchase flow (item, cost, PP balance, confirmation, not-enough-PP) cannot be re-walked
+on this save; addendum 144's catalog reader is unchanged and its tests still pass. Scoped
+negative: buying this item from an unbought state was not observed (there is no save here
+with 012 complete and the item unbought; the earlier save is at Chapter 6 and the catalog is
+not unlocked there).
+
+F. HOST TESTS. Player Select 0x195 block (7 checks: arrival without the help line, no
+repeat, OK row, Where Am I, picked up, and the phase-2 word on 0x131 still reading party
+creation). Reports: report 19 read at the last id and index 20 past the list (2 checks
+changed, 1 added). Board: kS000DepDef block (15 checks: entry, D/E/I2/I3 arrivals, five
+prompts, scan E and D, the 012 prologue table still chosen without the signature, and the
+unnamed-piece fallback on scan and arrival). Suite: dissidia012 adapter 3851 passed, 0
+failed (was 3827); test-strength 2789 -> 2803 sites (floor 2789 -> 2803); scripts/
+dissidia012-adapter-test.sh PASS.
