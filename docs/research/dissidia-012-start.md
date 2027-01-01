@@ -25574,3 +25574,52 @@ C. NO READER CHANGE. The field reader already names region gates with no name wo
 (GateName fails for key < 0), lists on-foot routes and ", no way on foot", and reads each
 key gate's own panel. The board tables touched this session stay at kKnownBoards 111;
 tests are unchanged by this addendum (dissidia012 adapter 3882 passed, 0 failed).
+
+## Addendum 196 — Scenario 000's Frozen Continent tabled (kS000FcDef, kKnownBoards 112) and walked through its Stigma: 18 discs, entry 21, Stigma 3, four two-round party battles measured (live 2026-12-31, t_6be3092a)
+
+A. ENTRY. On Field 3 (see addendum 195) the Frozen Continent gate is key 214 at
+(133.5,286.7). Its panel opens in a narrow band: approaching from (136.1,292.1) the panel
+"Frozen Continent. KP Chance: BRV Break within 30 sec. Rules: Enabled. Skills: Enabled."
+spoke at (136.2,290.6), 4 units out, and Cross on the panel entered (the earlier stall was
+standing too close with an NPC "Talk: Cross." prompt in the way).
+
+B. THE BOARD. 18 discs {0,2,3,10,11,12,20,21,22,23,24,25,30,31,32,33,41,42}, entry 21 at
+(-14,-4), Stigma on 3 at (-6,-12). No earlier table matched it (it read generically: "On
+disc 21..." / "disc 11, empty" / "Piece."). Live scan after kS000FcDef:
+- 21 entry; 20 empty; 22 Emblem — "Booster Accessory multiplier is quintupled during
+  battle."; 23, 11, 12, 30, 31, 33, 41 empty; 24 Ephemeral Summoner and False Hero — Lv 60
+  and Lv 61. Battle stages: Dream's End and Old Chaos Shrine.; 25 Treasure Chest — Contains
+  helpful items.; 3 Stigma of Chaos — Engaging this piece finishes the level.; 2
+  Phantasmal Harlequin and Imaginary Champion — Lv 51 and Lv 51. Battle stages: Kefka's
+  Tower and Planet's Core.; 0 Treasure Chest — Contains helpful items.; 10 Imaginary
+  Brawler and Transient Gunner — Lv 60 and Lv 60. Battle stages: Planet's Core and
+  Ultimecia's Castle.; 32 Yuna — Assist Character; 42 Imitation Despot and Counterfeit
+  Wraith — Lv 50 and Lv 50. Battle stages: Pandaemonium - Top Floor and World of Darkness.
+- Battles measured live (VS and Opponent Info; the party battles are two rounds, round one
+  Prishe, round two Kuja; all won at least once except 42's round two which lost three
+  times in a row, so its text is from the VS and Opponent Info screens only): 2 Phantasmal
+  Harlequin Lv 51, Kefka's Tower (Omega) — HP 6677, CP 400, Bravery 488, Attack 93, Defense
+  92, Luck 35, Wizard's Rod; Imaginary Champion Lv 51, Planet's Core (Omega) — HP 5549, CP
+  390, Bravery 551, Attack 100, Defense 91, Luck 35, Nail Bat; 10 Imaginary Brawler Lv 60,
+  Planet's Core (Omega) — HP 5899, CP 401, Bravery 760, Attack 102, Defense 98, Luck 40,
+  Rune Staff; Transient Gunner Lv 60, Ultimecia's Castle (Omega) — HP 6569/6420, CP 401,
+  Bravery 679/670, Attack 116/115, Defense 100/102, Luck 40, Aldebaran/Thief's Knife; 24
+  Ephemeral Summoner Lv 60, Dream's End (Omega) — HP 5934, CP 401, Bravery 798, Attack 106,
+  Defense 102, Luck 40, Betelgeuse; False Hero Lv 61, Old Chaos Shrine (Omega) — HP 6676, CP
+  402, Bravery 641, Attack 111, Defense 108, Luck 40, Inferno Sword; 42 Imitation Despot
+  Lv 50, Pandaemonium - Top Floor (no Omega) — HP 6276, CP 389, Bravery 550, Attack 98,
+  Defense 89, Luck 35, Assassin's Dagger; Counterfeit Wraith Lv 50, World of Darkness
+  (Omega) — HP 6131/5487, CP 399, Bravery 499/532/604, Attack 90, Defense 95/93/92, Luck
+  35, Wizard's Rod/Sexy Cologne. KP chance on all four: BRV Break within 30 seconds.
+- Engaging the Stigma from 2: "Level finished." then the gate panel again and the field.
+- Scoped negatives: Yuna's assist on 32 is the Lv 100 match the bot loses (the path 24 to
+  42 on 012's boards passes 32; here the route 21-31-41-42 avoids it, but engaging it lost
+  again); the chests on 0 and 25 were not opened; Counterfeit Wraith Lv 50 was not beaten
+  (three defeats — the runner's 240 rotations ran out); 42's round two victory screen not
+  seen.
+
+C. TESTS. kS000FcDef block (8 checks: entry, four party-battle prompts, the Stigma prompt,
+the Yuna assist prompt, the scan of 22). Suite: dissidia012 adapter 3890 passed, 0 failed
+(was 3882); test-strength 2817 -> 2820 sites (floor updated); scripts/
+dissidia012-adapter-test.sh PASS. Saved states: ~/d12s/p_s000_fc_board.state,
+p_s000_fc_scan.state, p_s000_fc_done.state.

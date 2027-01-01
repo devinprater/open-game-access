@@ -2307,9 +2307,12 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceS000GgeWitch52Ulti,
                         // Scenario 000, Beyond the Continent (live 2026-12-31).
                         kPieceS000BtcHarlequin51Kefka, kPieceS000BtcChampion51Core, kPieceS000BtcPhantom52Dreams,
-                        kPieceS000BtcSoldier43Core, kPieceS000BtcThief43Prima, kPieceS000BtcReaper52Crystal };
+                        kPieceS000BtcSoldier43Core, kPieceS000BtcThief43Prima, kPieceS000BtcReaper52Crystal,
+                        // Scenario 000, Frozen Continent (live 2026-12-31).
+                        kPieceS000FcHarlequin51Kefka, kPieceS000FcBrawler60Core, kPieceS000FcSummoner60Dreams,
+                        kPieceS000FcDespot50Top };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[475] = {
+static const BoardPieceInfo kBoardPieces[479] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3640,6 +3643,20 @@ static const BoardPieceInfo kBoardPieces[475] = {
       "Lv 43. Battle stage: M.S. Prima Vista. KP chance: Win within 30 seconds", true },
     { "Capricious Reaper", "Capricious Reaper", "Lv 52. Battle stage: Crystal World",
       "Lv 52. Battle stage: Crystal World. KP chance: Win within 30 seconds", true },
+    // Scenario 000's Frozen Continent (live 2026-12-31): four two-round party battles, its
+    // gate panel KP chance BRV Break within 30 sec. VS and Opponent Info text.
+    { "Phantasmal Harlequin and Imaginary Champion", "Phantasmal Harlequin and Imaginary Champion",
+      "Lv 51 and Lv 51. Battle stages: Kefka's Tower and Planet's Core",
+      "Lv 51 and Lv 51. Battle stages: Kefka's Tower and Planet's Core. KP chance: BRV Break within 30 seconds", true },
+    { "Imaginary Brawler and Transient Gunner", "Imaginary Brawler and Transient Gunner",
+      "Lv 60 and Lv 60. Battle stages: Planet's Core and Ultimecia's Castle",
+      "Lv 60 and Lv 60. Battle stages: Planet's Core and Ultimecia's Castle. KP chance: BRV Break within 30 seconds", true },
+    { "Ephemeral Summoner and False Hero", "Ephemeral Summoner and False Hero",
+      "Lv 60 and Lv 61. Battle stages: Dream's End and Old Chaos Shrine",
+      "Lv 60 and Lv 61. Battle stages: Dream's End and Old Chaos Shrine. KP chance: BRV Break within 30 seconds", true },
+    { "Imitation Despot and Counterfeit Wraith", "Imitation Despot and Counterfeit Wraith",
+      "Lv 50 and Lv 50. Battle stages: Pandaemonium - Top Floor and World of Darkness",
+      "Lv 50 and Lv 50. Battle stages: Pandaemonium - Top Floor and World of Darkness. KP chance: BRV Break within 30 seconds", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3824,6 +3841,40 @@ static const BoardDisc kS000BtcDiscs[19] = {
     { 54, nullptr, -2, 8, kPieceS000BtcReaper52Crystal },
 };
 static const BoardDef kS000BtcDef = { kS000BtcDiscs, 19, 30, 50 };
+// Scenario 000's Frozen Continent (live 2026-12-31, key gate 214 at (133.5,286.7) on the
+// third field; panel "KP Chance: BRV Break within 30 sec"): 18 discs, entry 21 at (-14,-4),
+// Stigma on 3 at (-6,-12). No earlier table matched it (it read generically, "disc N" /
+// "Piece."). Four two-round party battles, all VS/Opponent Info screens read live:
+// Phantasmal Harlequin Lv 51 (Kefka's Tower) and Imaginary Champion Lv 51 (Planet's Core) on
+// 2; Imaginary Brawler Lv 60 (Planet's Core) and Transient Gunner Lv 60 (Ultimecia's
+// Castle) on 10; Ephemeral Summoner Lv 60 (Dream's End) and False Hero Lv 61 (Old Chaos
+// Shrine) on 24; Imitation Despot Lv 50 (Pandaemonium - Top Floor) and Counterfeit Wraith
+// Lv 50 (World of Darkness) on 42. Yuna is the assist on 32 and the Emblem on 22 is the
+// Booster Accessory one, both from the game's own text; chests on 0 and 25.
+static const BoardDisc kS000FcDiscs[18] = {
+    { 0, nullptr, -18, -12, kPieceChest },
+    { 2, nullptr, -10, -12, kPieceS000FcHarlequin51Kefka },
+    { 3, nullptr, -6, -12, kPieceStigma },
+    { 10, nullptr, -18, -8, kPieceS000FcBrawler60Core },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceNone },
+    { 20, nullptr, -18, -4, kPieceNone },
+    { 21, nullptr, -14, -4, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 23, nullptr, -6, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceS000FcSummoner60Dreams },
+    { 25, nullptr, 2, -4, kPieceChest },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 41, nullptr, -14, 4, kPieceNone },
+    { 42, nullptr, -10, 4, kPieceS000FcDespot50Top },
+};
+static const BoardPieceSig kS000FcSig[] = {
+    { 2, "enemy02" }, { 10, "enemy00" }, { 24, "enemy04" }, { 42, "enemy03" },
+};
+static const BoardDef kS000FcDef = { kS000FcDiscs, 18, 21, 3, kS000FcSig, 4 };
 static const BoardDef kPrologueDef = { kBoardDiscs, 14, 21, 27 };
 static const BoardDef kLakeDef = { kLakeDiscs, 19, 20, 55 };
 static const BoardDef kSagesDef = { kSagesDiscs, 22, 20, -1 };
@@ -7033,7 +7084,7 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[111] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[112] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -7042,7 +7093,7 @@ static const BoardDef* const kKnownBoards[111] = { &kCh10First13Def, &kCh10G2Def
     &kCh5Gulg13Def,
     &kCh2FirstDef, &kCh4First13Def, &kCh4Shore13Def,
     &kCh4EndIso13Def, &kCh4Fools13Def, &kCh4Sunken13Def, &kCh4Gulg13Def,
-    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kS000GgeDef, &kS000BtcDef, &kS000EtDef, &kPrologueDef, &kLakeDef, &kSagesDef,
+    &kCh3Frozen13Def, &kCh3Solitude13Def, &kS000DepDef, &kS000GgeDef, &kS000BtcDef, &kS000EtDef, &kS000FcDef, &kPrologueDef, &kLakeDef, &kSagesDef,
     &kFoolsDef, &kEncountersDef, &kGulgDef, &kSnow7Def, &kSnowDef, &kSeasonlessDef, &kCh3FirstDef, &kDecayDef, &kWestMelmondDef, &kNorthMelmondDef, &kBlueShrineDef, &kSouthShrineDef, &kNorthSanctuaryDef, &kForsakenDef, &kSunkenDef, &kLegendaryDef, &kTrueIntentDef, &kRyukahnDef, &kSolitudeDef, &kConflictingDef, &kArtLifeDef, &kInheritedDef, &kFor1Def, &kFor2Def, &kFor3Def, &kMeltingDef, &kFrozenDef, &kRyukahn7Def, &kRecTragedyDef, &kLostInnocenceDef, &kForsaken13Def, &kCh1FirstDef, &kGgeDef, &kBtcDef, &kDrgDef, &kGulg13Def, &kCh2NmDef, &kCh2GdDef, &kCh2OmenDef, &kCh2SlDef, &kCh3First13Def, &kCh3Melting13Def, &kCh3Ryukahn13Def, &kCh3TrueIntent13Def, &kCh3Crescent13Def };
 // Generic fallback for an unrecognised board: position from the live disc data,
 // no table, no pieces.
@@ -16044,7 +16095,7 @@ const Adapter kDissidia012 = {
     "neighbours, Engage prompts, Scan cursor, KP and Gil changes, chests, pieces, finishes, tabled for Main "
     "Scenario 012 with its Epilogue and optional blue gateways, and for Main Scenario 013 through Chapter 7 "
     "complete, Chapter 8's four boards, and the Epilogue's ten boards, and for Scenario 000's "
-    "opening gateways, the Gateway to Departure, the Gateway of Good and Evil, Beyond the Continent and Encounters and Treason); the field (position, gateways with on-foot "
+    "opening gateways, the Gateway to Departure, the Gateway of Good and Evil, Beyond the Continent, Encounters and Treason and Frozen Continent); the field (position, gateways with on-foot "
     "routes, region gates listed as an unnamed Gateway, light-orbs, talk prompts, the R3 Guide cycle and beacon, wall ""and cliff warnings); battle "
     "(health beeps and milestones, BREAK, the message line, pop-up banners, Paradigm, Cecil's form, Vaan's "
     "weapons, EX and Assist gauges, assist name, Assist Lock timer, lock-on beacon, the foe query's "
@@ -16067,7 +16118,7 @@ const Adapter kDissidia012 = {
     "the EX and Assist gauges, the assist's name, the Assist Lock timer, Victory or Defeat with the winner's "
     "line, results and level ups are read; with battle cues on, a centred lock-on pulse quickens as the foe "
     "nears. Story scenes read subtitles and narration; story boards announce discs, prompts, Scan, chests, "
-    "pieces, Stigma finishes and banners, and 111 boards are tabled for Main Scenario 012 (with the Epilogue "
+    "pieces, Stigma finishes and banners, and 112 boards are tabled for Main Scenario 012 (with the Epilogue "
     "and its optional blue gateways) and for Main Scenario 013: Chapters 1 through 10 (Chapters 8, 9 and 10 "
     "each with their own gateway boards, including Chapter 9's Confinement and Flight, Gateway of Sullen "
     "Eyes (repeatable) and Inherited Memories, and Chapter 10's Gateway of the Damned, Southern Lufenia "
@@ -16082,7 +16133,7 @@ const Adapter kDissidia012 = {
     "tabled from its live walk (14 discs, entry A, Emblems on B, E and I1, Fleeting Flash Lv 39 on C, "
     "Idle Sky Pirate Lv 39 on F, a three-round Lv 51 party on I2, the Stigma on H, the assist on J) and "
     "the Gateway of Good and Evil (20 discs, entry 32, Stigma 15, seven battles, all won live) and "
-    "Beyond the Continent (19 discs, entry 30, Stigma 50, six battles won, its gate panel KP chance Win within 30 seconds) and Encounters and Treason beyond the Land of Discord region gate (012's 24-disc board without the pieces 012 puts on 30 and 34), a live "
+    "Beyond the Continent (19 discs, entry 30, Stigma 50, six battles won, its gate panel KP chance Win within 30 seconds) and Encounters and Treason beyond the Land of Discord region gate (012's 24-disc board without the pieces 012 puts on 30 and 34) and Frozen Continent on the third field (18 discs, entry 21, Stigma 3, four two-round party battles), a live "
     "battle piece with no table entry reading \"piece\" and never \"empty\", "
     "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
     "the scenario list gains Reports as 4 of 4 (20 reports, pages and aqua terms), the Epilogue card stays "
