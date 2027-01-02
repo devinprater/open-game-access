@@ -87,6 +87,19 @@ import com.devin.opengameaccess.rememberPspFrameClock
 import me.magnum.melonds.accessibility.SystemRegistry
 
 /**
+ * ⛔ THE NAME OF THE GAME THAT IS ACTUALLY RUNNING, KEPT OUTSIDE THE SCREEN'S
+ * COMPOSITION. Two things change what the launcher remembers: leaving for
+ * Settings or the games list drops the screen's composition while the
+ * session keeps the game alive, and picking a new file mid-game replaces
+ * the pending selection without starting anything. The status line reads
+ * the running name from here, and only a session actually starting writes
+ * it.
+ */
+internal object RunningGameName {
+    var name by mutableStateOf("")
+}
+
+/**
  * The launcher, mirroring the iOS RootView.
  *
  * ⛔ PARITY IS THE POINT, AND THE GROUPING IS THE USEFUL PART. iOS regroups the
@@ -305,6 +318,14 @@ fun LauncherScreen(
         announceControl(message)
     }
 
+    // Any session live right now, asked of the sessions themselves (not
+    // this screen's remembered flags), so a game running behind Settings
+    // or the games list still counts.
+    fun sessionRunning(): Boolean =
+        GbGameSession.isRunning || PspGameSession.isRunning || DsGameSession.isRunning ||
+            MesenGameSession.isRunning || GenesisGameSession.isRunning ||
+            Ps1GameSession.isRunning || Ps2GameSession.isRunning || N64GameSession.isRunning
+
     // A picked file becomes the pending game: the name the screen
     // shows, and which session it belongs to. Shared by the Select
     // Game picker below and by a library page's Load button (the
@@ -365,6 +386,15 @@ fun LauncherScreen(
         if (!isSystemCoreAvailable(sysId)) {
             val consoleName = SystemRegistry.systemName(sysId)
             say("$pickedName selected. That is a $consoleName game, and this build has no $consoleName core.")
+            return
+        }
+        // ⛔ A PICK WHILE A GAME RUNS DOES NOT START AND MUST SAY SO. The
+        // pick stays the pending selection (see the pendingRom hand-off),
+        // but the running game keeps going until the player quits it, so
+        // the idle line ("Press Start Game.") would promise a start that
+        // cannot happen yet and never mention the game still running.
+        if (sessionRunning()) {
+            say("$pickedName selected. Quit the current game first, then press Start Game.")
             return
         }
         when (sysId) {
@@ -542,6 +572,9 @@ fun LauncherScreen(
             say("That game could not be started.")
             return
         }
+        // The name the run is recorded under, fixed when Start is pressed: an
+        // asynchronous load can finish after a newer pick changed pickedName.
+        val startedName = pickedName
         if (pickedSystemId == SystemRegistry.SYS_NES || pickedSystemId == SystemRegistry.SYS_SNES) {
             if (!mesenAvailable) {
                 // acceptPickedRom already said this at pick time.
@@ -565,6 +598,7 @@ fun LauncherScreen(
                         interrupt = true,
                     )
                 } else {
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started.")
                 }
@@ -596,6 +630,7 @@ fun LauncherScreen(
                         interrupt = true,
                     )
                 } else {
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started.")
                 }
@@ -621,6 +656,7 @@ fun LauncherScreen(
                         interrupt = true,
                     )
                 } else {
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started. Nintendo 64 games run slowly on most phones for now.")
                 }
@@ -650,6 +686,7 @@ fun LauncherScreen(
                         interrupt = true,
                     )
                 } else {
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started.")
                 }
@@ -676,6 +713,7 @@ fun LauncherScreen(
                         interrupt = true,
                     )
                 } else {
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started.")
                 }
@@ -705,6 +743,7 @@ fun LauncherScreen(
                         interrupt = true,
                     )
                 } else {
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started.")
                 }
@@ -736,6 +775,7 @@ fun LauncherScreen(
                     )
                 } else {
                     pspRunning = true
+                    RunningGameName.name = startedName
                     problem = ""
                     say("Game started.")
                 }
@@ -754,6 +794,7 @@ fun LauncherScreen(
                 return
             }
             running = true
+            RunningGameName.name = startedName
             problem = ""
             say(
                 "Game started. The reader will speak one startup line, " +
@@ -787,7 +828,7 @@ fun LauncherScreen(
         // a pick handed up while a game runs can never start a second
         // session over the live one — it stays the pending selection
         // until the player quits, exactly as the comment above says.
-        if (!GbGameSession.isRunning && !PspGameSession.isRunning && !DsGameSession.isRunning && !MesenGameSession.isRunning && !GenesisGameSession.isRunning && !Ps1GameSession.isRunning && !Ps2GameSession.isRunning && !N64GameSession.isRunning) {
+        if (!sessionRunning()) {
             startPickedGame()
         }
     }
@@ -797,7 +838,7 @@ fun LauncherScreen(
     // or the games list mid-game recomposes this screen; the ready line
     // is for the idle launcher only, never spoken over a running game.
     remember(available) {
-        if (GbGameSession.isRunning || PspGameSession.isRunning || DsGameSession.isRunning || MesenGameSession.isRunning || GenesisGameSession.isRunning || Ps1GameSession.isRunning || Ps2GameSession.isRunning || N64GameSession.isRunning) {
+        if (sessionRunning()) {
             // A game is already running (see the seeded flags above).
         } else if (available) {
             say("Open Game Access ready. Press Select Game to choose a game.", interrupt = true)
@@ -861,13 +902,15 @@ fun LauncherScreen(
         }
     }
 
-    // What the status line says about the session, in iOS's shape: an honest
-    // one-liner rather than a restatement of the last announcement.
-    val statusLine = when {
-        anyRunning && pickedName.isNotEmpty() -> "Playing $pickedName"
-        pickedUri != null && pickedName.isNotEmpty() -> "Ready: $pickedName"
-        problem.isNotEmpty() -> "Problem: $problem"
-        else -> "No game loaded"
+    // What the status line says about the running game. ⛔ NEVER pickedName:
+    // a pick made while a game runs becomes the pending selection without
+    // starting, and naming it here claimed the NEW game was playing while
+    // the old one kept running. RunningGameName changes only when a session
+    // actually starts.
+    val statusLine = if (RunningGameName.name.isNotEmpty()) {
+        "Playing ${RunningGameName.name}"
+    } else {
+        "Playing a game"
     }
 
     Column(
@@ -875,47 +918,53 @@ fun LauncherScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        // The game screen. ⛔ ONE LABELLED ELEMENT, NOT A STOP PER PIXEL -- iOS
-        // deliberately makes its screen a single element with a value describing
-        // state, because the picture is described by the reader, and making it
-        // focusable per-detail just adds stops to every swipe.
-        Text(
-            text = if (anyRunning) "Game screen" else "Choose a game to begin",
-            fontSize = 14.sp,
-            color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp)
-                .semantics {
-                    contentDescription = "Game screen. $statusLine"
-                    // The magic-tap equivalent (see whereAmI above):
-                    // offered only while a game runs, as on iOS, where
-                    // the gesture exists only on the game screen.
-                    if (anyRunning) {
+        // ⛔ NO EMPTY GAME SCREEN BEFORE LAUNCH. The game-screen element and
+        // the status line are composed ONLY while a game runs. Idle, they
+        // used to sit at the top of the column anyway, so TalkBack's first
+        // stops on launch were "Game screen. No game loaded" and "No game
+        // loaded" before the Open Game Access heading and Select Game. iOS
+        // shows no game screen until session.hasGame for the same reason.
+        if (anyRunning) {
+            // The game screen. ⛔ ONE LABELLED ELEMENT, NOT A STOP PER PIXEL -- iOS
+            // deliberately makes its screen a single element with a value describing
+            // state, because the picture is described by the reader, and making it
+            // focusable per-detail just adds stops to every swipe.
+            Text(
+                text = "Game screen",
+                fontSize = 14.sp,
+                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .semantics {
+                        contentDescription = "Game screen. $statusLine"
+                        // The magic-tap equivalent (see whereAmI above):
+                        // offered while a game runs, as on iOS, where the
+                        // gesture exists only on the game screen.
                         customActions = listOf(
                             CustomAccessibilityAction(label = "Where am I") {
                                 whereAmI()
                                 true
                             },
                         )
-                    }
-                },
-        )
+                    },
+            )
 
-        // The status line: a live region, so the running screen reader announces it
-        // (see the note in MainActivity about who owns the voice).
-        Text(
-            text = statusLine,
-            fontSize = 14.sp,
-            color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 4.dp)
-                .semantics {
-                    liveRegion = liveMode
-                    contentDescription = statusLine
-                },
-        )
+            // The status line: a live region, so the running screen reader announces it
+            // (see the note in MainActivity about who owns the voice).
+            Text(
+                text = statusLine,
+                fontSize = 14.sp,
+                color = MaterialTheme.colors.onSurface.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                    .semantics {
+                        liveRegion = liveMode
+                        contentDescription = statusLine
+                    },
+            )
+        }
 
         // The transient line: the last thing say() was given. The status
         // line above only ever shows the derived session state, so a
@@ -1161,8 +1210,8 @@ fun LauncherScreen(
                 // on iOS; the reader groups below are not the pad and stay.
                 if (!controllerConnected) {
                     DirectionalPad(session)
-                    ActionButtons(session, pickedName)
-                    SystemButtons(session, pickedName)
+                    ActionButtons(session, RunningGameName.name)
+                    SystemButtons(session, RunningGameName.name)
                 }
                 PathFindingGroup(session)
                 ReadingGroup(session)

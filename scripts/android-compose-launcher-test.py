@@ -1766,6 +1766,77 @@ else:
         "leftover flags=%s or missing SystemRegistry calls in LauncherScreen.kt"
         % leftover_flags)
 
+# ---- 16. THE LAUNCHER'S SCREEN STRUCTURE ----------------------------------
+# The frontend accessibility review (docs/design/frontend-accessibility-review.md)
+# covers touch targets and live regions only; these three findings are about
+# SCREEN STRUCTURE and what the launcher says, and each has been wrong here:
+#  * the idle launcher composed an empty "Game screen. No game loaded" stop
+#    above the heading and Select Game, so TalkBack's first two stops on launch
+#    were about a game screen that did not exist;
+#  * picking a game while another ran was silent about the running game
+#    continuing and the pick sitting pending until Quit;
+#  * the status line named the newly picked file as "Playing ..." while the
+#    old game kept running.
+def brace_block(text, open_at):
+    """Return the text inside the {...} whose opener is at open_at."""
+    depth = 0
+    for i in range(open_at, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[open_at + 1:i]
+    return None
+
+# 16a. The game-screen element and the status line compose only while a game
+# runs; the idle launcher has no game-screen stop at all.
+gate_at = screen_code.find("if (anyRunning) {")
+gate_open = screen_code.find("{", gate_at) if gate_at >= 0 else -1
+gate_block = brace_block(screen_code, gate_open) if gate_open >= 0 else None
+if (gate_block is not None
+        and 'contentDescription = "Game screen. $statusLine"' in gate_block
+        and "contentDescription = statusLine" in gate_block
+        and "liveRegion = liveMode" in gate_block
+        and "Choose a game to begin" not in screen_code):
+    ok("the game screen and status line compose only while a game runs "
+       "(idle launcher has no empty game-screen stop)")
+else:
+    bad("the game screen and status line compose only while a game runs "
+        "(idle launcher has no empty game-screen stop)",
+        "the anyRunning gate, the game-screen element or the status line is "
+        "missing, or the idle 'Choose a game to begin' label came back")
+
+# 16b. A pick made while a game runs says the running game must be quit first;
+# it does not silently queue the pick with the idle "Press Start Game." line.
+accept_at = screen_code.find("fun acceptPickedRom(")
+accept_open = screen_code.find("{", accept_at) if accept_at >= 0 else -1
+accept_block = brace_block(screen_code, accept_open) if accept_open >= 0 else None
+if (accept_block is not None
+        and "sessionRunning()" in accept_block
+        and "Quit the current game first" in accept_block
+        and 'say("$pickedName selected. Press Start Game.")' in accept_block):
+    ok("a pick while a game runs says the current game must be quit first")
+else:
+    bad("a pick while a game runs says the current game must be quit first",
+        "acceptPickedRom must check sessionRunning() and speak the quit-first "
+        "line before the idle 'Press Start Game.' lines")
+
+# 16c. The status line names the game that actually started. RunningGameName
+# is written by every session start (one per console) and the status line
+# reads it, never pickedName (which a mid-game pick replaces).
+status_at = screen_code.find("val statusLine =")
+status_span = screen_code[status_at:status_at + 500] if status_at >= 0 else ""
+if (status_at >= 0
+        and "RunningGameName.name" in status_span
+        and "pickedName" not in status_span
+        and screen_code.count("RunningGameName.name = startedName") >= 8):
+    ok("the status line names the running game, and only a real start sets it")
+else:
+    bad("the status line names the running game, and only a real start sets it",
+        "statusLine must read RunningGameName.name (not pickedName), and every "
+        "one of the eight session starts must record RunningGameName.name")
+
 print()
 if fails:
     print("FAIL: the Compose launcher contract is broken:")

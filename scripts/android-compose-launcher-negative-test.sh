@@ -238,6 +238,22 @@ case_sysregroute() {  # sabotage: drop unsupportedReason refusal in LauncherScre
      "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
 }
 
+case_idlegame() {  # sabotage: the empty game screen leaks back at the idle launcher
+  sed -i 's/if (anyRunning) {/if (true) {/' \
+     "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
+}
+case_quitfirst() {  # sabotage: a mid-game pick goes silent about the running game
+  sed -i 's/Quit the current game first, then press Start Game\./Press Start Game./' \
+     "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
+}
+case_statusname() {  # sabotage: the status line names the pending pick, not the running game
+  sed -i 's/val statusLine = if (RunningGameName.name.isNotEmpty()) {/val statusLine = if (pickedName.isNotEmpty()) {/' \
+     "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
+}
+case_runningname() {  # sabotage: no session start records the running game's name
+  sed -i '/RunningGameName.name = startedName/d' \
+     "$TMP/t/app/src/main/java/com/devin/opengameaccess/ui/LauncherScreen.kt"
+}
 # CONTROL: the staged tree, unmutated, must PASS. Without this, a staging gap
 # makes every case below "fail as required" vacuously and the suite proves
 # nothing (this bit us: GbAccessibilityScript.kt was staged at a path the test
@@ -250,7 +266,7 @@ else
   bad=1
 fi
 
-for s in key announce sideeffect jni webview stale bridgelate library dsguard pspkeys pspjni pspline pspbridge pspcmd pspregistry pspsupported dsjni dskeys mesenjni mesenkeys mesenstubs genkeys genjni ps1keys ps1jni ps1bios ps1sniff ps1folder ps1clock ps1triggers n64keys n64jni n64stick n64thread gbstopspeech gbprobe gbstubs gbglue sysregid sysregjni sysregroute; do
+for s in key announce sideeffect jni webview stale bridgelate library dsguard pspkeys pspjni pspline pspbridge pspcmd pspregistry pspsupported dsjni dskeys mesenjni mesenkeys mesenstubs genkeys genjni ps1keys ps1jni ps1bios ps1sniff ps1folder ps1clock ps1triggers n64keys n64jni n64stick n64thread gbstopspeech gbprobe gbstubs gbglue sysregid sysregjni sysregroute idlegame quitfirst statusname runningname; do
   stage
   "case_$s"
   if python3 "$TMP/t/scripts/android-compose-launcher-test.py" "$TMP/t" >/dev/null 2>&1; then
