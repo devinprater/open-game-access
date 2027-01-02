@@ -26128,3 +26128,101 @@ C. TESTS. No reader change this addendum; addendum 203's VS change is verified b
 scripts/adapter-tests.sh PASS and the dissidia012 suite at 3940 passed, 0 failed. Saved
 states: ~/d12s/p000_art_prompt12.state, p000_art_vs.state, p000_art_after_12.state,
 p000_art_after_24.state, p000_art_after_35.state, p000_art_after_43.state.
+
+## Addendum 205 — PP Catalog: Main Scenario: An Untold Tale bought from an unbought state (2000 PP, not enough PP, confirmation, bought, Complete percentage, NEW) and the report list's unlocked count (the old save holds 6 reports; Reports 19 and 20 flags 541..560) (live 2027-01-01, t_d6937a13)
+
+A. THE SAVE BUILT FOR THIS WALK. The 100% save (`~/d12s/save100`, the zfreeman
+save) has Main Scenarios 012 and 013 complete and Scenario 000's catalog row
+already bought (event flag 24 set). The System tab's first item record in the
+catalog file F (`F+0x10+28*117`; F = X+0x884) is 14 s16: cost 2000, name line 168,
+description line 111, limit -1, +0xA 200, +0xC 200, +0xE (bought flag) 24, +0x10
+2280, kind -1. Flag 200 is the story gate: clearing it on the 100% save removes 8
+System rows (44 -> 36 rows; row 0 and the other rows gated by 200) and the first
+row becomes Preset - Lv 50. The old save `~/fp-save` (012 in progress at Chapter 6)
+has flag 200 clear and the item absent from the System list: it enters the catalog
+at 2800 PP, 0 percent, System 25 rows, first row Preset - Lv 50, 900 PP.
+
+So the unbought state was built on the 100% save by clearing the bought flag 24
+and the NEW flag 2280 with the story gate 200 set: 012 complete, the row listed,
+not bought. With only flag 24 cleared (2280 left set) the row reads no NEW; with
+both cleared the game's own NEW test (FUN_08a298f0) marks it NEW. Flag 2280's
+writer is not measured; the purchase leaves it clear (scoped negative).
+
+B. THE PURCHASE FLOW, LIVE (System tab, row 1 of 44, 100% save with flags 24 and
+2280 cleared):
+- Arrival: "System, new items. Main Scenario: An Untold Tale [Unlocked], 2000 PP,
+  new. Unlocks option to challenge the ultimate foe earlier in Story Mode."
+  Where Am I: "PP Catalog, System, new items, complete 99 percent, 62688 PP. Main
+  Scenario: An Untold Tale [Unlocked], 2000 PP, new, 1 of 44. Unlocks option to
+  challenge the ultimate foe earlier in Story Mode. L and R change categories."
+  The Complete percentage X+0x1504 read 99 while the item was unbought (100 when
+  bought) and the tab's NEW came from the same row test.
+- Not enough PP: with the screen's PP (X+0x1500) poked to 1500 and the cursor
+  moved off and back, the row read "Main Scenario: An Untold Tale [Unlocked], 2000
+  PP, not enough PP, new." and Cross was refused by the game (no box, mode stayed
+  0x100).
+- Enough PP: X+0x1500 poked to 2000, cursor off and back: "Main Scenario: An
+  Untold Tale [Unlocked], 2000 PP, new."
+- Cross: "Use PP to obtain this item? Yes." (mode 0x102); Right "No" and Where Am
+  I "Use PP to obtain this item? No."; Left "Yes".
+- Yes (Cross on Yes): "Main Scenario: An Untold Tale [Unlocked], bought. 0 PP."
+  Mode was back at 0x100 at once (no banner and no unlock page: this is not a
+  character). Event flag 24 was set, flag 2280 stayed clear, PP 2000 -> 0, the
+  Complete percentage 99 -> 100, and the row then read "Main Scenario: An Untold
+  Tale [Unlocked], bought, 1 of 44. Unlocks option to challenge the ultimate foe
+  earlier in Story Mode." with Where Am I "PP Catalog, System, complete 100
+  percent, 0 PP. ...".
+- New marker: off when flag 2280 stays set (row "2000 PP", no "new items") and off
+  once bought. The reader's lines matched the screen in every state; addendum 144's
+  catalog reader needed no change.
+
+C. ALTERNATE COSTUME TAB. On the Characters tab row 17 (Alt 1 - Lightning, 280
+PP, flag 764), clearing flag 764 makes the row read "Alt 1 - Lightning, 280 PP, 17
+of 117. Unlocks alternate look, \"Midnight Cloak,\" for Lightning. Select \"Alt 1\"
+in Form Select to switch looks." (no NEW: the game's test is false for kind -1),
+Complete 99 percent; Cross asks "Use PP to obtain this item? Yes." and Yes reads
+"Alt 1 - Lightning, bought. 62408 PP." with flag 764 set, PP 62688 -> 62408 and
+Complete 100 percent.
+
+D. THE REPORT LIST'S UNLOCKED COUNT, AND REPORTS 19 AND 20. The report manager
+FUN_08a97750 (OVL_MENU_APP.ELF) loads `story_report_main_param.bin` and
+`story_report_sub_param.bin` from PACKAGE.BIN (PACKAGE_INFO.BIN hashes
+`story_report_main_param.bin` to 0xf8f0ca83: sector 15542, 708 bytes, 86 rows of 8
+bytes from +0x14 after a s16 count 86 at +0x10). Each main-param row is four s16:
+report index, line, flag A, flag B. Report r+1's flag A is 541+r (541..560) and
+flag B is 3801+r. A row's unlock bit (bit 0) is set when flag A is 0xFFFF or set
+(FUN_08a97438). The manager fills block+0x320 with the count of unlocked report
+ids and block+0x32C with the ids (it zeroes both first; the 20-id bound of addendum
+191 is the most a list can hold).
+
+Live on the saves here:
+- 100% save: count 20, ids 0..19; flags 541..560 all set.
+- Old save `~/fp-save` (012 in progress at Chapter 6, The Twelfth Cycle -> "There
+  is a story in progress. Continue"): count 6, ids 0..5; flags 541..546 set and
+  547..560 clear. (`~/fp-save.at-card-2`: count 5, ids 0..4, 541..545 set.)
+- 100% save with report flags 559 and 560 cleared: count 18, ids 0..17; Reports
+  screen after Report 18 wraps to Report 1 on R.
+- 100% save with report flags 547..560 cleared: count 6, ids 0..5; wraps after
+  Report 6.
+
+So Reports 19 and 20 are locked on the old save (absent from the list; flags 559
+and 560 clear), and on a save where they are locked the game has no locked row for
+them: the list simply omits them and wraps. The reader now bounds the showing index
+by the game's count at block+0x320 (count 1..20 and showing < count); a list that
+is short, empty or past 20 fails closed. The exact chapter or clear that sets flags
+559 and 560 is NOT measured: the only genuine pre-unlock save in this workspace is
+at 012's Chapter 6, and every save in the 100% save's lineage (copies save-c10,
+save-epi, save-epi13, save-w1, save_rpg and the 013 chapter 6-10 states) already
+has 541..560 set from the original 100% save, so a genuine "012 complete, 013 not"
+save was not available. Scoped negatives: the setter of 559/560, and the report
+list's lock state on a genuine 012-complete save.
+
+E. HOST TESTS, BASELINE, GATES. The report block gained 8 checks: a 6-report list
+(old save) reading Report 6 and silent at showing 6, an 18-report list reading
+Report 18 and silent at showing 18, showing past a 1-report list with a valid id,
+an empty list, a count past 20, and back on the two-report list. Suite:
+dissidia012 adapter 3940 -> 3948 passed, 0 failed. test-strength floor
+2857 -> 2865; scripts/test-strength-check.py PASS; scripts/adapter-tests.sh PASS.
+Live states and shots: `~/d12s/pp_unbought.ppm`, `pp_low.ppm`, `pp_box.ppm`,
+`pp_bought2.ppm`, `alt_row2.ppm`, `alt_after2.ppm`, `rep_18.ppm`, `rep_6.ppm`;
+scripts `~/d12s/pp_b.py`, `pp_c.py`, `pp_d.py`, `cap_rep.py`.

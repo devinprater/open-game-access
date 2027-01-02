@@ -12202,10 +12202,14 @@ static const int SM_PARTY_CREATE_HELP = 104;
 static const uint32_t SM_REPORT = 0x1F9u, SM_REPORT_TERM = 0x1FCu, SM_REPORT_WATCH = 0x1FEu;
 static const uint32_t SM_REP_SHOWING = 0x2D0u, SM_REP_PAGE = 0x2D4u, SM_REP_PAGES = 0x2D8u, SM_REP_IDS = 0x32Cu;
 static const uint32_t SM_REP_RECORD = 0x1Cu, SM_REP_COUNT = 4u, SM_REP_ROWS = 0x70u, SM_REP_ROW = 8u;
-// The disc's report list holds 20 ids (0..19) with 86 rows over all 20 (live 2026-12-31 on the
-// 100% save, the Reports screen counting "19" and "20" at the end); the old bound of 18 left
-// reports 19 and 20 silent.
-static const uint32_t SM_REP_IDS_MAX = 20u, SM_REP_ROWS_MAX = 256u, SM_REP_PAGES_MAX = 16u;
+// The disc's report list holds up to 20 ids (0..19) with 86 rows over all 20 (live 2026-12-31 on
+// the 100% save, the Reports screen counting "19" and "20" at the end); the old bound of 18 left
+// reports 19 and 20 silent. The report manager FUN_08a97750 (OVL_MENU_APP.ELF) keeps the number of
+// unlocked reports at block+0x320 and puts their ids at +0x32C: only unlocked reports are in the
+// list (6 on the old save in 012's Chapter 6 with flags 541..546 and 547..560 clear; 18 with 559
+// and 560 clear; 20 on the 100% save), and the screen wraps past the end, so the index is bounded
+// by that count (live 2027-01-01, t_d6937a13). A locked report has no row on the screen.
+static const uint32_t SM_REP_IDS_MAX = 20u, SM_REP_ROWS_MAX = 256u, SM_REP_PAGES_MAX = 16u, SM_REP_LIST_COUNT = 0x320u;
 static const uint32_t SM_WATCH_SUB = 0x2E8u, SM_WATCH_ABOUT = 0x2ECu, SM_WATCH_ASK = 0x2F0u;
 static const int SM_REP_TEXT = 4, SM_SUBS = 3, SM_REP_SLOT = 23, SM_WATCH_SUB_SLOT = 18, SM_WATCH_ABOUT_SLOT = 19, SM_WATCH_ASK_SLOT = 21;
 static const int SM_TEXT = 2, SM_STAGES = 11;
@@ -12261,7 +12265,8 @@ static bool SmReportNow(uint32_t obj, SmView* v)
     v->stages = PakTable(h, SM_SUBS);
     if (!v->text || !v->stages) return false;
     uint32_t showing = u32(v->blk + SM_REP_SHOWING), page = u32(v->blk + SM_REP_PAGE), pages = u32(v->blk + SM_REP_PAGES);
-    if (showing >= SM_REP_IDS_MAX || pages > SM_REP_PAGES_MAX || page >= pages) return false;
+    uint32_t count = u32(v->blk + SM_REP_LIST_COUNT);
+    if (count < 1u || count > SM_REP_IDS_MAX || showing >= count || pages > SM_REP_PAGES_MAX || page >= pages) return false;
     int id = SmH(v->blk + SM_REP_IDS + 2u * showing);
     uint32_t rec = u32(obj + SM_REP_RECORD);
     if (id < 0 || id >= (int) SM_REP_IDS_MAX || !PdmHeap(rec)) return false;
@@ -16559,7 +16564,7 @@ const Adapter kDissidia012 = {
     "Beyond the Continent (19 discs, entry 30, Stigma 50, six battles won, its gate panel KP chance Win within 30 seconds) and Encounters and Treason beyond the Land of Discord region gate (012's 24-disc board without the pieces 012 puts on 30 and 34) and Frozen Continent on the third field (18 discs, entry 21, Stigma 3, four two-round party battles), a live "
     "battle piece with no table entry reading \"piece\" and never \"empty\", "
     "and Chapters 6, 7, 8 and 10 and the Epilogue were each walked through their ending; the Epilogue was walked to its ending, the credits and the post-clear shell: "
-    "the scenario list gains Reports as 4 of 4 (20 reports, pages and aqua terms), the Epilogue card stays "
+    "the scenario list gains Reports as 4 of 4 (20 reports, pages and aqua terms; the report list's count at block+0x320 bounds it, 6 on the old save in 012's Chapter 6 and 20 on the 100% save, and locked reports are absent from the list rather than shown locked), the Epilogue card stays "
     "selectable at Difficulty 6 of 6, and the PP Catalog System tab stays as it was. Assist, emblem and item "
     "discs on the Epilogue gateway boards are named live from the game's pak (the assist is random per entry). "
     "Customization reads its banners, list, character select list, Abilities' slots and lists, Equipment and "
@@ -16568,7 +16573,7 @@ const Adapter kDissidia012 = {
     "the field Moogle Shop (ctrl state 13) reads its four categories (Equipment, Accessories, Summonstones, "
     "Skills) with KP prices, the gear effect and accessory box text, the summonstone and skill descriptions, "
     "the quantity and equip boxes and its own Help Manual; "
-    "the PP Catalog reads all five tabs, the Complete percentage, its rows' NEW and a tab's NEW, the buy box and the unlock page. Quick Battle (1-on-1 and Party) "
+    "the PP Catalog reads all five tabs, the Complete percentage, its rows' NEW and a tab's NEW, the buy box and the unlock page, and the System tab's Main Scenario: An Untold Tale bought from an unbought state for 2000 PP with its not-enough-PP row, confirmation, bought row and Complete percentage going 99 to 100. Quick Battle (1-on-1 and Party) "
     "selection, job settings, battle setup and VS/Opponent Info are read. Not read yet: the rest of Scenario 000 "
     "(An Untold Tale) beyond its Player Select, the Land of Discord field (Gateway to Departure, Gateway of Good and Evil, Beyond the Continent) "
     "and the next field's Encounters and Treason (the remaining Scenario 000 areas were not entered; the fields' armed gateways are named by the field reader), "
@@ -16592,7 +16597,7 @@ const Adapter kDissidia012 = {
     "credits read only the ending's last subtitle (the credits text itself is not read; Start then Skip Cutscene "
     "leaves them), no cleared marker is read for the Epilogue card after the clear, re-entering the completed "
     "Epilogue card from the save was not walked, and the PP Catalog's Confessions of the Creator auto-unlock "
-    "cannot be observed here because the 100% save already has it bought; the floating-island gateways are "
+    "after finishing 013 (its purchase from an unbought state was walked by clearing the item's bought and new flags on the 100% save); the floating-island gateways are "
     "reached by the quickmove rails - stand at a rail endpoint on the ground and press Triangle - which the Guide "
     "still reports as no way on foot; Gateway to the Shrine could not be entered), the Teleport Stone's "
     "Destination list and Teleport? Yes/No box (a teleport stone opens the map screen and it says only Map. Back. Circle.), the chapter-ending movies (they never finish under the headless core), Arcade, Labyrinth, the "

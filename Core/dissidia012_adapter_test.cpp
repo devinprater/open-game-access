@@ -7011,10 +7011,10 @@ int main(){
     put(T4,o4,39,title); put(T4,o4,40,p2); put(T4,o4,41,p3); put(T4,o4,42,p4); put(T4,o4,20,q1); put(T4,o4,22,q1);
     put(T3,o3,89,txt({},"Unshared Memories")); put(T3,o3,119,txt({},"Kuja and Cloud.\nTwo warriors talk.")); put(T3,o3,48,txt({},"Watch this story?"));
     // Report 0's pages, with report 1's first page between them: the rows are walked in order.
-    ram[OBJ+0x1c]=RC; ram[RC+4]=9; ram[RC+0x70]=RW; row(0,0,39); row(1,1,20); row(2,0,40); row(3,0,41); row(4,0,42); row(5,1,21); row(6,1,22);
-    row(7,18,20); row(8,0xffff,20); ram[BLK+0x32c+36]=1;   // rows the guards alone keep out
+    ram[OBJ+0x1c]=RC; ram[RC+4]=14; ram[RC+0x70]=RW; row(0,0,39); row(1,1,20); row(2,0,40); row(3,0,41); row(4,0,42); row(5,1,21); row(6,1,22);
+    row(7,18,20); row(8,0xffff,20); row(9,2,20); row(10,3,20); row(11,4,20); row(12,5,20); row(13,17,20); ram[BLK+0x32c+36]=1;   // rows the guards alone keep out
     ram[HD]=H0; ram[H0+0x4f8]=OBJ; ram[OBJ+8]=BLK; ram[BLK+0x228]=PH; ram[PH]=P;
-    ram[BLK+0x2d0]=0; ram[BLK+0x32c]=0; ram[BLK+0x32e]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=4; ram[BLK+0x2c4]=0;
+    ram[BLK+0x2d0]=0; ram[BLK+0x32c]=0; ram[BLK+0x32e]=1; ram[BLK+0x320]=2; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=4; ram[BLK+0x2c4]=0;
     ram[BLK+0x2e8]=89; ram[BLK+0x2ec]=119; ram[BLK+0x2f0]=48; slot(18,17); slot(19,33); slot(21,17);
     slot(23,drawn(title)); ram[BLK+0x2ac]=0x1f9;
     const std::string pg1="Report 1, page 1 of 4. World: A. Place: Town. Memories -01-";
@@ -7039,10 +7039,24 @@ int main(){
     CHECK(said.back()=="Report 2, page 1 of 2. Second report.","reports: L or R switches to the next report, read whole");
     // The report list holds 20 ids (live 2026-12-31 on the 100% save, Reports 19 and 20): the
     // nineteenth report (id 18) reads at the last id, and only index 20 is past the list.
-    ram[BLK+0x2d0]=18; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=3; ram[BLK+0x32c+36]=18; slot(23,14); a->on_frame();
+    ram[BLK+0x320]=20; ram[BLK+0x2d0]=18; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=3; ram[BLK+0x32c+36]=18; slot(23,14); a->on_frame();
     CHECK(said.back()=="Report 19, page 1 of 3. Second report.","reports: report 19 at the end of the 20-id list reads");
     ram[BLK+0x32c+36]=1; ram[BLK+0x2d0]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=2; a->on_frame();
     CHECK(said.back()=="Report 2, page 1 of 2. Second report.","reports: back to the second report");
+    // The list count at block+0x320 (live 2027-01-01): the old save in 012's Chapter 6 holds 6,
+    // and clearing report flags 559 and 560 leaves 18; the showing index is bounded by it.
+    ram[BLK+0x320]=6; for(int i=0;i<6;i++) ram[BLK+0x32c+2*i]=(uint32_t)i;
+    ram[BLK+0x2d0]=5; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=2; slot(23,14); a->on_frame();
+    CHECK(said.back()=="Report 6, page 1 of 2. Second report.","reports: the sixth of a 6-report list reads");
+    ram[BLK+0x2d0]=6; k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: a report past a 6-report list, silent");
+    ram[BLK+0x320]=18; for(int i=0;i<18;i++) ram[BLK+0x32c+2*i]=(uint32_t)i; ram[BLK+0x2d0]=17; a->on_frame();
+    CHECK(said.back()=="Report 18, page 1 of 2. Second report.","reports: the last of an 18-report list reads");
+    ram[BLK+0x2d0]=18; k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: a report past an 18-report list, silent");
+    ram[BLK+0x320]=1; ram[BLK+0x2d0]=1; k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: showing past a 1-report list though the id is valid, silent");
+    ram[BLK+0x320]=0; ram[BLK+0x2d0]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: an empty report list, silent");
+    ram[BLK+0x320]=21; ram[BLK+0x2d0]=0; k=said.size(); a->on_frame(); CHECK(said.size()==k,"reports: a report count past 20, silent");
+    ram[BLK+0x320]=2; ram[BLK+0x2d0]=1; ram[BLK+0x2d4]=0; ram[BLK+0x2d8]=2; a->on_frame();
+    CHECK(said.back()=="Report 2, page 1 of 2. Second report.","reports: back on the two-report list");
     // Each guard silences the page.
     struct RG{uint32_t at,bad; const char* name;};
     const RG rg[]={ {BLK+0x2d4,2,"reports: a page past the count though a row has it, silent"}, {BLK+0x2d8,0,"reports: no pages, silent"},
