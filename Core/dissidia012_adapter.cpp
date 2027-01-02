@@ -2317,9 +2317,13 @@ enum BoardPiece : int { kPieceNone = 0, kPieceChest, kPieceKain, kPieceManikin, 
                         kPieceS000FcDespot50Top,
                         // Scenario 000, Gateway of Melting Snows (live 2027-01-01).
                         kPieceS000MelWarlock50Tree51, kPieceS000MelWitch52Ulti,
-                        kPieceS000MelYouth61Crystal };
+                        kPieceS000MelYouth61Crystal,
+                        // Scenario 000, Land of Discord's Gateway of Artificial Life (live 2027-01-01).
+                        kPieceS000ArtHarlequin127Kefka, kPieceS000ArtThief124Prima,
+                        kPieceS000ArtChampion127Core, kPieceS000ArtWitch127Ulti,
+                        kPieceS000ArtTournament };
 struct BoardPieceInfo { const char* name; const char* clause; const char* desc; const char* promptDesc; bool prompt; };
-static const BoardPieceInfo kBoardPieces[482] = {
+static const BoardPieceInfo kBoardPieces[487] = {
     { "", "", "", nullptr, false },
     { "Treasure Chest", "chest", "Contains helpful items", nullptr, true },
     { "Kain", "Kain", "Assist Character", nullptr, true },
@@ -3676,6 +3680,24 @@ static const BoardPieceInfo kBoardPieces[482] = {
       "Lv 52. Battle stage: Ultimecia's Castle. KP chance: Win within 60 seconds", true },
     { "Counterfeit Youth", "Counterfeit Youth", "Lv 61. Battle stage: Crystal Tower",
       "Lv 61. Battle stage: Crystal Tower. KP chance: Win within 60 seconds", true },
+    // Scenario 000's Land of Discord, Gateway of Artificial Life (live 2027-01-01; field gate
+    // key 230 panel "Gateway of Artificial Life. KP Chance: BRV Break within 60 sec." and the
+    // board HUD's own "BRV Break within 60 sec"). The board's engagement panel names the
+    // hidden ultimate foes (the VS card hides them as "?" at the same levels); the fifth is
+    // the five-round "Tournament" party on disc 43, whose first round was the "?" Lv 122
+    // Pandaemonium (Omega) fight and whose later rounds' stages were not measured.
+    { "Phantasmal Harlequin", "Phantasmal Harlequin", "Lv 127. Battle stage: Kefka's Tower",
+      "Lv 127. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 sec", true },
+    { "Capricious Thief", "Capricious Thief", "Lv 124. Battle stage: M.S. Prima Vista",
+      "Lv 124. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec", true },
+    { "Imaginary Champion", "Imaginary Champion", "Lv 127. Battle stage: Planet's Core",
+      "Lv 127. Battle stage: Planet's Core. KP chance: BRV Break within 60 sec", true },
+    { "Transient Witch", "Transient Witch", "Lv 127. Battle stage: Ultimecia's Castle",
+      "Lv 127. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec", true },
+    { "Imitation Liegeman and Counterfeit Youth and Delusory Knight and Counterfeit Wraith and Delusory Warlock",
+      "Imitation Liegeman and Counterfeit Youth and Delusory Knight and Counterfeit Wraith and Delusory Warlock",
+      "Lv 122 and Lv 122 and Lv 123 and Lv 126 and Lv 126. Battle stage: Pandaemonium",
+      "Lv 122 and Lv 122 and Lv 123 and Lv 126 and Lv 126. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec", true },
 };
 struct BoardDisc { int grid; const char* name; int x, z; int piece; bool late; };
 // late: a disc whose record turns on only partway through the board (addendum 137). The
@@ -3941,6 +3963,57 @@ static const BoardPieceSig kS000MelSig[] = {
     { 12, "enemy01" }, { 24, "enemy02" }, { 35, "step" },
 };
 static const BoardDef kS000MelDef = { kS000MelDiscs, 20, 20, 35, kS000MelSig, 3 };
+// Scenario 000's Land of Discord, Gateway of Artificial Life (live 2027-01-01; field gate key
+// 230 at the arch (-312,-259.5) on map 147 state 161 spot 127; panel "Gateway of Artificial
+// Life. KP Chance: BRV Break within 60 sec."; the board HUD reads "BRV Break within 60 sec").
+// 20 discs, entry 30 at (-18,0), Stigma 35-type step on 36 at (6,0) - the same fingerprint as
+// 012's kArtLifeDef and 013's kEpi13ArtDef/kCh9Art13Def, so its own signature {12 enemy03, 35
+// enemy04, 11 tbox04} and a place before those three tables. The engagement panels name the
+// hidden ultimate foes (Lv 122-127), while the VS card and Opponent Info screen show them as
+// "?": disc 12 Phantasmal Harlequin Lv 127, Kefka's Tower (Omega) - OI HP 10668 (8634 + 2034),
+// CP 477, Bravery 3467, Attack 195, Defense 197, Luck 73, Staff of Light 1/5; disc 24 (piece
+// enemy06 sharing the disc with the emblem gimick_02) Capricious Thief Lv 124, M.S. Prima
+// Vista - OI HP 10487, CP 479, Bravery 3163, Attack 189, Defense 194, Luck 72, Staff of Light
+// 1/5; disc 35 Imaginary Champion Lv 127, Planet's Core (Omega) - OI HP 10668, CP 482,
+// Bravery 3433, Attack 197, Defense 197, Luck 73, Murasame 1/5; disc 43's Tournament of five
+// (Imitation Liegeman Lv 122, Counterfeit Youth Lv 122, Delusory Knight Lv 123, Counterfeit
+// Wraith Lv 126, Delusory Warlock Lv 126), round one "?" Lv 122, Pandaemonium (Omega) - OI
+// HP 10365, CP 476, Bravery 2861, Attack 194, Defense 193, Luck 71, Holy Lance 1/5; disc 52
+// (behind the 43 piece) Transient Witch Lv 127, Ultimecia's Castle (Omega) - OI HP 10668, CP
+// 482, Bravery 3502, Attack 196, Defense 194, Luck 73, Arcturus 1/5. The chests hold items:
+// disc 11 (tbox04) "Obtained Pebble from chest!", disc 53 (tbox01) "Obtained Diamond Ring from
+// chest!". The emblems on 14 (gimick_03), 22 (gimick_05), 24 (gimick_02), 33 (gimick_04) and
+// 34 (gimick_01) and the Jecht assist on 44 read live from the game's own text (scan: 14, 24
+// and 34 "Bravery at start of battle is set to 0."; 22 and 33 "Equipped item effects are
+// disabled during battle."), so they stay kPieceNone. The fight on 43 was fled; discs behind
+// un-won pieces were read after a diagnostic used-piece poke of the 12 and 43 piece records,
+// and the discs' own prompts were photographed (the 43 "Tournament" panel).
+static const BoardDisc kS000ArtDiscs[20] = {
+    { 0, nullptr, -18, -12, kPieceNone },
+    { 5, nullptr, 2, -12, kPieceNone },
+    { 11, nullptr, -14, -8, kPieceNone },
+    { 12, nullptr, -10, -8, kPieceS000ArtHarlequin127Kefka },
+    { 14, nullptr, -2, -8, kPieceNone },
+    { 15, nullptr, 2, -8, kPieceNone },
+    { 22, nullptr, -10, -4, kPieceNone },
+    { 24, nullptr, -2, -4, kPieceS000ArtThief124Prima },
+    { 30, nullptr, -18, 0, kPieceNone },
+    { 31, nullptr, -14, 0, kPieceNone },
+    { 32, nullptr, -10, 0, kPieceNone },
+    { 33, nullptr, -6, 0, kPieceNone },
+    { 34, nullptr, -2, 0, kPieceNone },
+    { 35, nullptr, 2, 0, kPieceS000ArtChampion127Core },
+    { 36, nullptr, 6, 0, kPieceStigma },
+    { 43, nullptr, -6, 4, kPieceS000ArtTournament },
+    { 44, nullptr, -2, 4, kPieceNone },
+    { 52, nullptr, -10, 8, kPieceS000ArtWitch127Ulti },
+    { 53, nullptr, -6, 8, kPieceNone },
+    { 61, nullptr, -14, 12, kPieceNone },
+};
+static const BoardPieceSig kS000ArtSig[] = {
+    { 12, "enemy03" }, { 35, "enemy04" }, { 11, "tbox04" },
+};
+static const BoardDef kS000ArtDef = { kS000ArtDiscs, 20, 30, 36, kS000ArtSig, 3 };
 static const BoardDef kPrologueDef = { kBoardDiscs, 14, 21, 27 };
 static const BoardDef kLakeDef = { kLakeDiscs, 19, 20, 55 };
 static const BoardDef kSagesDef = { kSagesDiscs, 22, 20, -1 };
@@ -7150,7 +7223,11 @@ static const BoardPieceSig kCh10PsSig[] = {
     { 47, "enemy02" }, { 57, "tbox02" },
 };
 static const BoardDef kCh10PsDef = { kCh10PsDiscs, 26, 54, 0, kCh10PsSig, 8 };
-static const BoardDef* const kKnownBoards[113] = { &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
+static const BoardDef* const kKnownBoards[114] = {
+    // Scenario 000's own Gateway of Artificial Life table sits first, ahead of 013's
+    // kCh9Art13Def/kEpi13ArtDef and 012's kArtLifeDef that share its disc layout.
+    &kS000ArtDef,
+    &kCh10First13Def, &kCh10G2Def, &kCh10SlDef, &kCh10CtDef, &kCh10CvDef, &kCh10PsDef, &kCh9First13Def, &kCh9Conf13Def, &kCh9Sl13Def, &kCh9IM13Def, &kCh9GW13Def, &kCh9Ryu13Def, &kCh9Art13Def, &kCh8GW13Def, &kCh8IM13Def, &kEpi13ForDef, &kEpi13ArtDef, &kEpi13InhDef, &kEpi13ConfDef, &kEpi13InfDef, &kEpi13PsDef, &kEpi13SsDef, &kEpi13Ed1Def, &kEpi13Ed2Def, &kEpi13Ed3Def, &kCh8First13Def, &kCh8GT13Def, &kCh8Sl13Def, &kCh8Ryu13Def, &kCh7First13Def, &kCh7North13Def,
     &kCh7East13Def, &kCh7Flow13Def, &kCh7Ft13Def, &kCh7Nl13Def, &kCh7Sl13Def,
     &kCh6First13Def, &kCh6Lake13Def,
     &kCh6GW13Def, &kCh6Wails13Def,
@@ -7451,7 +7528,7 @@ static bool PieceUnnamedHere(int grid)
 }
 // What a disc holds, as spoken: the table's piece on a known board (unless the game shows
 // it used up), else a live piece named from the game's own text.
-struct DiscPiece { char name[64]; char clause[64]; char desc[128]; char promptDesc[128]; bool prompt; bool finish; };
+struct DiscPiece { char name[128]; char clause[128]; char desc[160]; char promptDesc[200]; bool prompt; bool finish; };
 static void CopyText(char* dst, size_t n, const char* src) { snprintf(dst, n, "%s", src ? src : ""); }
 static bool LivePiece(int grid, DiscPiece* p)
 {
@@ -7774,12 +7851,12 @@ static bool BoardFrame(void)
         if (grid != g_boardGrid && mode != (int) BOARD_MODE_CUSTOM) {
             g_boardGrid = grid;
             g_boardStigmaSeen = false;   // she moved on; a stale Stigma prompt no longer counts
-            char line[384];
+            char line[512];
             BoardArrival(def, grid, line, sizeof line);
             if (line[0]) SayBoard(line, oga::Priority::Normal);
         }
         int fg = GridForRecord(u32(BOARD_FOCUS));
-        char pline[320];
+        char pline[448];
         bool finish = false;
         if (mode >= 0 && !up) g_boardPromptOpen = false;
         bool primed = g_boardPromptFresh;
@@ -7800,7 +7877,7 @@ static bool BoardFrame(void)
         if (sg >= 0) {
             if (sg != g_boardScan) {
                 g_boardScan = sg;
-                char line[320];
+                char line[448];
                 BoardScanLine(def, sg, line, sizeof line);
                 if (line[0]) SayBoard(line, oga::Priority::Normal);
             }
@@ -16424,7 +16501,7 @@ static void Command(oga::Command cmd)
         const BoardDef* bdef = nullptr;
         int bst = BoardCtrlState();
         if ((bst == 20 || bst == 21) && BoardCells(&bg, &bdef)) {
-            char bl[384];
+            char bl[512];
             // An open Engage prompt, or the disc under the Scan Mode cursor, before the disc
             // she stands on (addendum 131).
             int fg = GridForRecord(u32(BOARD_FOCUS));

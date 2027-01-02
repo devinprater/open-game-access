@@ -26226,3 +26226,122 @@ dissidia012 adapter 3940 -> 3948 passed, 0 failed. test-strength floor
 Live states and shots: `~/d12s/pp_unbought.ppm`, `pp_low.ppm`, `pp_box.ppm`,
 `pp_bought2.ppm`, `alt_row2.ppm`, `alt_after2.ppm`, `rep_18.ppm`, `rep_6.ppm`;
 scripts `~/d12s/pp_b.py`, `pp_c.py`, `pp_d.py`, `cap_rep.py`.
+
+## Addendum 206 — Scenario 000's Land of Discord: Gateway of Artificial Life tabled (kS000ArtDef) with the hidden Lv 122-127 foes named on the game's own engagement panels; the field's three on-foot pockets, all seven gateways' names/KP/rules, and gate 225's "Confinement and Flight" board entered and measured (not tabled) (live 2027-01-01, t_9e0bff0b)
+
+A. WHICH GATEWAY IS WHICH. The gateway table the field panel builder reads (0x08B82520 +0x0C,
+157 records of 0x14 bytes: s16 key +0, s16 KP key +6, s16 name line +8, s16 bits +0x0A;
+names from field pak table 4, KP lines from table 0 via the holder 0x089D7380) gives map 147
+state 161's Land of Discord set:
+- 225 Confinement and Flight, KP "Win within 60 seconds", bits 0.
+- 226 Pervasive Sorrow, KP "Win within 10 seconds", bits 0.
+- 227 Solitary Salvation, KP "BRV Break within 60 sec", bits 0.
+- 228 Inherited Memories, KP "BRV Break within 60 sec", bits 0.
+- 230 Gateway of Artificial Life, KP "BRV Break within 60 sec", bits 0.
+- 231 To a Foreign World, KP "Win within 60 seconds", bits 0.
+- 234 Edge of Discord, KP "Win battle", bits 3 (Rules off, Skills off).
+Panels read live: 225 at (-224,-193.5) "Confinement and Flight. KP Chance: Win within 60
+seconds. Rules: Enabled. Skills: Enabled."; 228 at (-303,-325) "Inherited Memories. KP
+Chance: BRV Break within 60 sec. Rules: Enabled. Skills: Enabled."; 230 at (-313,-259)
+"Gateway of Artificial Life. KP Chance: BRV Break within 60 sec. Rules: Enabled. Skills:
+Enabled." (title card "Gateway of Artificial Life." on Cross). So the parent addenda 202/204
+assumed gate 225 was Artificial Life: the Artificial Life gateway is key 230 at the arch
+(-312,-259.5), and the board saved as p_ch9art_board.state is gate 230's. Gates 226, 227, 231
+and 234 cannot be reached on foot (see B), so their panels were not read.
+
+B. THREE ON-FOOT POCKETS ON ONE MAP. The tier mesh (0x2D ground faces, 4 tiers a cell, 0.6
+step) with the 12/13-kind walls at least 3 high blocked as barriers (the game's own collision:
+pushing into an arch wall stops her and Cross within about 2 units enters) splits the map:
+- Valley: t_c9_post126.state (-329,-289): 2,344 cells, x -381..-291, z -336..-237. Arches 228
+  (south side) and 230, closed region gate (-343,-288); Where Am I names Artificial Life 1-2
+  units ahead. The valley also holds spot 128's chests at (-330,-219) and (-345,-282) and
+  its orbs; the Chapter 9 kind-6 pad at (-368,-273) belongs to spot 86's set 106, not spot
+  127's sets 165/128.
+- Hub: t_c9_s127_field.state (-248.6,-256.9), spot 127 reloaded with 127 gate entries: 2,763
+  cells, x -315..-193, z -322..-169. Arch 228 (north side), arch 225 (west side), and the ONE
+  armed keyless region gate at (-192,-269) (a10 = 119, b0e = 0). Where Am I: "Confinement and
+  Flight, 72 units on foot; Inherited Memories, 91 units on foot".
+- Upper plateau: heights 0-2, 1,329 cells, x -234..-180, z -249..-148; arch 225 (east side).
+  Reached only by a diagnostic position write: the Scenario 000 story-step record 80 (id 90,
+  block 13 sub 15, key 127; table at 0x095D9150, records from +0x10, stride 0x18) carries the
+  arrival (-201,-188,168); writing the player object's position pairs 0x30/0x38, 0x80/0x88,
+  0x100/0x108, 0x110/0x118, 0x2e0/0x2e8, 0x360/0x368 (the 2026-12-31 teleport probe's field
+  set) put her at (-201,-188) with ctrl state 2 and no fight (state p000_ld_upper.state).
+- Gates 226, 227, 231 and 234 lie on separate high ground (tiers 6.9, 9.1, 10.8; heights 6-11):
+  from every pocket the nearest reachable cell is 10.4, 22.1, 48.0 and 12.1 units away. The
+  Teleport Stone at (-210,-102) is 48.3 units from the nearest reachable cell (out of
+  reach); the warp arrival (-198,-189) is on the upper plateau (nearest reachable cell 0.5
+  away).
+- The arch barriers stop walking through; Cross within about 2 units enters the board (230 and
+  225 both entered from the hub/valley side). The pause menu's Exit Gateway (Quicksave row
+  down, confirm, Left for Yes) returns her to the arch's own side: from 230's board,
+  "Exited the gateway." then the panel, position (-313.83,-259.01), spot 127, ctrl state 2.
+- The valley and hub states are Chapter 9-lineage artefacts: spot 127's own record is at
+  (-229.7,-193.6), and Scenario 000's story arrival is (-201,-188), not the valley's
+  (-329,-289).
+
+C. kS000ArtDef — GATEWAY OF ARTIFICIAL LIFE (gate 230). Board 20 discs {0,5,11,12,14,15,22,
+24,30,31,32,33,34,35,36,43,44,52,53,61}, entry 30 at (-18,0), Stigma 36 at (6,0), signature
+{12 enemy03, 35 enemy04, 11 tbox04}, listed first in kKnownBoards ahead of kCh9Art13Def,
+kEpi13ArtDef and kArtLifeDef whose layouts it shares. Gate panel and board HUD: "BRV Break
+within 60 sec". The game's engagement panels NAME the hidden foes (the VS card and Opponent
+Info screen show "?" at the same levels):
+- 12 (enemy03) Phantasmal Harlequin Lv 127, Kefka's Tower (Omega). OI: HP 10668 (base 8634
+  plus 2034), CP 477, Bravery 3467, Attack 195, Defense 197, Luck 73, Staff of Light, 1/5.
+- 24 (enemy06, sharing the disc with emblem gimick_02) Capricious Thief Lv 124, M.S. Prima
+  Vista. OI: HP 10487, CP 479, Bravery 3163, Attack 189, Defense 194, Luck 72, Staff of
+  Light, 1/5.
+- 35 (enemy04, type 3) Imaginary Champion Lv 127, Planet's Core (Omega). OI: HP 10668, CP
+  482, Bravery 3433, Attack 197, Defense 197, Luck 73, Murasame, 1/5.
+- 43 (pt1) Tournament of five, panel photographed: Imitation Liegeman Lv 122, Counterfeit
+  Youth Lv 122, Delusory Knight Lv 123, Counterfeit Wraith Lv 126, Delusory Warlock Lv 126
+  (the panel states no stage). Round one VS: "? Lv 122. Stage: Pandaemonium (Omega)", OI HP
+  10365, CP 476, Bravery 2861, Attack 194, Defense 193, Luck 71, Holy Lance, 1/5. Rounds two
+  to five unmeasured (round one is lost at once).
+- 52 (enemy05, behind 43) Transient Witch Lv 127, Ultimecia's Castle (Omega). OI: HP 10668,
+  CP 482, Bravery 3502, Attack 196, Defense 194, Luck 73, Arcturus, 1/5.
+Chests: 11 (tbox04) "Obtained Pebble from chest!", 53 (tbox01) "Obtained Diamond Ring from
+chest!". Emblems from live text: 14 (gimick_03), 24 (gimick_02) and 34 (gimick_01) "Bravery
+at start of battle is set to 0."; 22 (gimick_05) and 33 (gimick_04) "Equipped item effects
+are disabled during battle."; assist 44 live name "Jecht — Assist Character." Discs 11, 52
+and 53 stand behind un-won pieces: read after a diagnostic used-piece poke (slot record +2 =
+3 on the 12 and 43 pieces; the game then treats them as used and lets her walk through;
+state p000_poke43b.state). Live verification with the rebuilt adapter on
+p_ch9art_board.state: prompts 24, 35, 44, 43 and 12 and scans 12, 24, 43, 52, 44, 14, 22, 33
+and 34 all match the table; arrival "On disc 30, the entry disc. Left: nothing. Right: disc
+31, empty. Up: nothing. Down: nothing."
+
+D. GATE 225's "CONFINEMENT AND FLIGHT" BOARD ENTERED AND MEASURED, NOT TABLED. Its opening
+plays narration ("There were many warriors like yourself, fighting under the aegis of the
+gods." ... "I was nothing but an observer, after all..."). 17 discs {2,12,13,14,21,22,24,30,
+31,32,33,34,35,41,42,52,62}, entry 30, Stigma 35 at (2,0) — the layout of 013's
+kEpi13ConfDef, which has no signature, so the board reads with that 013 table's names (wrong
+for Scenario 000). Live slots: 2 Item00, 12 pt1, 14 asist, 22 gimick_01, 32 gimick_03, 33
+enemy04, 34 enemy01, 35 step, 42 gimick_02, 52 enemy02, 62 tbox01 — and NO piece on 24 (the
+013 table's chest there is absent). Live scan text from the game's own defs: 2 "KP Silver Cup
+— Doubles current KP.", 14 "Prishe — Assist Character.", 22 Emblem "One bonus KP is received
+if KP Chance conditions are met", 42 Emblem "Initial bravery for both fighters set to 0 at
+start of battle", 62 Treasure Chest. Engagement panels photographed: 33 Fallacious Wanderer
+Lv 100, The Rift (Omega); 52 Delusory Warlock Lv 100, Lunar Subterrane (Omega); 12
+Tournament naming Delusory Dragoon Lv 100, Transient Lion Lv 100, Imaginary Soldier Lv 100
+and two more not read; 34 (enemy01) sits behind 33 and was not read; 32's (gimick_03) live
+text is masked by the 013 table. This board needs its own Scenario 000 table with a
+signature (e.g. {33 enemy04}) and no piece on 24; not added this pass.
+
+E. TESTS. kS000ArtDef block (entry, seven prompts including the Jecht assist's live text,
+five scans); kBoardPieces 482 -> 487, kKnownBoards 113 -> 114; the BoardPiece name buffers
+were widened (DiscPiece name/clause 128, desc 160, promptDesc 200; board prompt, arrival and
+scan lines 448-512) because the five-foe Tournament name is 112 characters. Suite:
+dissidia012 adapter 3961 passed, 0 failed; test-strength floor 2865 -> 2872;
+scripts/adapter-tests.sh PASS. Saved states: ~/d12s/p7g_230_entered.state,
+p000_7g_exit230.state, p000_ld_225.state, p000_ld_225_ready.state, p000_ld_225_scan.state,
+p000_ld_225_shots.state, p000_ld_upper.state, p000_poke43b.state, p000_art_after_52.state,
+p000_art_scan2.state, p000_art_chest11.state, p000_art_chest53.state. Probe scripts:
+~/d12s/gwnames.py (gateway table), fieldnav3.py (wall-blocked tier nav), walknav.py,
+tpxy.py, exitgw.py, verify_art.py.
+
+F. REMAINING (scoped negatives). Gates 226, 227, 231 and 234 not on foot from any pocket;
+their names/KP/rules are the gateway table's, not a live panel. Boards for gates 225 (measured
+above, not tabled), 228, 226, 227, 231 and 234 not tabled. Field 3's region gate (292.5,312)
+trigger and field 4's gates 216/217 not re-walked this pass; field 3's unconnected keys 218,
+219 and 238 not re-checked; no area-clear scenes seen on fields 1-4.

@@ -9015,4 +9015,57 @@ bad("shop: another block state",B+0xb3c,9);
     ram[0x095cd41c]=0xFFFFFFFFu;
     ram[0x08b83714+0x68]=2; a->on_frame();
   }
+  // Scenario 000's Land of Discord, Gateway of Artificial Life (live 2027-01-01, field gate
+  // key 230 at the arch (-312,-259.5)): 20 discs sharing the kArtLifeDef/kEpi13ArtDef/
+  // kCh9Art13Def layout, entry 30, Stigma 36; its signature {12 enemy03, 35 enemy04, 11
+  // tbox04} picks it ahead of those three tables. The engagement panels name the hidden
+  // Lv 122-127 ultimate foes; the emblems, chest and Jecht assist read live.
+  {
+    const uint32_t PL0=0x08b82c60u, DF=0x095ce710u, UI=0x09ae3d2cu, BK=0x0972ad50u, HB=0x099fb5c0u, PB=0x09700000u;
+    ram[PB]=0x7373656d; ram[PB+4]=0x6b617020; ram[PB+0xa]=14;
+    auto tab=[&](uint32_t t,std::vector<const char*> lines){ uint32_t T=PB+0x1000*(t+1); ram[PB+0x10+8*t]=0x1000*(t+1); ram[T]=(uint32_t)lines.size(); uint32_t off=0x40;
+      for(size_t m=0;m<lines.size();m++){ ram[T+2+2*(uint32_t)m]=off; uint32_t a2=T+2*off; size_t len=strlen(lines[m]);
+        ram[a2]=2*(uint32_t)(len+1); for(size_t i=0;i<len;i++) ram[a2+2+2*(uint32_t)i]=(uint8_t)lines[m][i]; ram[a2+2+2*(uint32_t)len]=0; off+=(uint32_t)len+2; } };
+    { std::vector<const char*> c2(60,"x"); c2[49]="Jecht"; tab(2,c2); }
+    { std::vector<const char*> d4(20,"x"); d4[0]="Assist Character"; d4[1]="Contains helpful items."; d4[9]="Engaging this piece finishes the level";
+      d4[15]="Equipped item effects are disabled during battle"; d4[16]="Bravery at start of battle is set to 0"; tab(4,d4); }
+    { std::vector<const char*> n5(12,"x"); n5[1]="Treasure Chest"; n5[6]="Stigma of Chaos"; n5[10]="Emblem"; tab(5,n5); }
+    ram[0x08b41cc0]=UI; ram[UI+0xc8]=BK; ram[BK]=HB; ram[HB]=PB;
+    auto model=[&](int i,int type,int grid,int st,int live,const char* md,int desc=-1,int name=-1){ uint32_t r=PL0+0x24*i, d=DF+0xf0*i;
+      for (uint32_t b=r; b<r+0x24; b++) ram.erase(b);
+      for (uint32_t b=d; b<d+0x40; b++) ram.erase(b);
+      ram[r+2]=(uint32_t)st; ram[r+4]=(uint32_t)live; ram[r+0x20]=d;
+      size_t ml=0; for (; md[ml]; ml++) ram[d+ml]=(uint8_t)md[ml]; ram[d+ml]=0;
+      ram[d+0x12]=(uint16_t)type; ram[d+0x18]=(uint16_t)grid; ram[d+0x3a]=(uint32_t)(desc<0?0xffff:desc); ram[d+0x3c]=(uint32_t)(name<0?0xffff:name); };
+    auto prompt=[&](int g,const char* want,const char* label){ ram[0x095cd410]=0x08b82a30u+8u*g; a->on_frame(); if(said.back()!=want) printf("GOT %s [%s]\n", label, said.back().c_str()); CHECK(said.back()==want,label); };
+    ram[0x08b83714+0x68]=2; a->on_frame();
+    for (int g=0;g<70;g++) ram[0x08b82a30+8*g]=0;
+    for (int g=0;g<70;g++) { uint32_t b=0x095cd570u+0x40u*(uint32_t)g; ram.erase(b); ram.erase(b+8); }
+    for (int g : {0,5,11,12,14,15,22,24,30,31,32,33,34,35,36,43,44,52,53,61}) ram[0x08b82a30+8*g]=1;
+    ram[0x095cd570+0x40*30]=0xC1900000u; ram[0x095cd570+0x40*30+8]=0x00000000u;   // entry 30 at (-18,0)
+    ram[0x095cd570+0x40*36]=0x40C00000u; ram[0x095cd570+0x40*36+8]=0x00000000u;    // Stigma 36 at (6,0)
+    model(0,6,11,1,2,"tbox04",1,1); model(1,3,12,1,2,"enemy03"); model(2,11,14,1,2,"gimick_03",16,10);
+    model(3,11,22,1,2,"gimick_05",15,10); model(4,3,24,1,2,"enemy06"); model(5,11,24,1,2,"gimick_02",16,10);
+    model(6,11,33,1,2,"gimick_04",15,10); model(7,11,34,1,2,"gimick_01",16,10); model(8,3,35,1,2,"enemy04");
+    model(9,7,36,1,2,"step",9,6); model(10,5,43,1,2,"pt1"); model(11,9,44,1,2,"asist",0,49);
+    model(12,3,52,1,2,"enemy05"); model(13,6,53,1,2,"tbox01",1,1);
+    for (int i=14;i<32;i++) { uint32_t r=PL0+0x24*i; ram[r+2]=1; ram[r+4]=1; ram[r+0x20]=0; }
+    ram[0x08b82a24]=30; ram[0x095d123c]=0x08b82a30u+8u*30u; ram[0x095cd410]=0x08b82a30u+8u*30u; ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x84]=0x095cd080u; ram[0x095cd0c0]=6; ram[0x08b83714+0x68]=20; a->on_frame();
+    CHECK(said.back()=="On disc 30, the entry disc. Left: nothing. Right: disc 31, empty. Up: nothing. Down: nothing.","s000 art entry");
+    prompt(12,"Phantasmal Harlequin \u2014 Lv 127. Battle stage: Kefka's Tower. KP chance: BRV Break within 60 sec. Engage / Cancel","s000 art 12 prompt");
+    prompt(24,"Capricious Thief \u2014 Lv 124. Battle stage: M.S. Prima Vista. KP chance: BRV Break within 60 sec. Engage / Cancel","s000 art 24 prompt");
+    prompt(35,"Imaginary Champion \u2014 Lv 127. Battle stage: Planet's Core. KP chance: BRV Break within 60 sec. Engage / Cancel","s000 art 35 prompt");
+    prompt(43,"Imitation Liegeman and Counterfeit Youth and Delusory Knight and Counterfeit Wraith and Delusory Warlock \u2014 Lv 122 and Lv 122 and Lv 123 and Lv 126 and Lv 126. Battle stage: Pandaemonium. KP chance: BRV Break within 60 sec. Engage / Cancel","s000 art 43 prompt");
+    prompt(52,"Transient Witch \u2014 Lv 127. Battle stage: Ultimecia's Castle. KP chance: BRV Break within 60 sec. Engage / Cancel","s000 art 52 prompt");
+    prompt(36,"Stigma of Chaos \u2014 Engaging this piece finishes the level. Engage / Cancel","s000 art stigma prompt");
+    prompt(44,"Jecht \u2014 Assist Character. Engage / Cancel","s000 art assist prompt");
+    ram[0x095cd41c]=0x08b82a30u+8u*33u; a->on_frame(); CHECK(said.back()=="Scan: disc 33. Emblem \u2014 Equipped item effects are disabled during battle.","s000 art scan 33 emblem");
+    ram[0x095cd41c]=0x08b82a30u+8u*34u; a->on_frame(); CHECK(said.back()=="Scan: disc 34. Emblem \u2014 Bravery at start of battle is set to 0.","s000 art scan 34 emblem");
+    ram[0x095cd41c]=0x08b82a30u+8u*14u; a->on_frame(); CHECK(said.back()=="Scan: disc 14. Emblem \u2014 Bravery at start of battle is set to 0.","s000 art scan 14 emblem");
+    ram[0x095cd41c]=0x08b82a30u+8u*12u; a->on_frame(); CHECK(said.back()=="Scan: disc 12. Phantasmal Harlequin \u2014 Lv 127. Battle stage: Kefka's Tower.","s000 art scan 12");
+    ram[0x095cd41c]=0x08b82a30u+8u*43u; a->on_frame(); CHECK(said.back()=="Scan: disc 43. Imitation Liegeman and Counterfeit Youth and Delusory Knight and Counterfeit Wraith and Delusory Warlock \u2014 Lv 122 and Lv 122 and Lv 123 and Lv 126 and Lv 126. Battle stage: Pandaemonium.","s000 art scan 43");
+    ram[0x095cd41c]=0xFFFFFFFFu;
+    ram[0x08b83714+0x68]=2; a->on_frame();
+  }
   printf("dissidia012 adapter: %d passed, %d failed\n",n-fails,fails); return fails?1:0; }
