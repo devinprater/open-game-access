@@ -97,6 +97,16 @@ jobs:
       # hangs), then mutates the Lua 3 ways and requires each mutant to fail.
       - name: GBA exec hooks are real breakpoints
         run: bash scripts/gba-exec-hook-test.sh
+      # A real phone found the GBA reader silent after "Ready". Two shim rules were wrong:
+      # its hotkey letters never reached the reader (oga_set_keys was a local, so the C host's
+      # lua_getglobal saw nil) and its screen map read the hardware BG scroll registers, which
+      # disagreed with the game's CPU-side tilemap buffers (219 vs 0 in Emerald's truck scene)
+      # so get_textbox() found no border and read no textbox. Both tests drive the shipped shim
+      # in a real Lua with a stand-in host and require their mutation to fail.
+      - name: GBA reader hotkeys reach the shim
+        run: bash scripts/gba-hotkey-delivery-test.sh
+      - name: GBA screen map reads the game's own BG scroll shadow
+        run: bash scripts/gba-scroll-shadow-test.sh
       # The Game Boy audio/adapter gate boots REAL cartridges, so CI has no ROM library to run
       # it against -- it exits 0 with a loud SKIP. The MUTATION side of it does not need a ROM to
       # be worth running: it proves the gate's own checks are wired to the code they claim to

@@ -644,6 +644,23 @@ DS-only). iOS simulator CI green with all of it (run 36272995003). Update 2026-0
   Dissidia 012), load, speak, play sound, honour the Game sound switch, play cues, answer
   reader buttons/hotkeys, keep running after Stop speech, and keep saves across reloads; also
   verify unsupported files (e.g. `.3ds`, `.zip`) speak the honest refusal from `Core/systems.cpp`.
+  * **2027-01-02 — the GBA reader was checked on Android (AVD `test34`, `emulator-5554`) and
+    the "Ready then silence" report was traced to two shim bugs, not to the exec hooks:**
+    `main_loop()` ticks (~60/s), the exec hooks are real breakpoints and fire with correct
+    registers (`render_text` saw r15 `0x0800587E`, glyph codes and the window pointer), and the
+    naming screen was read. What failed: (1) hotkey letters never reached the reader —
+    `mgba_compat.lua`'s `oga_set_keys` was a local, so the C host's `lua_getglobal` got nil;
+    now exported, test `scripts/gba-hotkey-delivery-test.sh`. (2) every textbox on screen was
+    missed because `get_screen_starting_position()` reads the hardware BG scroll registers and
+    mGBA reported `219` on all eight while the game's own BgConfig2 shadow (`sGpuBgConfigs2`,
+    `RAM_BG_TILEMAPS`) held `0`; the CPU tilemap buffers use the shadow, so `get_bg_screen()`
+    returned an empty screen and `get_textbox()` found no border. The shim now answers those
+    eight reads from the shadow; test `scripts/gba-scroll-shadow-test.sh`. Both tests are in
+    `.github/workflows/adapter-tests.yml` and require their mutation to fail. Verified on the
+    AVD: the jan02 APK reads Emerald's intro textboxes automatically ("Hi! Sorry to keep you
+    waiting!", "Welcome to the world of POKéMON!", …) and "Where am I" answers. Reader files
+    (`gba.lua`, `pokemon.lua`) stay unmodified. Still open on Devin's S25+ and real saves:
+    map-name popups, a GB title's dialog, saves, and the rest of this checklist.
   LEFT: `MelonInstance` and the rest of the upstream melonDS frontend are still compiled around
   the shared-Core glue.
 - [~] **Make the shell emulator-agnostic (started 2026-10-04):** plan at

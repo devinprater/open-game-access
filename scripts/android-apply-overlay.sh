@@ -2618,7 +2618,14 @@ L.append("target_compile_options(oga-mesen PRIVATE")
 L.append("    $<$<COMPILE_LANGUAGE:CXX>:-include${MESEN_SRC}/Core/pch.h>")
 L.append("    $<$<COMPILE_LANGUAGE:CXX>:-fwrapv>")
 L.append("    $<$<COMPILE_LANGUAGE:CXX>:-fno-strict-aliasing>)")
-L.append("target_link_libraries(oga-mesen PUBLIC oga-mesen-sevenzip oga-mesen-lua-extras)")
+L.append("# \u26d4 oga-mesen-sevenzip is NOT archived into liboga-mesen.a: the dedupe step")
+L.append("# rewrites its 7zStream.c.o in place, and a static archive made before that")
+L.append("# rewrite keeps the global symbols (the two ninja jobs raced, and the final")
+L.append("# link then saw SeqInStream_Read2 in BOTH liboga-mgba.a and liboga-mesen.a).")
+L.append("# Link the object library straight into the .so instead: the frontend link")
+L.append("# already waits for oga-mesen-7z-dedupe, so it only ever sees the localized")
+L.append("# object. See scripts/android-mesen-7z-dedupe.sh.")
+L.append("target_link_libraries(oga-mesen PUBLIC oga-mesen-lua-extras)")
 L.append("")
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(L) + "\n")
 print("     generated the oga-mesen CMakeLists (%d core, %d utils, %d C, %d sevenzip)"
@@ -2650,7 +2657,7 @@ lines = [
     "# availability probe reads the absence as 'not in this build'.",
     'if (NOT CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")',
     "    add_subdirectory(mesen ./oga-mesen)",
-    "    target_link_libraries(melonDS-android-frontend oga-mesen)",
+    "    target_link_libraries(melonDS-android-frontend oga-mesen oga-mesen-sevenzip)",
     "    add_dependencies(melonDS-android-frontend oga-mesen-7z-dedupe)",
     "    target_sources(melonDS-android-frontend PRIVATE",
     "        ${ANDROID-CPP}/MesenSessionJNI.cpp)",

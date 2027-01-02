@@ -335,3 +335,45 @@ A held START reached the console here. The remaining device-only candidates, in 
 
 Recorded as OPEN: needs an on-device run to separate "the press never reached the console" from
 "the press was too short".
+
+## 2027-01-02 — why the phone said "Ready" and then nothing: two shim bugs
+
+Devin's phone (Galaxy S25+, current combined build) and the Android AVD (`test34`, x86_64) both
+reproduced "Ready, then silence" for Pokémon Emerald. Instrumenting the device copy of
+`gba.lua` with `tolk.output`/`print` markers and driving the game over the debug channel showed
+the task's premise was wrong in the details that matter, and that **two shim bugs**, not the exec
+hooks, caused the silence:
+
+- **`main_loop()` runs (~60 ticks/s)**. It calls `handle_user_actions()` and
+  `read_mapname_if_needed()`. `MLTICK` markers advanced monotonically for thousands of frames.
+- **Exec hooks are real and fire correctly.** `render_text` fired 9,490 times by frame 38,200
+  on the host probe and on the phone with `r15=0x0800587E`, `r3` = glyph codes and `r6` =
+  `0x0202018C` (the text window). The naming screen was read automatically (BOY / A / OK /
+  0 / YES), so the hook→callback→tolk path works on device.
+- **Hotkeys were dead**: `mgba_compat.lua` defined `oga_set_keys` as a `local`. The C host's
+  `PushHotkeys` does `lua_getglobal("oga_set_keys")`, so it always got nil and `input.read()`
+  never saw the pad letters; every hotkey command was a no-op. Fix: export the function.
+- **Every on-screen textbox was invisible to the reader**: `get_screen_starting_position()`
+  reads the hardware BG scroll registers at `0x04000010..0x0400001E`. Measured during
+  Emerald's moving-truck scene, mGBA returned `219` for all eight registers while the game's
+  own `BgConfig2` shadow (`sGpuBgConfigs2`, `RAM_BG_TILEMAPS` = `0x030008F8`) held `bg_x=bg_y=0`.
+  The game's CPU-side tilemap buffers are indexed in the shadow's coordinates (tilemap pointer
+  at +4, `bg_x`/`bg_y` 24.8 fixed at +8/+12; same struct in Emerald and FireRed/LeafGreen).
+  With the hardware value, `get_bg_screen()` sampled the buffers 27 rows/columns off and
+  returned an empty screen, so `get_textbox()` found no `TEXTBOX_BORDER`; the reader said
+  "Ready" and then never spoke a textbox. Forcing the scroll to 0 (or reading the shadow) made
+  the host probe speak the whole Emerald intro and the truck textboxes:
+  "Hi! Sorry to keep you waiting!", "My name is BIRCH.", "It's a POKéMON brand moving and
+  delivery service.", "The box is printed with a POKéMON logo."
+
+Both fixes live in `mgba_compat.lua` (the host-compatibility layer), keeping `gba.lua` and
+`pokemon.lua` byte-identical to upstream. Regression tests drive the shipped shim in a real Lua
+with a stand-in host and require each mutation to fail:
+`scripts/gba-hotkey-delivery-test.sh` and `scripts/gba-scroll-shadow-test.sh` (both wired into
+`.github/workflows/adapter-tests.yml`). On the AVD with the rebuilt APK the reader read the
+Emerald intro textboxes automatically and "Where am I" answered.
+
+Build note found while rebuilding the APK: `oga-mesen-sevenzip` was linked into the static
+`liboga-mesen.a`, so ninja could archive it before the 7z dedupe localized `7zStream.c.o`
+(global `SeqInStream_Read2` then collided with mGBA's copy in the final link). The overlay now
+links the object library straight into the frontend `.so`, which waits for `oga-mesen-7z-dedupe`.

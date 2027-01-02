@@ -234,6 +234,44 @@ memory.readbyte = function(a) return callReal("read8", a) end
 memory.readword = function(a) return callReal("read16", a) end
 memory.readdword = function(a) return callReal("read32", a) end
 
+-- ⛔ THE BG SCROLL REGISTERS MUST BE READ FROM THE GAME'S OWN SHADOW, NOT THE HARDWARE.
+-- The GBA reader's screen reader (get_screen_starting_position in gba.lua) maps the visible
+-- screen onto the game's CPU-side tilemap buffers by reading the BGxHOFS/BGxVOFS hardware
+-- registers at 0x04000010..0x0400001E. On this host those hardware registers do not match
+-- the buffers: measured in Emerald's moving-truck scene, mGBA reported 219 for all eight
+-- scroll registers while the game's own BgConfig2 shadow (sGpuBgConfigs2, pointed to by
+-- RAM_BG_TILEMAPS) held 0. The buffers are drawn in the shadow's coordinates, so the
+-- hardware value indexed them 27 rows/columns off: get_bg_screen() returned an empty
+-- screen, get_textbox() found no textbox border, and the reader said "Ready" and then
+-- never spoke a textbox again (automatic text reading dead while the menu hooks still
+-- fired). Reading bg_x/bg_y from sGpuBgConfigs2 (the same 24.8 fixed-point scroll the game
+-- writes the buffers against) makes the reader see the real textboxes.
+--
+-- The shadow layout is shared by Emerald and FireRed/LeafGreen (pret/pokeemerald and
+-- pret/pokefirered src/bg.c, struct BgConfig2): u32 baseTile/palette at +0, void* tilemap
+-- at +4, s32 bg_x (24.8 fixed point) at +8, s32 bg_y at +12; RAM_BG_TILEMAPS is the array
+-- base (one 16-byte entry per BG). Game Boy carts define no RAM_BG_TILEMAPS, so they keep
+-- the plain hardware register read.
+local raw_readword = memory.readword
+memory.readword = function(a)
+  if type(a) == "number" and a >= 0x04000010 and a <= 0x0400001E and (a - 0x04000010) % 2 == 0 then
+    local base = _G.RAM_BG_TILEMAPS
+    if type(base) == "number" then
+      local off = a - 0x04000010
+      local bg = math.floor(off / 4)
+      local is_y = (off % 4) == 2
+      local raw = callReal("read32", base + 16 * bg + (is_y and 12 or 8))
+      if type(raw) == "number" then
+        if raw >= 0x80000000 then raw = raw - 0x100000000 end
+        local px = math.floor(raw / 256) % 512
+        if px < 0 then px = px + 512 end
+        return px
+      end
+    end
+  end
+  return raw_readword(a)
+end
+
 memory.readbyteunsigned = function(a) return callReal("read8", a) end
 memory.readbytesigned   = function(a) return sign8(callReal("read8", a)) end
 memory.readwordsigned   = function(a) return sign16(callReal("read16", a)) end
@@ -663,6 +701,15 @@ function oga_set_keys(keys)
   synthetic_keys = {}
   for _, k in ipairs(keys or {}) do synthetic_keys[k] = true end
 end
+
+-- ⛔ EXPORT IT FOR THE HOST (device regression: hotkeys were silently dead).
+-- `oga_set_keys` is declared LOCAL above so run_key_script can call it, and a
+-- `function oga_set_keys` definition resolves to that local. The C host delivers the
+-- player's reader letters with lua_getglobal(L, "oga_set_keys") (Core/gba_core.cpp
+-- PushHotkeys); with no global it got nil, skipped the push, and every hotkey did
+-- nothing on a real phone even while automatic speech worked. Publish the same
+-- function globally so the local harness contract and the host entry point are one.
+_G.oga_set_keys = oga_set_keys
 
 _G.oga_biz_input = BIZ_INPUT
 
